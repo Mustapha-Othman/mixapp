@@ -1,0 +1,179 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(html[data-theme="dark"], html[data-theme="dark"] *));
+@custom-variant light (&:where(html[data-theme="light"], html[data-theme="light"] *));
+
+@font-face {
+	font-family: "Cairo";
+	font-style: normal;
+	font-weight: 500;
+	font-display: swap;
+	src: url("./fonts/cairo-v31-arabic-500.woff2") format("woff2");
+}
+
+@font-face {
+	font-family: "Cairo";
+	font-style: normal;
+	font-weight: 700;
+	font-display: swap;
+	src: url("./fonts/cairo-v31-arabic-700.woff2") format("woff2");
+}
+
+@font-face {
+	font-family: "Cairo";
+	font-style: normal;
+	font-weight: 900;
+	font-display: swap;
+	src: url("./fonts/cairo-v31-arabic-900.woff2") format("woff2");
+}
+:root {
+	--bg: #0f0f10;
+	--surface: #1a1a1f;
+	--border: #2a2a35;
+	--primary: #6366f1;
+	--success: #22c55e;
+	--warning: #f59e0b;
+	--danger: #ef4444;
+	--text: #f1f1f3;
+	--muted: #6b7280;
+	--subtle: #9ca3af;
+	--bg-gradient-start: #171722;
+	--scroll-track: #121217;
+	--scroll-thumb: #2a2a35;
+	--scroll-thumb-hover: #3b3b4a;
+	color-scheme: dark;
+	font-family:
+		"Manrope",
+		"Avenir Next",
+		"Segoe UI",
+		sans-serif;
+}
+
+html[data-theme="light"] {
+	--bg: #f4f6fb;
+	--surface: #ffffff;
+	--border: #d7dce8;
+	--text: #141924;
+	--muted: #5f6a82;
+	--subtle: #74809a;
+	--bg-gradient-start: #eaf0ff;
+	--scroll-track: #e8edf7;
+	--scroll-thumb: #c4cede;
+	--scroll-thumb-hover: #aeb9ce;
+	color-scheme: light;
+}
+
+html[data-lang="ar"],
+html[data-lang="ar"] body {
+	font-family:
+		"Cairo",
+		"Tajawal",
+		"Noto Sans Arabic",
+		"Segoe UI",
+		sans-serif;
+}
+
+* {
+	box-sizing: border-box;
+}
+
+body {
+	margin: 0;
+  font-size: 22px;
+	color: var(--text);
+}
+
+button,
+input,
+select,
+textarea {
+	font: inherit;
+}
+
+.animate-page {
+	animation: page-fade 220ms ease-out;
+}
+
+@keyframes page-fade {
+	from {
+		opacity: 0;
+		transform: translateY(6px);
+	}
+	to {
+		opacity: 1;
+		transform: translateY(0);
+	}
+}
+
+::-webkit-scrollbar {
+	width: 10px;
+	height: 10px;
+}
+
+::-webkit-scrollbar-track {
+	background: var(--scroll-track);
+}
+
+::-webkit-scrollbar-thumb {
+	background: var(--scroll-thumb);
+	border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+	background: var(--scroll-thumb-hover);
+}
+
+html[data-theme="light"] .bg-\[\#0f0f10\] {
+	background-color: var(--bg) !important;
+}
+
+html[data-theme="light"] .bg-\[\#0f0f10\]\/95 {
+	background-color: color-mix(in srgb, var(--bg) 95%, transparent) !important;
+}
+
+html[data-theme="light"] .bg-\[\#1a1a1f\] {
+	background-color: var(--surface) !important;
+}
+
+html[data-theme="light"] .bg-\[\#2a2a35\]\/40 {
+	background-color: color-mix(in srgb, var(--border) 40%, transparent) !important;
+}
+
+html[data-theme="light"] .border-\[\#2a2a35\] {
+	border-color: var(--border) !important;
+}
+
+html[data-theme="light"] .border-\[\#2a2a35\]\/40 {
+	border-color: color-mix(in srgb, var(--border) 40%, transparent) !important;
+}
+
+html[data-theme="light"] .text-\[\#f1f1f3\] {
+	color: var(--text) !important;
+}
+
+html[data-theme="light"] .text-\[\#6b7280\] {
+	color: var(--muted) !important;
+}
+
+html[data-theme="light"] .text-\[\#9ca3af\] {
+	color: var(--subtle) !important;
+}
+
+html[data-theme="light"] .hover\:bg-\[\#2a2a35\]:hover {
+	background-color: color-mix(in srgb, var(--border) 65%, transparent) !important;
+}
+
+html[data-theme="light"] .hover\:bg-\[\#2a2a35\]\/40:hover {
+	background-color: color-mix(in srgb, var(--border) 40%, transparent) !important;
+}
+
+html[data-theme="light"] .hover\:border-\[\#6366f1\]:hover {
+	border-color: #6366f1 !important;
+}
+
+button {
+  cursor: pointer !important;
+}
+
+table {
+  font-size: 22px !important;
+}

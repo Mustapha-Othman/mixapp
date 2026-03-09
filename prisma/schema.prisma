@@ -1,0 +1,357 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+enum RepairStatus {
+  RECEIVED
+  DIAGNOSING
+  WAITING_PARTS
+  IN_REPAIR
+  READY
+  DELIVERED
+  CANCELLED
+}
+
+enum RepairPriority {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+}
+
+enum InventoryCategory {
+  SPARE_PART
+  ACCESSORY
+  DEVICE
+  SUPPLY
+}
+
+enum InventoryType {
+  FOR_SALE     @map("for_sale")
+  INTERNAL_USE @map("internal_use")
+  BOTH         @map("both")
+}
+
+enum PaymentMethod {
+  CASH
+  CARD
+  TRANSFER
+  OTHER
+}
+
+enum SaleStatus {
+  COMPLETED
+  VOIDED
+}
+
+enum InvoiceStatus {
+  DRAFT
+  SENT
+  PAID
+  PARTIAL
+  VOID
+}
+
+enum ExpenseCategory {
+  RENT
+  UTILITIES
+  SUPPLIES
+  SALARY
+  EQUIPMENT
+  MARKETING
+  OTHER
+}
+
+enum UserRole {
+  ADMIN
+  CASHIER
+  TECHNICIAN
+}
+
+enum StockAdjustmentReason {
+  RECEIVED_SHIPMENT
+  DAMAGED
+  USED_IN_REPAIR
+  SALE
+  RETURN
+  MANUAL_CORRECTION
+}
+
+model Customer {
+  id        Int         @id @default(autoincrement())
+  name      String
+  phone     String
+  email     String?
+  address   String?
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+  repairs   RepairJob[]
+  invoices  Invoice[]
+  sales     Sale[]
+
+  @@index([name])
+  @@index([phone])
+}
+
+model Technician {
+  id         Int         @id @default(autoincrement())
+  name       String
+  phone      String
+  specialty  String
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+  repairJobs RepairJob[]
+
+  @@index([name])
+}
+
+model Supplier {
+  id             Int             @id @default(autoincrement())
+  name           String
+  contactPerson  String
+  phone          String
+  email          String?
+  address        String?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  inventoryItems InventoryItem[]
+
+  @@index([name])
+}
+
+model InventoryItem {
+  id               Int                  @id @default(autoincrement())
+  name             String
+  sku              String               @unique
+  barcode          String?
+  imagePath        String?
+  category         InventoryCategory
+  type             InventoryType
+  brand            String?
+  model            String?
+  costPrice        Decimal
+  sellPrice        Decimal
+  quantity         Int
+  minQuantity      Int
+  supplierId       Int?
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+  supplier         Supplier?            @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  repairJobParts   RepairJobPart[]
+  saleItems        SaleItem[]
+  stockAdjustments StockAdjustmentLog[]
+
+  @@index([name])
+  @@index([supplierId])
+  @@index([quantity, minQuantity])
+}
+
+model RepairJob {
+  id                      Int                   @id @default(autoincrement())
+  ticketNumber            String                @unique
+  customerId              Int
+  deviceBrand             String
+  deviceModel             String
+  deviceColor             String
+  serialNumber            String?
+  passwordPin             String?
+  issueDescription        String
+  diagnosis               String?
+  status                  RepairStatus          @default(RECEIVED)
+  priority                RepairPriority        @default(NORMAL)
+  estimatedCost           Decimal               @default(0)
+  finalCost               Decimal?
+  deposit                 Decimal               @default(0)
+  laborCost               Decimal               @default(0)
+  assignedTechnicianId    Int?
+  receivedAt              DateTime              @default(now())
+  estimatedCompletionDate DateTime?
+  completedAt             DateTime?
+  deliveredAt             DateTime?
+  internalNotes           String?
+  createdAt               DateTime              @default(now())
+  updatedAt               DateTime              @updatedAt
+  customer                Customer              @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  assignedTechnician      Technician?           @relation(fields: [assignedTechnicianId], references: [id], onDelete: SetNull)
+  parts                   RepairJobPart[]
+  invoice                 Invoice?
+  statusHistory           RepairStatusHistory[]
+  photos                  RepairPhoto[]
+  stockAdjustments        StockAdjustmentLog[]
+
+  @@index([customerId])
+  @@index([assignedTechnicianId])
+  @@index([status])
+  @@index([priority])
+  @@index([receivedAt])
+}
+
+model RepairStatusHistory {
+  id          Int          @id @default(autoincrement())
+  repairJobId Int
+  fromStatus  RepairStatus?
+  toStatus    RepairStatus
+  note        String?
+  changedAt   DateTime     @default(now())
+  repairJob   RepairJob    @relation(fields: [repairJobId], references: [id], onDelete: Cascade)
+
+  @@index([repairJobId])
+  @@index([changedAt])
+}
+
+model RepairPhoto {
+  id          Int       @id @default(autoincrement())
+  repairJobId Int
+  filePath    String
+  caption     String?
+  createdAt   DateTime  @default(now())
+  repairJob   RepairJob @relation(fields: [repairJobId], references: [id], onDelete: Cascade)
+
+  @@index([repairJobId])
+  @@index([createdAt])
+}
+
+model RepairJobPart {
+  id              Int           @id @default(autoincrement())
+  repairJobId     Int
+  inventoryItemId Int
+  quantity        Int
+  unitCost        Decimal
+  createdAt       DateTime      @default(now())
+  repairJob       RepairJob     @relation(fields: [repairJobId], references: [id], onDelete: Cascade)
+  inventoryItem   InventoryItem @relation(fields: [inventoryItemId], references: [id], onDelete: Restrict)
+
+  @@index([repairJobId])
+  @@index([inventoryItemId])
+}
+
+model Sale {
+  id               Int                  @id @default(autoincrement())
+  saleNumber       String               @unique
+  customerId       Int?
+  status           SaleStatus           @default(COMPLETED)
+  totalAmount      Decimal              @default(0)
+  discountAmount   Decimal              @default(0)
+  finalAmount      Decimal              @default(0)
+  paymentMethod    PaymentMethod
+  paidAt           DateTime             @default(now())
+  notes            String?
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+  customer         Customer?            @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  items            SaleItem[]
+  invoice          Invoice?
+  stockAdjustments StockAdjustmentLog[]
+
+  @@index([customerId])
+  @@index([status])
+  @@index([paidAt])
+}
+
+model SaleItem {
+  id              Int           @id @default(autoincrement())
+  saleId          Int
+  inventoryItemId Int
+  quantity        Int
+  unitPrice       Decimal
+  subtotal        Decimal
+  createdAt       DateTime      @default(now())
+  sale            Sale          @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  inventoryItem   InventoryItem @relation(fields: [inventoryItemId], references: [id], onDelete: Restrict)
+
+  @@index([saleId])
+  @@index([inventoryItemId])
+}
+
+model Invoice {
+  id             Int           @id @default(autoincrement())
+  invoiceNumber  String        @unique
+  customerId     Int
+  repairJobId    Int?          @unique
+  saleId         Int?          @unique
+  subtotal       Decimal
+  taxRate        Decimal       @default(0)
+  taxAmount      Decimal       @default(0)
+  discountAmount Decimal       @default(0)
+  total          Decimal
+  amountPaid     Decimal       @default(0)
+  amountDue      Decimal
+  status         InvoiceStatus @default(DRAFT)
+  cashierName    String?
+  dueDate        DateTime?
+  paidAt         DateTime?
+  notes          String?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  customer       Customer      @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  repairJob      RepairJob?    @relation(fields: [repairJobId], references: [id], onDelete: SetNull)
+  sale           Sale?         @relation(fields: [saleId], references: [id], onDelete: SetNull)
+
+  @@index([customerId])
+  @@index([status])
+  @@index([createdAt])
+}
+
+model Expense {
+  id          Int             @id @default(autoincrement())
+  description String
+  amount      Decimal
+  category    ExpenseCategory
+  paidAt      DateTime
+  notes       String?
+  receiptPath String?
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  @@index([paidAt])
+  @@index([category])
+}
+
+model StockAdjustmentLog {
+  id               Int                   @id @default(autoincrement())
+  inventoryItemId  Int
+  delta            Int
+  reason           StockAdjustmentReason
+  note             String?
+  relatedRepairJobId Int?
+  relatedSaleId    Int?
+  createdAt        DateTime              @default(now())
+  inventoryItem    InventoryItem         @relation(fields: [inventoryItemId], references: [id], onDelete: Cascade)
+  relatedRepairJob RepairJob?            @relation(fields: [relatedRepairJobId], references: [id], onDelete: SetNull)
+  relatedSale      Sale?                 @relation(fields: [relatedSaleId], references: [id], onDelete: SetNull)
+
+  @@index([inventoryItemId])
+  @@index([reason])
+  @@index([createdAt])
+}
+
+model AppSetting {
+  id                   Int      @id
+  shopName             String?  @default("PhoneFixPro")
+  address              String?
+  phone                String?
+  email                String?
+  logoPath             String?
+  defaultTaxRate       Decimal  @default(0)
+  invoicePrefix        String   @default("INV")
+  invoiceNotesTemplate String?
+  firstLaunchCompleted Boolean  @default(false)
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+}
+
+model AppUser {
+  id           Int      @id @default(autoincrement())
+  username     String   @unique
+  passwordHash String
+  displayName  String?
+  role         UserRole @default(CASHIER)
+  isActive     Boolean  @default(true)
+  lastLoginAt  DateTime?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
