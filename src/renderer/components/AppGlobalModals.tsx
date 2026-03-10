@@ -20,7 +20,6 @@ import { usePosStore } from "../stores/posStore";
 import { useRepairStore } from "../stores/repairStore";
 import { useUiStore } from "../stores/uiStore";
 import { toFileImageSrc } from "../utils/fileImageSrc";
-import { exportSaleReceiptPdf } from "../utils/receiptPdf";
 import Modal from "./Modal";
 
 const INITIAL_CUSTOMER_FORM = {
@@ -35,7 +34,7 @@ const INITIAL_INVENTORY_FORM = {
 	barcode: "",
 	name: "",
 	imagePath: "",
-	category: "SPARE_PART" as InventoryCategory,
+	category: "" as InventoryCategory,
 	type: "BOTH" as InventoryType,
 	brand: "",
 	model: "",
@@ -1217,18 +1216,14 @@ function AppGlobalModals() {
 	]);
 
 	const printLastSaleReceipt = useCallback(() => {
-		const saleId = lastPosSale?.saleId;
-		if (saleId == null) {
+		const invoiceId = lastPosSale?.invoiceId;
+		if (invoiceId == null) {
 			addToast("error", "No sale found for receipt.");
 			return;
 		}
 		void runTask(async () => {
-			const [sale, settings] = await Promise.all([
-				api.sales.getById(saleId),
-				api.settings.get(),
-			]);
-			exportSaleReceiptPdf(sale, settings);
-		}, "Receipt PDF generated.");
+			return api.invoices.print(invoiceId);
+		}, "Receipt sent to printer.");
 	}, [lastPosSale, addToast, runTask, api]);
 
 	const resumeHeldSale = useCallback(
@@ -1805,6 +1800,7 @@ function AppGlobalModals() {
 						}
 						className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
 					>
+						<option value="">Auto (default category)</option>
 						{(bootstrap?.enums.inventoryCategory || []).map((category) => (
 							<option key={category} value={category}>
 								{category}

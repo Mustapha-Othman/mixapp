@@ -9,12 +9,18 @@ const DEFAULT_APP_CONFIG = {
 	taxEnabled: true,
 	taxName: "Sales Tax",
 	taxRate: 8.5,
+	discountAlertThresholdPercent: 20,
 	lowStockDefaultThreshold: 5,
 	sessionLockMinutes: 10,
 	receiptHeader: "Thank you for choosing PhoneFixPro",
 	receiptFooter: "Device issues? We are here to help.",
 	receiptShowCashier: true,
 	receiptShowCustomer: true,
+	reportSchedulerEnabled: false,
+	reportSchedulerDaily: true,
+	reportSchedulerMonthly: true,
+	reportSchedulerPath: "",
+	purchasingMonthlyBudget: 0,
 };
 
 const appConfigStore = new Store({
@@ -66,6 +72,16 @@ export const updateAppConfig = (payload = {}) => {
 				: Boolean(payload.taxEnabled),
 		taxName: asTrimmed(payload.taxName || current.taxName) || "Sales Tax",
 		taxRate: Math.max(0, asNumber(payload.taxRate, current.taxRate)),
+		discountAlertThresholdPercent: Math.max(
+			0,
+			Math.min(
+				100,
+				asNumber(
+					payload.discountAlertThresholdPercent,
+					current.discountAlertThresholdPercent,
+				),
+			),
+		),
 		lowStockDefaultThreshold: Math.max(
 			1,
 			Math.round(asNumber(payload.lowStockDefaultThreshold, current.lowStockDefaultThreshold)),
@@ -84,6 +100,26 @@ export const updateAppConfig = (payload = {}) => {
 			payload.receiptShowCustomer === undefined
 				? current.receiptShowCustomer
 				: Boolean(payload.receiptShowCustomer),
+		reportSchedulerEnabled:
+			payload.reportSchedulerEnabled === undefined
+				? current.reportSchedulerEnabled
+				: Boolean(payload.reportSchedulerEnabled),
+		reportSchedulerDaily:
+			payload.reportSchedulerDaily === undefined
+				? current.reportSchedulerDaily
+				: Boolean(payload.reportSchedulerDaily),
+		reportSchedulerMonthly:
+			payload.reportSchedulerMonthly === undefined
+				? current.reportSchedulerMonthly
+				: Boolean(payload.reportSchedulerMonthly),
+		reportSchedulerPath:
+			payload.reportSchedulerPath === undefined
+				? current.reportSchedulerPath
+				: asTrimmed(payload.reportSchedulerPath),
+		purchasingMonthlyBudget: Math.max(
+			0,
+			asNumber(payload.purchasingMonthlyBudget, current.purchasingMonthlyBudget),
+		),
 	};
 
 	appConfigStore.set(next);

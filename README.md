@@ -65,6 +65,7 @@ yarn rebuild:native:electron
 
 ```bash
 yarn typecheck
+yarn test:reports:scope
 yarn build
 yarn package
 yarn build:win

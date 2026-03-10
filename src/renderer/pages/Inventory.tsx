@@ -310,7 +310,19 @@ function InventoryPage() {
 					</div>
 					<button
 						type="button"
-						onClick={() => window.print()}
+						onClick={() => {
+							void api.inventory
+								.barcodePrinted({
+									inventoryItemId: labelItem?.id || null,
+									name: labelItem?.name || null,
+									sku: labelItem?.sku || null,
+									barcode: labelItem?.barcode || null,
+								})
+								.catch(() => undefined)
+								.finally(() => {
+									window.print();
+								});
+						}}
 						className="rounded border border-[#2a2a35] px-3 py-1"
 					>
 						Print Label

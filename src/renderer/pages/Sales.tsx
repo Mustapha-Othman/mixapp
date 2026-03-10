@@ -17,16 +17,9 @@ import Modal from "../components/Modal";
 import { useAppActionsStore } from "../stores/appActionsStore";
 import { useCustomerStore } from "../stores/customerStore";
 import { useInventoryStore } from "../stores/inventoryStore";
+import { useOperationsStore } from "../stores/operationsStore";
 import { usePosStore } from "../stores/posStore";
 import { toFileImageSrc } from "../utils/fileImageSrc";
-
-const CATEGORY_TABS = [
-	{ label: "All", value: "" },
-	{ label: "Accessories", value: "ACCESSORY" },
-	{ label: "Repair Parts", value: "SPARE_PART" },
-	{ label: "Services", value: "SUPPLY" },
-	{ label: "Devices", value: "DEVICE" },
-];
 
 const SCANNER_FORMATS = [
 	BarcodeFormat.CODE_128,
@@ -81,6 +74,11 @@ function SalesPage() {
 	const { customers } = useCustomerStore(
 		useShallow((state) => ({
 			customers: state.customers,
+		})),
+	);
+	const { bootstrap } = useOperationsStore(
+		useShallow((state) => ({
+			bootstrap: state.bootstrap,
 		})),
 	);
 	const { inventory } = useInventoryStore(
@@ -154,6 +152,27 @@ function SalesPage() {
 	const deferredPosProductSearch = useDeferredValue(
 		posProductSearch.trim().toLowerCase(),
 	);
+	const categoryTabs = useMemo(
+		() => [
+			{ label: "All", value: "" },
+			...((bootstrap?.enums?.inventoryCategory || []).map((category: string) => ({
+				label: category,
+				value: category,
+			}))),
+		],
+		[bootstrap?.enums?.inventoryCategory],
+	);
+
+	useEffect(() => {
+		if (!posCategoryFilter) {
+			return;
+		}
+		const categories = bootstrap?.enums?.inventoryCategory || [];
+		if (categories.includes(posCategoryFilter)) {
+			return;
+		}
+		setPosCategoryFilter("");
+	}, [bootstrap?.enums?.inventoryCategory, posCategoryFilter, setPosCategoryFilter]);
 
 	const filteredPosProducts = useMemo(
 		() =>
@@ -433,7 +452,7 @@ function SalesPage() {
 				</div>
 
 				<div className="flex flex-wrap gap-2">
-					{CATEGORY_TABS.map((tab) => (
+					{categoryTabs.map((tab) => (
 						<button
 							key={tab.value || "ALL"}
 							type="button"

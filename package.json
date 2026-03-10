@@ -24,6 +24,7 @@
     "db:push": "prisma db push",
     "db:bootstrap": "prisma db push --url \"file:./prisma/bootstrap.db\" --accept-data-loss",
     "db:seed": "node scripts/seed.mjs",
+    "test:reports:scope": "electron scripts/test-report-scopes.mjs",
     "db:studio": "prisma studio",
     "typecheck": "tsc --noEmit",
     "publish": "electron-forge publish",

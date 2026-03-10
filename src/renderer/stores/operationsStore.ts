@@ -120,11 +120,28 @@ export type OperationsStoreState = {
 	technicians: ApiListResult<Technician>;
 	lowStockItems: InventoryItem[];
 	reportTab:
+		| "daily-sales-summary"
+		| "weekly-report"
+		| "monthly-profit-loss"
+		| "income-statement"
+		| "cash-flow"
+		| "sales-detail"
+		| "product-performance"
+		| "repair-jobs-financial"
+		| "tax-report"
+		| "inventory-valuation"
+		| "expense-report"
+		| "supplier-purchasing"
+		| "customer-revenue"
+		| "cashier-shift"
+		| "yearly-summary"
 		| "income"
 		| "expenses"
 		| "profit-loss"
 		| "inventory"
-		| "repair-performance";
+		| "repair-performance"
+		| "audit-log"
+		| "cashier-activity";
 	reportRange: DateRange;
 	reportData: Record<string, any>;
 	salesQuery: SalesQueryState;
@@ -142,11 +159,28 @@ export type OperationsStoreState = {
 	setLowStockItems: (nextValue: StateUpdater<InventoryItem[]>) => void;
 	setReportTab: (
 		nextValue: StateUpdater<
+			| "daily-sales-summary"
+			| "weekly-report"
+			| "monthly-profit-loss"
+			| "income-statement"
+			| "cash-flow"
+			| "sales-detail"
+			| "product-performance"
+			| "repair-jobs-financial"
+			| "tax-report"
+			| "inventory-valuation"
+			| "expense-report"
+			| "supplier-purchasing"
+			| "customer-revenue"
+			| "cashier-shift"
+			| "yearly-summary"
 			| "income"
 			| "expenses"
 			| "profit-loss"
 			| "inventory"
 			| "repair-performance"
+			| "audit-log"
+			| "cashier-activity"
 		>,
 	) => void;
 	setReportRange: (nextValue: StateUpdater<DateRange>) => void;
@@ -168,7 +202,7 @@ export const useOperationsStore = create<OperationsStoreState>((set) => ({
 	suppliers: emptyResult<Supplier>(),
 	technicians: emptyResult<Technician>(),
 	lowStockItems: [],
-	reportTab: "income",
+	reportTab: "daily-sales-summary",
 	reportRange: INITIAL_REPORT_RANGE,
 	reportData: {},
 	salesQuery: INITIAL_SALES_QUERY,
@@ -226,7 +260,7 @@ export const useOperationsStore = create<OperationsStoreState>((set) => ({
 			suppliers: emptyResult<Supplier>(),
 			technicians: emptyResult<Technician>(),
 			lowStockItems: [],
-			reportTab: "income",
+			reportTab: "daily-sales-summary",
 			reportRange: INITIAL_REPORT_RANGE,
 			reportData: {},
 			salesQuery: INITIAL_SALES_QUERY,

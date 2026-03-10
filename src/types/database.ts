@@ -11,7 +11,7 @@ export type RepairStatus =
 
 export type RepairPriority = "LOW" | "NORMAL" | "HIGH" | "URGENT";
 
-export type InventoryCategory = "SPARE_PART" | "ACCESSORY" | "DEVICE" | "SUPPLY";
+export type InventoryCategory = string;
 
 export type InventoryType = "FOR_SALE" | "INTERNAL_USE" | "BOTH";
 
@@ -127,6 +127,15 @@ export type InventoryItem = {
 	updatedAt: string;
 	stockStatus?: "OK" | "LOW" | "OUT";
 	supplier?: Supplier | null;
+};
+
+export type InventoryCategoryOption = {
+	id: number;
+	name: string;
+	nameKey: string;
+	itemCount: number;
+	createdAt: string;
+	updatedAt: string;
 };
 
 export type RepairStatusHistory = {
@@ -286,12 +295,81 @@ export type AppConfig = {
 	taxEnabled: boolean;
 	taxName: string;
 	taxRate: Numeric;
+	discountAlertThresholdPercent: Numeric;
 	lowStockDefaultThreshold: number;
 	sessionLockMinutes: number;
 	receiptHeader: string;
 	receiptFooter: string;
 	receiptShowCashier: boolean;
 	receiptShowCustomer: boolean;
+	reportSchedulerEnabled: boolean;
+	reportSchedulerDaily: boolean;
+	reportSchedulerMonthly: boolean;
+	reportSchedulerPath: string;
+	purchasingMonthlyBudget: Numeric;
+};
+
+export type AuditLogEntry = {
+	id: number;
+	timestamp: string;
+	userId: number;
+	userName: string;
+	userRole: string;
+	action: string;
+	module: string;
+	entityType: string | null;
+	entityId: number | null;
+	entityLabel: string | null;
+	oldValue: unknown | null;
+	newValue: unknown | null;
+	oldValueText: string | null;
+	newValueText: string | null;
+	details: string | null;
+	ipAddress: string | null;
+	sessionId: string | null;
+	prevHash: string | null;
+	entryHash: string | null;
+	isSuspicious: boolean;
+};
+
+export type AuditLogSummary = {
+	totalActionsToday: number;
+	totalActionsWeek: number;
+	mostActiveUserToday: {
+		userId: number;
+		userName: string;
+		totalActions: number;
+	} | null;
+	lastLoginPerUser: Array<{
+		userId: number;
+		userName: string;
+		lastLoginAt: string | null;
+	}>;
+};
+
+export type CashierActivityRow = {
+	userId: number;
+	username: string;
+	displayName: string | null;
+	role: UserRole;
+	salesToday: number;
+	salesWeek: number;
+	salesMonth: number;
+	revenueHandled: Numeric;
+	discountCount: number;
+	discountAmount: Numeric;
+	refundCount: number;
+	repairJobsCreated: number;
+	repairJobsCompleted: number;
+	loginLogoutTimes: Array<{
+		action: string;
+		timestamp: string;
+	}>;
+	suspiciousActions: Array<{
+		action: string;
+		timestamp: string;
+		details: string | null;
+	}>;
 };
 
 export type Invoice = {
@@ -344,21 +422,73 @@ export type StockAdjustment = {
 };
 
 export type DashboardOverview = {
-	kpis: {
+	reportType?: string;
+	period?: {
+		startDate: string;
+		endDate: string;
+	};
+	topRow: {
+		todayRevenue: number;
+		todayRevenueVsYesterday: {
+			amount: number;
+			percent: number;
+		};
+		todayProfit: number;
+		todayProfitMarginPercent: number;
+		todayTransactions: number;
+		averageTransactionValue: number;
+		activeRepairs: number;
+		readyRepairsToday: number;
+	};
+	middleRow: {
+		revenueThisMonthVsLastMonth: Array<{
+			day: number;
+			thisMonth: number;
+			lastMonth: number;
+		}>;
+		expensesThisMonthVsLastMonth: Array<{
+			day: number;
+			thisMonth: number;
+			lastMonth: number;
+		}>;
+		topSellingProductsThisWeek: Array<{
+			productName: string;
+			sku: string;
+			unitsSold: number;
+			revenue: number;
+		}>;
+	};
+	bottomRow: {
+		cashPositionNow: number;
+		outstandingRepairValue: number;
+		lowStockAlerts: {
+			count: number;
+			valueAtRisk: number;
+		};
+		recentTransactions: Array<{
+			saleId: number;
+			saleNumber: string;
+			paidAt: string;
+			customerName: string;
+			cashierName: string;
+			amount: number;
+		}>;
+	};
+	kpis?: {
 		todayRevenue: number;
 		openRepairs: number;
 		readyForPickup: number;
 		lowStockItems: number;
 	};
-	repairPipeline: Array<{ status: RepairStatus; count: number }>;
-	recentActivity: Array<{
+	repairPipeline?: Array<{ status: RepairStatus; count: number }>;
+	recentActivity?: Array<{
 		type: "repair" | "sale";
 		timestamp: string;
 		title: string;
 		subtitle: string;
 	}>;
-	revenueChart: Array<{ date: string; income: number; expenses: number }>;
-	topSellingItems: Array<{ id: number; name: string; quantity: number; revenue: number }>;
+	revenueChart?: Array<{ date: string; income: number; expenses: number }>;
+	topSellingItems?: Array<{ id: number; name: string; quantity: number; revenue: number }>;
 };
 
 export type AppSettings = {
@@ -401,6 +531,15 @@ export type DateRange = {
 };
 
 export type Filters = Record<string, unknown>;
+
+export type ReportRequestPayload = {
+	startDate?: string;
+	endDate?: string;
+	from?: string;
+	to?: string;
+	dateRange?: DateRange;
+	filters?: Filters;
+};
 
 export type PhoneFixProApi = {
 	bootstrap: () => Promise<BootstrapPayload>;
@@ -469,7 +608,24 @@ export type PhoneFixProApi = {
 		saveCapturedImage: (
 			dataUrl: string,
 		) => Promise<{ cancelled: boolean; path?: string }>;
+		barcodePrinted: (payload: {
+			inventoryItemId?: number | null;
+			name?: string | null;
+			sku?: string | null;
+			barcode?: string | null;
+		}) => Promise<{ ok: boolean }>;
 		getAll: (filters?: Filters) => Promise<ApiListResult<InventoryItem>>;
+		categories: {
+			getAll: () => Promise<InventoryCategoryOption[]>;
+			create: (data: { name: string }) => Promise<InventoryCategoryOption | null>;
+			update: (
+				id: number,
+				data: {
+					name: string;
+				},
+			) => Promise<InventoryCategoryOption | null>;
+			delete: (id: number) => Promise<{ ok: boolean }>;
+		};
 		getById: (id: number) => Promise<InventoryItem>;
 		create: (data: Record<string, unknown>) => Promise<InventoryItem>;
 		update: (id: number, data: Record<string, unknown>) => Promise<InventoryItem>;
@@ -517,6 +673,7 @@ export type PhoneFixProApi = {
 		create: (data: Record<string, unknown>) => Promise<Invoice>;
 		update: (id: number, data: Record<string, unknown>) => Promise<Invoice>;
 		delete: (id: number) => Promise<{ ok: boolean }>;
+		print: (id: number) => Promise<{ cancelled: boolean }>;
 		generatePdf: (id: number) => Promise<{ cancelled: boolean; path?: string }>;
 		updateStatus: (id: number, status: InvoiceStatus) => Promise<Invoice>;
 	};
@@ -533,6 +690,22 @@ export type PhoneFixProApi = {
 		receive: (id: number) => Promise<PurchaseOrder>;
 	};
 	reports: {
+		getFinancialDashboard: (payload?: ReportRequestPayload) => Promise<Record<string, unknown>>;
+		getDailySalesSummary: (payload?: ReportRequestPayload) => Promise<Record<string, unknown>>;
+		getWeeklyReport: (payload?: ReportRequestPayload) => Promise<Record<string, unknown>>;
+		getMonthlyProfitLoss: (payload?: ReportRequestPayload) => Promise<Record<string, unknown>>;
+		getIncomeStatement: (payload?: ReportRequestPayload) => Promise<Record<string, unknown>>;
+		getCashFlow: (payload?: ReportRequestPayload) => Promise<Record<string, unknown>>;
+		getSalesDetail: (payload?: ReportRequestPayload) => Promise<Record<string, unknown>>;
+		getProductPerformance: (payload?: ReportRequestPayload) => Promise<Record<string, unknown>>;
+		getRepairJobsFinancial: (payload?: ReportRequestPayload) => Promise<Record<string, unknown>>;
+		getTaxReport: (payload?: ReportRequestPayload) => Promise<Record<string, unknown>>;
+		getInventoryValuation: (payload?: ReportRequestPayload) => Promise<Record<string, unknown>>;
+		getExpenseFinancial: (payload?: ReportRequestPayload) => Promise<Record<string, unknown>>;
+		getSupplierPurchasing: (payload?: ReportRequestPayload) => Promise<Record<string, unknown>>;
+		getCustomerRevenue: (payload?: ReportRequestPayload) => Promise<Record<string, unknown>>;
+		getCashierShift: (payload?: ReportRequestPayload) => Promise<Record<string, unknown>>;
+		getYearlySummary: (payload?: ReportRequestPayload) => Promise<Record<string, unknown>>;
 		getIncomeReport: (dateRange?: DateRange) => Promise<Record<string, unknown>>;
 		getExpenseReport: (dateRange?: DateRange) => Promise<Record<string, unknown>>;
 		getProfitLoss: (dateRange?: DateRange) => Promise<Record<string, unknown>>;
@@ -544,10 +717,25 @@ export type PhoneFixProApi = {
 			format?: "pdf" | "csv",
 		) => Promise<{ cancelled: boolean; path?: string }>;
 	};
+	audit: {
+		getLogs: (filters?: Filters) => Promise<ApiListResult<AuditLogEntry>>;
+		getFilters: () => Promise<{
+			users: Array<{ userId: number; userName: string; userRole: string }>;
+			modules: string[];
+			actions: string[];
+		}>;
+		getSummary: () => Promise<AuditLogSummary>;
+		getCashierActivity: () => Promise<{ rows: CashierActivityRow[] }>;
+		exportCsv: (filters?: Filters) => Promise<
+			| { cancelled: true }
+			| { cancelled: false; path: string; rows: number }
+		>;
+	};
 	settings: {
 		get: () => Promise<AppSettings>;
 		update: (data: Partial<AppSettings>) => Promise<AppSettings>;
 		backupDatabase: () => Promise<{ cancelled: boolean; path?: string }>;
+		pickReportFolder: () => Promise<{ cancelled: boolean; path?: string }>;
 		restoreDatabase: (filePath?: string) => Promise<{ cancelled: boolean; restoredFrom?: string }>;
 	};
 	appConfig: {

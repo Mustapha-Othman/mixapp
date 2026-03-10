@@ -3,6 +3,7 @@ import { useShallow } from "zustand/react/shallow";
 import type {
 	ApiListResult,
 	AppConfig,
+	InventoryCategoryOption,
 	PurchaseOrder,
 } from "../../types/database";
 import { useAppActionsStore } from "../stores/appActionsStore";
@@ -14,11 +15,17 @@ import { useUiStore } from "../stores/uiStore";
 const cx = (...classes: Array<string | false | null | undefined>) =>
 	classes.filter(Boolean).join(" ");
 
+const isValidOptionalPin = (value: string) => {
+	const pin = `${value ?? ""}`.trim();
+	return pin.length === 0 || /^\d{4,6}$/.test(pin);
+};
+
 type SettingsTabKey =
 	| "shop"
 	| "backup"
 	| "password"
 	| "users"
+	| "categories"
 	| "technicians"
 	| "suppliers"
 	| "operations"
@@ -79,6 +86,7 @@ function SettingsPage() {
 		api,
 		addToast,
 		loadSettingsLists,
+		loadInventory,
 		refreshBootstrap,
 		isAdmin,
 		currentUser,
@@ -93,6 +101,7 @@ function SettingsPage() {
 			api: state.actions.api,
 			addToast: state.actions.addToast,
 			loadSettingsLists: state.actions.loadSettingsLists,
+			loadInventory: state.actions.loadInventory,
 			refreshBootstrap: state.actions.refreshBootstrap,
 			isAdmin: state.actions.isAdmin,
 			currentUser: state.actions.currentUser,
@@ -109,6 +118,14 @@ function SettingsPage() {
 	const [purchaseOrderItemsInput, setPurchaseOrderItemsInput] = useState("");
 	const [purchaseOrderNotes, setPurchaseOrderNotes] = useState("");
 	const [editingAuthUserId, setEditingAuthUserId] = useState<number | null>(null);
+	const [clearAuthUserPinOnSave, setClearAuthUserPinOnSave] = useState(false);
+	const [inventoryCategories, setInventoryCategories] = useState<
+		InventoryCategoryOption[]
+	>([]);
+	const [inventoryCategoryDraftName, setInventoryCategoryDraftName] = useState("");
+	const [editingInventoryCategoryId, setEditingInventoryCategoryId] = useState<
+		number | null
+	>(null);
 
 	const resetAuthUserDraft = () => {
 		setAuthUserForm({
@@ -118,6 +135,7 @@ function SettingsPage() {
 			role: "CASHIER",
 		});
 		setEditingAuthUserId(null);
+		setClearAuthUserPinOnSave(false);
 	};
 
 	const reloadAuthUsers = async () => {
@@ -127,6 +145,20 @@ function SettingsPage() {
 		}
 		const users = await api.auth.users.getAll();
 		setAuthUsers(users);
+	};
+
+	const resetInventoryCategoryDraft = () => {
+		setInventoryCategoryDraftName("");
+		setEditingInventoryCategoryId(null);
+	};
+
+	const reloadInventoryCategories = async () => {
+		if (!isAdmin) {
+			setInventoryCategories([]);
+			return;
+		}
+		const rows = await api.inventory.categories.getAll();
+		setInventoryCategories(rows || []);
 	};
 
 	const submitAuthUser = () => {
@@ -140,18 +172,20 @@ function SettingsPage() {
 			if (!username) {
 				throw new Error("Username is required.");
 			}
+			if (!isValidOptionalPin(pin)) {
+				throw new Error("PIN must be empty or 4-6 digits.");
+			}
 
 			if (editingAuthUserId) {
-				await api.auth.users.update(editingAuthUserId, {
+				const updatePayload: any = {
 					username,
 					displayName,
 					role: authUserForm.role,
-					...(pin ? { pin } : {}),
-				});
+					...(pin && !clearAuthUserPinOnSave ? { pin } : {}),
+					...(clearAuthUserPinOnSave ? { pin: "" } : {}),
+				};
+				await api.auth.users.update(editingAuthUserId, updatePayload);
 			} else {
-				if (!pin) {
-					throw new Error("PIN is required for new user.");
-				}
 				await api.auth.users.create({
 					username,
 					displayName,
@@ -170,12 +204,64 @@ function SettingsPage() {
 			return;
 		}
 		setEditingAuthUserId(user.id);
+		setClearAuthUserPinOnSave(false);
 		setAuthUserForm({
 			username: user.username || "",
 			displayName: user.displayName || "",
 			password: "",
 			role: user.role || "CASHIER",
 		});
+	};
+
+	const submitInventoryCategory = () => {
+		void runTask(async () => {
+			if (!isAdmin) {
+				throw new Error("Only admin users can manage categories.");
+			}
+			const name = inventoryCategoryDraftName.trim();
+			if (!name) {
+				throw new Error("Category name is required.");
+			}
+			if (editingInventoryCategoryId) {
+				await api.inventory.categories.update(editingInventoryCategoryId, { name });
+			} else {
+				await api.inventory.categories.create({ name });
+			}
+			resetInventoryCategoryDraft();
+			await Promise.all([
+				reloadInventoryCategories(),
+				refreshBootstrap(),
+				loadInventory(),
+			]);
+		}, editingInventoryCategoryId ? "Category updated." : "Category created.");
+	};
+
+	const beginEditInventoryCategory = (category: InventoryCategoryOption) => {
+		if (!isAdmin) {
+			return;
+		}
+		setEditingInventoryCategoryId(category.id);
+		setInventoryCategoryDraftName(category.name);
+	};
+
+	const removeInventoryCategory = (category: InventoryCategoryOption) => {
+		if (!isAdmin) {
+			return;
+		}
+		if (!window.confirm(`Delete category "${category.name}"?`)) {
+			return;
+		}
+		void runTask(async () => {
+			await api.inventory.categories.delete(category.id);
+			if (editingInventoryCategoryId === category.id) {
+				resetInventoryCategoryDraft();
+			}
+			await Promise.all([
+				reloadInventoryCategories(),
+				refreshBootstrap(),
+				loadInventory(),
+			]);
+		}, "Category deleted.");
 	};
 
 	useEffect(() => {
@@ -223,6 +309,30 @@ function SettingsPage() {
 		};
 	}, [api, settingsTab]);
 
+	useEffect(() => {
+		if (settingsTab !== "categories" || !isAdmin) {
+			return;
+		}
+		let active = true;
+		void api.inventory.categories
+			.getAll()
+			.then((rows: InventoryCategoryOption[]) => {
+				if (!active) {
+					return;
+				}
+				setInventoryCategories(rows || []);
+			})
+			.catch(() => {
+				if (!active) {
+					return;
+				}
+				setInventoryCategories([]);
+			});
+		return () => {
+			active = false;
+		};
+	}, [api, isAdmin, settingsTab]);
+
 	const settingsTabs: Array<{
 		key: SettingsTabKey;
 		label: string;
@@ -233,6 +343,7 @@ function SettingsPage() {
 		{ key: "backup", label: "Database Backup", visible: true },
 		{ key: "password", label: "Password", visible: true },
 		{ key: "users", label: t("users.accounts"), visible: isAdmin },
+		{ key: "categories", label: "Categories", visible: isAdmin },
 		{ key: "technicians", label: t("r.technician"), visible: true },
 		{ key: "suppliers", label: t("all.suppliers"), visible: true },
 		{ key: "purchase-orders", label: "Purchase Orders", visible: true },
@@ -528,6 +639,24 @@ function SettingsPage() {
 								/>
 							</label>
 							<label className="space-y-1">
+								<p className="text-[#9ca3af]">
+									Discount Alert Threshold (%)
+								</p>
+								<input
+									type="number"
+									step="0.01"
+									value={appConfig?.discountAlertThresholdPercent ?? 20}
+									onChange={(event) =>
+										setAppConfig((prev: any) => ({
+											...(prev || {}),
+											discountAlertThresholdPercent: event.target.value,
+										}))
+									}
+									placeholder="Suspicious discount threshold"
+									className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+								/>
+							</label>
+							<label className="space-y-1">
 								<p className="text-[#9ca3af]">Session Auto-Lock (minutes)</p>
 								<input
 									type="number"
@@ -554,6 +683,103 @@ function SettingsPage() {
 										}))
 									}
 									placeholder="Default low stock threshold"
+									className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+								/>
+							</label>
+							<label className="space-y-1 md:col-span-2">
+								<p className="text-[#9ca3af]">Auto Report Scheduler</p>
+								<span className="flex items-center gap-2 rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1">
+									<input
+										type="checkbox"
+										checked={Boolean(appConfig?.reportSchedulerEnabled)}
+										onChange={(event) =>
+											setAppConfig((prev: any) => ({
+												...(prev || {}),
+												reportSchedulerEnabled: event.target.checked,
+											}))
+										}
+									/>
+									Enable automatic daily/monthly report generation (stub)
+								</span>
+							</label>
+							<label className="space-y-1">
+								<p className="text-[#9ca3af]">Generate Daily Report</p>
+								<span className="flex items-center gap-2 rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1">
+									<input
+										type="checkbox"
+										checked={Boolean(appConfig?.reportSchedulerDaily)}
+										onChange={(event) =>
+											setAppConfig((prev: any) => ({
+												...(prev || {}),
+												reportSchedulerDaily: event.target.checked,
+											}))
+										}
+									/>
+									Save Daily Summary PDF automatically
+								</span>
+							</label>
+							<label className="space-y-1">
+								<p className="text-[#9ca3af]">Generate Monthly Report</p>
+								<span className="flex items-center gap-2 rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1">
+									<input
+										type="checkbox"
+										checked={Boolean(appConfig?.reportSchedulerMonthly)}
+										onChange={(event) =>
+											setAppConfig((prev: any) => ({
+												...(prev || {}),
+												reportSchedulerMonthly: event.target.checked,
+											}))
+										}
+									/>
+									Save Monthly P&L PDF automatically
+								</span>
+							</label>
+							<label className="space-y-1 md:col-span-2">
+								<p className="text-[#9ca3af]">Report Output Folder</p>
+								<div className="flex gap-2">
+									<input
+										value={appConfig?.reportSchedulerPath || ""}
+										onChange={(event) =>
+											setAppConfig((prev: any) => ({
+												...(prev || {}),
+												reportSchedulerPath: event.target.value,
+											}))
+										}
+										placeholder="Folder path for generated report files"
+										className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+									/>
+									<button
+										type="button"
+										onClick={() =>
+											void runTask(async () => {
+												const selected = await api.settings.pickReportFolder();
+												if (!selected?.cancelled && selected?.path) {
+													setAppConfig((prev: any) => ({
+														...(prev || {}),
+														reportSchedulerPath: selected.path,
+													}));
+												}
+											})
+										}
+										className="rounded border border-[#2a2a35] px-3 py-1"
+									>
+										Browse
+									</button>
+								</div>
+							</label>
+							<label className="space-y-1">
+								<p className="text-[#9ca3af]">Purchasing Monthly Budget</p>
+								<input
+									type="number"
+									step="0.01"
+									value={appConfig?.purchasingMonthlyBudget ?? 0}
+									onChange={(event) =>
+										setAppConfig((prev: any) => ({
+											...(prev || {}),
+											purchasingMonthlyBudget: event.target.value,
+										}))
+									}
+									placeholder="Monthly spend budget for purchase orders"
 									className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
 								/>
 							</label>
@@ -638,7 +864,7 @@ function SettingsPage() {
 						</p>
 						<div className="space-y-2 text-xs">
 							<label className="space-y-1">
-								<p className="text-[#9ca3af]">Current PIN</p>
+								<p className="text-[#9ca3af]">Current PIN (optional)</p>
 								<input
 									type="password"
 									value={passwordChangeForm.currentPassword}
@@ -648,12 +874,14 @@ function SettingsPage() {
 											currentPassword: event.target.value,
 										}))
 									}
-									placeholder="Current PIN"
+									placeholder="Current PIN (optional)"
 									className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1"
 								/>
 							</label>
 							<label className="space-y-1">
-								<p className="text-[#9ca3af]">New PIN (4-6 digits)</p>
+								<p className="text-[#9ca3af]">
+									New PIN (optional, 4-6 digits if set)
+								</p>
 								<input
 									type="password"
 									value={passwordChangeForm.nextPassword}
@@ -663,7 +891,7 @@ function SettingsPage() {
 											nextPassword: event.target.value,
 										}))
 									}
-									placeholder="New PIN (4-6 digits)"
+									placeholder="New PIN (optional)"
 									className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1"
 								/>
 							</label>
@@ -714,7 +942,8 @@ function SettingsPage() {
 							</label>
 							<label className="space-y-1">
 								<p className="text-[#9ca3af]">
-									PIN (4-6 digits){editingAuthUserId ? " - optional on edit" : ""}
+									PIN (optional, 4-6 digits if set)
+									{editingAuthUserId ? " - leave blank to keep current PIN" : ""}
 								</p>
 								<input
 									type="password"
@@ -725,10 +954,24 @@ function SettingsPage() {
 											password: event.target.value,
 										}))
 									}
-									placeholder="PIN (4-6 digits)"
+									placeholder="PIN (optional)"
+									disabled={clearAuthUserPinOnSave}
 									className="w-full rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
 								/>
 							</label>
+							{editingAuthUserId ? (
+								<label className="inline-flex items-center gap-2 text-[#9ca3af]">
+									<input
+										type="checkbox"
+										checked={clearAuthUserPinOnSave}
+										onChange={(event) =>
+											setClearAuthUserPinOnSave(event.target.checked)
+										}
+										className="h-3.5 w-3.5 rounded border border-[#2a2a35] bg-[#1a1a1f]"
+									/>
+									<span>Clear current PIN (set empty)</span>
+								</label>
+							) : null}
 							<label className="space-y-1">
 								<p className="text-[#9ca3af]">Role</p>
 								<select
@@ -813,6 +1056,80 @@ function SettingsPage() {
 								</div>
 							))}
 						</div>
+					</div>
+				) : null}
+
+				{activeSettingsTab === "categories" && isAdmin ? (
+					<div className="space-y-3">
+						<h3 className="text-sm font-semibold text-[#f1f1f3]">
+							Inventory Categories
+						</h3>
+						<div className="grid max-w-xl grid-cols-1 gap-2 rounded border border-[#2a2a35] bg-[#0f0f10] p-3 text-xs">
+							<label className="space-y-1">
+								<p className="text-[#9ca3af]">Category Name</p>
+								<input
+									value={inventoryCategoryDraftName}
+									onChange={(event) =>
+										setInventoryCategoryDraftName(event.target.value)
+									}
+									placeholder="e.g. Screen Protectors"
+									className="w-full rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+								/>
+							</label>
+							<div className="flex items-center gap-2">
+								<button
+									type="button"
+									onClick={submitInventoryCategory}
+									className="rounded-md bg-[#22c55e] px-3 py-1 text-xs text-black"
+								>
+									{editingInventoryCategoryId ? "Update Category" : "Add Category"}
+								</button>
+								{editingInventoryCategoryId ? (
+									<button
+										type="button"
+										onClick={resetInventoryCategoryDraft}
+										className="rounded-md border border-[#2a2a35] px-3 py-1 text-xs"
+									>
+										Cancel Edit
+									</button>
+								) : null}
+							</div>
+						</div>
+						<div className="space-y-1 text-xs">
+							{inventoryCategories.map((category) => (
+								<div
+									key={category.id}
+									className="flex items-center justify-between rounded border border-[#2a2a35] bg-[#0f0f10] px-3 py-2"
+								>
+									<div>
+										<p className="text-[#f1f1f3]">{category.name}</p>
+										<p className="text-[#9ca3af]">
+											{category.itemCount} item
+											{category.itemCount === 1 ? "" : "s"}
+										</p>
+									</div>
+									<div className="flex gap-2">
+										<button
+											type="button"
+											onClick={() => beginEditInventoryCategory(category)}
+											className="rounded border border-[#2a2a35] px-2 py-1 text-[11px]"
+										>
+											Edit
+										</button>
+										<button
+											type="button"
+											onClick={() => removeInventoryCategory(category)}
+											className="rounded border border-[#ef4444]/50 px-2 py-1 text-[11px] text-[#ef4444]"
+										>
+											Delete
+										</button>
+									</div>
+								</div>
+							))}
+						</div>
+						<p className="text-[11px] text-[#9ca3af]">
+							You cannot delete categories that still have products. Reassign items first.
+						</p>
 					</div>
 				) : null}
 

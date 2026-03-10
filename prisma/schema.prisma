@@ -87,6 +87,7 @@ model Customer {
   phone     String
   email     String?
   address   String?
+  deletedAt DateTime?
   createdAt DateTime    @default(now())
   updatedAt DateTime    @updatedAt
   repairs   RepairJob[]
@@ -102,6 +103,7 @@ model Technician {
   name       String
   phone      String
   specialty  String
+  deletedAt  DateTime?
   createdAt  DateTime    @default(now())
   updatedAt  DateTime    @updatedAt
   repairJobs RepairJob[]
@@ -116,6 +118,7 @@ model Supplier {
   phone          String
   email          String?
   address        String?
+  deletedAt      DateTime?
   createdAt      DateTime        @default(now())
   updatedAt      DateTime        @updatedAt
   inventoryItems InventoryItem[]
@@ -129,7 +132,7 @@ model InventoryItem {
   sku              String               @unique
   barcode          String?
   imagePath        String?
-  category         InventoryCategory
+  category         String
   type             InventoryType
   brand            String?
   model            String?
@@ -138,6 +141,7 @@ model InventoryItem {
   quantity         Int
   minQuantity      Int
   supplierId       Int?
+  deletedAt        DateTime?
   createdAt        DateTime             @default(now())
   updatedAt        DateTime             @updatedAt
   supplier         Supplier?            @relation(fields: [supplierId], references: [id], onDelete: SetNull)
@@ -173,6 +177,7 @@ model RepairJob {
   completedAt             DateTime?
   deliveredAt             DateTime?
   internalNotes           String?
+  deletedAt               DateTime?
   createdAt               DateTime              @default(now())
   updatedAt               DateTime              @updatedAt
   customer                Customer              @relation(fields: [customerId], references: [id], onDelete: Cascade)
@@ -285,6 +290,7 @@ model Invoice {
   dueDate        DateTime?
   paidAt         DateTime?
   notes          String?
+  deletedAt      DateTime?
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
   customer       Customer      @relation(fields: [customerId], references: [id], onDelete: Cascade)
@@ -304,6 +310,7 @@ model Expense {
   paidAt      DateTime
   notes       String?
   receiptPath String?
+  deletedAt   DateTime?
   createdAt   DateTime        @default(now())
   updatedAt   DateTime        @updatedAt
 
@@ -351,6 +358,8 @@ model AppUser {
   displayName  String?
   role         UserRole @default(CASHIER)
   isActive     Boolean  @default(true)
+  failedLoginAttempts Int @default(0)
+  lockedUntil  DateTime?
   lastLoginAt  DateTime?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt

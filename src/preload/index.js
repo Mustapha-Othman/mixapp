@@ -47,7 +47,16 @@ contextBridge.exposeInMainWorld("api", {
 		pickImage: () => invoke("api:inventory:pickImage"),
 		saveCapturedImage: (dataUrl) =>
 			invoke("api:inventory:saveCapturedImage", { dataUrl }),
+		barcodePrinted: (payload) =>
+			invoke("api:inventory:barcodePrinted", payload || {}),
 		getAll: (filters = {}) => invoke("api:inventory:getAll", filters),
+		categories: {
+			getAll: () => invoke("api:inventory:categories:getAll"),
+			create: (data) => invoke("api:inventory:categories:create", data),
+			update: (id, data) =>
+				invoke("api:inventory:categories:update", { id, data }),
+			delete: (id) => invoke("api:inventory:categories:delete", { id }),
+		},
 		getById: (id) => invoke("api:inventory:getById", { id }),
 		create: (data) => invoke("api:inventory:create", data),
 		update: (id, data) => invoke("api:inventory:update", { id, data }),
@@ -76,6 +85,7 @@ contextBridge.exposeInMainWorld("api", {
 		create: (data) => invoke("api:invoices:create", data),
 		update: (id, data) => invoke("api:invoices:update", { id, data }),
 		delete: (id) => invoke("api:invoices:delete", { id }),
+		print: (id) => invoke("api:invoices:print", { id }),
 		generatePdf: (id) => invoke("api:invoices:generatePdf", { id }),
 		updateStatus: (id, status) => invoke("api:invoices:updateStatus", { id, status }),
 	},
@@ -92,6 +102,32 @@ contextBridge.exposeInMainWorld("api", {
 		receive: (id) => invoke("api:purchaseOrders:receive", { id }),
 	},
 	reports: {
+		getFinancialDashboard: (payload = {}) =>
+			invoke("api:reports:getFinancialDashboard", payload),
+		getDailySalesSummary: (payload = {}) =>
+			invoke("api:reports:getDailySalesSummary", payload),
+		getWeeklyReport: (payload = {}) => invoke("api:reports:getWeeklyReport", payload),
+		getMonthlyProfitLoss: (payload = {}) =>
+			invoke("api:reports:getMonthlyProfitLoss", payload),
+		getIncomeStatement: (payload = {}) =>
+			invoke("api:reports:getIncomeStatement", payload),
+		getCashFlow: (payload = {}) => invoke("api:reports:getCashFlow", payload),
+		getSalesDetail: (payload = {}) => invoke("api:reports:getSalesDetail", payload),
+		getProductPerformance: (payload = {}) =>
+			invoke("api:reports:getProductPerformance", payload),
+		getRepairJobsFinancial: (payload = {}) =>
+			invoke("api:reports:getRepairJobsFinancial", payload),
+		getTaxReport: (payload = {}) => invoke("api:reports:getTaxReport", payload),
+		getInventoryValuation: (payload = {}) =>
+			invoke("api:reports:getInventoryValuation", payload),
+		getExpenseFinancial: (payload = {}) =>
+			invoke("api:reports:getExpenseFinancial", payload),
+		getSupplierPurchasing: (payload = {}) =>
+			invoke("api:reports:getSupplierPurchasing", payload),
+		getCustomerRevenue: (payload = {}) =>
+			invoke("api:reports:getCustomerRevenue", payload),
+		getCashierShift: (payload = {}) => invoke("api:reports:getCashierShift", payload),
+		getYearlySummary: (payload = {}) => invoke("api:reports:getYearlySummary", payload),
 		getIncomeReport: (dateRange = {}) =>
 			invoke("api:reports:getIncomeReport", { dateRange }),
 		getExpenseReport: (dateRange = {}) =>
@@ -103,10 +139,18 @@ contextBridge.exposeInMainWorld("api", {
 		exportReport: (type, dateRange = {}, format = "pdf") =>
 			invoke("api:reports:exportReport", { type, dateRange, format }),
 	},
+	audit: {
+		getLogs: (filters = {}) => invoke("api:audit:getLogs", filters),
+		getFilters: () => invoke("api:audit:getFilters"),
+		getSummary: () => invoke("api:audit:getSummary"),
+		getCashierActivity: () => invoke("api:audit:getCashierActivity"),
+		exportCsv: (filters = {}) => invoke("api:audit:exportCsv", filters),
+	},
 	settings: {
 		get: () => invoke("api:settings:get"),
 		update: (data) => invoke("api:settings:update", data),
 		backupDatabase: () => invoke("api:settings:backupDatabase"),
+		pickReportFolder: () => invoke("api:settings:pickReportFolder"),
 		restoreDatabase: (filePath) => invoke("api:settings:restoreDatabase", { filePath }),
 	},
 	appConfig: {

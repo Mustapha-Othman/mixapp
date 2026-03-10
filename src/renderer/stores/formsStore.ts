@@ -136,7 +136,7 @@ const INITIAL_INVENTORY_FORM: InventoryForm = {
 	barcode: "",
 	name: "",
 	imagePath: "",
-	category: "SPARE_PART",
+	category: "",
 	type: "BOTH",
 	brand: "",
 	model: "",

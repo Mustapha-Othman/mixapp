@@ -1,5 +1,6 @@
 import fssync from "node:fs";
 import fs from "node:fs/promises";
+import crypto from "node:crypto";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import {
@@ -25,6 +26,7 @@ import {
 	createAuthUser,
 	createCustomer,
 	createExpense,
+	createInventoryCategory,
 	createInventoryItem,
 	createInvoice,
 	createRepair,
@@ -34,12 +36,18 @@ import {
 	deleteAuthUser,
 	deleteCustomer,
 	deleteExpense,
+	deleteInventoryCategory,
 	deleteInventoryItem,
 	deleteInvoice,
 	deleteParkedSale,
 	deleteRepair,
 	deleteSupplier,
 	deleteTechnician,
+	getAuditLogFilters,
+	getAuditLogSummary,
+	getAuditLogs,
+	getAuditLogsForExport,
+	getCashierActivityDashboard,
 	exportInventoryCsvRecords,
 	getAuthUserById,
 	getAuthUsers,
@@ -54,6 +62,7 @@ import {
 	getIncomeReport,
 	getInventory,
 	getInventoryById,
+	getInventoryCategories,
 	getInventoryReport,
 	getInvoiceById,
 	getInvoicePdfData,
@@ -75,6 +84,7 @@ import {
 	getTechnicians,
 	importInventoryCsvRecords,
 	initializeDatabase,
+	logAuditAction,
 	parkSale,
 	createPurchaseOrder,
 	receivePurchaseOrder,
@@ -84,6 +94,7 @@ import {
 	updateAuthUser,
 	updateCustomer,
 	updateExpense,
+	updateInventoryCategory,
 	updateInventoryItem,
 	updateInvoice,
 	updateInvoiceStatus,
@@ -93,8 +104,10 @@ import {
 	updateSupplier,
 	updateTechnician,
 	voidSale,
+	runWithAuditContext,
 } from "../database";
 import { getAppConfig, updateAppConfig } from "./configStore";
+import { createReportService } from "./reportService";
 
 let mainWindow;
 const MEDIA_PROTOCOL = "phonefixpro-media";
@@ -102,7 +115,66 @@ const ALL_ROLES = ["ADMIN", "CASHIER", "TECHNICIAN"];
 const FRONT_OFFICE_ROLES = ["ADMIN", "CASHIER"];
 const ADMIN_TECH_ROLES = ["ADMIN", "TECHNICIAN"];
 const ADMIN_ONLY = ["ADMIN"];
+const REPORT_ROLE_ACCESS = {
+	"financial-dashboard": ALL_ROLES,
+	"daily-sales-summary": ["ADMIN", "CASHIER"],
+	"weekly-report": ADMIN_ONLY,
+	"monthly-profit-loss": ADMIN_ONLY,
+	"income-statement": ADMIN_ONLY,
+	"cash-flow": ADMIN_ONLY,
+	"sales-detail": ADMIN_ONLY,
+	"product-performance": ADMIN_ONLY,
+	"repair-jobs-financial": ["ADMIN", "TECHNICIAN"],
+	"tax-report": ADMIN_ONLY,
+	"inventory-valuation": ADMIN_ONLY,
+	"expense-report": ADMIN_ONLY,
+	"supplier-purchasing": ADMIN_ONLY,
+	"customer-revenue": ADMIN_ONLY,
+	"cashier-shift": ["ADMIN", "CASHIER"],
+	"yearly-summary": ADMIN_ONLY,
+};
+const LEGACY_REPORT_TYPE_ALIASES = {
+	income: "income-statement",
+	expenses: "expense-report",
+	"profit-loss": "monthly-profit-loss",
+	inventory: "inventory-valuation",
+	"repair-performance": "repair-jobs-financial",
+};
 let currentSessionUser = null;
+let currentSessionId = null;
+let currentSessionLastActivityAt = 0;
+const reportService = createReportService({
+	dialog,
+	getMainWindow: () => mainWindow,
+});
+
+const resetCurrentSession = () => {
+	currentSessionUser = null;
+	currentSessionId = null;
+	currentSessionLastActivityAt = 0;
+};
+
+const beginCurrentSession = () => {
+	currentSessionId =
+		typeof crypto.randomUUID === "function"
+			? crypto.randomUUID()
+			: `${Date.now()}-${Math.round(Math.random() * 1_000_000)}`;
+	currentSessionLastActivityAt = Date.now();
+};
+
+const touchCurrentSession = () => {
+	currentSessionLastActivityAt = Date.now();
+};
+
+const getSessionTimeoutMs = () =>
+	Math.max(1, Number(getAppConfig().sessionLockMinutes) || 10) * 60 * 1000;
+
+const hasSessionTimedOut = () => {
+	if (!currentSessionUser || !currentSessionLastActivityAt) {
+		return false;
+	}
+	return Date.now() - currentSessionLastActivityAt > getSessionTimeoutMs();
+};
 
 const getCurrentSessionDisplayName = () => {
 	if (!currentSessionUser) {
@@ -110,6 +182,9 @@ const getCurrentSessionDisplayName = () => {
 	}
 	return currentSessionUser.displayName || currentSessionUser.username || null;
 };
+
+const isReportAllowedForRole = (reportType, role) =>
+	(REPORT_ROLE_ACCESS[reportType] || ADMIN_ONLY).includes(role);
 
 protocol.registerSchemesAsPrivileged([
 	{
@@ -145,6 +220,8 @@ const registerMediaProtocol = () => {
 		}
 	});
 };
+
+const normalizeText = (value) => `${value ?? ""}`.trim();
 
 const money = (value) => {
 	const amount = Number.parseFloat(`${value ?? "0"}`) || 0;
@@ -378,6 +455,46 @@ const savePdfFromHtml = async ({ html, defaultFileName, title }) => {
 	}
 };
 
+const printHtmlDocument = async ({ html }) => {
+	const printWindow = new BrowserWindow({
+		show: false,
+		webPreferences: {
+			contextIsolation: true,
+			sandbox: true,
+		},
+	});
+
+	try {
+		await printWindow.loadURL(
+			`data:text/html;charset=utf-8,${encodeURIComponent(html)}`,
+		);
+		return await new Promise((resolve, reject) => {
+			printWindow.webContents.print(
+				{
+					silent: false,
+					printBackground: true,
+				},
+				(success, failureReason) => {
+					if (success) {
+						resolve({ cancelled: false });
+						return;
+					}
+					const reason = `${failureReason ?? ""}`.trim();
+					if (reason.toLowerCase().includes("cancel")) {
+						resolve({ cancelled: true });
+						return;
+					}
+					reject(new Error(reason || "Unable to print document."));
+				},
+			);
+		});
+	} finally {
+		if (!printWindow.isDestroyed()) {
+			printWindow.close();
+		}
+	}
+};
+
 const exportInvoicePdf = async (invoiceId) => {
 	const [invoice, settings] = await Promise.all([
 		getInvoicePdfData(invoiceId),
@@ -387,6 +504,16 @@ const exportInvoicePdf = async (invoiceId) => {
 		html: buildInvoiceHtml(invoice, settings),
 		defaultFileName: invoice.invoiceNumber,
 		title: "Export Invoice PDF",
+	});
+};
+
+const printInvoiceReceipt = async (invoiceId) => {
+	const [invoice, settings] = await Promise.all([
+		getInvoicePdfData(invoiceId),
+		getSettings(),
+	]);
+	return printHtmlDocument({
+		html: buildInvoiceHtml(invoice, settings),
 	});
 };
 
@@ -485,24 +612,64 @@ const registerHandlers = () => {
 		{ authRequired = true, roles = [] } = {},
 	) => {
 		ipcMain.handle(channel, async (_event, payload) => {
-			if (authRequired && !currentSessionUser) {
-				throw new Error("Please log in first.");
-			}
-			if (authRequired && currentSessionUser?.id) {
-				const latestUser = await getAuthUserById(currentSessionUser.id);
-				if (!latestUser || !latestUser.isActive) {
-					currentSessionUser = null;
-					throw new Error("Your session has expired. Please log in again.");
-				}
-				currentSessionUser = latestUser;
-			}
-			if (
-				roles.length > 0 &&
-				(!currentSessionUser || !roles.includes(currentSessionUser.role))
-			) {
-				throw new Error("You are not allowed to perform this action.");
-			}
-			return handler(payload, { user: currentSessionUser });
+			const actorUsername =
+				typeof payload?.username === "string" ? payload.username.trim() : null;
+			return runWithAuditContext(
+				{
+					user: currentSessionUser || null,
+					sessionId: currentSessionId || null,
+					actorUsername: actorUsername || undefined,
+					requestChannel: channel,
+				},
+				async () => {
+					if (authRequired && !currentSessionUser) {
+						throw new Error("Please log in first.");
+					}
+					if (authRequired && hasSessionTimedOut()) {
+						await logAuditAction({
+							action: "SESSION_EXPIRED",
+							module: "Auth",
+							entityType: "session",
+							entityLabel: currentSessionId || null,
+							details: "Session expired due to inactivity.",
+							isSuspicious: true,
+						});
+						resetCurrentSession();
+						throw new Error("Your session has expired. Please log in again.");
+					}
+					if (authRequired && currentSessionUser?.id) {
+						const latestUser = await getAuthUserById(currentSessionUser.id);
+						if (!latestUser || !latestUser.isActive) {
+							await logAuditAction({
+								action: "SESSION_EXPIRED",
+								module: "Auth",
+								entityType: "session",
+								entityLabel: currentSessionId || null,
+								details: "Session expired because the user is no longer active.",
+								isSuspicious: true,
+							});
+							resetCurrentSession();
+							throw new Error("Your session has expired. Please log in again.");
+						}
+						currentSessionUser = latestUser;
+						touchCurrentSession();
+					}
+					if (
+						roles.length > 0 &&
+						(!currentSessionUser || !roles.includes(currentSessionUser.role))
+					) {
+						throw new Error("You are not allowed to perform this action.");
+					}
+					const result = await handler(payload, {
+						user: currentSessionUser,
+						sessionId: currentSessionId,
+					});
+					if (authRequired && currentSessionUser) {
+						touchCurrentSession();
+					}
+					return result;
+				},
+			);
 		});
 	};
 
@@ -515,12 +682,25 @@ const registerHandlers = () => {
 		if (!currentSessionUser?.id) {
 			return null;
 		}
+		if (hasSessionTimedOut()) {
+			await logAuditAction({
+				action: "SESSION_EXPIRED",
+				module: "Auth",
+				entityType: "session",
+				entityLabel: currentSessionId || null,
+				details: "Session expired due to inactivity.",
+				isSuspicious: true,
+			});
+			resetCurrentSession();
+			return null;
+		}
 		const latestUser = await getAuthUserById(currentSessionUser.id);
 		if (!latestUser || !latestUser.isActive) {
-			currentSessionUser = null;
+			resetCurrentSession();
 			return null;
 		}
 		currentSessionUser = latestUser;
+		touchCurrentSession();
 		return latestUser;
 	};
 
@@ -532,28 +712,64 @@ const registerHandlers = () => {
 	register(
 		"api:auth:login",
 		async (payload) => {
-			const user = await authenticateAppUser(payload || {});
-			currentSessionUser = user;
-			return toAuthResponse(user);
+			beginCurrentSession();
+			try {
+				const user = await runWithAuditContext(
+					{
+						sessionId: currentSessionId,
+						actorUsername: payload?.username || undefined,
+					},
+					() => authenticateAppUser(payload || {}),
+				);
+				currentSessionUser = user;
+				touchCurrentSession();
+				return toAuthResponse(user);
+			} catch (error) {
+				resetCurrentSession();
+				throw error;
+			}
 		},
 		{ authRequired: false },
 	);
 	register(
 		"api:auth:loginPin",
 		async (payload) => {
-			const user = await authenticateAppUser({
-				username: payload?.username,
-				pin: payload?.pin,
-			});
-			currentSessionUser = user;
-			return toAuthResponse(user);
+			beginCurrentSession();
+			try {
+				const user = await runWithAuditContext(
+					{
+						sessionId: currentSessionId,
+						actorUsername: payload?.username || undefined,
+					},
+					() =>
+						authenticateAppUser({
+							username: payload?.username,
+							pin: payload?.pin,
+						}),
+				);
+				currentSessionUser = user;
+				touchCurrentSession();
+				return toAuthResponse(user);
+			} catch (error) {
+				resetCurrentSession();
+				throw error;
+			}
 		},
 		{ authRequired: false },
 	);
 	register(
 		"api:auth:logout",
-		() => {
-			currentSessionUser = null;
+		async () => {
+			if (currentSessionUser) {
+				await logAuditAction({
+					action: "USER_LOGOUT",
+					module: "Auth",
+					entityType: "session",
+					entityLabel: currentSessionId || null,
+					details: "User logged out.",
+				});
+			}
+			resetCurrentSession();
 			return { ok: true };
 		},
 		{ authRequired: false },
@@ -586,9 +802,16 @@ const registerHandlers = () => {
 	);
 
 	register("api:bootstrap", () => getBootstrapData(), { roles: ALL_ROLES });
-	register("api:dashboard:getOverview", () => getDashboardData(), {
-		roles: ALL_ROLES,
-	});
+	register(
+		"api:dashboard:getOverview",
+		(_payload, context) =>
+			reportService.getFinancialDashboard({}, {
+				user: context?.user || null,
+			}),
+		{
+			roles: ALL_ROLES,
+		},
+	);
 
 	register("api:customers:getAll", (filters) => getCustomers(filters), {
 		roles: ALL_ROLES,
@@ -762,7 +985,19 @@ const registerHandlers = () => {
 	});
 	register(
 		"api:repairs:generateTicketPdf",
-		(payload) => exportRepairTicketPdf(payload.id),
+		async (payload) => {
+			const result = await exportRepairTicketPdf(payload.id);
+			if (!result?.cancelled) {
+				await logAuditAction({
+					action: "JOB_TICKET_PRINTED",
+					module: "Repairs",
+					entityType: "repair_job",
+					entityId: payload.id,
+					details: "Repair ticket exported as PDF.",
+				});
+			}
+			return result;
+		},
 		{ roles: ADMIN_TECH_ROLES },
 	);
 
@@ -823,9 +1058,61 @@ const registerHandlers = () => {
 		},
 		{ roles: ALL_ROLES },
 	);
+	register(
+		"api:inventory:barcodePrinted",
+		async (payload) => {
+			const parsedEntityId = Number.parseInt(
+				`${payload?.inventoryItemId ?? ""}`,
+				10,
+			);
+			const entityId =
+				Number.isInteger(parsedEntityId) && parsedEntityId > 0
+					? parsedEntityId
+					: null;
+			const name =
+				typeof payload?.name === "string" ? payload.name.trim() : "";
+			await logAuditAction({
+				action: "BARCODE_PRINTED",
+				module: "Inventory",
+				entityType: "product",
+				entityId,
+				entityLabel:
+					name ||
+					(typeof payload?.sku === "string" ? payload.sku.trim() : "") ||
+					null,
+				newValue: {
+					sku: payload?.sku || null,
+					barcode: payload?.barcode || null,
+				},
+				details: name
+					? `Barcode label printed for "${name}".`
+					: "Barcode label printed.",
+			});
+			return { ok: true };
+		},
+		{ roles: ALL_ROLES },
+	);
 	register("api:inventory:getAll", (filters) => getInventory(filters), {
 		roles: ALL_ROLES,
 	});
+	register("api:inventory:categories:getAll", () => getInventoryCategories(), {
+		roles: ALL_ROLES,
+	});
+	register(
+		"api:inventory:categories:create",
+		(payload) => createInventoryCategory(payload),
+		{ roles: ADMIN_ONLY },
+	);
+	register(
+		"api:inventory:categories:update",
+		(payload) => updateInventoryCategory(payload.id, payload.data),
+		{ roles: ADMIN_ONLY },
+	);
+	register(
+		"api:inventory:categories:delete",
+		(payload) => deleteInventoryCategory(payload.id),
+		{ roles: ADMIN_ONLY },
+	);
 	register("api:inventory:getById", (payload) => getInventoryById(payload.id), {
 		roles: ALL_ROLES,
 	});
@@ -1003,8 +1290,37 @@ const registerHandlers = () => {
 		{ roles: ALL_ROLES },
 	);
 	register(
+		"api:invoices:print",
+		async (payload) => {
+			const result = await printInvoiceReceipt(payload.id);
+			if (!result?.cancelled) {
+				await logAuditAction({
+					action: "RECEIPT_PRINTED",
+					module: "POS",
+					entityType: "invoice",
+					entityId: payload.id,
+					details: "Receipt sent to printer.",
+				});
+			}
+			return result;
+		},
+		{ roles: ALL_ROLES },
+	);
+	register(
 		"api:invoices:generatePdf",
-		(payload) => exportInvoicePdf(payload.id),
+		async (payload) => {
+			const result = await exportInvoicePdf(payload.id);
+			if (!result?.cancelled) {
+				await logAuditAction({
+					action: "RECEIPT_SAVED_PDF",
+					module: "POS",
+					entityType: "invoice",
+					entityId: payload.id,
+					details: "Invoice exported as PDF.",
+				});
+			}
+			return result;
+		},
 		{
 			roles: ALL_ROLES,
 		},
@@ -1045,36 +1361,191 @@ const registerHandlers = () => {
 		roles: ADMIN_ONLY,
 	});
 
+	const toReportParams = (payload = {}) => ({
+		startDate:
+			payload.startDate ??
+			payload.from ??
+			payload?.dateRange?.from ??
+			null,
+		endDate:
+			payload.endDate ??
+			payload.to ??
+			payload?.dateRange?.to ??
+			null,
+		filters: payload.filters || {},
+	});
+
+	const runReportView = async (reportType, payload, context) => {
+		if (!isReportAllowedForRole(reportType, context?.user?.role)) {
+			throw new Error("You are not allowed to view this report.");
+		}
+		const params = toReportParams(payload || {});
+		const report = await reportService.getReportByType(reportType, params, {
+			user: context?.user || null,
+		});
+		await logAuditAction({
+			action: "REPORT_VIEWED",
+			module: "Reports",
+			entityType: "report",
+			entityLabel: reportType,
+			newValue: {
+				reportType,
+				startDate: params.startDate,
+				endDate: params.endDate,
+				filters: params.filters,
+			},
+			details: `${reportType} viewed.`,
+		});
+		return report;
+	};
+
+	register(
+		"api:reports:getFinancialDashboard",
+		(payload, context) => runReportView("financial-dashboard", payload, context),
+		{ roles: ALL_ROLES },
+	);
+	register(
+		"api:reports:getDailySalesSummary",
+		(payload, context) => runReportView("daily-sales-summary", payload, context),
+		{ roles: ["ADMIN", "CASHIER"] },
+	);
+	register(
+		"api:reports:getWeeklyReport",
+		(payload, context) => runReportView("weekly-report", payload, context),
+		{ roles: ADMIN_ONLY },
+	);
+	register(
+		"api:reports:getMonthlyProfitLoss",
+		(payload, context) => runReportView("monthly-profit-loss", payload, context),
+		{ roles: ADMIN_ONLY },
+	);
+	register(
+		"api:reports:getIncomeStatement",
+		(payload, context) => runReportView("income-statement", payload, context),
+		{ roles: ADMIN_ONLY },
+	);
+	register(
+		"api:reports:getCashFlow",
+		(payload, context) => runReportView("cash-flow", payload, context),
+		{ roles: ADMIN_ONLY },
+	);
+	register(
+		"api:reports:getSalesDetail",
+		(payload, context) => runReportView("sales-detail", payload, context),
+		{ roles: ADMIN_ONLY },
+	);
+	register(
+		"api:reports:getProductPerformance",
+		(payload, context) => runReportView("product-performance", payload, context),
+		{ roles: ADMIN_ONLY },
+	);
+	register(
+		"api:reports:getRepairJobsFinancial",
+		(payload, context) => runReportView("repair-jobs-financial", payload, context),
+		{ roles: ["ADMIN", "TECHNICIAN"] },
+	);
+	register(
+		"api:reports:getTaxReport",
+		(payload, context) => runReportView("tax-report", payload, context),
+		{ roles: ADMIN_ONLY },
+	);
+	register(
+		"api:reports:getInventoryValuation",
+		(payload, context) => runReportView("inventory-valuation", payload, context),
+		{ roles: ADMIN_ONLY },
+	);
+	register(
+		"api:reports:getExpenseFinancial",
+		(payload, context) => runReportView("expense-report", payload, context),
+		{ roles: ADMIN_ONLY },
+	);
+	register(
+		"api:reports:getSupplierPurchasing",
+		(payload, context) => runReportView("supplier-purchasing", payload, context),
+		{ roles: ADMIN_ONLY },
+	);
+	register(
+		"api:reports:getCustomerRevenue",
+		(payload, context) => runReportView("customer-revenue", payload, context),
+		{ roles: ADMIN_ONLY },
+	);
+	register(
+		"api:reports:getCashierShift",
+		(payload, context) => runReportView("cashier-shift", payload, context),
+		{ roles: ["ADMIN", "CASHIER"] },
+	);
+	register(
+		"api:reports:getYearlySummary",
+		(payload, context) => runReportView("yearly-summary", payload, context),
+		{ roles: ADMIN_ONLY },
+	);
+
+	// Legacy report channels kept for backwards compatibility with older renderer code.
 	register(
 		"api:reports:getIncomeReport",
-		(payload) => getIncomeReport(payload.dateRange || {}),
+		(payload, context) => runReportView("income-statement", payload, context),
 		{ roles: ADMIN_ONLY },
 	);
 	register(
 		"api:reports:getExpenseReport",
-		(payload) => getExpenseReport(payload.dateRange || {}),
+		(payload, context) => runReportView("expense-report", payload, context),
 		{ roles: ADMIN_ONLY },
 	);
 	register(
 		"api:reports:getProfitLoss",
-		(payload) => getProfitLoss(payload.dateRange || {}),
-		{
-			roles: ADMIN_ONLY,
-		},
+		(payload, context) => runReportView("monthly-profit-loss", payload, context),
+		{ roles: ADMIN_ONLY },
 	);
-	register("api:reports:getInventoryReport", () => getInventoryReport(), {
-		roles: ADMIN_ONLY,
-	});
+	register(
+		"api:reports:getInventoryReport",
+		(payload, context) => runReportView("inventory-valuation", payload, context),
+		{ roles: ADMIN_ONLY },
+	);
 	register(
 		"api:reports:getRepairPerformance",
-		(payload) => getRepairPerformance(payload.dateRange || {}),
-		{ roles: ADMIN_ONLY },
+		(payload, context) => runReportView("repair-jobs-financial", payload, context),
+		{ roles: ["ADMIN", "TECHNICIAN"] },
 	);
+
 	register(
 		"api:reports:exportReport",
-		(payload) =>
-			exportReport(payload.type, payload.dateRange || {}, payload.format),
-		{ roles: ADMIN_ONLY },
+		async (payload, context) => {
+			const requestedType = normalizeText(payload?.type).toLowerCase();
+			const reportType = LEGACY_REPORT_TYPE_ALIASES[requestedType] || requestedType;
+			if (!reportType) {
+				throw new Error("Report type is required.");
+			}
+			if (!isReportAllowedForRole(reportType, context?.user?.role)) {
+				throw new Error("You are not allowed to export this report.");
+			}
+			const params = toReportParams(payload || {});
+			const result = await reportService.exportReport(
+				reportType,
+				params,
+				payload?.format || "pdf",
+				{
+					user: context?.user || null,
+				},
+			);
+			if (!result?.cancelled) {
+				await logAuditAction({
+					action: "REPORT_EXPORTED",
+					module: "Reports",
+					entityType: "report",
+					entityLabel: reportType,
+					newValue: {
+						format: payload?.format || "pdf",
+						path: result.path || null,
+						startDate: params.startDate,
+						endDate: params.endDate,
+						filters: params.filters,
+					},
+					details: `Report exported (${reportType}, ${payload?.format || "pdf"}).`,
+				});
+			}
+			return result;
+		},
+		{ roles: ALL_ROLES },
 	);
 
 	register("api:settings:get", () => getSettings(), { roles: ALL_ROLES });
@@ -1082,9 +1553,39 @@ const registerHandlers = () => {
 		roles: ADMIN_ONLY,
 	});
 	register("api:appConfig:get", () => getAppConfig(), { authRequired: false });
-	register("api:appConfig:update", (payload) => updateAppConfig(payload || {}), {
-		roles: ADMIN_ONLY,
-	});
+	register(
+		"api:appConfig:update",
+		async (payload) => {
+			const previous = getAppConfig();
+			const updated = updateAppConfig(payload || {});
+			await logAuditAction({
+				action: "SETTINGS_CHANGED",
+				module: "Settings",
+				entityType: "app_config",
+				entityLabel: "POS Config",
+				oldValue: previous,
+				newValue: updated,
+				details: "Application configuration updated.",
+				isSuspicious: true,
+			});
+			if (Number(previous.taxRate) !== Number(updated.taxRate)) {
+				await logAuditAction({
+					action: "TAX_RATE_CHANGED",
+					module: "Settings",
+					entityType: "app_config",
+					entityLabel: "POS Tax Rate",
+					oldValue: { taxRate: previous.taxRate },
+					newValue: { taxRate: updated.taxRate },
+					details: "POS tax rate changed.",
+					isSuspicious: true,
+				});
+			}
+			return updated;
+		},
+		{
+			roles: ADMIN_ONLY,
+		},
+	);
 	register(
 		"api:settings:backupDatabase",
 		async () => {
@@ -1105,6 +1606,20 @@ const registerHandlers = () => {
 		{ roles: ADMIN_ONLY },
 	);
 	register(
+		"api:settings:pickReportFolder",
+		async () => {
+			const result = await dialog.showOpenDialog(mainWindow, {
+				title: "Select Report Output Folder",
+				properties: ["openDirectory", "createDirectory"],
+			});
+			if (result.canceled || result.filePaths.length < 1) {
+				return { cancelled: true };
+			}
+			return { cancelled: false, path: result.filePaths[0] };
+		},
+		{ roles: ADMIN_ONLY },
+	);
+	register(
 		"api:settings:restoreDatabase",
 		async (payload) => {
 			let sourcePath = payload?.filePath;
@@ -1120,8 +1635,117 @@ const registerHandlers = () => {
 				sourcePath = openResult.filePaths[0];
 			}
 			await restoreDatabaseFrom(sourcePath);
-			currentSessionUser = null;
+			resetCurrentSession();
 			return { cancelled: false, restoredFrom: sourcePath };
+		},
+		{ roles: ADMIN_ONLY },
+	);
+
+	register(
+		"api:audit:getLogs",
+		async (filters) => {
+			const result = await getAuditLogs(filters || {});
+			await logAuditAction({
+				action: "REPORT_VIEWED",
+				module: "Reports",
+				entityType: "audit_log",
+				entityLabel: "activity-log",
+				newValue: {
+					page: result.page,
+					pageSize: result.pageSize,
+				},
+				details: "Activity log viewed.",
+			});
+			return result;
+		},
+		{
+			roles: ADMIN_ONLY,
+		},
+	);
+	register("api:audit:getFilters", () => getAuditLogFilters(), {
+		roles: ADMIN_ONLY,
+	});
+	register("api:audit:getSummary", () => getAuditLogSummary(), {
+		roles: ADMIN_ONLY,
+	});
+	register(
+		"api:audit:getCashierActivity",
+		async () => {
+			const payload = await getCashierActivityDashboard();
+			await logAuditAction({
+				action: "REPORT_VIEWED",
+				module: "Reports",
+				entityType: "report",
+				entityLabel: "cashier-activity",
+				details: "Cashier activity dashboard viewed.",
+			});
+			return payload;
+		},
+		{
+			roles: ADMIN_ONLY,
+		},
+	);
+	register(
+		"api:audit:exportCsv",
+		async (filters) => {
+			const saveResult = await dialog.showSaveDialog(mainWindow, {
+				title: "Export Activity Log CSV",
+				defaultPath: path.join(app.getPath("downloads"), "activity-log.csv"),
+				filters: [{ name: "CSV", extensions: ["csv"] }],
+			});
+			if (saveResult.canceled || !saveResult.filePath) {
+				return { cancelled: true };
+			}
+			const rows = await getAuditLogsForExport(filters || {});
+			const csvRows = [
+				[
+					"id",
+					"timestamp",
+					"user_name",
+					"user_role",
+					"module",
+					"action",
+					"entity_type",
+					"entity_id",
+					"entity_label",
+					"details",
+					"suspicious",
+					"session_id",
+					"ip_address",
+				],
+				...rows.map((row) => [
+					row.id,
+					row.timestamp || "",
+					row.userName || "",
+					row.userRole || "",
+					row.module || "",
+					row.action || "",
+					row.entityType || "",
+					row.entityId ?? "",
+					row.entityLabel || "",
+					row.details || "",
+					row.isSuspicious ? "yes" : "no",
+					row.sessionId || "",
+					row.ipAddress || "",
+				]),
+			];
+			await fs.writeFile(saveResult.filePath, rowsToCsv(csvRows), "utf8");
+			await logAuditAction({
+				action: "REPORT_EXPORTED",
+				module: "Reports",
+				entityType: "audit_log",
+				entityLabel: "activity-log",
+				newValue: {
+					path: saveResult.filePath,
+					rows: rows.length,
+				},
+				details: "Activity log exported to CSV.",
+			});
+			return {
+				cancelled: false,
+				path: saveResult.filePath,
+				rows: rows.length,
+			};
 		},
 		{ roles: ADMIN_ONLY },
 	);

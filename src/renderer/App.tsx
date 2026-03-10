@@ -94,9 +94,16 @@ type ToastType = "success" | "error" | "info";
 
 type SortOrder = "asc" | "desc";
 
+const isValidOptionalPin = (value: string) => {
+	const pin = `${value ?? ""}`.trim();
+	return pin.length === 0 || /^\d{4,6}$/.test(pin);
+};
+
 const pinLoginSchema = z.object({
 	username: z.string().min(3, "Username is required."),
-	pin: z.string().regex(/^\d{4,6}$/, "PIN must be 4-6 digits."),
+	pin: z
+		.string()
+		.refine(isValidOptionalPin, "PIN must be empty or 4-6 digits."),
 });
 
 type PinLoginValues = z.infer<typeof pinLoginSchema>;
@@ -183,13 +190,14 @@ const ROLE_PAGE_ACCESS: Record<UserRole, PageKey[]> = {
 		"reports",
 		"settings",
 	],
-	CASHIER: ["dashboard", "customers", "inventory", "pos", "invoices"],
+	CASHIER: ["dashboard", "customers", "inventory", "pos", "invoices", "reports"],
 	TECHNICIAN: [
 		"dashboard",
 		"repairs",
 		"repair-detail",
 		"customers",
 		"inventory",
+		"reports",
 	],
 };
 
@@ -387,7 +395,9 @@ export default function App() {
 	} = useForm<{ pin: string }>({
 		resolver: zodResolver(
 			z.object({
-				pin: z.string().regex(/^\d{4,6}$/, "PIN must be 4-6 digits."),
+				pin: z
+					.string()
+					.refine(isValidOptionalPin, "PIN must be empty or 4-6 digits."),
 			}),
 		),
 		defaultValues: {
@@ -593,7 +603,11 @@ export default function App() {
 	]);
 	const canViewPos = isRoleAllowed(currentUserRole, ["ADMIN", "CASHIER"]);
 	const canViewExpenses = isRoleAllowed(currentUserRole, ["ADMIN"]);
-	const canViewReports = isRoleAllowed(currentUserRole, ["ADMIN"]);
+	const canViewReports = isRoleAllowed(currentUserRole, [
+		"ADMIN",
+		"CASHIER",
+		"TECHNICIAN",
+	]);
 	const allowedPages = useMemo(
 		() => (currentUserRole ? ROLE_PAGE_ACCESS[currentUserRole] || [] : []),
 		[currentUserRole],
@@ -739,15 +753,18 @@ export default function App() {
 
 	const refreshBootstrap = async (role: UserRole | null = currentUserRole) => {
 		const requestVersion = beginRequest("bootstrap");
-		const [payload, appConfig] = await Promise.all([
+		const [payload, appConfig, dashboardPayload] = await Promise.all([
 			api.bootstrap(),
 			api.appConfig.get().catch(() => null),
+			api.dashboard.getOverview().catch(() => null),
 		]);
 		if (!isLatestRequest("bootstrap", requestVersion)) {
 			return;
 		}
 		useOperationsStore.getState().setBootstrap(payload);
-		useOperationsStore.getState().setDashboard(payload.dashboard);
+		useOperationsStore
+			.getState()
+			.setDashboard((dashboardPayload as any) || payload.dashboard);
 		setSettingsForm({
 			shopName: payload.settings.shopName || "",
 			address: payload.settings.address || "",
@@ -861,39 +878,54 @@ export default function App() {
 			useOperationsStore.getState().setReportData({});
 			return;
 		}
-		if (reportTab === "income") {
-			const report = await api.reports.getIncomeReport(reportRange);
-			if (!isLatestRequest("reports", requestVersion)) {
-				return;
-			}
-			useOperationsStore.getState().setReportData(report);
+		if (reportTab === "audit-log" || reportTab === "cashier-activity") {
+			useOperationsStore.getState().setReportData({});
 			return;
 		}
-		if (reportTab === "expenses") {
-			const report = await api.reports.getExpenseReport(reportRange);
-			if (!isLatestRequest("reports", requestVersion)) {
-				return;
-			}
-			useOperationsStore.getState().setReportData(report);
-			return;
-		}
-		if (reportTab === "profit-loss") {
-			const report = await api.reports.getProfitLoss(reportRange);
-			if (!isLatestRequest("reports", requestVersion)) {
-				return;
-			}
-			useOperationsStore.getState().setReportData(report);
-			return;
-		}
-		if (reportTab === "inventory") {
-			const report = await api.reports.getInventoryReport();
-			if (!isLatestRequest("reports", requestVersion)) {
-				return;
-			}
-			useOperationsStore.getState().setReportData(report);
-			return;
-		}
-		const report = await api.reports.getRepairPerformance(reportRange);
+		const reportPayload = {
+			startDate: reportRange.from,
+			endDate: reportRange.to,
+		};
+		const report =
+			reportTab === "daily-sales-summary"
+				? await api.reports.getDailySalesSummary(reportPayload)
+				: reportTab === "weekly-report"
+					? await api.reports.getWeeklyReport(reportPayload)
+					: reportTab === "monthly-profit-loss"
+						? await api.reports.getMonthlyProfitLoss(reportPayload)
+						: reportTab === "income-statement"
+							? await api.reports.getIncomeStatement(reportPayload)
+							: reportTab === "cash-flow"
+								? await api.reports.getCashFlow(reportPayload)
+								: reportTab === "sales-detail"
+									? await api.reports.getSalesDetail(reportPayload)
+									: reportTab === "product-performance"
+										? await api.reports.getProductPerformance(reportPayload)
+										: reportTab === "repair-jobs-financial"
+											? await api.reports.getRepairJobsFinancial(reportPayload)
+											: reportTab === "tax-report"
+												? await api.reports.getTaxReport(reportPayload)
+												: reportTab === "inventory-valuation"
+													? await api.reports.getInventoryValuation(reportPayload)
+													: reportTab === "expense-report"
+														? await api.reports.getExpenseFinancial(reportPayload)
+														: reportTab === "supplier-purchasing"
+															? await api.reports.getSupplierPurchasing(reportPayload)
+															: reportTab === "customer-revenue"
+																? await api.reports.getCustomerRevenue(reportPayload)
+																: reportTab === "cashier-shift"
+																	? await api.reports.getCashierShift(reportPayload)
+																	: reportTab === "yearly-summary"
+																		? await api.reports.getYearlySummary(reportPayload)
+																		: reportTab === "income"
+																			? await api.reports.getIncomeStatement(reportPayload)
+																			: reportTab === "expenses"
+																				? await api.reports.getExpenseFinancial(reportPayload)
+																				: reportTab === "profit-loss"
+																					? await api.reports.getMonthlyProfitLoss(reportPayload)
+																					: reportTab === "inventory"
+																						? await api.reports.getInventoryValuation(reportPayload)
+																						: await api.reports.getRepairJobsFinancial(reportPayload);
 		if (!isLatestRequest("reports", requestVersion)) {
 			return;
 		}
@@ -939,6 +971,11 @@ export default function App() {
 
 	const loadAuthenticatedData = async (role: UserRole) => {
 		await refreshBootstrap(role);
+		if (role === "TECHNICIAN") {
+			useOperationsStore.getState().setReportTab("repair-jobs-financial");
+		} else if (role === "CASHIER") {
+			useOperationsStore.getState().setReportTab("daily-sales-summary");
+		}
 		const requests: Array<Promise<unknown>> = [
 			refreshLowStock(),
 			loadCustomers(),
@@ -960,7 +997,7 @@ export default function App() {
 			requests.push(loadExpenses(), loadReports(true), loadAuthUsers(role));
 		} else {
 			useOperationsStore.getState().setExpenses(emptyResult());
-			useOperationsStore.getState().setReportData({});
+			requests.push(loadReports(true));
 			setAuthUsers([]);
 		}
 		await Promise.all(requests);
@@ -968,7 +1005,10 @@ export default function App() {
 
 	const submitLogin = handleLoginSubmit((values) => {
 		void runTask(async () => {
-			const session = await api.auth.loginPin(values.username, values.pin);
+			const session = await api.auth.loginPin(
+				values.username.trim(),
+				values.pin.trim(),
+			);
 			if (!session.authenticated || !session.user) {
 				throw new Error("Login failed.");
 			}
@@ -993,7 +1033,7 @@ export default function App() {
 			return;
 		}
 		void runTask(async () => {
-			const session = await api.auth.loginPin(username, values.pin);
+			const session = await api.auth.loginPin(username, values.pin.trim());
 			if (!session.authenticated || !session.user) {
 				throw new Error("Unlock failed.");
 			}
@@ -1263,7 +1303,7 @@ export default function App() {
 						inputMode="numeric"
 						pattern="\d*"
 						maxLength={6}
-						placeholder="4-6 digit PIN"
+						placeholder="PIN (optional)"
 						autoComplete="one-time-code"
 						className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
 					/>
@@ -1306,7 +1346,7 @@ export default function App() {
 					inputMode="numeric"
 					pattern="\d*"
 					maxLength={6}
-					placeholder="Enter PIN to unlock"
+					placeholder="PIN (optional)"
 					className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm text-[#f1f1f3]"
 				/>
 				{unlockErrors.pin ? (
@@ -1753,13 +1793,16 @@ export default function App() {
 
 	const createUserAccount = () => {
 		void runTask(async () => {
-			if (!authUserForm.username.trim() || !authUserForm.password.trim()) {
-				throw new Error("Username and PIN are required.");
+			if (!authUserForm.username.trim()) {
+				throw new Error("Username is required.");
+			}
+			if (!isValidOptionalPin(authUserForm.password)) {
+				throw new Error("PIN must be empty or 4-6 digits.");
 			}
 			await api.auth.users.create({
 				username: authUserForm.username.trim(),
 				displayName: authUserForm.displayName.trim(),
-				pin: authUserForm.password,
+				pin: authUserForm.password.trim(),
 				role: authUserForm.role,
 			});
 			setAuthUserForm({
@@ -1792,14 +1835,14 @@ export default function App() {
 	const changeMyPassword = () => {
 		void runTask(async () => {
 			if (
-				!passwordChangeForm.currentPassword.trim() ||
-				!passwordChangeForm.nextPassword.trim()
+				!isValidOptionalPin(passwordChangeForm.currentPassword) ||
+				!isValidOptionalPin(passwordChangeForm.nextPassword)
 			) {
-				throw new Error("Current and new PIN are required.");
+				throw new Error("PIN must be empty or 4-6 digits.");
 			}
 			const response = await api.auth.changePassword(
-				passwordChangeForm.currentPassword,
-				passwordChangeForm.nextPassword,
+				passwordChangeForm.currentPassword.trim(),
+				passwordChangeForm.nextPassword.trim(),
 			);
 			if (response.user) {
 				setAuthSession({ authenticated: true, user: response.user });
