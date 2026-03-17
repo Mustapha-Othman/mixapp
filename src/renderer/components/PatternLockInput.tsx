@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useLang } from "../hooks/useLang";
 
 type PatternLockInputProps = {
 	value: string;
@@ -96,6 +97,7 @@ export default function PatternLockInput({
 	onChange,
 	disabled = false,
 }: PatternLockInputProps) {
+	const { t } = useLang();
 	const containerRef = useRef<HTMLDivElement | null>(null);
 	const [isDrawing, setIsDrawing] = useState(false);
 	const [activePattern, setActivePattern] = useState<number[]>(() =>
@@ -278,14 +280,16 @@ export default function PatternLockInput({
 				})}
 			</div>
 			<div className="flex items-center justify-between text-[11px] text-[#9ca3af]">
-				<span>{value ? `Pattern: ${value}` : "Draw unlock pattern"}</span>
+				<span>
+					{value ? `${t("patternLock.pattern")} ${value}` : t("patternLock.drawUnlockPattern")}
+				</span>
 				<button
 					type="button"
 					onClick={clearPattern}
 					disabled={disabled}
 					className="rounded border border-[#2a2a35] px-2 py-1 text-[11px] disabled:opacity-60"
 				>
-					Clear
+					{t("common.clear")}
 				</button>
 			</div>
 		</div>

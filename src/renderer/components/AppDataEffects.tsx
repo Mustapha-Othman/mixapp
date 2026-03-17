@@ -130,11 +130,11 @@ function AppDataEffects({
 		if (
 			isBootLoading ||
 			!isAuthenticated ||
-			(page !== "inventory" && page !== "pos")
+			(page !== "inventory" && page !== "purchase-orders")
 		) {
 			return;
 		}
-		void loadersRef.current.loadInventory(page === "pos" ? 500 : undefined);
+		void loadersRef.current.loadInventory();
 	}, [inventoryQuery, isBootLoading, isAuthenticated, page]);
 
 	useEffect(() => {

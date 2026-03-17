@@ -1,6 +1,9 @@
-import { memo } from "react";
-import { Cog } from "lucide-react";
+import { Cog, Lock, MoonIcon, Sun, User2 } from "lucide-react";
 import type { ReactNode } from "react";
+import { memo } from "react";
+import { useShallow } from "zustand/react/shallow";
+import { useLang } from "../hooks/useLang";
+import { useUiStore } from "../stores/uiStore";
 
 type NavItem = {
 	key: string;
@@ -19,27 +22,141 @@ type SidebarProps = {
 		role: string;
 	};
 	onSelect: (page: string) => void;
+	onLock: () => void;
 	onLogout: () => void;
-	t: (key: string) => string;
 };
 
 const cx = (...classes: Array<string | false | null | undefined>) =>
 	classes.filter(Boolean).join(" ");
 
 const NAV_COLORS: Record<string, string> = {
-	dashboard: "#0284c7",
-	repairs: "#ea580c",
-	customers: "#16a34a",
-	inventory: "#d97706",
-	pos: "#0d9488",
-	invoices: "#7c3aed",
-	expenses: "#dc2626",
-	reports: "#0f766e",
-	settings: "#475569",
+	dashboard: "#1e40af",
+	repairs: "#c2410c",
+	customers: "#166534",
+	inventory: "#6d28d9",
+	"purchase-orders": "#0f766e",
+	pos: "#be185d",
+	invoices: "#0e7490",
+	refunds: "#7f1d1d",
+	expenses: "#7c2d12",
+	reports: "#1e3a8a",
+	settings: "#334155",
 };
 
-const toAlphaColor = (hexColor: string, alphaHex: string) =>
-	`${hexColor}${alphaHex}`;
+const normalizeHexColor = (color: string) => {
+	const value = `${color || ""}`.trim().replace("#", "");
+	if (value.length === 3 && /^[0-9a-fA-F]{3}$/.test(value)) {
+		return value
+			.split("")
+			.map((char) => `${char}${char}`)
+			.join("")
+			.toLowerCase();
+	}
+	if (/^[0-9a-fA-F]{6}$/.test(value)) {
+		return value.toLowerCase();
+	}
+	return "334155";
+};
+
+const hexToRgb = (color: string) => {
+	const value = normalizeHexColor(color);
+	return {
+		r: Number.parseInt(value.slice(0, 2), 16),
+		g: Number.parseInt(value.slice(2, 4), 16),
+		b: Number.parseInt(value.slice(4, 6), 16),
+	};
+};
+
+const toLinearChannel = (channel: number) => {
+	const normalized = channel / 255;
+	return normalized <= 0.03928
+		? normalized / 12.92
+		: ((normalized + 0.055) / 1.055) ** 2.4;
+};
+
+const getRelativeLuminance = (color: string) => {
+	const { r, g, b } = hexToRgb(color);
+	return (
+		0.2126 * toLinearChannel(r) +
+		0.7152 * toLinearChannel(g) +
+		0.0722 * toLinearChannel(b)
+	);
+};
+
+const getContrastRatio = (foreground: string, background: string) => {
+	const light = Math.max(
+		getRelativeLuminance(foreground),
+		getRelativeLuminance(background),
+	);
+	const dark = Math.min(
+		getRelativeLuminance(foreground),
+		getRelativeLuminance(background),
+	);
+	return (light + 0.05) / (dark + 0.05);
+};
+
+const hashString = (value: string) => {
+	let hash = 0;
+	for (let i = 0; i < value.length; i += 1) {
+		hash = (hash << 5) - hash + value.charCodeAt(i);
+		hash |= 0;
+	}
+	return Math.abs(hash);
+};
+
+const hslToHex = (h: number, s: number, l: number) => {
+	const hue = ((h % 360) + 360) % 360;
+	const saturation = Math.max(0, Math.min(100, s)) / 100;
+	const lightness = Math.max(0, Math.min(100, l)) / 100;
+	const c = (1 - Math.abs(2 * lightness - 1)) * saturation;
+	const x = c * (1 - Math.abs(((hue / 60) % 2) - 1));
+	const m = lightness - c / 2;
+	let rPrime = 0;
+	let gPrime = 0;
+	let bPrime = 0;
+	if (hue < 60) {
+		rPrime = c;
+		gPrime = x;
+	} else if (hue < 120) {
+		rPrime = x;
+		gPrime = c;
+	} else if (hue < 180) {
+		gPrime = c;
+		bPrime = x;
+	} else if (hue < 240) {
+		gPrime = x;
+		bPrime = c;
+	} else if (hue < 300) {
+		rPrime = x;
+		bPrime = c;
+	} else {
+		rPrime = c;
+		bPrime = x;
+	}
+	const toHex = (value: number) =>
+		Math.round((value + m) * 255)
+			.toString(16)
+			.padStart(2, "0");
+	return `#${toHex(rPrime)}${toHex(gPrime)}${toHex(bPrime)}`;
+};
+
+const getGeneratedNavColor = (key: string) => {
+	const hash = hashString(key || "page");
+	const hue = hash % 360;
+	return hslToHex(hue, 70, 34);
+};
+
+const getNavColor = (key: string) =>
+	NAV_COLORS[key] || getGeneratedNavColor(key);
+
+const getReadableTextColor = (background: string) => {
+	const lightText = "#ffffff";
+	const darkText = "#020617";
+	return getContrastRatio(lightText, background) >=
+		getContrastRatio(darkText, background)
+		? lightText
+		: darkText;
+};
 
 function Sidebar({
 	items,
@@ -48,17 +165,48 @@ function Sidebar({
 	lowStockCount,
 	authUser,
 	onSelect,
+	onLock,
 	onLogout,
-	t,
 }: SidebarProps) {
+	const { t } = useLang();
+	const { uiTheme, setUiTheme } = useUiStore(
+		useShallow((state) => ({
+			uiTheme: state.uiTheme,
+			setUiTheme: state.setUiTheme,
+		})),
+	);
 	return (
 		<aside className="border-b border-[#2a2a35] bg-[#1a1a1f] px-4 py-3">
-			<div className="mb-3 flex items-center gap-2 px-2">
+			<div className="mb-3 flex items-center gap-2 px-2 pb-4">
 				<Cog className="h-5 w-5 text-[#6366f1]" />
 				<div className="flex-1">
-					<p className="text-sm font-semibold">PhoneFixPro</p>
+					<p className="text-sm font-semibold">{t("app.title")}</p>
 					<p className="text-[11px] text-[#6b7280]">{t("brand.subtitle")}</p>
 				</div>
+				<button
+					type="button"
+					onClick={() =>
+						setUiTheme((prev) => (prev === "dark" ? "light" : "dark"))
+					}
+					className="flex items-center gap-1 rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2.5 text-xs text-[#f1f1f3]"
+					title={t("settings.theme")}
+					aria-label={t("settings.theme")}
+				>
+					{uiTheme === "dark" ? (
+						<Sun className="h-4 w-4 text-yellow-300 fill-yellow-300" />
+					) : (
+						<MoonIcon className="h-4 w-4 text-blue-600 fill-blue-600" />
+					)}
+				</button>
+				<button
+					type="button"
+					className="flex justify-center items-center gap-1"
+				>
+					<User2 className="w-4 h-4" />
+					<span className="text-xs">
+						{authUser.displayName || authUser.username} - {authUser.role}
+					</span>
+				</button>
 				<button
 					type="button"
 					onClick={onLogout}
@@ -66,47 +214,60 @@ function Sidebar({
 				>
 					{t("logout.button")}
 				</button>
+				<button
+					type="button"
+					onClick={onLock}
+					className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-2 text-sm! text-[#f1f1f3]"
+					title={t("auth.lockScreen")}
+				>
+					<span className="flex items-center gap-1">
+						<Lock className="h-4 w-4" />
+						{/* {t("auth.lockScreen")} */}
+					</span>
+				</button>
 			</div>
-			<div className="mb-3 rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-[11px] text-[#9ca3af]">
-				<p className="font-medium text-[#f1f1f3]">
-					{authUser.displayName || authUser.username}
-				</p>
-				<p>{authUser.role}</p>
-			</div>
-			<div className="grid grid-cols-2 gap-5 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-9">
-				{items.map((item) => (
-					<button
-						key={item.key}
-						type="button"
-						onClick={() => onSelect(item.key)}
-						className={cx(
-							"flex w-full justify-center items-center gap-2 rounded-2xl border px-3 py-5 text-center font-medium transition-colors",
-							activePage === item.key
-								? "text-white shadow-[0_0_0_1px_rgba(255,255,255,0.1)]"
-								: "text-[#f1f1f3] hover:brightness-110",
-						)}
-						style={{
-							backgroundColor:
+
+			<div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-10">
+				{items.map((item) => {
+					const buttonColor = getNavColor(item.key);
+					const textColor = getReadableTextColor(buttonColor);
+					const activeBorderColor =
+						textColor === "#020617" ? "#00000066" : "#ffffff66";
+					return (
+						<button
+							key={item.key}
+							type="button"
+							onClick={() => onSelect(item.key)}
+							className={cx(
+								"flex w-full justify-center items-center gap-2 rounded-2xl border px-3 py-2 sm:py-2 md:py-2 lg:py-2 xl:py-2 2xl:py-6 text-center font-medium transition-all duration-150",
 								activePage === item.key
-									? NAV_COLORS[item.key] || "#334155"
-									: toAlphaColor(NAV_COLORS[item.key] || "#334155", "26"),
-							borderColor: NAV_COLORS[item.key] || "#334155",
-						}}
-					>
-						{item.icon}
-						<span className="text-[1.3rem]">{t(item.labelKey)}</span>
-						{item.key === "inventory" && lowStockCount > 0 ? (
-							<span
-								className={cx(
-									"rounded-full bg-black/20 px-2 py-0.5 text-[10px] text-white",
-									isArabic ? "mr-auto" : "ml-auto",
-								)}
-							>
-								{lowStockCount}
+									? "bg-black! dark:bg-black/90! "
+									: "hover:brightness-110 bg-main",
+							)}
+							style={{
+								backgroundColor: buttonColor,
+								borderColor:
+									activePage === item.key ? activeBorderColor : "#00000033",
+								color: textColor,
+							}}
+						>
+							{item.icon}
+							<span className="text-sm xl:text-md 2xl:text-md">
+								{t(item.labelKey)}
 							</span>
-						) : null}
-					</button>
-				))}
+							{item.key === "inventory" && lowStockCount > 0 ? (
+								<span
+									className={cx(
+										"rounded-full bg-red-700 px-1.5 py-1 text-xs! text-white",
+										isArabic ? "mr-auto" : "ml-auto",
+									)}
+								>
+									{lowStockCount}
+								</span>
+							) : null}
+						</button>
+					);
+				})}
 			</div>
 		</aside>
 	);

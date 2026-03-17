@@ -1,13 +1,16 @@
+import { Printer, Trash2 } from "lucide-react";
 import { memo } from "react";
-import { RepairPrio, RepairStatus } from "../../lib/utils";
 import { useShallow } from "zustand/react/shallow";
+import { cn, RepairPrio, RepairStatus } from "../../lib/utils";
 import Pager from "../components/Pager";
 import StatusBadge from "../components/StatusBadge";
+import { useLang } from "../hooks/useLang";
 import { useAppActionsStore } from "../stores/appActionsStore";
 import { useOperationsStore } from "../stores/operationsStore";
 import { useRepairStore } from "../stores/repairStore";
 
 function RepairJobsPage() {
+	const { t, uiLanguage } = useLang();
 	const { bootstrap, technicians } = useOperationsStore(
 		useShallow((state) => ({
 			bootstrap: state.bootstrap,
@@ -50,7 +53,6 @@ function RepairJobsPage() {
 		getDeliveryRemainingLabel,
 		getRepairDurationClass,
 		getRepairDurationLabel,
-		t,
 	} = useAppActionsStore(
 		useShallow((state) => ({
 			openCreateRepairModal: state.actions.openCreateRepairModal,
@@ -70,7 +72,6 @@ function RepairJobsPage() {
 			getDeliveryRemainingLabel: state.actions.getDeliveryRemainingLabel,
 			getRepairDurationClass: state.actions.getRepairDurationClass,
 			getRepairDurationLabel: state.actions.getRepairDurationLabel,
-			t: state.actions.t,
 		})),
 	);
 
@@ -80,88 +81,110 @@ function RepairJobsPage() {
 
 	const repairStatusOptions = bootstrap.enums.repairStatus;
 	const repairPriorityOptions = bootstrap.enums.repairPriority;
+	const fromDateLabel = `${t("common.date")} (From)`;
+	const toDateLabel = `${t("common.date")} (To)`;
 
 	return (
 		<div className="space-y-4 animate-page">
-			<div className="flex flex-wrap items-center gap-2">
-				<select
-					value={repairQuery.status}
-					onChange={(event) =>
-						setRepairQuery((prev: any) => ({
-							...prev,
-							page: 1,
-							status: event.target.value,
-						}))
-					}
-					className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-xs"
-				>
-					<option value="">{t("all.statuses")}</option>
-					{repairStatusOptions.map((status: string) => (
-						<option key={status} value={status}>
-							{RepairStatus(status, t)}
-						</option>
-					))}
-				</select>
-				<select
-					value={repairQuery.priority}
-					onChange={(event) =>
-						setRepairQuery((prev: any) => ({
-							...prev,
-							page: 1,
-							priority: event.target.value,
-						}))
-					}
-					className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-xs"
-				>
-					<option value=""> {t("all.priorities")}</option>
-					{repairPriorityOptions.map((priority: string) => (
-						<option key={priority} value={priority}>
-							{RepairPrio(priority, t)}
-						</option>
-					))}
-				</select>
-				<select
-					value={repairQuery.technicianId}
-					onChange={(event) =>
-						setRepairQuery((prev: any) => ({
-							...prev,
-							page: 1,
-							technicianId: event.target.value,
-						}))
-					}
-					className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-xs"
-				>
-					<option value="">{t("all.technicians")}</option>
-					{technicians.rows.map((tech: any) => (
-						<option key={tech.id} value={tech.id}>
-							{tech.name}
-						</option>
-					))}
-				</select>
-				<input
-					type="date"
-					value={repairQuery.from}
-					onChange={(event) =>
-						setRepairQuery((prev: any) => ({
-							...prev,
-							page: 1,
-							from: event.target.value,
-						}))
-					}
-					className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-xs"
-				/>
-				<input
-					type="date"
-					value={repairQuery.to}
-					onChange={(event) =>
-						setRepairQuery((prev: any) => ({
-							...prev,
-							page: 1,
-							to: event.target.value,
-						}))
-					}
-					className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-xs"
-				/>
+			<div className="flex flex-wrap items-end gap-2">
+				<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+					<span>{t("common.status")}</span>
+					<select
+						aria-label={t("common.status")}
+						value={repairQuery.status}
+						onChange={(event) =>
+							setRepairQuery((prev: any) => ({
+								...prev,
+								page: 1,
+								status: event.target.value,
+							}))
+						}
+						className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-xs"
+					>
+						<option value="">{t("all.statuses")}</option>
+						{repairStatusOptions.map((status: string) => (
+							<option key={status} value={status}>
+								{RepairStatus(status, t)}
+							</option>
+						))}
+					</select>
+				</label>
+				<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+					<span>{t("r.priority")}</span>
+					<select
+						aria-label={t("r.priority")}
+						value={repairQuery.priority}
+						onChange={(event) =>
+							setRepairQuery((prev: any) => ({
+								...prev,
+								page: 1,
+								priority: event.target.value,
+							}))
+						}
+						className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-xs"
+					>
+						<option value=""> {t("all.priorities")}</option>
+						{repairPriorityOptions.map((priority: string) => (
+							<option key={priority} value={priority}>
+								{RepairPrio(priority, t)}
+							</option>
+						))}
+					</select>
+				</label>
+				<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+					<span>{t("r.technician")}</span>
+					<select
+						aria-label={t("r.technician")}
+						value={repairQuery.technicianId}
+						onChange={(event) =>
+							setRepairQuery((prev: any) => ({
+								...prev,
+								page: 1,
+								technicianId: event.target.value,
+							}))
+						}
+						className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-xs"
+					>
+						<option value="">{t("all.technicians")}</option>
+						{technicians.rows.map((tech: any) => (
+							<option key={tech.id} value={tech.id}>
+								{tech.name}
+							</option>
+						))}
+					</select>
+				</label>
+				<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+					<span>{fromDateLabel}</span>
+					<input
+						aria-label={fromDateLabel}
+						type="date"
+						value={repairQuery.from}
+						onChange={(event) =>
+							setRepairQuery((prev: any) => ({
+								...prev,
+								page: 1,
+								from: event.target.value,
+							}))
+						}
+						className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-xs"
+					/>
+				</label>
+				<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+					<span>{toDateLabel}</span>
+					<input
+						aria-label={toDateLabel}
+						type="date"
+						value={repairQuery.to}
+						onChange={(event) =>
+							setRepairQuery((prev: any) => ({
+								...prev,
+								page: 1,
+								to: event.target.value,
+							}))
+						}
+						className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-xs"
+					/>
+				</label>
 				<button
 					type="button"
 					onClick={openCreateRepairModal}
@@ -174,7 +197,12 @@ function RepairJobsPage() {
 			<div className="overflow-hidden rounded-xl border border-[#2a2a35] bg-[#1a1a1f]">
 				<div className="max-h-[65vh] overflow-auto">
 					<table className="w-full text-left text-xs">
-						<thead className="bg-[#0f0f10] text-[#9ca3af]">
+						<thead
+							className={cn(
+								"bg-[#0f0f10] text-[#9ca3af] text-sm!",
+								uiLanguage === "ar" ? "text-right" : "text-left",
+							)}
+						>
 							<tr>
 								<th className="px-3 py-2">
 									<button
@@ -203,7 +231,12 @@ function RepairJobsPage() {
 								<th className="px-3 py-2">{t("r.actions")}</th>
 							</tr>
 						</thead>
-						<tbody>
+						<tbody
+							className={cn(
+								"text-xl!",
+								uiLanguage === "ar" ? "text-right" : "text-left",
+							)}
+						>
 							{repairs.rows.map((repair: any) => (
 								<tr
 									key={repair.id}
@@ -221,33 +254,33 @@ function RepairJobsPage() {
 									</td>
 									<td className="px-3 py-2">
 										<StatusBadge
-											textsize="text-[13px]!"
+											textsize="text-sm!"
 											value={RepairStatus(repair.status, t)}
 										/>
 									</td>
 									<td className="px-3 py-2">
 										<StatusBadge
-											textsize="text-[13px]!"
+											textsize="text-sm!"
 											value={RepairPrio(repair.priority, t)}
 										/>
 									</td>
-									<td className="px-3 py-2 text-[#9ca3af]">
+									<td className="px-3 py-2 text-[#9ca3af] whitespace-nowrap">
 										{safeDateLabel(repair.receivedAt)}
 									</td>
-									<td className="px-3 py-2 text-[#9ca3af]">
+									<td className="px-3 py-2 text-[#9ca3af] whitespace-nowrap">
 										{safeDateLabel(repair.estimatedCompletionDate)}
 									</td>
-									<td className="px-3 py-2">
+									<td className="px-3 py-2 whitespace-nowrap text-sm">
 										<span className={getDeliveryRemainingClass(repair)}>
 											{getDeliveryRemainingLabel(repair)}
 										</span>
 									</td>
-									<td className="px-3 py-2">
+									<td className="px-3 py-2 whitespace-nowrap text-sm">
 										<span className={getRepairDurationClass(repair)}>
 											{getRepairDurationLabel(repair)}
 										</span>
 									</td>
-									<td className="px-3 py-2 text-[#9ca3af]">
+									<td className="px-3 py-2 text-[#9ca3af] whitespace-nowrap text-sm!">
 										{repair.assignedTechnician?.name || "-"}
 									</td>
 									<td
@@ -270,19 +303,20 @@ function RepairJobsPage() {
 															api.repairs
 																.generateTicketPdf(repair.id)
 																.then(() => undefined),
-														"Repair ticket exported.",
+														t("repairJobs.repairTicketExported"),
 													)
 												}
-												className="rounded border border-[#2a2a35] px-2 py-1 text-[10px]"
+												className="rounded border border-[#2a2a35] px-2 py-1 text-sm!"
 											>
-												{t("r.print")}
+												{/* {t("r.print")} */}
+												<Printer />
 											</button>
 											<button
 												type="button"
 												onClick={() => {
 													if (
 														!window.confirm(
-															`Delete repair ticket ${repair.ticketNumber}?`,
+															`${t("repairJobs.deleteRepairTicketConfirm")} ${repair.ticketNumber}?`,
 														)
 													) {
 														return;
@@ -301,11 +335,12 @@ function RepairJobsPage() {
 															refreshLowStock(),
 															refreshBootstrap(),
 														]);
-													}, "Repair deleted.");
+													}, t("repairJobs.repairDeleted"));
 												}}
-												className="rounded border border-[#ef4444]/50 px-2 py-1 text-[10px] text-[#ef4444]"
+												className="rounded border border-[#ef4444]/50 px-2 py-1 text-xs text-[#ef4444]"
 											>
-												{t("r.delete")}
+												{/* {t("r.delete")} */}
+												<Trash2 />
 											</button>
 										</div>
 									</td>

@@ -55,6 +55,60 @@ export type AuthSession = {
 	user: AuthUser | null;
 };
 
+export type LicenseState =
+	| "ACTIVE"
+	| "GRACE"
+	| "EXPIRED"
+	| "INVALID"
+	| "UNLICENSED"
+	| "UNCONFIGURED";
+
+export type LicenseSummary = {
+	licenseId: string;
+	customerName: string;
+	customerEmail: string | null;
+	issuedAt: string;
+	notBefore: string;
+	expiresAt: string;
+	gracePeriodDays: number;
+	maxDevices: number;
+	features: string[];
+	deviceHash: string;
+};
+
+export type LicenseStatus = {
+	state: LicenseState;
+	appUsable: boolean;
+	machineHash: string;
+	machineLabel: string;
+	enabledFeatures: string[];
+	license: LicenseSummary | null;
+	reasonKey: string;
+	daysRemaining: number | null;
+	graceEndsAt: string | null;
+	checkedAt: string;
+	activationEndpoint: string;
+};
+
+export type OfflineActivationChallenge = {
+	type: "PHONEFIXPRO_OFFLINE_CHALLENGE";
+	version: number;
+	challengeId: string;
+	issuedAt: string;
+	activationCode?: string;
+	app: {
+		name: string;
+		version: string;
+	};
+	machine: {
+		hash: string;
+		label: string;
+		platform: string;
+		arch: string;
+		hostname: string;
+	};
+};
+
 export type ApiListResult<T> = {
 	rows: T[];
 	total: number;
@@ -67,11 +121,14 @@ export type Customer = {
 	id: number;
 	name: string;
 	phone: string;
+	whatsappOptIn: boolean;
+	whatsappNumber: string | null;
 	email: string | null;
 	address: string | null;
 	createdAt: string;
 	updatedAt: string;
 	totalRepairs?: number;
+	totalInvoices?: number;
 	totalSpent?: number;
 	lastVisit?: string | null;
 	loyaltyPoints?: number;
@@ -115,6 +172,7 @@ export type InventoryItem = {
 	barcode: string | null;
 	imagePath: string | null;
 	category: InventoryCategory;
+	categories?: InventoryCategory[];
 	type: InventoryType;
 	brand: string | null;
 	model: string | null;
@@ -125,6 +183,9 @@ export type InventoryItem = {
 	supplierId: number | null;
 	createdAt: string;
 	updatedAt: string;
+	lastPriceChangedAt?: string | null;
+	lastPriceChangedByName?: string | null;
+	lastPriceChangedByRole?: string | null;
 	stockStatus?: "OK" | "LOW" | "OUT";
 	supplier?: Supplier | null;
 };
@@ -162,11 +223,12 @@ export type CancelledResult = {
 export type RepairJobPart = {
 	id: number;
 	repairJobId: number;
-	inventoryItemId: number;
+	inventoryItemId: number | null;
+	partName: string | null;
 	quantity: number;
 	unitCost: Numeric;
 	createdAt: string;
-	inventoryItem?: InventoryItem;
+	inventoryItem?: InventoryItem | null;
 };
 
 export type RepairJob = {
@@ -291,12 +353,14 @@ export type AppConfig = {
 	currencySymbol: string;
 	scannerMode: "HID" | "WEBCAM";
 	printerMode: "STANDARD" | "THERMAL";
+	preferredPrinterName: string;
 	thermalPaperSize: "58mm" | "80mm";
 	taxEnabled: boolean;
 	taxName: string;
 	taxRate: Numeric;
 	discountAlertThresholdPercent: Numeric;
 	lowStockDefaultThreshold: number;
+	sessionAutoLockEnabled: boolean;
 	sessionLockMinutes: number;
 	receiptHeader: string;
 	receiptFooter: string;
@@ -306,7 +370,43 @@ export type AppConfig = {
 	reportSchedulerDaily: boolean;
 	reportSchedulerMonthly: boolean;
 	reportSchedulerPath: string;
+	databaseBackupFolderPath: string;
+	databaseAutoBackupOnClose: boolean;
+	databaseBackupReminderEnabled: boolean;
+	databaseBackupReminderDays: Numeric;
+	databaseLastBackupAt: string;
 	purchasingMonthlyBudget: Numeric;
+	cashierOwnInvoicesOnly: boolean;
+	refundPinConfirmationEnabled: boolean;
+	reportThresholdCashDifferenceRiskAmount: Numeric;
+	reportThresholdExpenseRatioWatchPercent: Numeric;
+	reportThresholdExpenseRatioRiskPercent: Numeric;
+	reportThresholdLowStockRiskCount: Numeric;
+	reportThresholdDeadStockRiskCount: Numeric;
+	reportThresholdRepairBacklogInProgressCount: Numeric;
+	reportThresholdDataQualityWatchScore: Numeric;
+	reportThresholdDataQualityRiskScore: Numeric;
+	reportTargetRepairCompletionRatePercent: Numeric;
+	reportTargetNetCashFlowAmount: Numeric;
+	reportTargetRevenueAmount: Numeric;
+	reportTargetTransactionsCount: Numeric;
+	reportTargetNetProfitAmount: Numeric;
+	dashboardCashCriticalAmount: Numeric;
+	dashboardCashWarningAmount: Numeric;
+	dashboardOutstandingRepairCriticalAmount: Numeric;
+	dashboardOutstandingRepairWarningAmount: Numeric;
+	dashboardLowStockCountCritical: Numeric;
+	dashboardLowStockCountWarning: Numeric;
+	dashboardLowStockValueCriticalAmount: Numeric;
+	dashboardLowStockValueWarningAmount: Numeric;
+};
+
+export type SystemPrinter = {
+	name: string;
+	displayName: string;
+	description: string;
+	isDefault: boolean;
+	status: number;
 };
 
 export type AuditLogEntry = {
@@ -397,6 +497,46 @@ export type Invoice = {
 	sale?: Sale | null;
 };
 
+export type RefundSourceType = "SALE" | "REPAIR";
+
+export type RefundRecord = {
+	id: number;
+	refundNumber: string;
+	sourceType: RefundSourceType;
+	saleId: number | null;
+	repairJobId: number | null;
+	invoiceId: number | null;
+	customerId: number | null;
+	amount: Numeric;
+	reason: string | null;
+	paymentMethod: string | null;
+	oldAmountPaid: Numeric | null;
+	newAmountPaid: Numeric | null;
+	oldAmountDue: Numeric | null;
+	newAmountDue: Numeric | null;
+	oldStatus: string | null;
+	newStatus: string | null;
+	refundedByUserId: number | null;
+	refundedByName: string | null;
+	refundedByRole: string | null;
+	metadata: Record<string, unknown> | null;
+	customerName: string | null;
+	customerPhone: string | null;
+	invoiceNumber: string | null;
+	saleNumber: string | null;
+	ticketNumber: string | null;
+	createdAt: string;
+};
+
+export type RefundListResult = ApiListResult<RefundRecord> & {
+	summary: {
+		totalCount: number;
+		totalAmount: number;
+		saleAmount: number;
+		repairAmount: number;
+	};
+};
+
 export type Expense = {
 	id: number;
 	description: string;
@@ -421,12 +561,33 @@ export type StockAdjustment = {
 	inventoryItem?: InventoryItem;
 };
 
+export type InventoryPriceHistoryEntry = {
+	id: number;
+	timestamp: string;
+	changedByName: string;
+	changedByRole: string;
+	entryType: "INITIAL" | "UPDATED";
+	oldCostPrice: number | null;
+	newCostPrice: number | null;
+	oldSellPrice: number | null;
+	newSellPrice: number | null;
+	reason: string | null;
+	details: string | null;
+};
+
 export type DashboardOverview = {
 	reportType?: string;
 	period?: {
 		startDate: string;
 		endDate: string;
 	};
+	statusTrend7Days?: Array<{
+		day: string;
+		cashPosition: number;
+		outstandingRepairValue: number;
+		lowStockCount: number;
+		lowStockValueAtRisk: number;
+	}>;
 	topRow: {
 		todayRevenue: number;
 		todayRevenueVsYesterday: {
@@ -501,9 +662,81 @@ export type AppSettings = {
 	defaultTaxRate: Numeric;
 	invoicePrefix: string;
 	invoiceNotesTemplate: string | null;
+	whatsappEnabled: boolean;
+	whatsappAutoSendStatusUpdates: boolean;
+	whatsappSendOnlyOptedIn: boolean;
+	whatsappDefaultCountryCode: string | null;
+	whatsappPhoneNumberId: string | null;
+	whatsappAccessToken: string | null;
+	whatsappStatusTemplate: string | null;
 	firstLaunchCompleted: boolean;
 	createdAt: string;
 	updatedAt: string;
+};
+
+export type WhatsAppSendResult = {
+	ok: boolean;
+	skipped?: boolean;
+	reason?: string | null;
+	customerId?: number | null;
+	phoneRaw?: string | null;
+	phoneE164?: string | null;
+	providerMessageId?: string | null;
+};
+
+export type WhatsAppBroadcastResult = {
+	total: number;
+	sent: number;
+	failed: number;
+	skipped: number;
+	results: Array<{
+		customerId: number;
+		status: "sent" | "failed" | "skipped";
+		reason: string | null;
+		phoneE164: string | null;
+	}>;
+};
+
+export type WhatsAppDiagnostics = {
+	settings: {
+		enabled: boolean;
+		autoSendStatusUpdates: boolean;
+		sendOnlyOptedIn: boolean;
+		defaultCountryCode: string | null;
+		phoneNumberId: string | null;
+		hasAccessToken: boolean;
+		statusTemplate: string | null;
+	};
+	summary: {
+		total: number;
+		sent: number;
+		failed: number;
+		skipped: number;
+		lastAttemptAt: string | null;
+	};
+	recent: Array<{
+		id: number;
+		customerId: number | null;
+		repairJobId: number | null;
+		messageType: string;
+		status: string;
+		phoneRaw: string | null;
+		phoneE164: string | null;
+		errorMessage: string | null;
+		messageBody: string;
+		attemptedAt: string;
+		customer?: {
+			id: number;
+			name: string;
+			phone: string;
+		} | null;
+		repairJob?: {
+			id: number;
+			ticketNumber: string;
+			status: string;
+		} | null;
+	}>;
+	recommendations: string[];
 };
 
 export type BootstrapPayload = {
@@ -543,6 +776,43 @@ export type ReportRequestPayload = {
 
 export type PhoneFixProApi = {
 	bootstrap: () => Promise<BootstrapPayload>;
+	license: {
+		getStatus: () => Promise<LicenseStatus>;
+		activateOnline: (payload: {
+			activationCode: string;
+			endpoint?: string;
+			timeoutMs?: number;
+		}) => Promise<LicenseStatus>;
+		generateChallenge: (
+			activationCode?: string,
+		) => Promise<{
+			challenge: OfflineActivationChallenge;
+			challengeText: string;
+			suggestedFileName: string;
+		}>;
+		saveChallenge: (
+			activationCode?: string,
+		) => Promise<
+			| { cancelled: true }
+			| {
+					cancelled: false;
+					path: string;
+					challenge: OfflineActivationChallenge;
+					challengeText: string;
+					suggestedFileName: string;
+			  }
+		>;
+		importLicense: (
+			filePath?: string,
+		) => Promise<
+			| { cancelled: true }
+			| {
+					cancelled: false;
+					path: string;
+					status: LicenseStatus;
+			  }
+		>;
+	};
 	auth: {
 		status: () => Promise<AuthSession>;
 		login: (username: string, password: string) => Promise<AuthSession>;
@@ -586,6 +856,21 @@ export type PhoneFixProApi = {
 		update: (id: number, data: Partial<Customer>) => Promise<Customer>;
 		delete: (id: number) => Promise<{ ok: boolean }>;
 	};
+	whatsapp: {
+		sendCustomerMessage: (payload: {
+			customerId: number;
+			message: string;
+			repairJobId?: number | null;
+			force?: boolean;
+		}) => Promise<WhatsAppSendResult>;
+		sendBroadcast: (payload: {
+			message: string;
+			onlyOptedIn?: boolean;
+			customerIds?: number[];
+			delayMs?: number;
+		}) => Promise<WhatsAppBroadcastResult>;
+		getDiagnostics: (payload?: { limit?: number }) => Promise<WhatsAppDiagnostics>;
+	};
 	repairs: {
 		getAll: (filters?: Filters) => Promise<ApiListResult<RepairJob>>;
 		getById: (id: number) => Promise<RepairJob>;
@@ -595,11 +880,19 @@ export type PhoneFixProApi = {
 		updateStatus: (id: number, status: RepairStatus, note?: string | null) => Promise<RepairJob>;
 		addPart: (
 			repairId: number,
-			inventoryItemId: number,
+			inventoryItemId: number | null,
 			qty: number,
 			unitCost?: Numeric | null,
+			partName?: string | null,
 		) => Promise<RepairJobPart>;
+		deletePart: (repairPartId: number) => Promise<RepairJobPart>;
 		addPhoto: (payload: Record<string, unknown>) => Promise<RepairPhoto | CancelledResult>;
+		refund: (
+			id: number,
+			amount?: Numeric | null,
+			reason?: string | null,
+			pin?: string | null,
+		) => Promise<RepairJob>;
 		revealPin: (id: number) => Promise<{ id: number; passwordPin: string | null }>;
 		generateTicketPdf: (id: number) => Promise<{ cancelled: boolean; path?: string }>;
 	};
@@ -615,6 +908,12 @@ export type PhoneFixProApi = {
 			barcode?: string | null;
 		}) => Promise<{ ok: boolean }>;
 		getAll: (filters?: Filters) => Promise<ApiListResult<InventoryItem>>;
+		getPosProducts: (filters?: Filters) => Promise<ApiListResult<InventoryItem>>;
+		getStockCounts: (filters?: Filters) => Promise<{
+			refill: number;
+			out: number;
+		}>;
+		getByCode: (code: string) => Promise<InventoryItem | null>;
 		categories: {
 			getAll: () => Promise<InventoryCategoryOption[]>;
 			create: (data: { name: string }) => Promise<InventoryCategoryOption | null>;
@@ -639,6 +938,21 @@ export type PhoneFixProApi = {
 		) => Promise<InventoryItem>;
 		getLowStock: () => Promise<InventoryItem[]>;
 		getAdjustments: (filters?: Filters) => Promise<ApiListResult<StockAdjustment>>;
+		getPriceHistory: (
+			inventoryItemId: number,
+			filters?: Filters,
+		) => Promise<InventoryPriceHistoryEntry[]>;
+		exportPriceHistoryCsv: (
+			inventoryItemId: number,
+			language?: "en" | "ar",
+		) => Promise<
+			| { cancelled: true }
+			| { cancelled: false; path: string; rows: number }
+		>;
+		printPriceHistory: (
+			inventoryItemId: number,
+			language?: "en" | "ar",
+		) => Promise<{ cancelled: boolean }>;
 		importCsv: () => Promise<
 			| { cancelled: true }
 			| {
@@ -665,7 +979,13 @@ export type PhoneFixProApi = {
 		resumeParked: (id: number) => Promise<ParkedSale>;
 		deleteParked: (id: number) => Promise<{ ok: boolean }>;
 		getLoyalty: (customerId: number) => Promise<{ customerId: number; points: number }>;
-		void: (id: number) => Promise<Sale>;
+		void: (id: number, pin?: string | null) => Promise<Sale>;
+	};
+	refunds: {
+		getAll: (filters?: Filters) => Promise<RefundListResult>;
+		getById: (id: number) => Promise<RefundRecord>;
+		print: (id: number) => Promise<{ cancelled: boolean }>;
+		generatePdf: (id: number) => Promise<{ cancelled: boolean; path?: string }>;
 	};
 	invoices: {
 		getAll: (filters?: Filters) => Promise<ApiListResult<Invoice>>;
@@ -673,8 +993,11 @@ export type PhoneFixProApi = {
 		create: (data: Record<string, unknown>) => Promise<Invoice>;
 		update: (id: number, data: Record<string, unknown>) => Promise<Invoice>;
 		delete: (id: number) => Promise<{ ok: boolean }>;
-		print: (id: number) => Promise<{ cancelled: boolean }>;
-		generatePdf: (id: number) => Promise<{ cancelled: boolean; path?: string }>;
+		print: (id: number, language?: "en" | "ar") => Promise<{ cancelled: boolean }>;
+		generatePdf: (
+			id: number,
+			language?: "en" | "ar",
+		) => Promise<{ cancelled: boolean; path?: string }>;
 		updateStatus: (id: number, status: InvoiceStatus) => Promise<Invoice>;
 	};
 	expenses: {
@@ -688,6 +1011,7 @@ export type PhoneFixProApi = {
 		getAll: (filters?: Filters) => Promise<ApiListResult<PurchaseOrder>>;
 		create: (data: Record<string, unknown>) => Promise<PurchaseOrder>;
 		receive: (id: number) => Promise<PurchaseOrder>;
+		delete: (id: number) => Promise<{ ok: boolean }>;
 	};
 	reports: {
 		getFinancialDashboard: (payload?: ReportRequestPayload) => Promise<Record<string, unknown>>;
@@ -734,7 +1058,11 @@ export type PhoneFixProApi = {
 	settings: {
 		get: () => Promise<AppSettings>;
 		update: (data: Partial<AppSettings>) => Promise<AppSettings>;
-		backupDatabase: () => Promise<{ cancelled: boolean; path?: string }>;
+		backupDatabase: (payload?: {
+			filePath?: string;
+			folderPath?: string;
+		}) => Promise<{ cancelled: boolean; path?: string }>;
+		pickShopLogo: () => Promise<{ cancelled: boolean; path?: string }>;
 		pickReportFolder: () => Promise<{ cancelled: boolean; path?: string }>;
 		restoreDatabase: (filePath?: string) => Promise<{ cancelled: boolean; restoredFrom?: string }>;
 	};
@@ -756,6 +1084,7 @@ export type PhoneFixProApi = {
 	};
 	system: {
 		getDatabasePath: () => Promise<{ path: string }>;
+		getPrinters: () => Promise<SystemPrinter[]>;
 	};
 	onMenuAction: (callback: (event: "new-record" | "focus-search") => void) => () => void;
 };

@@ -78,6 +78,16 @@ const APP_ENUMS = {
 	userRole: USER_ROLES,
 };
 
+const WHATSAPP_GRAPH_API_BASE = "https://graph.facebook.com";
+const WHATSAPP_GRAPH_API_VERSION = "v22.0";
+const WHATSAPP_MESSAGE_STATUS = {
+	SENT: "SENT",
+	FAILED: "FAILED",
+	SKIPPED: "SKIPPED",
+};
+const DEFAULT_WHATSAPP_STATUS_TEMPLATE =
+	"Hello {customerName}, your repair ticket {ticketNumber} status is now {status}. {shopName}";
+
 const LOGIN_LOCK_THRESHOLD = 3;
 const LOGIN_LOCK_MINUTES = 15;
 const SYSTEM_AUDIT_USER_ID = 0;
@@ -139,6 +149,113 @@ const normalizeText = (value) => `${value ?? ""}`.trim();
 
 const normalizeUsername = (value) => normalizeText(value).toLowerCase();
 
+const normalizePhoneComparisonValue = (value) => {
+	const normalized = normalizeDigitsToAscii(normalizeText(value));
+	const digitsOnly = normalized.replace(/\D+/g, "");
+	if (digitsOnly) {
+		return digitsOnly;
+	}
+	return normalized.replace(/\s+/g, "").toLowerCase();
+};
+
+const findExistingCustomerByPhone = async (
+	prisma,
+	phone,
+	{ excludeCustomerId = null } = {},
+) => {
+	const normalizedInput = normalizeText(phone);
+	const normalizedPhone = normalizePhoneComparisonValue(phone);
+	if (!normalizedInput || !normalizedPhone) {
+		return null;
+	}
+	const where = {
+		deletedAt: null,
+		...(Number.isInteger(excludeCustomerId) && excludeCustomerId > 0
+			? { id: { not: excludeCustomerId } }
+			: {}),
+	};
+	const exactMatch = await prisma.customer.findFirst({
+		where: {
+			...where,
+			phone: normalizedInput,
+		},
+		select: {
+			id: true,
+			name: true,
+			phone: true,
+		},
+	});
+	if (exactMatch) {
+		return exactMatch;
+	}
+	const candidates = await prisma.customer.findMany({
+		where,
+		select: {
+			id: true,
+			name: true,
+			phone: true,
+		},
+	});
+	return (
+		candidates.find(
+			(candidate) =>
+				normalizePhoneComparisonValue(candidate.phone) === normalizedPhone,
+		) || null
+	);
+};
+
+const assertUniqueCustomerPhone = async (
+	prisma,
+	phone,
+	{ excludeCustomerId = null } = {},
+) => {
+	const conflict = await findExistingCustomerByPhone(prisma, phone, {
+		excludeCustomerId,
+	});
+	if (!conflict) {
+		return;
+	}
+	const existingCustomerName =
+		normalizeText(conflict.name) || `Customer #${toNumber(conflict.id, 0)}`;
+	const existingCustomerId = toPositiveInteger(conflict.id, "Customer id");
+	throw new Error(
+		`Phone number "${normalizeText(phone)}" is already used by customer "${existingCustomerName}" (ID: ${existingCustomerId}).`,
+	);
+};
+
+const resolveUserCashierNames = (user) => {
+	const names = new Set();
+	const displayName = normalizeText(user?.displayName);
+	const username = normalizeText(user?.username);
+	if (displayName) {
+		names.add(displayName);
+	}
+	if (username) {
+		names.add(username);
+	}
+	return [...names];
+};
+
+const shouldRestrictInvoicesToCashier = (user) => {
+	const role = normalizeText(user?.role).toUpperCase();
+	return role === "CASHIER" && Boolean(getAppConfig().cashierOwnInvoicesOnly);
+};
+
+const buildInvoiceCashierScopeWhere = (user) => {
+	if (!shouldRestrictInvoicesToCashier(user)) {
+		return null;
+	}
+	const names = resolveUserCashierNames(user);
+	if (names.length < 1) {
+		return { id: -1 };
+	}
+	return {
+		cashierName: {
+			in: names,
+		},
+	};
+};
+
 const assertValidUsername = (value) => {
 	const normalizedValue = normalizeUsername(value);
 	if (!/^[a-z0-9._-]{3,32}$/.test(normalizedValue)) {
@@ -149,8 +266,219 @@ const assertValidUsername = (value) => {
 	return normalizedValue;
 };
 
+const normalizeDigitsToAscii = (value) =>
+	`${value ?? ""}`
+		.replace(/[٠-٩]/g, (digit) => `${digit.charCodeAt(0) - 0x0660}`)
+		.replace(/[۰-۹]/g, (digit) => `${digit.charCodeAt(0) - 0x06f0}`);
+
+const INVENTORY_SKU_MAX_LENGTH = 48;
+const INVENTORY_TYPE_VALUES = ["FOR_SALE", "INTERNAL_USE", "BOTH"];
+
+const normalizeInventoryType = (value, fallback = "") => {
+	const raw = normalizeText(value);
+	if (!raw) {
+		return fallback;
+	}
+	const upper = raw.toUpperCase();
+	if (INVENTORY_TYPE_VALUES.includes(upper)) {
+		return upper;
+	}
+	const lower = raw.toLowerCase();
+	if (lower === "for_sale" || lower === "for sale" || lower === "forsale") {
+		return "FOR_SALE";
+	}
+	if (
+		lower === "internal_use" ||
+		lower === "internal use" ||
+		lower === "internal-use" ||
+		lower === "internal"
+	) {
+		return "INTERNAL_USE";
+	}
+	if (lower === "both") {
+		return "BOTH";
+	}
+	return fallback;
+};
+
+const ARABIC_TO_LATIN_MAP = {
+	"ء": "a",
+	"آ": "a",
+	"أ": "a",
+	"ؤ": "o",
+	"إ": "e",
+	"ئ": "i",
+	"ا": "a",
+	"ب": "b",
+	"ة": "a",
+	"ت": "t",
+	"ث": "th",
+	"ج": "j",
+	"ح": "h",
+	"خ": "kh",
+	"د": "d",
+	"ذ": "z",
+	"ر": "r",
+	"ز": "z",
+	"س": "s",
+	"ش": "sh",
+	"ص": "s",
+	"ض": "d",
+	"ط": "t",
+	"ظ": "z",
+	"ع": "a",
+	"غ": "gh",
+	"ف": "f",
+	"ق": "q",
+	"ك": "k",
+	"ل": "l",
+	"م": "m",
+	"ن": "n",
+	"ه": "h",
+	"و": "o",
+	"ى": "a",
+	"ي": "i",
+	"پ": "p",
+	"چ": "ch",
+	"ڤ": "v",
+	"گ": "g",
+};
+
+const transliterateArabicToAscii = (value) =>
+	normalizeDigitsToAscii(`${value ?? ""}`)
+		.replace(/[ًٌٍَُِّْـ]/g, "")
+		.replace(/[\u0600-\u06FF]/g, (char) => ARABIC_TO_LATIN_MAP[char] ?? " ");
+
+const buildSkuFromName = (name) => {
+	const normalizedName = transliterateArabicToAscii(normalizeText(name))
+		.normalize("NFKD")
+		.replace(/[\u0300-\u036f]/g, "");
+	const slug = normalizedName
+		.toUpperCase()
+		.replace(/[^A-Z0-9]+/g, "-")
+		.replace(/^-+|-+$/g, "")
+		.replace(/-{2,}/g, "-")
+		.slice(0, INVENTORY_SKU_MAX_LENGTH);
+	if (slug) {
+		return slug;
+	}
+	if (!normalizedName) {
+		return "";
+	}
+
+	let hash = 0;
+	for (const char of normalizedName) {
+		hash = (Math.imul(hash, 31) + (char.codePointAt(0) || 0)) >>> 0;
+	}
+	return `SKU-${hash.toString(36).toUpperCase().padStart(6, "0")}`.slice(
+		0,
+		INVENTORY_SKU_MAX_LENGTH,
+	);
+};
+
+const buildSkuWithSuffix = (baseSku, suffix) => {
+	const normalizedBase = normalizeText(baseSku).replace(/-+$/g, "");
+	const suffixText = `${suffix}`;
+	const baseMaxLength = Math.max(
+		1,
+		INVENTORY_SKU_MAX_LENGTH - (suffixText.length + 1),
+	);
+	const trimmedBase = normalizedBase.slice(0, baseMaxLength);
+	return `${trimmedBase}-${suffixText}`;
+};
+
+const resolveUniqueInventorySku = async (prisma, preferredSku) => {
+	const baseSku = normalizeText(preferredSku).slice(0, INVENTORY_SKU_MAX_LENGTH);
+	if (!baseSku) {
+		return "";
+	}
+	let attempt = 0;
+	while (attempt < 1000) {
+		const candidateSku = attempt === 0 ? baseSku : buildSkuWithSuffix(baseSku, attempt + 1);
+		const existing = await prisma.inventoryItem.findUnique({
+			where: { sku: candidateSku },
+			select: { id: true },
+		});
+		if (!existing) {
+			return candidateSku;
+		}
+		attempt += 1;
+	}
+	throw new Error("Unable to generate a unique inventory SKU.");
+};
+
+const normalizePinText = (value) => normalizeDigitsToAscii(normalizeText(value));
+
+const normalizeCountryCodeDigits = (value) =>
+	normalizeDigitsToAscii(value).replace(/\D+/g, "");
+
+const statusToReadableText = (status) =>
+	normalizeText(status)
+		.replace(/_/g, " ")
+		.toLowerCase();
+
+const applyMessageTemplate = (template, variables = {}) =>
+	`${template ?? ""}`.replace(/\{([a-zA-Z0-9_]+)\}/g, (_match, key) => {
+		const value = variables[key];
+		return value === null || value === undefined ? "" : `${value}`;
+	});
+
+const toPositiveIntegerArray = (value, fieldName) => {
+	if (!Array.isArray(value)) {
+		return [];
+	}
+	const parsed = [];
+	for (const entry of value) {
+		const parsedValue = Number.parseInt(`${entry ?? ""}`, 10);
+		if (!Number.isInteger(parsedValue) || parsedValue < 1) {
+			throw new Error(`${fieldName} must contain only positive integers.`);
+		}
+		parsed.push(parsedValue);
+	}
+	return [...new Set(parsed)];
+};
+
+const sleep = (durationMs) =>
+	new Promise((resolve) => {
+		setTimeout(resolve, Math.max(0, Number.parseInt(`${durationMs ?? 0}`, 10) || 0));
+	});
+
+const normalizePhoneForWhatsApp = (rawPhone, defaultCountryCode = "") => {
+	const raw = normalizeDigitsToAscii(normalizeText(rawPhone));
+	if (!raw) {
+		return null;
+	}
+
+	const defaultCountryDigits = normalizeCountryCodeDigits(defaultCountryCode);
+	const startsWithPlus = raw.startsWith("+");
+	const startsWithInternationalPrefix = raw.startsWith("00");
+	let digitsOnly = raw.replace(/\D+/g, "");
+	if (!digitsOnly) {
+		return null;
+	}
+
+	if (startsWithInternationalPrefix) {
+		digitsOnly = digitsOnly.replace(/^00/, "");
+	}
+
+	if (!startsWithPlus && !startsWithInternationalPrefix && defaultCountryDigits) {
+		const localDigits = digitsOnly.replace(/^0+/, "");
+		const alreadyInternational =
+			localDigits.startsWith(defaultCountryDigits) &&
+			localDigits.length > defaultCountryDigits.length + 5;
+		digitsOnly = alreadyInternational
+			? localDigits
+			: `${defaultCountryDigits}${localDigits}`;
+	}
+
+	if (digitsOnly.length < 8 || digitsOnly.length > 15) {
+		return null;
+	}
+	return `+${digitsOnly}`;
+};
+
 const assertValidPin = (value, fieldName = "PIN") => {
-	const pin = normalizeText(value);
+	const pin = normalizePinText(value);
 	if (!/^\d{4,6}$/.test(pin)) {
 		throw new Error(`${fieldName} must be 4-6 digits.`);
 	}
@@ -158,7 +486,7 @@ const assertValidPin = (value, fieldName = "PIN") => {
 };
 
 const assertValidAuthPin = (value, fieldName = "PIN") => {
-	const pin = normalizeText(value);
+	const pin = normalizePinText(value);
 	if (!pin) {
 		return "";
 	}
@@ -429,9 +757,11 @@ const getPinKey = () => {
 
 const normalizePatternValue = (value) => {
 	if (!Array.isArray(value)) {
-		return normalizeText(value);
+		return normalizeDigitsToAscii(normalizeText(value));
 	}
-	const points = value.map((point) => normalizeText(point)).filter(Boolean);
+	const points = value
+		.map((point) => normalizeDigitsToAscii(normalizeText(point)))
+		.filter(Boolean);
 	return points.join("-");
 };
 
@@ -445,7 +775,7 @@ const normalizePasswordPinInput = (value) => {
 		typeof value === "bigint" ||
 		typeof value === "boolean"
 	) {
-		return normalizeText(value);
+		return normalizeDigitsToAscii(normalizeText(value));
 	}
 	if (Array.isArray(value)) {
 		return normalizePatternValue(value);
@@ -462,16 +792,16 @@ const normalizePasswordPinInput = (value) => {
 		const plainTextCandidate =
 			value.password ?? value.pin ?? value.code ?? value.value;
 		if (plainTextCandidate !== undefined) {
-			return normalizeText(plainTextCandidate);
+			return normalizeDigitsToAscii(normalizeText(plainTextCandidate));
 		}
 
 		try {
-			return normalizeText(JSON.stringify(value));
+			return normalizeDigitsToAscii(normalizeText(JSON.stringify(value)));
 		} catch (_error) {
-			return normalizeText(value);
+			return normalizeDigitsToAscii(normalizeText(value));
 		}
 	}
-	return normalizeText(value);
+	return normalizeDigitsToAscii(normalizeText(value));
 };
 
 const encryptPasswordPin = (pin) => {
@@ -552,8 +882,9 @@ const verifyUserPassword = (password, storedHash) => {
 	}
 
 	const expectedHash = Buffer.from(hashHex, "hex");
+	const normalizedPassword = normalizePasswordPinInput(password);
 	const derived = crypto.pbkdf2Sync(
-		`${password ?? ""}`,
+		normalizedPassword,
 		Buffer.from(saltHex, "hex"),
 		iterations,
 		expectedHash.length,
@@ -563,6 +894,37 @@ const verifyUserPassword = (password, storedHash) => {
 		derived.length === expectedHash.length &&
 		crypto.timingSafeEqual(derived, expectedHash)
 	);
+};
+
+const isRefundPinConfirmationEnabled = () =>
+	Boolean(getAppConfig()?.refundPinConfirmationEnabled);
+
+const ensureRefundPinConfirmation = async (prisma, pinInput) => {
+	if (!isRefundPinConfirmationEnabled()) {
+		return false;
+	}
+
+	const actorId = Number.parseInt(`${getAuditContext()?.user?.id ?? ""}`, 10);
+	if (!Number.isInteger(actorId) || actorId < 1) {
+		throw new Error("validation.loginRequired");
+	}
+	const actorUser = await prisma.appUser.findUnique({
+		where: { id: actorId },
+	});
+	if (!actorUser || !actorUser.isActive) {
+		throw new Error("validation.notAllowedAction");
+	}
+
+	// Legacy data may not have a PIN hash. In that case skip the prompt requirement.
+	if (!normalizeText(actorUser.passwordHash)) {
+		return false;
+	}
+
+	const normalizedPin = normalizePinText(pinInput);
+	if (!verifyUserPassword(normalizedPin, actorUser.passwordHash)) {
+		throw new Error("validation.refundPinInvalid");
+	}
+	return true;
 };
 
 const isUserRole = (value) => USER_ROLES.includes(value);
@@ -902,9 +1264,18 @@ const ensureDefaultSettings = async (prisma) => {
 		await prisma.appSetting.create({
 			data: {
 				id: 1,
-				shopName: "PhoneFixPro",
+				shopName: "Uno Lite System",
 				invoicePrefix: "INV",
 				firstLaunchCompleted: false,
+			},
+		});
+		return;
+	}
+	if (normalizeText(settings.shopName) === "PhoneFixPro") {
+		await prisma.appSetting.update({
+			where: { id: 1 },
+			data: {
+				shopName: "Uno Lite System",
 			},
 		});
 	}
@@ -946,6 +1317,118 @@ const hasColumn = async (prisma, tableName, columnName) => {
 	return (
 		Array.isArray(columns) &&
 		columns.some((column) => `${column?.name ?? ""}` === `${columnName}`)
+	);
+};
+
+const getColumnInfo = async (prisma, tableName, columnName) => {
+	const columns = await prisma.$queryRawUnsafe(`PRAGMA table_info("${tableName}");`);
+	if (!Array.isArray(columns)) {
+		return null;
+	}
+	return (
+		columns.find((column) => `${column?.name ?? ""}` === `${columnName}`) ||
+		null
+	);
+};
+
+const ensureRepairManualPartSchema = async (prisma) => {
+	await prisma.$executeRawUnsafe(`
+		CREATE TABLE IF NOT EXISTS "RepairJobPart" (
+			"id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+			"repairJobId" INTEGER NOT NULL,
+			"inventoryItemId" INTEGER,
+			"partName" TEXT,
+			"quantity" INTEGER NOT NULL,
+			"unitCost" REAL NOT NULL DEFAULT 0,
+			"createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			FOREIGN KEY ("repairJobId") REFERENCES "RepairJob"("id") ON DELETE CASCADE,
+			FOREIGN KEY ("inventoryItemId") REFERENCES "InventoryItem"("id") ON DELETE SET NULL
+		);
+	`);
+	await prisma.$executeRawUnsafe(
+		`CREATE INDEX IF NOT EXISTS "RepairJobPart_repairJobId_idx" ON "RepairJobPart"("repairJobId");`,
+	);
+	await prisma.$executeRawUnsafe(
+		`CREATE INDEX IF NOT EXISTS "RepairJobPart_inventoryItemId_idx" ON "RepairJobPart"("inventoryItemId");`,
+	);
+
+	const hasPartName = await hasColumn(prisma, "RepairJobPart", "partName");
+	const inventoryItemColumn = await getColumnInfo(
+		prisma,
+		"RepairJobPart",
+		"inventoryItemId",
+	);
+	const inventoryAllowsNull = toNumber(inventoryItemColumn?.notnull, 0) === 0;
+	if (hasPartName && inventoryAllowsNull) {
+		return;
+	}
+
+	await prisma.$executeRawUnsafe(`DROP TABLE IF EXISTS "RepairJobPart_new";`);
+	await prisma.$executeRawUnsafe(`
+		CREATE TABLE "RepairJobPart_new" (
+			"id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+			"repairJobId" INTEGER NOT NULL,
+			"inventoryItemId" INTEGER,
+			"partName" TEXT,
+			"quantity" INTEGER NOT NULL,
+			"unitCost" REAL NOT NULL DEFAULT 0,
+			"createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			FOREIGN KEY ("repairJobId") REFERENCES "RepairJob"("id") ON DELETE CASCADE,
+			FOREIGN KEY ("inventoryItemId") REFERENCES "InventoryItem"("id") ON DELETE SET NULL
+		);
+	`);
+	if (hasPartName) {
+		await prisma.$executeRawUnsafe(`
+			INSERT INTO "RepairJobPart_new" (
+				"id",
+				"repairJobId",
+				"inventoryItemId",
+				"partName",
+				"quantity",
+				"unitCost",
+				"createdAt"
+			)
+			SELECT
+				"id",
+				"repairJobId",
+				"inventoryItemId",
+				"partName",
+				"quantity",
+				"unitCost",
+				"createdAt"
+			FROM "RepairJobPart";
+		`);
+	} else {
+		await prisma.$executeRawUnsafe(`
+			INSERT INTO "RepairJobPart_new" (
+				"id",
+				"repairJobId",
+				"inventoryItemId",
+				"partName",
+				"quantity",
+				"unitCost",
+				"createdAt"
+			)
+			SELECT
+				"id",
+				"repairJobId",
+				"inventoryItemId",
+				NULL,
+				"quantity",
+				"unitCost",
+				"createdAt"
+			FROM "RepairJobPart";
+		`);
+	}
+	await prisma.$executeRawUnsafe(`DROP TABLE "RepairJobPart";`);
+	await prisma.$executeRawUnsafe(
+		`ALTER TABLE "RepairJobPart_new" RENAME TO "RepairJobPart";`,
+	);
+	await prisma.$executeRawUnsafe(
+		`CREATE INDEX IF NOT EXISTS "RepairJobPart_repairJobId_idx" ON "RepairJobPart"("repairJobId");`,
+	);
+	await prisma.$executeRawUnsafe(
+		`CREATE INDEX IF NOT EXISTS "RepairJobPart_inventoryItemId_idx" ON "RepairJobPart"("inventoryItemId");`,
 	);
 };
 
@@ -1050,6 +1533,62 @@ const mapAuditLogRow = (row) => {
 		isSuspicious: isSuspiciousAuditEntry(row),
 	};
 };
+
+const mapRefundRecordRow = (row = {}) => ({
+	id: toNumber(row.id, 0),
+	refundNumber: row.refundNumber || row.refund_number || "",
+	sourceType: normalizeText(row.sourceType || row.source_type).toUpperCase() || "SALE",
+	saleId:
+		row.saleId === null || row.sale_id === null
+			? null
+			: toNumber(row.saleId ?? row.sale_id, 0) || null,
+	repairJobId:
+		row.repairJobId === null || row.repair_job_id === null
+			? null
+			: toNumber(row.repairJobId ?? row.repair_job_id, 0) || null,
+	invoiceId:
+		row.invoiceId === null || row.invoice_id === null
+			? null
+			: toNumber(row.invoiceId ?? row.invoice_id, 0) || null,
+	customerId:
+		row.customerId === null || row.customer_id === null
+			? null
+			: toNumber(row.customerId ?? row.customer_id, 0) || null,
+	amount: toNumber(row.amount, 0),
+	reason: asNullableText(row.reason),
+	paymentMethod: asNullableText(row.paymentMethod || row.payment_method),
+	oldAmountPaid:
+		row.oldAmountPaid === null || row.old_amount_paid === null
+			? null
+			: toNumber(row.oldAmountPaid ?? row.old_amount_paid, 0),
+	newAmountPaid:
+		row.newAmountPaid === null || row.new_amount_paid === null
+			? null
+			: toNumber(row.newAmountPaid ?? row.new_amount_paid, 0),
+	oldAmountDue:
+		row.oldAmountDue === null || row.old_amount_due === null
+			? null
+			: toNumber(row.oldAmountDue ?? row.old_amount_due, 0),
+	newAmountDue:
+		row.newAmountDue === null || row.new_amount_due === null
+			? null
+			: toNumber(row.newAmountDue ?? row.new_amount_due, 0),
+	oldStatus: asNullableText(row.oldStatus || row.old_status),
+	newStatus: asNullableText(row.newStatus || row.new_status),
+	refundedByUserId:
+		row.refundedByUserId === null || row.refunded_by_user_id === null
+			? null
+			: toNumber(row.refundedByUserId ?? row.refunded_by_user_id, 0) || null,
+	refundedByName: asNullableText(row.refundedByName || row.refunded_by_name),
+	refundedByRole: asNullableText(row.refundedByRole || row.refunded_by_role),
+	metadata: parseJsonOr(row.metadataJson || row.metadata_json, null),
+	customerName: asNullableText(row.customerName || row.customer_name),
+	customerPhone: asNullableText(row.customerPhone || row.customer_phone),
+	invoiceNumber: asNullableText(row.invoiceNumber || row.invoice_number),
+	saleNumber: asNullableText(row.saleNumber || row.sale_number),
+	ticketNumber: asNullableText(row.ticketNumber || row.ticket_number),
+	createdAt: row.createdAt || row.created_at || null,
+});
 
 const resolveAuditUser = (payload = {}) => {
 	const context = getAuditContext();
@@ -1341,6 +1880,17 @@ const ensureFinancialReportingSchema = async (prisma) => {
 			"created_at" TEXT DEFAULT (datetime('now','localtime'))
 		);
 	`);
+	await prisma.$executeRawUnsafe(`
+		CREATE TABLE IF NOT EXISTS "dashboard_status_snapshots" (
+			"day" TEXT PRIMARY KEY,
+			"cash_position" REAL NOT NULL DEFAULT 0,
+			"outstanding_repair_value" REAL NOT NULL DEFAULT 0,
+			"low_stock_count" INTEGER NOT NULL DEFAULT 0,
+			"low_stock_value_at_risk" REAL NOT NULL DEFAULT 0,
+			"created_at" TEXT DEFAULT (datetime('now','localtime')),
+			"updated_at" TEXT DEFAULT (datetime('now','localtime'))
+		);
+	`);
 
 	await prisma.$executeRawUnsafe(
 		`CREATE INDEX IF NOT EXISTS "financial_periods_start_date_idx" ON "financial_periods"("start_date");`,
@@ -1360,6 +1910,9 @@ const ensureFinancialReportingSchema = async (prisma) => {
 	await prisma.$executeRawUnsafe(
 		`CREATE INDEX IF NOT EXISTS "tax_records_sale_id_idx" ON "tax_records"("sale_id");`,
 	);
+	await prisma.$executeRawUnsafe(
+		`CREATE INDEX IF NOT EXISTS "dashboard_status_snapshots_day_idx" ON "dashboard_status_snapshots"("day");`,
+	);
 
 	if (!(await hasColumn(prisma, "PurchaseOrder", "is_paid"))) {
 		await prisma.$executeRawUnsafe(
@@ -1376,6 +1929,60 @@ const ensureFinancialReportingSchema = async (prisma) => {
 	);
 	await prisma.$executeRawUnsafe(
 		`CREATE INDEX IF NOT EXISTS "PurchaseOrder_paid_at_idx" ON "PurchaseOrder"("paid_at");`,
+	);
+};
+
+const ensureRefundSchema = async (prisma) => {
+	await prisma.$executeRawUnsafe(`
+		CREATE TABLE IF NOT EXISTS "RefundRecord" (
+			"id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+			"refundNumber" TEXT NOT NULL,
+			"sourceType" TEXT NOT NULL,
+			"saleId" INTEGER,
+			"repairJobId" INTEGER,
+			"invoiceId" INTEGER,
+			"customerId" INTEGER,
+			"amount" REAL NOT NULL DEFAULT 0,
+			"reason" TEXT,
+			"paymentMethod" TEXT,
+			"oldAmountPaid" REAL,
+			"newAmountPaid" REAL,
+			"oldAmountDue" REAL,
+			"newAmountDue" REAL,
+			"oldStatus" TEXT,
+			"newStatus" TEXT,
+			"refundedByUserId" INTEGER,
+			"refundedByName" TEXT,
+			"refundedByRole" TEXT,
+			"metadataJson" TEXT,
+			"createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			FOREIGN KEY ("saleId") REFERENCES "Sale"("id") ON DELETE SET NULL,
+			FOREIGN KEY ("repairJobId") REFERENCES "RepairJob"("id") ON DELETE SET NULL,
+			FOREIGN KEY ("invoiceId") REFERENCES "Invoice"("id") ON DELETE SET NULL,
+			FOREIGN KEY ("customerId") REFERENCES "Customer"("id") ON DELETE SET NULL
+		);
+	`);
+
+	await prisma.$executeRawUnsafe(
+		`CREATE UNIQUE INDEX IF NOT EXISTS "RefundRecord_refundNumber_key" ON "RefundRecord"("refundNumber");`,
+	);
+	await prisma.$executeRawUnsafe(
+		`CREATE INDEX IF NOT EXISTS "RefundRecord_createdAt_idx" ON "RefundRecord"("createdAt");`,
+	);
+	await prisma.$executeRawUnsafe(
+		`CREATE INDEX IF NOT EXISTS "RefundRecord_sourceType_idx" ON "RefundRecord"("sourceType");`,
+	);
+	await prisma.$executeRawUnsafe(
+		`CREATE INDEX IF NOT EXISTS "RefundRecord_saleId_idx" ON "RefundRecord"("saleId");`,
+	);
+	await prisma.$executeRawUnsafe(
+		`CREATE INDEX IF NOT EXISTS "RefundRecord_repairJobId_idx" ON "RefundRecord"("repairJobId");`,
+	);
+	await prisma.$executeRawUnsafe(
+		`CREATE INDEX IF NOT EXISTS "RefundRecord_invoiceId_idx" ON "RefundRecord"("invoiceId");`,
+	);
+	await prisma.$executeRawUnsafe(
+		`CREATE INDEX IF NOT EXISTS "RefundRecord_refundedByName_idx" ON "RefundRecord"("refundedByName");`,
 	);
 };
 
@@ -1403,6 +2010,37 @@ const ensureInventoryCategorySchema = async (prisma) => {
 	}
 	await prisma.$executeRawUnsafe(
 		`CREATE INDEX IF NOT EXISTS "InventoryCategoryOption_deletedAt_idx" ON "InventoryCategoryOption"("deletedAt");`,
+	);
+	await prisma.$executeRawUnsafe(`
+		CREATE TABLE IF NOT EXISTS "InventoryItemCategoryLink" (
+			"id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+			"inventoryItemId" INTEGER NOT NULL,
+			"categoryName" TEXT NOT NULL,
+			"createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			CONSTRAINT "InventoryItemCategoryLink_inventoryItemId_fkey"
+				FOREIGN KEY ("inventoryItemId")
+				REFERENCES "InventoryItem" ("id")
+				ON DELETE CASCADE
+				ON UPDATE CASCADE
+		);
+	`);
+	await prisma.$executeRawUnsafe(
+		`CREATE UNIQUE INDEX IF NOT EXISTS "InventoryItemCategoryLink_inventoryItemId_categoryName_key" ON "InventoryItemCategoryLink"("inventoryItemId", "categoryName");`,
+	);
+	await prisma.$executeRawUnsafe(
+		`CREATE INDEX IF NOT EXISTS "InventoryItemCategoryLink_categoryName_idx" ON "InventoryItemCategoryLink"("categoryName");`,
+	);
+	await prisma.$executeRawUnsafe(
+		`CREATE INDEX IF NOT EXISTS "InventoryItem_barcode_idx" ON "InventoryItem"("barcode");`,
+	);
+	await prisma.$executeRawUnsafe(
+		`CREATE INDEX IF NOT EXISTS "InventoryItem_updatedAt_idx" ON "InventoryItem"("updatedAt");`,
+	);
+	await prisma.$executeRawUnsafe(
+		`CREATE INDEX IF NOT EXISTS "InventoryItem_deletedAt_updatedAt_idx" ON "InventoryItem"("deletedAt", "updatedAt");`,
+	);
+	await prisma.$executeRawUnsafe(
+		`CREATE INDEX IF NOT EXISTS "InventoryItem_deletedAt_type_idx" ON "InventoryItem"("deletedAt", "type");`,
 	);
 
 	const categoryRows = await prisma.$queryRawUnsafe(
@@ -1447,6 +2085,103 @@ const ensureInventoryCategorySchema = async (prisma) => {
 			);
 		}
 	}
+	await prisma.$executeRawUnsafe(
+		`INSERT OR IGNORE INTO "InventoryItemCategoryLink" ("inventoryItemId", "categoryName")
+		 SELECT i.id, TRIM(COALESCE(i."category", ''))
+		 FROM "InventoryItem" i
+		 WHERE TRIM(COALESCE(i."category", '')) <> '';`,
+	);
+};
+
+const ensureWhatsAppSchema = async (prisma) => {
+	if (!(await hasColumn(prisma, "Customer", "whatsappOptIn"))) {
+		await prisma.$executeRawUnsafe(
+			`ALTER TABLE "Customer" ADD COLUMN "whatsappOptIn" BOOLEAN NOT NULL DEFAULT false;`,
+		);
+	}
+	if (!(await hasColumn(prisma, "Customer", "whatsappNumber"))) {
+		await prisma.$executeRawUnsafe(
+			`ALTER TABLE "Customer" ADD COLUMN "whatsappNumber" TEXT;`,
+		);
+	}
+	await prisma.$executeRawUnsafe(
+		`CREATE INDEX IF NOT EXISTS "Customer_whatsappOptIn_idx" ON "Customer"("whatsappOptIn");`,
+	);
+	await prisma.$executeRawUnsafe(
+		`CREATE INDEX IF NOT EXISTS "Customer_whatsappNumber_idx" ON "Customer"("whatsappNumber");`,
+	);
+
+	if (!(await hasColumn(prisma, "AppSetting", "whatsappEnabled"))) {
+		await prisma.$executeRawUnsafe(
+			`ALTER TABLE "AppSetting" ADD COLUMN "whatsappEnabled" BOOLEAN NOT NULL DEFAULT false;`,
+		);
+	}
+	if (!(await hasColumn(prisma, "AppSetting", "whatsappAutoSendStatusUpdates"))) {
+		await prisma.$executeRawUnsafe(
+			`ALTER TABLE "AppSetting" ADD COLUMN "whatsappAutoSendStatusUpdates" BOOLEAN NOT NULL DEFAULT true;`,
+		);
+	}
+	if (!(await hasColumn(prisma, "AppSetting", "whatsappSendOnlyOptedIn"))) {
+		await prisma.$executeRawUnsafe(
+			`ALTER TABLE "AppSetting" ADD COLUMN "whatsappSendOnlyOptedIn" BOOLEAN NOT NULL DEFAULT true;`,
+		);
+	}
+	if (!(await hasColumn(prisma, "AppSetting", "whatsappDefaultCountryCode"))) {
+		await prisma.$executeRawUnsafe(
+			`ALTER TABLE "AppSetting" ADD COLUMN "whatsappDefaultCountryCode" TEXT DEFAULT '1';`,
+		);
+	}
+	if (!(await hasColumn(prisma, "AppSetting", "whatsappPhoneNumberId"))) {
+		await prisma.$executeRawUnsafe(
+			`ALTER TABLE "AppSetting" ADD COLUMN "whatsappPhoneNumberId" TEXT;`,
+		);
+	}
+	if (!(await hasColumn(prisma, "AppSetting", "whatsappAccessToken"))) {
+		await prisma.$executeRawUnsafe(
+			`ALTER TABLE "AppSetting" ADD COLUMN "whatsappAccessToken" TEXT;`,
+		);
+	}
+	if (!(await hasColumn(prisma, "AppSetting", "whatsappStatusTemplate"))) {
+		await prisma.$executeRawUnsafe(
+			`ALTER TABLE "AppSetting" ADD COLUMN "whatsappStatusTemplate" TEXT;`,
+		);
+	}
+
+	await prisma.$executeRawUnsafe(`
+		CREATE TABLE IF NOT EXISTS "WhatsAppMessageLog" (
+			"id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+			"customerId" INTEGER,
+			"repairJobId" INTEGER,
+			"direction" TEXT NOT NULL DEFAULT 'OUTBOUND',
+			"messageType" TEXT NOT NULL,
+			"status" TEXT NOT NULL,
+			"phoneRaw" TEXT,
+			"phoneE164" TEXT,
+			"messageBody" TEXT NOT NULL,
+			"providerMessageId" TEXT,
+			"providerResponseJson" TEXT,
+			"errorMessage" TEXT,
+			"attemptedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			"createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			FOREIGN KEY ("customerId") REFERENCES "Customer"("id") ON DELETE SET NULL,
+			FOREIGN KEY ("repairJobId") REFERENCES "RepairJob"("id") ON DELETE SET NULL
+		);
+	`);
+	await prisma.$executeRawUnsafe(
+		`CREATE INDEX IF NOT EXISTS "WhatsAppMessageLog_customerId_idx" ON "WhatsAppMessageLog"("customerId");`,
+	);
+	await prisma.$executeRawUnsafe(
+		`CREATE INDEX IF NOT EXISTS "WhatsAppMessageLog_repairJobId_idx" ON "WhatsAppMessageLog"("repairJobId");`,
+	);
+	await prisma.$executeRawUnsafe(
+		`CREATE INDEX IF NOT EXISTS "WhatsAppMessageLog_messageType_idx" ON "WhatsAppMessageLog"("messageType");`,
+	);
+	await prisma.$executeRawUnsafe(
+		`CREATE INDEX IF NOT EXISTS "WhatsAppMessageLog_status_idx" ON "WhatsAppMessageLog"("status");`,
+	);
+	await prisma.$executeRawUnsafe(
+		`CREATE INDEX IF NOT EXISTS "WhatsAppMessageLog_attemptedAt_idx" ON "WhatsAppMessageLog"("attemptedAt");`,
+	);
 };
 
 const getInventoryCategoryRows = async (prisma) => {
@@ -1458,10 +2193,12 @@ const getInventoryCategoryRows = async (prisma) => {
 			 c.createdAt,
 			 c.updatedAt,
 			 (
-				 SELECT COUNT(1)
-				 FROM "InventoryItem" i
+				 SELECT COUNT(DISTINCT l."inventoryItemId")
+				 FROM "InventoryItemCategoryLink" l
+				 INNER JOIN "InventoryItem" i
+						 ON i.id = l."inventoryItemId"
 		 WHERE i."deletedAt" IS NULL
-			   AND TRIM(COALESCE(i."category", '')) = c."name"
+			   AND TRIM(COALESCE(l."categoryName", '')) = c."name"
 			 ) as itemCount
 		 FROM "InventoryCategoryOption" c
 		 WHERE c."deletedAt" IS NULL
@@ -1482,13 +2219,53 @@ const getInventoryCategoryNames = async (prisma) => {
 	return rows.map((row) => row.name).filter(Boolean);
 };
 
-const resolveInventoryCategoryForWrite = async (
+const normalizeInventoryCategoryValues = (rawCategories = [], rawCategory) => {
+	const values = [];
+	const pushValue = (rawValue) => {
+		if (rawValue === null || rawValue === undefined) {
+			return;
+		}
+		const parts = `${rawValue}`.split(/[|,;]/g);
+		for (const part of parts) {
+			const normalizedPart = normalizeText(part);
+			if (normalizedPart) {
+				values.push(normalizedPart);
+			}
+		}
+	};
+	if (Array.isArray(rawCategories)) {
+		for (const value of rawCategories) {
+			pushValue(value);
+		}
+	} else {
+		pushValue(rawCategories);
+	}
+	pushValue(rawCategory);
+
+	const uniqueValues = [];
+	const seen = new Set();
+	for (const value of values) {
+		const key = value.toLowerCase();
+		if (seen.has(key)) {
+			continue;
+		}
+		seen.add(key);
+		uniqueValues.push(value);
+	}
+	return uniqueValues;
+};
+
+const resolveInventoryCategoriesForWrite = async (
 	prisma,
-	rawValue,
+	rawCategories,
+	rawCategory,
 	{ fallbackToDefault = false } = {},
 ) => {
-	const normalizedValue = normalizeText(rawValue);
-	if (!normalizedValue) {
+	const normalizedValues = normalizeInventoryCategoryValues(
+		rawCategories,
+		rawCategory,
+	);
+	if (normalizedValues.length < 1) {
 		if (!fallbackToDefault) {
 			throw new Error("Category is required.");
 		}
@@ -1496,23 +2273,148 @@ const resolveInventoryCategoryForWrite = async (
 		if (defaults.length < 1) {
 			throw new Error("No inventory categories are configured.");
 		}
-		return defaults[0];
+		return [defaults[0]];
 	}
 
+	const keyOrder = normalizedValues.map((value) => value.toLowerCase());
+	const placeholders = keyOrder.map(() => "?").join(", ");
 	const matchedRows = await prisma.$queryRawUnsafe(
-		`SELECT name
+		`SELECT name, nameKey
 		 FROM "InventoryCategoryOption"
-		 WHERE "nameKey" = ?
-		   AND "deletedAt" IS NULL
-		 LIMIT 1;`,
-		normalizedValue.toLowerCase(),
+		 WHERE "nameKey" IN (${placeholders})
+		   AND "deletedAt" IS NULL;`,
+		...keyOrder,
 	);
-	if (!Array.isArray(matchedRows) || matchedRows.length < 1) {
-		throw new Error(
-			`Category "${normalizedValue}" does not exist. Add it from Settings > Categories first.`,
+	const matchedByKey = new Map();
+	for (const row of matchedRows || []) {
+		const rowName = normalizeText(row?.name);
+		const rowKey = normalizeText(row?.nameKey).toLowerCase();
+		if (!rowName || !rowKey) {
+			continue;
+		}
+		matchedByKey.set(rowKey, rowName);
+	}
+
+	const resolved = [];
+	for (const value of normalizedValues) {
+		const key = value.toLowerCase();
+		const matchedName = matchedByKey.get(key);
+		if (!matchedName) {
+			throw new Error(
+				`Category "${value}" does not exist. Add it from Settings > Categories first.`,
+			);
+		}
+		if (!resolved.includes(matchedName)) {
+			resolved.push(matchedName);
+		}
+	}
+	if (resolved.length < 1) {
+		throw new Error("Category is required.");
+	}
+	return resolved;
+};
+
+const getInventoryItemCategoryMap = async (prisma, inventoryItemIds = []) => {
+	const uniqueIds = [
+		...new Set(
+			(inventoryItemIds || [])
+				.map((id) => toNumber(id, 0))
+				.filter((id) => id > 0),
+		),
+	];
+	if (uniqueIds.length < 1) {
+		return new Map();
+	}
+	const placeholders = uniqueIds.map(() => "?").join(", ");
+	const rows = await prisma.$queryRawUnsafe(
+		`SELECT
+			 "inventoryItemId" as inventoryItemId,
+			 "categoryName" as categoryName
+		 FROM "InventoryItemCategoryLink"
+		 WHERE "inventoryItemId" IN (${placeholders})
+		 ORDER BY "categoryName" COLLATE NOCASE ASC;`,
+		...uniqueIds,
+	);
+	const map = new Map();
+	for (const row of rows || []) {
+		const itemId = toNumber(row?.inventoryItemId, 0);
+		const categoryName = normalizeText(row?.categoryName);
+		if (!itemId || !categoryName) {
+			continue;
+		}
+		const existing = map.get(itemId) || [];
+		if (!existing.includes(categoryName)) {
+			existing.push(categoryName);
+			map.set(itemId, existing);
+		}
+	}
+	return map;
+};
+
+const mergeInventoryCategories = (row, linkedCategories = []) => {
+	const categories = [];
+	const seen = new Set();
+	const pushCategory = (value) => {
+		const normalizedValue = normalizeText(value);
+		if (!normalizedValue) {
+			return;
+		}
+		const key = normalizedValue.toLowerCase();
+		if (seen.has(key)) {
+			return;
+		}
+		seen.add(key);
+		categories.push(normalizedValue);
+	};
+	pushCategory(row?.category);
+	for (const category of linkedCategories) {
+		pushCategory(category);
+	}
+	return categories;
+};
+
+const attachInventoryCategories = async (prisma, rows) => {
+	const plainRows = toPlain(rows || []);
+	if (plainRows.length < 1) {
+		return plainRows;
+	}
+	const categoryMap = await getInventoryItemCategoryMap(
+		prisma,
+		plainRows.map((row) => toNumber(row.id, 0)),
+	);
+	return plainRows.map((row) => {
+		const categories = mergeInventoryCategories(
+			row,
+			categoryMap.get(toNumber(row.id, 0)) || [],
+		);
+		return {
+			...row,
+			category: categories[0] || normalizeText(row.category),
+			categories,
+		};
+	});
+};
+
+const syncInventoryItemCategoryLinks = async (
+	prisma,
+	inventoryItemId,
+	categories = [],
+) => {
+	const itemId = toPositiveInteger(inventoryItemId, "Inventory item id");
+	const normalizedCategories = normalizeInventoryCategoryValues(categories);
+	await prisma.$executeRawUnsafe(
+		`DELETE FROM "InventoryItemCategoryLink"
+		 WHERE "inventoryItemId" = ?;`,
+		itemId,
+	);
+	for (const categoryName of normalizedCategories) {
+		await prisma.$executeRawUnsafe(
+			`INSERT INTO "InventoryItemCategoryLink" ("inventoryItemId", "categoryName")
+			 VALUES (?, ?);`,
+			itemId,
+			categoryName,
 		);
 	}
-	return normalizeText(matchedRows[0]?.name);
 };
 
 const ensureDefaultAuthUsers = async (prisma) => {
@@ -1596,6 +2498,109 @@ const nextRawDocumentNumber = async (prisma, tableName, fieldName, prefix) => {
 	);
 	const nextSequence = Number.isFinite(latestSequence) ? latestSequence + 1 : 1;
 	return `${documentPrefix}${String(nextSequence).padStart(4, "0")}`;
+};
+
+const createRefundRecord = async (prisma, payload = {}) => {
+	const auditUser = resolveAuditUser(payload.auditUser || {});
+	const refundNumber =
+		normalizeText(payload.refundNumber) ||
+		(await nextRawDocumentNumber(prisma, "RefundRecord", "refundNumber", "RFD"));
+	const sourceType =
+		normalizeText(payload.sourceType).toUpperCase() === "REPAIR"
+			? "REPAIR"
+			: "SALE";
+	const metadataJsonText = toAuditJsonText(payload.metadata);
+	const oldAmountPaid =
+		payload.oldAmountPaid === null || payload.oldAmountPaid === undefined
+			? null
+			: toNumber(payload.oldAmountPaid, 0);
+	const newAmountPaid =
+		payload.newAmountPaid === null || payload.newAmountPaid === undefined
+			? null
+			: toNumber(payload.newAmountPaid, 0);
+	const oldAmountDue =
+		payload.oldAmountDue === null || payload.oldAmountDue === undefined
+			? null
+			: toNumber(payload.oldAmountDue, 0);
+	const newAmountDue =
+		payload.newAmountDue === null || payload.newAmountDue === undefined
+			? null
+			: toNumber(payload.newAmountDue, 0);
+
+	await prisma.$executeRawUnsafe(
+		`INSERT INTO "RefundRecord"
+		 ("refundNumber", "sourceType", "saleId", "repairJobId", "invoiceId", "customerId",
+		  "amount", "reason", "paymentMethod",
+		  "oldAmountPaid", "newAmountPaid", "oldAmountDue", "newAmountDue",
+		  "oldStatus", "newStatus",
+		  "refundedByUserId", "refundedByName", "refundedByRole",
+		  "metadataJson")
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		refundNumber,
+		sourceType,
+		payload.saleId ? toPositiveInteger(payload.saleId, "Sale id") : null,
+		payload.repairJobId
+			? toPositiveInteger(payload.repairJobId, "Repair job id")
+			: null,
+		payload.invoiceId ? toPositiveInteger(payload.invoiceId, "Invoice id") : null,
+		payload.customerId
+			? toPositiveInteger(payload.customerId, "Customer id")
+			: null,
+		roundMoney(toNumber(payload.amount, 0)),
+		asNullableText(payload.reason),
+		asNullableText(payload.paymentMethod),
+		oldAmountPaid,
+		newAmountPaid,
+		oldAmountDue,
+		newAmountDue,
+		asNullableText(payload.oldStatus),
+		asNullableText(payload.newStatus),
+		auditUser.userId,
+		asNullableText(auditUser.userName),
+		asNullableText(auditUser.userRole),
+		metadataJsonText,
+	);
+
+	const rows = await prisma.$queryRawUnsafe(
+		`SELECT rr.id,
+		        rr."refundNumber" as refundNumber,
+		        rr."sourceType" as sourceType,
+		        rr."saleId" as saleId,
+		        rr."repairJobId" as repairJobId,
+		        rr."invoiceId" as invoiceId,
+		        rr."customerId" as customerId,
+		        rr."amount" as amount,
+		        rr."reason" as reason,
+		        rr."paymentMethod" as paymentMethod,
+		        rr."oldAmountPaid" as oldAmountPaid,
+		        rr."newAmountPaid" as newAmountPaid,
+		        rr."oldAmountDue" as oldAmountDue,
+		        rr."newAmountDue" as newAmountDue,
+		        rr."oldStatus" as oldStatus,
+		        rr."newStatus" as newStatus,
+		        rr."refundedByUserId" as refundedByUserId,
+		        rr."refundedByName" as refundedByName,
+		        rr."refundedByRole" as refundedByRole,
+		        rr."metadataJson" as metadataJson,
+		        rr."createdAt" as createdAt,
+		        i."invoiceNumber" as invoiceNumber,
+		        s."saleNumber" as saleNumber,
+		        rj."ticketNumber" as ticketNumber,
+		        COALESCE(c.name, ic.name, rc.name) as customerName,
+		        COALESCE(c.phone, ic.phone, rc.phone) as customerPhone
+		 FROM "RefundRecord" rr
+		 LEFT JOIN "Invoice" i ON i.id = rr."invoiceId"
+		 LEFT JOIN "Sale" s ON s.id = rr."saleId"
+		 LEFT JOIN "RepairJob" rj ON rj.id = rr."repairJobId"
+		 LEFT JOIN "Customer" c ON c.id = rr."customerId"
+		 LEFT JOIN "Customer" ic ON ic.id = i."customerId"
+		 LEFT JOIN "Customer" rc ON rc.id = rj."customerId"
+		 WHERE rr."refundNumber" = ?
+		 LIMIT 1`,
+		refundNumber,
+	);
+
+	return mapRefundRecordRow(rows?.[0] || { refundNumber, sourceType });
 };
 
 const getInvoicePrefix = async (prisma) => {
@@ -1699,7 +2704,6 @@ const markRepairDeliveredInvoice = async (
 	const existingInvoice = await prisma.invoice.findFirst({
 		where: {
 			repairJobId: repairJob.id,
-			deletedAt: null,
 		},
 	});
 
@@ -1712,6 +2716,7 @@ const markRepairDeliveredInvoice = async (
 				amountDue: 0,
 				paidAt: new Date(),
 				cashierName: existingInvoice.cashierName || asNullableText(cashierName),
+				deletedAt: null,
 			},
 		});
 	}
@@ -1724,34 +2729,81 @@ const markRepairDeliveredInvoice = async (
 		invoicePrefix,
 	);
 	const settings = await prisma.appSetting.findUnique({ where: { id: 1 } });
-	const subtotal = toNumber(
+	const computedSubtotal = (repairJob.parts || []).reduce(
+		(sum, part) =>
+			sum + toNumber(part.unitCost, 0) * toNumber(part.quantity, 0),
+		0,
+	) + toNumber(repairJob.laborCost, 0);
+	const fallbackSubtotal = toNumber(
 		repairJob.finalCost,
 		toNumber(repairJob.estimatedCost, 0),
 	);
+	const subtotal = computedSubtotal > 0 ? computedSubtotal : fallbackSubtotal;
 	const taxRate = toNumber(settings?.defaultTaxRate, 0);
 	const taxAmount = subtotal * (taxRate / 100);
 	const total = subtotal + taxAmount;
 	const amountPaid = Math.max(0, toNumber(repairJob.deposit, 0));
 	const amountDue = Math.max(total - amountPaid, 0);
 
-	return prisma.invoice.create({
-		data: {
-			invoiceNumber,
-			customerId: repairJob.customerId,
-			repairJobId: repairJob.id,
-			subtotal,
-			taxRate,
-			taxAmount,
-			discountAmount: 0,
-			total,
-			amountPaid,
-			amountDue,
-			status: amountDue <= 0 ? "PAID" : amountPaid > 0 ? "PARTIAL" : "SENT",
-			paidAt: amountDue <= 0 ? new Date() : null,
-			cashierName: asNullableText(cashierName),
-			notes: settings?.invoiceNotesTemplate || null,
-		},
-	});
+	try {
+		return await prisma.invoice.create({
+			data: {
+				invoiceNumber,
+				customerId: repairJob.customerId,
+				repairJobId: repairJob.id,
+				subtotal,
+				taxRate,
+				taxAmount,
+				discountAmount: 0,
+				total,
+				amountPaid,
+				amountDue,
+				status: amountDue <= 0 ? "PAID" : amountPaid > 0 ? "PARTIAL" : "SENT",
+				paidAt: amountDue <= 0 ? new Date() : null,
+				cashierName: asNullableText(cashierName),
+				notes: settings?.invoiceNotesTemplate || null,
+				deletedAt: null,
+			},
+		});
+	} catch (error) {
+		const isUniqueViolation =
+			Boolean(error) &&
+			typeof error === "object" &&
+			"code" in error &&
+			error.code === "P2002";
+
+		if (!isUniqueViolation) {
+			throw error;
+		}
+
+		const fallbackInvoice = await prisma.invoice.findFirst({
+			where: {
+				repairJobId: repairJob.id,
+			},
+		});
+		if (!fallbackInvoice) {
+			throw error;
+		}
+
+		return prisma.invoice.update({
+			where: { id: fallbackInvoice.id },
+			data: {
+				customerId: repairJob.customerId,
+				subtotal,
+				taxRate,
+				taxAmount,
+				discountAmount: 0,
+				total,
+				amountPaid: total,
+				amountDue: 0,
+				status: "PAID",
+				paidAt: new Date(),
+				cashierName: fallbackInvoice.cashierName || asNullableText(cashierName),
+				notes: fallbackInvoice.notes || settings?.invoiceNotesTemplate || null,
+				deletedAt: null,
+			},
+		});
+	}
 };
 
 const createRepairInvoiceOnDemand = async (prisma, payload) => {
@@ -1781,6 +2833,14 @@ const createRepairInvoiceOnDemand = async (prisma, payload) => {
 				id: repairJobId,
 				deletedAt: null,
 			},
+			include: {
+				parts: {
+					select: {
+						quantity: true,
+						unitCost: true,
+					},
+				},
+			},
 		});
 		if (!repair) {
 			throw new Error("Repair job not found.");
@@ -1789,10 +2849,20 @@ const createRepairInvoiceOnDemand = async (prisma, payload) => {
 			derivedCustomerId = repair.customerId;
 		}
 		if (derivedSubtotal == null) {
-			derivedSubtotal = toNumber(
+			const computedRepairSubtotal =
+				repair.parts.reduce(
+					(sum, part) =>
+						sum + toNumber(part.unitCost, 0) * toNumber(part.quantity, 0),
+					0,
+				) + toNumber(repair.laborCost, 0);
+			const fallbackRepairSubtotal = toNumber(
 				repair.finalCost,
 				toNumber(repair.estimatedCost, 0),
 			);
+			derivedSubtotal =
+				computedRepairSubtotal > 0
+					? computedRepairSubtotal
+					: fallbackRepairSubtotal;
 		}
 		if (!payload.amountPaid) {
 			derivedAmountPaid = Math.max(
@@ -1857,7 +2927,6 @@ const createRepairInvoiceOnDemand = async (prisma, payload) => {
 		? await prisma.invoice.findFirst({
 				where: {
 					repairJobId,
-					deletedAt: null,
 				},
 			})
 		: null;
@@ -1865,7 +2934,6 @@ const createRepairInvoiceOnDemand = async (prisma, payload) => {
 		? await prisma.invoice.findFirst({
 				where: {
 					saleId,
-					deletedAt: null,
 				},
 			})
 		: null;
@@ -1909,6 +2977,7 @@ const createRepairInvoiceOnDemand = async (prisma, payload) => {
 			payload.notes !== undefined
 				? asNullableText(payload.notes)
 				: (existingInvoice?.notes ?? null),
+		deletedAt: null,
 	};
 
 	if (existingInvoice) {
@@ -1950,7 +3019,6 @@ const createRepairInvoiceOnDemand = async (prisma, payload) => {
 			? await prisma.invoice.findFirst({
 					where: {
 						repairJobId,
-						deletedAt: null,
 					},
 					include: withInvoiceIncludes,
 				})
@@ -1958,7 +3026,6 @@ const createRepairInvoiceOnDemand = async (prisma, payload) => {
 				? await prisma.invoice.findFirst({
 						where: {
 							saleId,
-							deletedAt: null,
 						},
 						include: withInvoiceIncludes,
 					})
@@ -2595,9 +3662,12 @@ export const initializeDatabase = async () => {
 	await ensureInvoiceCashierColumn(prisma);
 	await ensurePosEnhancementSchema(prisma);
 	await ensureFinancialReportingSchema(prisma);
+	await ensureRefundSchema(prisma);
 	await ensureInventoryCategorySchema(prisma);
+	await ensureWhatsAppSchema(prisma);
 	await ensureSoftDeleteSchema(prisma);
 	await ensureAuditLogSchema(prisma);
+	await ensureRepairManualPartSchema(prisma);
 	await ensureDefaultSettings(prisma);
 	await ensureDefaultAuthUsers(prisma);
 };
@@ -2687,7 +3757,7 @@ export const getAuthUsers = async () => {
 export const authenticateAppUser = async (payload) => {
 	const prisma = await getPrismaClient();
 	const username = normalizeUsername(payload?.username);
-	const credential = normalizeText(payload?.pin ?? payload?.password);
+	const credential = normalizePinText(payload?.pin ?? payload?.password);
 	if (!username) {
 		throw new Error("Username is required.");
 	}
@@ -3005,6 +4075,595 @@ export const changeAuthPassword = async (
 	return sanitizeAuthUser(updated);
 };
 
+const getWhatsAppSettingsSnapshot = async (prisma) => {
+	const settings = await prisma.appSetting.findUnique({ where: { id: 1 } });
+	return {
+		enabled: Boolean(settings?.whatsappEnabled),
+		autoSendStatusUpdates: Boolean(settings?.whatsappAutoSendStatusUpdates),
+		sendOnlyOptedIn: Boolean(settings?.whatsappSendOnlyOptedIn),
+		defaultCountryCode: normalizeCountryCodeDigits(
+			settings?.whatsappDefaultCountryCode || "",
+		),
+		phoneNumberId: normalizeText(settings?.whatsappPhoneNumberId),
+		accessToken: normalizeText(settings?.whatsappAccessToken),
+		statusTemplate:
+			asNullableText(settings?.whatsappStatusTemplate) ||
+			DEFAULT_WHATSAPP_STATUS_TEMPLATE,
+		shopName: normalizeText(settings?.shopName) || "Our service center",
+	};
+};
+
+const createWhatsAppLog = async (prisma, payload = {}) => {
+	try {
+		await prisma.whatsAppMessageLog.create({
+			data: {
+				customerId: payload.customerId || null,
+				repairJobId: payload.repairJobId || null,
+				direction: payload.direction || "OUTBOUND",
+				messageType: payload.messageType || "CUSTOM",
+				status: payload.status || WHATSAPP_MESSAGE_STATUS.FAILED,
+				phoneRaw: asNullableText(payload.phoneRaw),
+				phoneE164: asNullableText(payload.phoneE164),
+				messageBody: normalizeText(payload.messageBody),
+				providerMessageId: asNullableText(payload.providerMessageId),
+				providerResponseJson: asNullableText(
+					payload.providerResponseJson ||
+						(payload.providerResponse ? toJsonText(payload.providerResponse) : null),
+				),
+				errorMessage: asNullableText(payload.errorMessage),
+				attemptedAt: payload.attemptedAt instanceof Date ? payload.attemptedAt : new Date(),
+			},
+		});
+	} catch (error) {
+		console.error("Failed to write WhatsApp message log:", error);
+	}
+};
+
+const sendWhatsAppGraphText = async ({
+	phoneNumberId,
+	accessToken,
+	to,
+	body,
+}) => {
+	const recipient = normalizeText(to).replace(/^\+/, "");
+	if (!recipient) {
+		throw new Error("WhatsApp recipient is required.");
+	}
+	const endpoint = `${WHATSAPP_GRAPH_API_BASE}/${WHATSAPP_GRAPH_API_VERSION}/${encodeURIComponent(phoneNumberId)}/messages`;
+	const response = await fetch(endpoint, {
+		method: "POST",
+		headers: {
+			Authorization: `Bearer ${accessToken}`,
+			"Content-Type": "application/json",
+		},
+		body: JSON.stringify({
+			messaging_product: "whatsapp",
+			recipient_type: "individual",
+			to: recipient,
+			type: "text",
+			text: {
+				preview_url: false,
+				body,
+			},
+		}),
+	});
+
+	let parsedPayload = null;
+	try {
+		parsedPayload = await response.json();
+	} catch {
+		parsedPayload = null;
+	}
+
+	if (!response.ok) {
+		const providerErrorMessage =
+			normalizeText(parsedPayload?.error?.message) ||
+			normalizeText(parsedPayload?.message) ||
+			`WhatsApp API error (${response.status})`;
+		const error = new Error(providerErrorMessage);
+		error.providerResponse = parsedPayload;
+		error.providerStatus = response.status;
+		throw error;
+	}
+
+	const providerMessageId =
+		asNullableText(parsedPayload?.messages?.[0]?.id) ||
+		asNullableText(parsedPayload?.message_id) ||
+		null;
+	return {
+		ok: true,
+		providerMessageId,
+		providerResponse: parsedPayload,
+	};
+};
+
+const sendWhatsAppMessageCore = async (
+	prisma,
+	{
+		customerId = null,
+		repairJobId = null,
+		phoneNumber = null,
+		messageBody = "",
+		messageType = "CUSTOM",
+		enforceOptIn = false,
+		skipWhenDisabled = false,
+	} = {},
+) => {
+	const textBody = normalizeText(messageBody);
+	if (!textBody) {
+		throw new Error("Message content is required.");
+	}
+
+	const settings = await getWhatsAppSettingsSnapshot(prisma);
+	if (!settings.enabled) {
+		if (skipWhenDisabled) {
+			await createWhatsAppLog(prisma, {
+				customerId,
+				repairJobId,
+				messageType,
+				status: WHATSAPP_MESSAGE_STATUS.SKIPPED,
+				phoneRaw: phoneNumber,
+				messageBody: textBody,
+				errorMessage: "WhatsApp integration is disabled.",
+			});
+			return {
+				ok: false,
+				skipped: true,
+				reason: "disabled",
+			};
+		}
+		throw new Error("WhatsApp integration is disabled in settings.");
+	}
+
+	if (!settings.phoneNumberId || !settings.accessToken) {
+		if (skipWhenDisabled) {
+			await createWhatsAppLog(prisma, {
+				customerId,
+				repairJobId,
+				messageType,
+				status: WHATSAPP_MESSAGE_STATUS.SKIPPED,
+				phoneRaw: phoneNumber,
+				messageBody: textBody,
+				errorMessage: "WhatsApp credentials are incomplete.",
+			});
+			return {
+				ok: false,
+				skipped: true,
+				reason: "missing_credentials",
+			};
+		}
+		throw new Error("WhatsApp credentials are required (phone number id and access token).");
+	}
+
+	let customer = null;
+	if (customerId) {
+		customer = await prisma.customer.findFirst({
+			where: {
+				id: toPositiveInteger(customerId, "Customer id"),
+				deletedAt: null,
+			},
+		});
+		if (!customer) {
+			throw new Error("Customer not found.");
+		}
+	}
+
+	if (enforceOptIn && customer && !customer.whatsappOptIn) {
+		await createWhatsAppLog(prisma, {
+			customerId,
+			repairJobId,
+			messageType,
+			status: WHATSAPP_MESSAGE_STATUS.SKIPPED,
+			phoneRaw: phoneNumber || customer.whatsappNumber || customer.phone,
+			messageBody: textBody,
+			errorMessage: "Customer has not opted in for WhatsApp.",
+		});
+		return {
+			ok: false,
+			skipped: true,
+			reason: "opted_out",
+		};
+	}
+
+	const rawPhone =
+		normalizeText(phoneNumber) ||
+		normalizeText(customer?.whatsappNumber) ||
+		normalizeText(customer?.phone);
+	if (!rawPhone) {
+		await createWhatsAppLog(prisma, {
+			customerId,
+			repairJobId,
+			messageType,
+			status: WHATSAPP_MESSAGE_STATUS.FAILED,
+			messageBody: textBody,
+			errorMessage: "Customer phone number is missing.",
+		});
+		throw new Error("Customer phone number is missing.");
+	}
+	const phoneE164 = normalizePhoneForWhatsApp(
+		rawPhone,
+		settings.defaultCountryCode,
+	);
+	if (!phoneE164) {
+		await createWhatsAppLog(prisma, {
+			customerId,
+			repairJobId,
+			messageType,
+			status: WHATSAPP_MESSAGE_STATUS.FAILED,
+			phoneRaw: rawPhone,
+			messageBody: textBody,
+			errorMessage:
+				"Phone number is invalid for WhatsApp. Use international format (E.164).",
+		});
+		throw new Error(
+			"Phone number is invalid for WhatsApp. Use international format (E.164).",
+		);
+	}
+
+	const attemptedAt = new Date();
+	try {
+		const providerResult = await sendWhatsAppGraphText({
+			phoneNumberId: settings.phoneNumberId,
+			accessToken: settings.accessToken,
+			to: phoneE164,
+			body: textBody,
+		});
+		await createWhatsAppLog(prisma, {
+			customerId,
+			repairJobId,
+			messageType,
+			status: WHATSAPP_MESSAGE_STATUS.SENT,
+			phoneRaw: rawPhone,
+			phoneE164,
+			messageBody: textBody,
+			providerMessageId: providerResult.providerMessageId,
+			providerResponse: providerResult.providerResponse,
+			attemptedAt,
+		});
+		return {
+			ok: true,
+			skipped: false,
+			customerId: customer?.id || null,
+			phoneRaw: rawPhone,
+			phoneE164,
+			providerMessageId: providerResult.providerMessageId,
+		};
+	} catch (error) {
+		const message = error instanceof Error ? error.message : "WhatsApp send failed.";
+		const providerResponse =
+			error && typeof error === "object" && "providerResponse" in error
+				? error.providerResponse
+				: null;
+		await createWhatsAppLog(prisma, {
+			customerId,
+			repairJobId,
+			messageType,
+			status: WHATSAPP_MESSAGE_STATUS.FAILED,
+			phoneRaw: rawPhone,
+			phoneE164,
+			messageBody: textBody,
+			errorMessage: message,
+			providerResponse,
+			attemptedAt,
+		});
+		throw error;
+	}
+};
+
+const maybeSendRepairStatusWhatsAppAlert = async ({
+	prisma,
+	repair,
+	previousStatus = null,
+	note = null,
+}) => {
+	if (!repair?.customerId) {
+		return {
+			ok: false,
+			skipped: true,
+			reason: "missing_customer",
+		};
+	}
+	const settings = await getWhatsAppSettingsSnapshot(prisma);
+	if (!settings.enabled || !settings.autoSendStatusUpdates) {
+		return {
+			ok: false,
+			skipped: true,
+			reason: "disabled",
+		};
+	}
+
+	const statusText = statusToReadableText(repair.status);
+	const previousStatusText = statusToReadableText(previousStatus);
+	const message = applyMessageTemplate(
+		settings.statusTemplate || DEFAULT_WHATSAPP_STATUS_TEMPLATE,
+		{
+			customerName: repair.customer?.name || "Customer",
+			ticketNumber: repair.ticketNumber || "-",
+			status: statusText,
+			previousStatus: previousStatusText || "-",
+			deviceBrand: repair.deviceBrand || "",
+			deviceModel: repair.deviceModel || "",
+			shopName: settings.shopName,
+			note: normalizeText(note),
+		},
+	).trim();
+
+	try {
+		const result = await sendWhatsAppMessageCore(prisma, {
+			customerId: repair.customerId,
+			repairJobId: repair.id,
+			messageType: "STATUS_UPDATE",
+			messageBody: message,
+			enforceOptIn: settings.sendOnlyOptedIn,
+			skipWhenDisabled: true,
+		});
+		if (result?.ok) {
+			await logDomainAction(prisma, {
+				action: "WHATSAPP_STATUS_ALERT_SENT",
+				module: "Repairs",
+				entityType: "repair_job",
+				entityId: repair.id,
+				entityLabel: repair.ticketNumber,
+				newValue: {
+					status: repair.status,
+					phoneE164: result.phoneE164,
+					providerMessageId: result.providerMessageId,
+				},
+				details: `WhatsApp status alert sent for "${repair.ticketNumber}".`,
+			});
+		}
+		return result;
+	} catch (error) {
+		await logDomainAction(prisma, {
+			action: "WHATSAPP_STATUS_ALERT_FAILED",
+			module: "Repairs",
+			entityType: "repair_job",
+			entityId: repair.id,
+			entityLabel: repair.ticketNumber,
+			newValue: {
+				status: repair.status,
+				error: error instanceof Error ? error.message : `${error ?? ""}`,
+			},
+			details: `Failed to send WhatsApp status alert for "${repair.ticketNumber}".`,
+			isSuspicious: true,
+		});
+		return {
+			ok: false,
+			skipped: false,
+			reason: "send_failed",
+		};
+	}
+};
+
+export const sendCustomerWhatsAppMessage = async (payload = {}) => {
+	const prisma = await getPrismaClient();
+	const customerId = toPositiveInteger(payload.customerId, "Customer id");
+	const message = normalizeText(payload.message);
+	if (!message) {
+		throw new Error("Message content is required.");
+	}
+	const repairJobId = payload.repairJobId
+		? toPositiveInteger(payload.repairJobId, "Repair job id")
+		: null;
+	const force = Boolean(payload.force);
+	const settings = await getWhatsAppSettingsSnapshot(prisma);
+
+	const result = await sendWhatsAppMessageCore(prisma, {
+		customerId,
+		repairJobId,
+		messageBody: message,
+		messageType: "CUSTOM",
+		enforceOptIn: !force && settings.sendOnlyOptedIn,
+	});
+	if (!result?.ok) {
+		if (result?.reason === "opted_out") {
+			throw new Error(
+				"Customer is not opted in for WhatsApp alerts. Enable opt-in on the customer profile or disable 'send only opted-in' in settings.",
+			);
+		}
+		if (result?.reason === "disabled") {
+			throw new Error("WhatsApp integration is disabled in settings.");
+		}
+		throw new Error("WhatsApp message was not sent.");
+	}
+
+	await logDomainAction(prisma, {
+		action: "WHATSAPP_MESSAGE_SENT",
+		module: "Customers",
+		entityType: "customer",
+		entityId: customerId,
+		entityLabel: result.phoneE164 || null,
+		newValue: {
+			repairJobId,
+			phoneE164: result.phoneE164,
+			providerMessageId: result.providerMessageId,
+		},
+		details: `WhatsApp custom message sent to customer #${customerId}.`,
+	});
+
+	return result;
+};
+
+export const sendWhatsAppBroadcast = async (payload = {}) => {
+	const prisma = await getPrismaClient();
+	const message = normalizeText(payload.message);
+	if (!message) {
+		throw new Error("Broadcast message content is required.");
+	}
+
+	const onlyOptedIn =
+		payload.onlyOptedIn === undefined ? true : Boolean(payload.onlyOptedIn);
+	const customerIds = toPositiveIntegerArray(payload.customerIds, "Customer ids");
+	const where = withNotDeletedWhere({
+		...(customerIds.length > 0 ? { id: { in: customerIds } } : {}),
+		...(onlyOptedIn ? { whatsappOptIn: true } : {}),
+	});
+	const customers = await prisma.customer.findMany({
+		where,
+		select: {
+			id: true,
+			name: true,
+			phone: true,
+			whatsappNumber: true,
+			whatsappOptIn: true,
+		},
+		orderBy: [{ id: "asc" }],
+	});
+	if (customers.length < 1) {
+		throw new Error("No eligible customers found for WhatsApp broadcast.");
+	}
+
+	const delayMs = Math.max(0, toNumber(payload.delayMs, 120));
+	let sent = 0;
+	let failed = 0;
+	let skipped = 0;
+	const results = [];
+
+	for (const customer of customers) {
+		try {
+			const sendResult = await sendWhatsAppMessageCore(prisma, {
+				customerId: customer.id,
+				messageBody: message,
+				messageType: "BROADCAST",
+				enforceOptIn: onlyOptedIn,
+				skipWhenDisabled: false,
+			});
+			if (sendResult?.ok) {
+				sent += 1;
+			} else if (sendResult?.skipped) {
+				skipped += 1;
+			}
+			results.push({
+				customerId: customer.id,
+				status: sendResult?.ok
+					? "sent"
+					: sendResult?.skipped
+						? "skipped"
+						: "failed",
+				reason: sendResult?.reason || null,
+				phoneE164: sendResult?.phoneE164 || null,
+			});
+		} catch (error) {
+			failed += 1;
+			results.push({
+				customerId: customer.id,
+				status: "failed",
+				reason: error instanceof Error ? error.message : "WhatsApp send failed.",
+				phoneE164: null,
+			});
+		}
+
+		if (delayMs > 0) {
+			await sleep(delayMs);
+		}
+	}
+
+	await logDomainAction(prisma, {
+		action: "WHATSAPP_BROADCAST_SENT",
+		module: "Customers",
+		entityType: "customer",
+		entityLabel: "broadcast",
+		newValue: {
+			total: customers.length,
+			sent,
+			failed,
+			skipped,
+			onlyOptedIn,
+		},
+		details: `WhatsApp broadcast completed (${sent} sent, ${failed} failed, ${skipped} skipped).`,
+		isSuspicious: failed > 0,
+	});
+
+	return {
+		total: customers.length,
+		sent,
+		failed,
+		skipped,
+		results,
+	};
+};
+
+export const getWhatsAppDiagnostics = async (payload = {}) => {
+	const prisma = await getPrismaClient();
+	const limit = Math.min(
+		100,
+		Math.max(1, Number.parseInt(`${payload.limit ?? 20}`, 10) || 20),
+	);
+
+	const settings = await getWhatsAppSettingsSnapshot(prisma);
+	const [summaryRows, recentRows] = await Promise.all([
+		prisma.$queryRawUnsafe(
+			`SELECT
+				 COUNT(*) as total,
+				 COALESCE(SUM(CASE WHEN status = 'SENT' THEN 1 ELSE 0 END), 0) as sent,
+				 COALESCE(SUM(CASE WHEN status = 'FAILED' THEN 1 ELSE 0 END), 0) as failed,
+				 COALESCE(SUM(CASE WHEN status = 'SKIPPED' THEN 1 ELSE 0 END), 0) as skipped,
+				 MAX("attemptedAt") as lastAttemptAt
+			 FROM "WhatsAppMessageLog";`,
+		),
+		prisma.whatsAppMessageLog.findMany({
+			take: limit,
+			orderBy: { id: "desc" },
+			include: {
+				customer: {
+					select: {
+						id: true,
+						name: true,
+						phone: true,
+					},
+				},
+				repairJob: {
+					select: {
+						id: true,
+						ticketNumber: true,
+						status: true,
+					},
+				},
+			},
+		}),
+	]);
+
+	const summary = {
+		total: toNumber(summaryRows?.[0]?.total, 0),
+		sent: toNumber(summaryRows?.[0]?.sent, 0),
+		failed: toNumber(summaryRows?.[0]?.failed, 0),
+		skipped: toNumber(summaryRows?.[0]?.skipped, 0),
+		lastAttemptAt: summaryRows?.[0]?.lastAttemptAt || null,
+	};
+	const recent = toPlain(recentRows || []);
+	const hasAllowedListError = recent.some((row) =>
+		normalizeText(row?.errorMessage).toLowerCase().includes("not in allowed list"),
+	);
+
+	const recommendations = [];
+	if (!settings.enabled) {
+		recommendations.push("Enable WhatsApp integration in settings.");
+	}
+	if (!settings.phoneNumberId || !settings.accessToken) {
+		recommendations.push("Provide WhatsApp Phone Number ID and Access Token.");
+	}
+	if (hasAllowedListError) {
+		recommendations.push(
+			"Meta returned 'Recipient phone number not in allowed list'. Add recipients in WhatsApp API test numbers or move account to production.",
+		);
+	}
+
+	return {
+		settings: {
+			enabled: settings.enabled,
+			autoSendStatusUpdates: settings.autoSendStatusUpdates,
+			sendOnlyOptedIn: settings.sendOnlyOptedIn,
+			defaultCountryCode: settings.defaultCountryCode || null,
+			phoneNumberId: settings.phoneNumberId || null,
+			hasAccessToken: Boolean(settings.accessToken),
+			statusTemplate: settings.statusTemplate || null,
+		},
+		summary,
+		recent,
+		recommendations,
+	};
+};
+
 export const getSettings = async () => {
 	const prisma = await getPrismaClient();
 	const settings = await prisma.appSetting.findUnique({ where: { id: 1 } });
@@ -3044,6 +4703,34 @@ export const updateSettings = async (payload) => {
 			invoiceNotesTemplate:
 				payload.invoiceNotesTemplate !== undefined
 					? asNullableText(payload.invoiceNotesTemplate)
+					: undefined,
+			whatsappEnabled:
+				payload.whatsappEnabled !== undefined
+					? Boolean(payload.whatsappEnabled)
+					: undefined,
+			whatsappAutoSendStatusUpdates:
+				payload.whatsappAutoSendStatusUpdates !== undefined
+					? Boolean(payload.whatsappAutoSendStatusUpdates)
+					: undefined,
+			whatsappSendOnlyOptedIn:
+				payload.whatsappSendOnlyOptedIn !== undefined
+					? Boolean(payload.whatsappSendOnlyOptedIn)
+					: undefined,
+			whatsappDefaultCountryCode:
+				payload.whatsappDefaultCountryCode !== undefined
+					? asNullableText(payload.whatsappDefaultCountryCode)
+					: undefined,
+			whatsappPhoneNumberId:
+				payload.whatsappPhoneNumberId !== undefined
+					? asNullableText(payload.whatsappPhoneNumberId)
+					: undefined,
+			whatsappAccessToken:
+				payload.whatsappAccessToken !== undefined
+					? asNullableText(payload.whatsappAccessToken)
+					: undefined,
+			whatsappStatusTemplate:
+				payload.whatsappStatusTemplate !== undefined
+					? asNullableText(payload.whatsappStatusTemplate)
 					: undefined,
 			firstLaunchCompleted:
 				payload.firstLaunchCompleted !== undefined
@@ -3131,6 +4818,14 @@ export const getCustomers = async (filters = {}) => {
 						paidAt: true,
 					},
 				},
+				invoices: {
+					where: {
+						deletedAt: null,
+					},
+					select: {
+						id: true,
+					},
+				},
 			},
 		}),
 	]);
@@ -3151,6 +4846,7 @@ export const getCustomers = async (filters = {}) => {
 		return {
 			...row,
 			totalRepairs: row.repairs.length,
+			totalInvoices: row.invoices.length,
 			totalSpent: totalSpentFromSales + totalSpentFromRepairs,
 			lastVisit: lastVisit || null,
 		};
@@ -3215,10 +4911,17 @@ export const getCustomerById = async (id) => {
 	const loyaltyByCustomerId = await getLoyaltyBalancesByCustomerIds(prisma, [
 		customer.id,
 	]);
+	const totalInvoices = await prisma.invoice.count({
+		where: {
+			customerId: customer.id,
+			deletedAt: null,
+		},
+	});
 
 	return toPlain({
 		...customer,
 		totalRepairs: customer.repairs.length,
+		totalInvoices,
 		totalSpent,
 		loyaltyPoints: loyaltyByCustomerId.get(customer.id) || 0,
 	});
@@ -3234,11 +4937,17 @@ export const createCustomer = async (payload) => {
 	if (!phone) {
 		throw new Error("Customer phone is required.");
 	}
+	await assertUniqueCustomerPhone(prisma, phone);
 
 	const customer = await prisma.customer.create({
 		data: {
 			name,
 			phone,
+			whatsappOptIn:
+				payload.whatsappOptIn === undefined
+					? false
+					: Boolean(payload.whatsappOptIn),
+			whatsappNumber: asNullableText(payload.whatsappNumber),
 			email: asNullableText(payload.email),
 			address: asNullableText(payload.address),
 		},
@@ -3280,7 +4989,20 @@ export const updateCustomer = async (id, payload) => {
 		if (!phone) {
 			throw new Error("Customer phone cannot be empty.");
 		}
+		const existingPhoneNormalized = normalizePhoneComparisonValue(existing.phone);
+		const nextPhoneNormalized = normalizePhoneComparisonValue(phone);
+		if (nextPhoneNormalized !== existingPhoneNormalized) {
+			await assertUniqueCustomerPhone(prisma, phone, {
+				excludeCustomerId: customerId,
+			});
+		}
 		data.phone = phone;
+	}
+	if (payload.whatsappOptIn !== undefined) {
+		data.whatsappOptIn = Boolean(payload.whatsappOptIn);
+	}
+	if (payload.whatsappNumber !== undefined) {
+		data.whatsappNumber = asNullableText(payload.whatsappNumber);
 	}
 	if (payload.email !== undefined) {
 		data.email = asNullableText(payload.email);
@@ -3321,6 +5043,25 @@ export const deleteCustomer = async (id) => {
 	});
 	if (!existing) {
 		throw new Error("Customer not found.");
+	}
+	const [repairCount, invoiceCount] = await Promise.all([
+		prisma.repairJob.count({
+			where: {
+				customerId,
+				deletedAt: null,
+			},
+		}),
+		prisma.invoice.count({
+			where: {
+				customerId,
+				deletedAt: null,
+			},
+		}),
+	]);
+	if (repairCount > 0 || invoiceCount > 0) {
+		throw new Error(
+			"Cannot delete customer with linked repair jobs or invoices. Delete linked repairs and invoices first.",
+		);
 	}
 	const customer = await prisma.customer.update({
 		where: { id: customerId },
@@ -3676,6 +5417,13 @@ export const updateInventoryCategory = async (id, payload) => {
 				nextName,
 				currentName,
 			);
+			await prisma.$executeRawUnsafe(
+				`UPDATE "InventoryItemCategoryLink"
+				 SET "categoryName" = ?
+				 WHERE TRIM(COALESCE("categoryName", '')) = ?;`,
+				nextName,
+				currentName,
+			);
 		}
 		const rows = await getInventoryCategoryRows(prisma);
 		const updated = rows.find((row) => row.id === categoryId) || null;
@@ -3722,6 +5470,13 @@ export const updateInventoryCategory = async (id, payload) => {
 			 SET "category" = ?,
 			     "updatedAt" = CURRENT_TIMESTAMP
 			 WHERE TRIM(COALESCE("category", '')) = ?;`,
+			nextName,
+			currentName,
+		);
+		await tx.$executeRawUnsafe(
+			`UPDATE "InventoryItemCategoryLink"
+			 SET "categoryName" = ?
+			 WHERE TRIM(COALESCE("categoryName", '')) = ?;`,
 			nextName,
 			currentName,
 		);
@@ -3781,61 +5536,433 @@ export const deleteInventoryCategory = async (id) => {
 	return { ok: true };
 };
 
+const INVENTORY_SORT_COLUMNS = {
+	sku: `i."sku"`,
+	name: `i."name"`,
+	quantity: `i."quantity"`,
+	createdAt: `i."createdAt"`,
+	updatedAt: `i."updatedAt"`,
+};
+
+const resolveInventorySort = (filters = {}) => {
+	const requestedSortBy = normalizeText(filters.sortBy);
+	const sortColumn =
+		INVENTORY_SORT_COLUMNS[requestedSortBy] || INVENTORY_SORT_COLUMNS.updatedAt;
+	const sortOrder =
+		normalizeText(filters.sortOrder).toLowerCase() === "asc" ? "ASC" : "DESC";
+	return { sortColumn, sortOrder };
+};
+
+const resolveInventoryStockState = (value) => {
+	const normalized = normalizeText(value).toUpperCase();
+	if (normalized === "OUT" || normalized === "REFILL" || normalized === "LOW") {
+		return normalized;
+	}
+	return "";
+};
+
+const buildInventoryTypeFilterSql = (rawType) => {
+	const type = normalizeText(rawType).toUpperCase();
+	if (type === "FOR_SALE") {
+		return {
+			sql: `i."type" IN ('for_sale', 'both')`,
+			params: [],
+		};
+	}
+	if (type === "INTERNAL_USE") {
+		return {
+			sql: `i."type" IN ('internal_use', 'both')`,
+			params: [],
+		};
+	}
+	if (type === "BOTH") {
+		return {
+			sql: `i."type" = 'both'`,
+			params: [],
+		};
+	}
+	return {
+		sql: "",
+		params: [],
+	};
+};
+
+const buildInventoryFilterSql = (
+	filters = {},
+	{ includeStockState = true } = {},
+) => {
+	const params = [];
+	const whereClauses = [`i."deletedAt" IS NULL`];
+	const search = normalizeText(filters.search);
+	const categoryFilter = normalizeText(filters.category);
+	const typeFilter = buildInventoryTypeFilterSql(filters.type);
+	const stockState = resolveInventoryStockState(filters.stockState);
+
+	if (search) {
+		const pattern = `%${search}%`;
+		whereClauses.push(
+			`(
+				COALESCE(i."sku", '') LIKE ?
+				OR COALESCE(i."name", '') LIKE ?
+				OR COALESCE(i."brand", '') LIKE ?
+				OR COALESCE(i."model", '') LIKE ?
+			)`,
+		);
+		params.push(pattern, pattern, pattern, pattern);
+	}
+
+	if (categoryFilter) {
+		whereClauses.push(
+			`(
+				i."category" = ?
+				OR EXISTS (
+					SELECT 1
+					FROM "InventoryItemCategoryLink" l
+					WHERE l."inventoryItemId" = i.id
+					  AND l."categoryName" = ?
+				)
+			)`,
+		);
+		params.push(categoryFilter, categoryFilter);
+	}
+
+	if (typeFilter.sql) {
+		whereClauses.push(typeFilter.sql);
+		params.push(...typeFilter.params);
+	}
+
+	if (filters.supplierId) {
+		whereClauses.push(`i."supplierId" = ?`);
+		params.push(toPositiveInteger(filters.supplierId, "Supplier id"));
+	}
+
+	if (includeStockState) {
+		if (stockState === "OUT") {
+			whereClauses.push(`i."quantity" = 0`);
+		} else if (stockState === "REFILL") {
+			whereClauses.push(`i."quantity" <= i."minQuantity"`);
+		} else if (stockState === "LOW") {
+			whereClauses.push(`i."quantity" > 0 AND i."quantity" <= i."minQuantity"`);
+		}
+	}
+
+	return {
+		whereSql: whereClauses.length > 0 ? `WHERE ${whereClauses.join(" AND ")}` : "",
+		params,
+	};
+};
+
+const mapInventoryListRow = (row = {}) => {
+	const quantity = toNumber(row.quantity, 0);
+	const minQuantity = toNumber(row.minQuantity, 0);
+	const normalizedType = normalizeInventoryType(row.type, "BOTH");
+	let stockStatus = "OK";
+	if (quantity <= 0) {
+		stockStatus = "OUT";
+	} else if (quantity <= minQuantity) {
+		stockStatus = "LOW";
+	}
+
+	const supplierIdRaw = row.supplier_id;
+	const supplierId =
+		supplierIdRaw === null || supplierIdRaw === undefined
+			? null
+			: toNumber(supplierIdRaw, 0);
+	const supplier =
+		supplierId && supplierId > 0
+			? {
+					id: supplierId,
+					name: row.supplier_name || "",
+					contactPerson: row.supplier_contactPerson || "",
+					phone: row.supplier_phone || "",
+					email: row.supplier_email || null,
+					address: row.supplier_address || null,
+					deletedAt: row.supplier_deletedAt || null,
+					createdAt: row.supplier_createdAt || null,
+					updatedAt: row.supplier_updatedAt || null,
+				}
+			: null;
+
+	return {
+		id: toNumber(row.id, 0),
+		name: row.name || "",
+		sku: row.sku || "",
+		barcode: row.barcode || null,
+		imagePath: row.imagePath || null,
+		category: row.category || "",
+		type: normalizedType,
+		brand: row.brand || null,
+		model: row.model || null,
+		costPrice: row.costPrice,
+		sellPrice: row.sellPrice,
+		quantity,
+		minQuantity,
+		supplierId: supplierId && supplierId > 0 ? supplierId : null,
+		deletedAt: row.deletedAt || null,
+		createdAt: row.createdAt,
+		updatedAt: row.updatedAt,
+		lastPriceChangedAt: row.last_price_changed_at || null,
+		lastPriceChangedByName: row.last_price_changed_by_name || null,
+		lastPriceChangedByRole: row.last_price_changed_by_role || null,
+		stockStatus,
+		supplier,
+	};
+};
+
+export const getInventoryStockCounts = async (filters = {}) => {
+	const prisma = await getPrismaClient();
+	const { whereSql, params } = buildInventoryFilterSql(filters, {
+		includeStockState: false,
+	});
+	const rows = await prisma.$queryRawUnsafe(
+		`SELECT
+			 COALESCE(SUM(CASE WHEN i."quantity" <= i."minQuantity" THEN 1 ELSE 0 END), 0) as refillCount,
+			 COALESCE(SUM(CASE WHEN i."quantity" = 0 THEN 1 ELSE 0 END), 0) as outCount
+		 FROM "InventoryItem" i
+		 ${whereSql};`,
+		...params,
+	);
+
+	return {
+		refill: Math.max(0, toNumber(rows?.[0]?.refillCount, 0)),
+		out: Math.max(0, toNumber(rows?.[0]?.outCount, 0)),
+	};
+};
+
 export const getInventory = async (filters = {}) => {
 	const prisma = await getPrismaClient();
 	const { page, pageSize, skip, take } = toPageInput(filters);
-	const search = normalizeText(filters.search);
-	const where = withNotDeletedWhere({
-		...(search
-			? {
-					OR: [
-						{ sku: { contains: search } },
-						{ name: { contains: search } },
-						{ brand: { contains: search } },
-						{ model: { contains: search } },
-					],
-				}
-			: {}),
-		...(filters.category ? { category: filters.category } : {}),
-		...(filters.type ? { type: filters.type } : {}),
-		...(filters.supplierId
-			? { supplierId: toPositiveInteger(filters.supplierId, "Supplier id") }
-			: {}),
+	const { whereSql, params } = buildInventoryFilterSql(filters, {
+		includeStockState: true,
 	});
+	const { sortColumn, sortOrder } = resolveInventorySort(filters);
 
-	const [total, rows] = await Promise.all([
-		prisma.inventoryItem.count({ where }),
-		prisma.inventoryItem.findMany({
-			where,
-			skip,
+	const [countRows, rows] = await Promise.all([
+		prisma.$queryRawUnsafe(
+			`SELECT COUNT(*) as total
+			 FROM "InventoryItem" i
+			 ${whereSql};`,
+			...params,
+		),
+		prisma.$queryRawUnsafe(
+			`SELECT
+				 i."id" as id,
+				 i."name" as name,
+				 i."sku" as sku,
+				 i."barcode" as barcode,
+				 i."imagePath" as imagePath,
+				 i."category" as category,
+				 i."type" as type,
+				 i."brand" as brand,
+				 i."model" as model,
+				 i."costPrice" as costPrice,
+				 i."sellPrice" as sellPrice,
+				 i."quantity" as quantity,
+				 i."minQuantity" as minQuantity,
+				 i."supplierId" as supplierId,
+				 i."deletedAt" as deletedAt,
+				 i."createdAt" as createdAt,
+				 i."updatedAt" as updatedAt,
+				 (
+				 	SELECT a."timestamp"
+				 	FROM "audit_logs" a
+				 	WHERE a."module" = 'Inventory'
+				 	  AND a."entity_type" = 'product'
+				 	  AND a."entity_id" = i."id"
+				 	  AND a."action" = 'PRICE_CHANGED'
+				 	ORDER BY a."id" DESC
+				 	LIMIT 1
+				 ) as last_price_changed_at,
+				 (
+				 	SELECT a."user_name"
+				 	FROM "audit_logs" a
+				 	WHERE a."module" = 'Inventory'
+				 	  AND a."entity_type" = 'product'
+				 	  AND a."entity_id" = i."id"
+				 	  AND a."action" = 'PRICE_CHANGED'
+				 	ORDER BY a."id" DESC
+				 	LIMIT 1
+				 ) as last_price_changed_by_name,
+				 (
+				 	SELECT a."user_role"
+				 	FROM "audit_logs" a
+				 	WHERE a."module" = 'Inventory'
+				 	  AND a."entity_type" = 'product'
+				 	  AND a."entity_id" = i."id"
+				 	  AND a."action" = 'PRICE_CHANGED'
+				 	ORDER BY a."id" DESC
+				 	LIMIT 1
+				 ) as last_price_changed_by_role,
+				 s."id" as supplier_id,
+				 s."name" as supplier_name,
+				 s."contactPerson" as supplier_contactPerson,
+				 s."phone" as supplier_phone,
+				 s."email" as supplier_email,
+				 s."address" as supplier_address,
+				 s."deletedAt" as supplier_deletedAt,
+				 s."createdAt" as supplier_createdAt,
+				 s."updatedAt" as supplier_updatedAt
+			 FROM "InventoryItem" i
+			 LEFT JOIN "Supplier" s ON s."id" = i."supplierId"
+			 ${whereSql}
+			 ORDER BY ${sortColumn} ${sortOrder}
+			 LIMIT ? OFFSET ?;`,
+			...params,
 			take,
-			orderBy: sortObject(
-				filters,
-				["sku", "name", "quantity", "createdAt", "updatedAt"],
-				"updatedAt",
-			),
-			include: {
-				supplier: true,
-			},
-		}),
+			skip,
+		),
 	]);
 
-	const mappedRows = rows.map((row) => {
-		const quantity = row.quantity;
-		const minQuantity = row.minQuantity;
-		let stockStatus = "OK";
-		if (quantity <= 0) {
-			stockStatus = "OUT";
-		} else if (quantity <= minQuantity) {
-			stockStatus = "LOW";
-		}
-		return {
-			...row,
-			stockStatus,
-		};
-	});
+	const mappedRows = toPlain(rows || []).map((row) => mapInventoryListRow(row));
 
-	return toListResult(mappedRows, total, page, pageSize);
+	const mappedRowsWithCategories = await attachInventoryCategories(
+		prisma,
+		mappedRows,
+	);
+	return toListResult(
+		mappedRowsWithCategories,
+		toNumber(countRows?.[0]?.total, 0),
+		page,
+		pageSize,
+	);
+};
+
+const buildPosInventoryTypeFilterSql = buildInventoryTypeFilterSql;
+
+export const getPosInventoryProducts = async (filters = {}) => {
+	const prisma = await getPrismaClient();
+	const { page, pageSize, skip, take } = toPageInput(filters);
+	const search = normalizeText(filters.search);
+	const categoryFilter = normalizeText(filters.category);
+	const whereClauses = [`i."deletedAt" IS NULL`];
+	const params = [];
+	const typeFilter = buildPosInventoryTypeFilterSql(filters.type);
+
+	if (search) {
+		const pattern = `%${search}%`;
+		whereClauses.push(
+			`(
+				COALESCE(i."sku", '') LIKE ?
+				OR COALESCE(i."name", '') LIKE ?
+				OR COALESCE(i."brand", '') LIKE ?
+				OR COALESCE(i."model", '') LIKE ?
+				OR COALESCE(i."barcode", '') LIKE ?
+			)`,
+		);
+		params.push(pattern, pattern, pattern, pattern, pattern);
+	}
+
+	if (categoryFilter) {
+		whereClauses.push(
+			`(
+				i."category" = ?
+				OR EXISTS (
+					SELECT 1
+					FROM "InventoryItemCategoryLink" l
+					WHERE l."inventoryItemId" = i.id
+					  AND l."categoryName" = ?
+				)
+			)`,
+		);
+		params.push(categoryFilter, categoryFilter);
+	}
+
+	if (typeFilter.sql) {
+		whereClauses.push(typeFilter.sql);
+		params.push(...typeFilter.params);
+	}
+
+	const whereSql = `WHERE ${whereClauses.join(" AND ")}`;
+
+	const [countRows, rows] = await Promise.all([
+		prisma.$queryRawUnsafe(
+			`SELECT COUNT(*) as total
+			 FROM "InventoryItem" i
+			 ${whereSql};`,
+			...params,
+		),
+		prisma.$queryRawUnsafe(
+			`SELECT
+				 i."id" as id,
+				 i."name" as name,
+				 i."sku" as sku,
+				 i."barcode" as barcode,
+				 i."imagePath" as imagePath,
+				 i."category" as category,
+				 i."type" as type,
+				 i."brand" as brand,
+				 i."model" as model,
+				 i."costPrice" as costPrice,
+				 i."sellPrice" as sellPrice,
+				 i."quantity" as quantity,
+				 i."minQuantity" as minQuantity,
+				 i."supplierId" as supplierId,
+				 i."deletedAt" as deletedAt,
+				 i."createdAt" as createdAt,
+				 i."updatedAt" as updatedAt
+			 FROM "InventoryItem" i
+			 ${whereSql}
+			 ORDER BY i."updatedAt" DESC
+			 LIMIT ? OFFSET ?;`,
+			...params,
+			take,
+			skip,
+		),
+	]);
+
+	return toListResult(
+		toPlain(rows || []).map((row) => mapInventoryListRow(row)),
+		toNumber(countRows?.[0]?.total, 0),
+		page,
+		pageSize,
+	);
+};
+
+export const getInventoryByCode = async (rawCode) => {
+	const prisma = await getPrismaClient();
+	const code = normalizeText(rawCode);
+	if (!code) {
+		return null;
+	}
+
+	const rows = await prisma.$queryRawUnsafe(
+		`SELECT
+			 i."id" as id,
+			 i."name" as name,
+			 i."sku" as sku,
+			 i."barcode" as barcode,
+			 i."imagePath" as imagePath,
+			 i."category" as category,
+			 i."type" as type,
+			 i."brand" as brand,
+			 i."model" as model,
+			 i."costPrice" as costPrice,
+			 i."sellPrice" as sellPrice,
+			 i."quantity" as quantity,
+			 i."minQuantity" as minQuantity,
+			 i."supplierId" as supplierId,
+			 i."deletedAt" as deletedAt,
+			 i."createdAt" as createdAt,
+			 i."updatedAt" as updatedAt
+		 FROM "InventoryItem" i
+		 WHERE i."deletedAt" IS NULL
+		   AND (
+				i."barcode" = ? COLLATE NOCASE
+				OR i."sku" = ? COLLATE NOCASE
+		   )
+		 ORDER BY
+			 CASE
+				WHEN i."barcode" = ? COLLATE NOCASE THEN 0
+				ELSE 1
+			 END,
+			 i."updatedAt" DESC
+		 LIMIT 1;`,
+		code,
+		code,
+		code,
+	);
+	const row = toPlain(rows || [])[0];
+	return row ? mapInventoryListRow(row) : null;
 };
 
 export const getInventoryById = async (id) => {
@@ -3859,18 +5986,29 @@ export const getInventoryById = async (id) => {
 	if (!inventoryItem) {
 		throw new Error("Inventory item not found.");
 	}
-	return toPlain(inventoryItem);
+	const withCategories = await attachInventoryCategories(prisma, [inventoryItem]);
+	return withCategories[0] || toPlain(inventoryItem);
 };
 
 export const createInventoryItem = async (payload) => {
 	const prisma = await getPrismaClient();
 	const name = normalizeText(payload.name);
-	const sku = normalizeText(payload.sku);
-	if (!name || !sku) {
+	if (!name) {
 		throw new Error("Inventory item name and SKU are required.");
 	}
+	const requestedSku = normalizeText(payload.sku);
+	const sku =
+		requestedSku ||
+		(await resolveUniqueInventorySku(prisma, buildSkuFromName(name)));
+	if (!sku) {
+		throw new Error("Inventory item name and SKU are required.");
+	}
+	const inventoryType = normalizeInventoryType(payload.type, "BOTH");
 
-	const quantity = toPositiveInteger(payload.quantity || 1, "Quantity");
+	const quantity =
+		payload.quantity !== undefined
+			? toNonNegativeInteger(payload.quantity, "Quantity")
+			: 1;
 	const minQuantity = toPositiveInteger(
 		payload.minQuantity || 1,
 		"Minimum quantity",
@@ -3892,8 +6030,9 @@ export const createInventoryItem = async (payload) => {
 			throw new Error("Supplier not found.");
 		}
 	}
-	const categoryName = await resolveInventoryCategoryForWrite(
+	const categoryNames = await resolveInventoryCategoriesForWrite(
 		prisma,
+		payload.categories,
 		payload.category,
 		{ fallbackToDefault: true },
 	);
@@ -3903,8 +6042,8 @@ export const createInventoryItem = async (payload) => {
 			sku,
 			barcode: asNullableText(payload.barcode),
 			imagePath,
-			category: categoryName,
-			type: payload.type || "BOTH",
+			category: categoryNames[0],
+			type: inventoryType,
 			brand: asNullableText(payload.brand),
 			model: asNullableText(payload.model),
 			costPrice: toNumber(payload.costPrice, 0),
@@ -3917,6 +6056,7 @@ export const createInventoryItem = async (payload) => {
 			supplier: true,
 		},
 	});
+	await syncInventoryItemCategoryLinks(prisma, item.id, categoryNames);
 	await logDomainAction(prisma, {
 		action: "PRODUCT_CREATED",
 		module: "Inventory",
@@ -3956,7 +6096,8 @@ export const createInventoryItem = async (payload) => {
 		`Product "${item.name}" started at or below low-stock threshold.`,
 	);
 
-	return toPlain(item);
+	const withCategories = await attachInventoryCategories(prisma, [item]);
+	return withCategories[0] || toPlain(item);
 };
 
 export const updateInventoryItem = async (id, payload) => {
@@ -3977,11 +6118,21 @@ export const updateInventoryItem = async (id, payload) => {
 		payload.quantity !== undefined
 			? toNonNegativeInteger(payload.quantity, "Quantity")
 			: undefined;
-	const categoryName =
-		payload.category !== undefined
-			? await resolveInventoryCategoryForWrite(prisma, payload.category, {
-					fallbackToDefault: false,
-				})
+	const inventoryType =
+		payload.type !== undefined ? normalizeInventoryType(payload.type, "") : undefined;
+	if (payload.type !== undefined && !inventoryType) {
+		throw new Error("Invalid inventory type.");
+	}
+	const categoryNames =
+		payload.category !== undefined || payload.categories !== undefined
+			? await resolveInventoryCategoriesForWrite(
+					prisma,
+					payload.categories,
+					payload.category,
+					{
+						fallbackToDefault: false,
+					},
+				)
 			: undefined;
 
 	const item = await prisma.$transaction(async (tx) => {
@@ -3993,6 +6144,24 @@ export const updateInventoryItem = async (id, payload) => {
 		});
 		if (!existing) {
 			throw new Error("Inventory item not found.");
+		}
+		const existingCostPrice = toNumber(existing.costPrice, 0);
+		const existingSellPrice = toNumber(existing.sellPrice, 0);
+		const nextCostPrice =
+			payload.costPrice !== undefined
+				? toNumber(payload.costPrice, 0)
+				: existingCostPrice;
+		const nextSellPrice =
+			payload.sellPrice !== undefined
+				? toNumber(payload.sellPrice, 0)
+				: existingSellPrice;
+		const hasPriceChanged =
+			existingCostPrice !== nextCostPrice || existingSellPrice !== nextSellPrice;
+		const priceChangeReason = hasPriceChanged
+			? normalizeText(payload.priceChangeReason)
+			: "";
+		if (hasPriceChanged && !priceChangeReason) {
+			throw new Error("Price change reason is required.");
 		}
 
 		let imagePath;
@@ -4036,8 +6205,8 @@ export const updateInventoryItem = async (id, payload) => {
 						? asNullableText(payload.barcode)
 						: undefined,
 				imagePath: payload.imagePath !== undefined ? imagePath : undefined,
-				category: categoryName,
-				type: payload.type !== undefined ? payload.type : undefined,
+				category: categoryNames ? categoryNames[0] : undefined,
+				type: inventoryType || undefined,
 				brand:
 					payload.brand !== undefined
 						? asNullableText(payload.brand)
@@ -4048,11 +6217,11 @@ export const updateInventoryItem = async (id, payload) => {
 						: undefined,
 				costPrice:
 					payload.costPrice !== undefined
-						? toNumber(payload.costPrice, 0)
+						? nextCostPrice
 						: undefined,
 				sellPrice:
 					payload.sellPrice !== undefined
-						? toNumber(payload.sellPrice, 0)
+						? nextSellPrice
 						: undefined,
 				quantity,
 				minQuantity:
@@ -4065,6 +6234,9 @@ export const updateInventoryItem = async (id, payload) => {
 				supplier: true,
 			},
 		});
+		if (categoryNames) {
+			await syncInventoryItemCategoryLinks(tx, updated.id, categoryNames);
+		}
 
 		if (quantity !== undefined && quantity !== existing.quantity) {
 			await createStockAdjustment(tx, {
@@ -4084,10 +6256,7 @@ export const updateInventoryItem = async (id, payload) => {
 			newValue: toPlain(updated),
 			details: `Product "${updated.name}" updated.`,
 		});
-		if (
-			toNumber(existing.sellPrice, 0) !== toNumber(updated.sellPrice, 0) ||
-			toNumber(existing.costPrice, 0) !== toNumber(updated.costPrice, 0)
-		) {
+		if (hasPriceChanged) {
 			const priceChangedToday = await auditActionCountForEntityToday(
 				tx,
 				"PRICE_CHANGED",
@@ -4107,8 +6276,9 @@ export const updateInventoryItem = async (id, payload) => {
 				newValue: {
 					costPrice: toNumber(updated.costPrice, 0),
 					sellPrice: toNumber(updated.sellPrice, 0),
+					reason: priceChangeReason,
 				},
-				details: `Price changed for "${updated.name}".`,
+				details: `Price changed for "${updated.name}". Reason: ${priceChangeReason}.`,
 				isSuspicious: priceChangedToday >= 1,
 			});
 		}
@@ -4122,7 +6292,8 @@ export const updateInventoryItem = async (id, payload) => {
 
 		return updated;
 	});
-	return toPlain(item);
+	const withCategories = await attachInventoryCategories(prisma, [item]);
+	return withCategories[0] || toPlain(item);
 };
 
 export const deleteInventoryItem = async (id) => {
@@ -4251,19 +6422,41 @@ export const adjustInventoryStock = async (
 
 export const getLowStockItems = async () => {
 	const prisma = await getPrismaClient();
-	const rows = await prisma.inventoryItem.findMany({
-		where: {
-			deletedAt: null,
-		},
-		orderBy: {
-			quantity: "asc",
-		},
-		include: {
-			supplier: true,
-		},
-	});
-	const filtered = rows.filter((item) => item.quantity <= item.minQuantity);
-	return toPlain(filtered);
+	const rows = await prisma.$queryRawUnsafe(
+		`SELECT
+			 i."id" as id,
+			 i."name" as name,
+			 i."sku" as sku,
+			 i."barcode" as barcode,
+			 i."imagePath" as imagePath,
+			 i."category" as category,
+			 i."type" as type,
+			 i."brand" as brand,
+			 i."model" as model,
+			 i."costPrice" as costPrice,
+			 i."sellPrice" as sellPrice,
+			 i."quantity" as quantity,
+			 i."minQuantity" as minQuantity,
+			 i."supplierId" as supplierId,
+			 i."deletedAt" as deletedAt,
+			 i."createdAt" as createdAt,
+			 i."updatedAt" as updatedAt,
+			 s."id" as supplier_id,
+			 s."name" as supplier_name,
+			 s."contactPerson" as supplier_contactPerson,
+			 s."phone" as supplier_phone,
+			 s."email" as supplier_email,
+			 s."address" as supplier_address,
+			 s."deletedAt" as supplier_deletedAt,
+			 s."createdAt" as supplier_createdAt,
+			 s."updatedAt" as supplier_updatedAt
+		 FROM "InventoryItem" i
+		 LEFT JOIN "Supplier" s ON s."id" = i."supplierId"
+		 WHERE i."deletedAt" IS NULL
+		   AND i."quantity" <= i."minQuantity"
+		 ORDER BY i."quantity" ASC, i."updatedAt" DESC;`,
+	);
+	return toPlain(rows || []).map((row) => mapInventoryListRow(row));
 };
 
 export const getStockAdjustments = async (filters = {}) => {
@@ -4297,6 +6490,109 @@ export const getStockAdjustments = async (filters = {}) => {
 		}),
 	]);
 	return toListResult(rows, total, page, pageSize);
+};
+
+const extractPriceFromAuditValue = (value, key) => {
+	if (!value || typeof value !== "object") {
+		return null;
+	}
+	if (!(key in value)) {
+		return null;
+	}
+	const rawValue = value[key];
+	if (rawValue === null || rawValue === undefined) {
+		return null;
+	}
+	const parsed = toNumber(rawValue, Number.NaN);
+	if (!Number.isFinite(parsed)) {
+		return null;
+	}
+	return roundMoney(parsed);
+};
+
+const extractPriceChangeReason = (parsedLog) => {
+	const directReason =
+		asNullableText(parsedLog?.newValue?.reason) ||
+		asNullableText(parsedLog?.newValue?.priceChangeReason) ||
+		asNullableText(parsedLog?.oldValue?.reason) ||
+		asNullableText(parsedLog?.oldValue?.priceChangeReason);
+	if (directReason) {
+		return directReason;
+	}
+	const details = asNullableText(parsedLog?.details);
+	if (!details) {
+		return null;
+	}
+	const match = details.match(/Reason:\s*(.+)$/i);
+	return match ? asNullableText(match[1]) : null;
+};
+
+export const getInventoryPriceHistory = async (inventoryItemId, filters = {}) => {
+	const prisma = await getPrismaClient();
+	const itemId = toPositiveInteger(inventoryItemId, "Inventory item id");
+	const limit = Math.max(1, Math.min(1000, Math.round(toNumber(filters.limit, 25))));
+	const rows = await prisma.$queryRawUnsafe(
+		`SELECT id,
+		        "timestamp" as timestamp,
+		        "user_name" as user_name,
+		        "user_role" as user_role,
+		        action,
+		        "old_value" as old_value,
+		        "new_value" as new_value,
+		        details
+		 FROM "audit_logs"
+		 WHERE module = 'Inventory'
+		   AND "entity_type" = 'product'
+		   AND "entity_id" = ?
+		   AND action IN ('PRICE_CHANGED', 'PRODUCT_CREATED')
+		 ORDER BY id DESC
+		 LIMIT ?;`,
+		itemId,
+		Math.max(limit * 4, limit),
+	);
+
+	const history = [];
+	for (const row of rows || []) {
+		const parsedLog = mapAuditLogRow(row);
+		const oldCostPrice = extractPriceFromAuditValue(parsedLog.oldValue, "costPrice");
+		const newCostPrice = extractPriceFromAuditValue(parsedLog.newValue, "costPrice");
+		const oldSellPrice = extractPriceFromAuditValue(parsedLog.oldValue, "sellPrice");
+		const newSellPrice = extractPriceFromAuditValue(parsedLog.newValue, "sellPrice");
+		const changedCostPrice = oldCostPrice !== newCostPrice;
+		const changedSellPrice = oldSellPrice !== newSellPrice;
+		if (
+			parsedLog.action !== "PRODUCT_CREATED" &&
+			!changedCostPrice &&
+			!changedSellPrice
+		) {
+			continue;
+		}
+		if (
+			parsedLog.action === "PRODUCT_CREATED" &&
+			newCostPrice === null &&
+			newSellPrice === null
+		) {
+			continue;
+		}
+		history.push({
+			id: parsedLog.id,
+			timestamp: parsedLog.timestamp || new Date().toISOString(),
+			changedByName: parsedLog.userName || SYSTEM_AUDIT_USER_NAME,
+			changedByRole: parsedLog.userRole || SYSTEM_AUDIT_USER_ROLE,
+			entryType: parsedLog.action === "PRODUCT_CREATED" ? "INITIAL" : "UPDATED",
+			oldCostPrice,
+			newCostPrice,
+			oldSellPrice,
+			newSellPrice,
+			reason: extractPriceChangeReason(parsedLog),
+			details: asNullableText(parsedLog.details),
+		});
+		if (history.length >= limit) {
+			break;
+		}
+	}
+
+	return history;
 };
 
 export const getRepairs = async (filters = {}) => {
@@ -4708,6 +7004,12 @@ export const updateRepairStatus = async (
 			details: `Repair "${repair.ticketNumber}" marked ${repair.status}.`,
 		});
 	}
+	await maybeSendRepairStatusWhatsAppAlert({
+		prisma,
+		repair,
+		previousStatus,
+		note,
+	});
 
 	return toPlain({
 		...repair,
@@ -4736,8 +7038,12 @@ export const deleteRepair = async (id) => {
 
 		// Restore part quantities deducted from inventory when the repair consumed parts.
 		for (const part of repair.parts) {
+			const partInventoryItemId = toNumber(part.inventoryItemId, 0);
+			if (partInventoryItemId < 1) {
+				continue;
+			}
 			await tx.inventoryItem.update({
-				where: { id: part.inventoryItemId },
+				where: { id: partInventoryItemId },
 				data: {
 					quantity: {
 						increment: toPositiveInteger(part.quantity, "Part quantity"),
@@ -4745,7 +7051,7 @@ export const deleteRepair = async (id) => {
 				},
 			});
 			await createStockAdjustment(tx, {
-				inventoryItemId: part.inventoryItemId,
+				inventoryItemId: partInventoryItemId,
 				delta: toPositiveInteger(part.quantity, "Part quantity"),
 				reason: "RETURN",
 				note: `Restored from deleted repair ${repair.ticketNumber}`,
@@ -4812,30 +7118,66 @@ export const addRepairPart = async (
 	inventoryItemId,
 	quantity,
 	unitCost = null,
+	partName = null,
 ) => {
 	const prisma = await getPrismaClient();
 	const parsedRepairId = toPositiveInteger(repairId, "Repair job id");
-	const parsedItemId = toPositiveInteger(inventoryItemId, "Inventory item id");
 	const parsedQuantity = toPositiveInteger(quantity, "Quantity");
+	const parsedItemId = normalizeText(inventoryItemId)
+		? toPositiveInteger(inventoryItemId, "Inventory item id")
+		: null;
+	const normalizedPartName = normalizeText(partName);
+	if (!parsedItemId && !normalizedPartName) {
+		throw new Error("validation.repairPartSelectionRequired");
+	}
 
 	const part = await prisma.$transaction(async (tx) => {
-		const [repair, item] = await Promise.all([
-			tx.repairJob.findFirst({
-				where: {
-					id: parsedRepairId,
-					deletedAt: null,
-				},
-			}),
-			tx.inventoryItem.findFirst({
-				where: {
-					id: parsedItemId,
-					deletedAt: null,
-				},
-			}),
-		]);
+		const repair = await tx.repairJob.findFirst({
+			where: {
+				id: parsedRepairId,
+				deletedAt: null,
+			},
+		});
 		if (!repair) {
 			throw new Error("Repair job not found.");
 		}
+
+		if (!parsedItemId) {
+			const created = await tx.repairJobPart.create({
+				data: {
+					repairJobId: parsedRepairId,
+					inventoryItemId: null,
+					partName: normalizedPartName,
+					quantity: parsedQuantity,
+					unitCost: roundMoney(Math.max(0, toNumber(unitCost, 0))),
+				},
+				include: {
+					inventoryItem: true,
+				},
+			});
+			await logDomainAction(tx, {
+				action: "JOB_PART_ADDED",
+				module: "Repairs",
+				entityType: "repair_job",
+				entityId: repair.id,
+				entityLabel: repair.ticketNumber,
+				newValue: {
+					partName: normalizedPartName,
+					quantity: parsedQuantity,
+					unitCost: roundMoney(Math.max(0, toNumber(unitCost, 0))),
+					source: "manual",
+				},
+				details: `Manual part "${normalizedPartName}" added to repair "${repair.ticketNumber}".`,
+			});
+			return created;
+		}
+
+		const item = await tx.inventoryItem.findFirst({
+			where: {
+				id: parsedItemId,
+				deletedAt: null,
+			},
+		});
 		if (!item) {
 			throw new Error("Inventory item not found.");
 		}
@@ -4847,8 +7189,11 @@ export const addRepairPart = async (
 			data: {
 				repairJobId: parsedRepairId,
 				inventoryItemId: parsedItemId,
+				partName: null,
 				quantity: parsedQuantity,
-				unitCost: toNumber(unitCost, toNumber(item.costPrice, 0)),
+				unitCost: roundMoney(
+					Math.max(0, toNumber(unitCost, toNumber(item.costPrice, 0))),
+				),
 			},
 			include: {
 				inventoryItem: true,
@@ -4894,6 +7239,82 @@ export const addRepairPart = async (
 	});
 
 	return toPlain(part);
+};
+
+export const deleteRepairPart = async (repairPartId) => {
+	const prisma = await getPrismaClient();
+	const parsedRepairPartId = toPositiveInteger(repairPartId, "Repair part id");
+
+	const deletedPart = await prisma.$transaction(async (tx) => {
+		const repairPart = await tx.repairJobPart.findFirst({
+			where: {
+				id: parsedRepairPartId,
+				repairJob: {
+					deletedAt: null,
+				},
+			},
+			include: {
+				repairJob: true,
+				inventoryItem: true,
+			},
+		});
+		if (!repairPart) {
+			throw new Error("validation.repairPartNotFound");
+		}
+
+		const partInventoryItemId = toNumber(repairPart.inventoryItemId, 0);
+		const partQuantity = toPositiveInteger(repairPart.quantity, "Part quantity");
+		if (partInventoryItemId > 0) {
+			const inventoryItem = await tx.inventoryItem.findUnique({
+				where: {
+					id: partInventoryItemId,
+				},
+			});
+			if (inventoryItem) {
+				await tx.inventoryItem.update({
+					where: { id: inventoryItem.id },
+					data: {
+						quantity: inventoryItem.quantity + partQuantity,
+					},
+				});
+				await createStockAdjustment(tx, {
+					inventoryItemId: inventoryItem.id,
+					delta: partQuantity,
+					reason: "RETURN",
+					note: `Returned from repair ${repairPart.repairJob.ticketNumber} after part removal`,
+					relatedRepairJobId: repairPart.repairJobId,
+				});
+			}
+		}
+
+		await tx.repairJobPart.delete({
+			where: { id: repairPart.id },
+		});
+
+		const removedPartName =
+			repairPart.inventoryItem?.name ||
+			normalizeText(repairPart.partName) ||
+			"Unknown part";
+		await logDomainAction(tx, {
+			action: "JOB_PART_REMOVED",
+			module: "Repairs",
+			entityType: "repair_job",
+			entityId: repairPart.repairJob.id,
+			entityLabel: repairPart.repairJob.ticketNumber,
+			oldValue: {
+				repairPartId: repairPart.id,
+				inventoryItemId: repairPart.inventoryItemId,
+				partName: repairPart.partName,
+				quantity: repairPart.quantity,
+				unitCost: repairPart.unitCost,
+			},
+			details: `Part "${removedPartName}" removed from repair "${repairPart.repairJob.ticketNumber}".`,
+		});
+
+		return repairPart;
+	});
+
+	return toPlain(deletedPart);
 };
 
 export const addRepairPhoto = async (payload) => {
@@ -5158,7 +7579,9 @@ export const createSale = async (payload) => {
 			payments.reduce((sum, payment) => sum + payment.amount, 0),
 		);
 		if (paidAmount + 0.0001 < finalAmount) {
-			throw new Error("Total received amount is lower than the sale total.");
+			throw new Error(
+				`Total received amount (${paidAmount.toFixed(2)}) is lower than the sale total (${finalAmount.toFixed(2)}).`,
+			);
 		}
 		const changeDue = roundMoney(Math.max(paidAmount - finalAmount, 0));
 		const headerPaymentMethod = resolveSaleHeaderPaymentMethod(
@@ -5410,11 +7833,12 @@ export const createSale = async (payload) => {
 	return enrichedSale;
 };
 
-export const voidSale = async (id) => {
+export const voidSale = async (id, options = {}) => {
 	const prisma = await getPrismaClient();
 	const saleId = toPositiveInteger(id, "Sale id");
 	let paymentLegCount = 0;
 	let previousStatus = null;
+	const pinConfirmed = await ensureRefundPinConfirmation(prisma, options.pin);
 
 	const result = await prisma.$transaction(async (tx) => {
 		const sale = await tx.sale.findUnique({
@@ -5467,6 +7891,7 @@ export const voidSale = async (id) => {
 				where: { id: sale.invoice.id },
 				data: {
 					status: "VOID",
+					amountPaid: 0,
 					amountDue: 0,
 					paidAt: null,
 				},
@@ -5494,6 +7919,32 @@ export const voidSale = async (id) => {
 			);
 		}
 
+		const invoiceAmountPaid = sale.invoice
+			? Math.max(0, toNumber(sale.invoice.amountPaid, 0))
+			: null;
+		await createRefundRecord(tx, {
+			sourceType: "SALE",
+			saleId: sale.id,
+			invoiceId: sale.invoice?.id || null,
+			customerId: sale.customerId || sale.invoice?.customerId || null,
+			amount:
+				invoiceAmountPaid !== null
+					? invoiceAmountPaid
+					: Math.max(0, toNumber(sale.finalAmount, 0)),
+			reason: "Sale voided",
+			paymentMethod: sale.paymentMethod,
+			oldAmountPaid: invoiceAmountPaid,
+			newAmountPaid: sale.invoice ? 0 : null,
+			oldAmountDue: sale.invoice ? toNumber(sale.invoice.amountDue, 0) : null,
+			newAmountDue: sale.invoice ? 0 : null,
+			oldStatus: sale.invoice?.status || null,
+			newStatus: sale.invoice ? "VOID" : null,
+			metadata: {
+				saleNumber: sale.saleNumber,
+				paymentLegCount,
+			},
+		});
+
 		return tx.sale.update({
 			where: { id: sale.id },
 			data: {
@@ -5503,8 +7954,6 @@ export const voidSale = async (id) => {
 			include: withSaleIncludes,
 		});
 	});
-	const actorRole = normalizeText(getAuditContext()?.user?.role).toUpperCase();
-	const refundWithoutApproval = actorRole !== "ADMIN";
 	await logDomainAction(prisma, {
 		action: "REFUND_ISSUED",
 		module: "POS",
@@ -5513,10 +7962,9 @@ export const voidSale = async (id) => {
 		entityLabel: result.saleNumber,
 		oldValue: { status: previousStatus },
 		newValue: toPlain(result),
-		details: refundWithoutApproval
-			? "Sale voided/refunded without manager approval."
-			: "Sale voided/refunded with manager approval.",
-		isSuspicious: refundWithoutApproval,
+		details: pinConfirmed
+			? "Sale voided/refunded after PIN confirmation."
+			: "Sale voided/refunded without PIN confirmation.",
 	});
 	if (paymentLegCount > 0) {
 		await logDomainAction(prisma, {
@@ -5783,7 +8231,7 @@ export const getPurchaseOrders = async (filters = {}) => {
 	}
 	const whereSql = whereParts.length > 0 ? `WHERE ${whereParts.join(" AND ")}` : "";
 
-	const [countRows, rows, itemRows] = await Promise.all([
+	const [countRows, rows] = await Promise.all([
 		prisma.$queryRawUnsafe(
 			`SELECT COUNT(*) as total
 			 FROM "PurchaseOrder" po
@@ -5811,19 +8259,27 @@ export const getPurchaseOrders = async (filters = {}) => {
 			take,
 			skip,
 		),
-		prisma.$queryRawUnsafe(
-			`SELECT poi.id,
-			        poi.purchaseOrderId,
-			        poi.inventoryItemId,
-			        poi.quantity,
-			        poi.unitCost,
-			        ii.name as itemName,
-			        ii.sku as itemSku
-			 FROM "PurchaseOrderItem" poi
-			 JOIN "InventoryItem" ii ON ii.id = poi.inventoryItemId
-			 ORDER BY poi.id ASC`,
-		),
 	]);
+	const pagePurchaseOrderIds = toPlain(rows || [])
+		.map((row) => toNumber(row.id, 0))
+		.filter((id) => id > 0);
+	const itemRows =
+		pagePurchaseOrderIds.length > 0
+			? await prisma.$queryRawUnsafe(
+					`SELECT poi.id,
+					        poi.purchaseOrderId,
+					        poi.inventoryItemId,
+					        poi.quantity,
+					        poi.unitCost,
+					        ii.name as itemName,
+					        ii.sku as itemSku
+					 FROM "PurchaseOrderItem" poi
+					 JOIN "InventoryItem" ii ON ii.id = poi.inventoryItemId
+					 WHERE poi.purchaseOrderId IN (${pagePurchaseOrderIds.map(() => "?").join(", ")})
+					 ORDER BY poi.id ASC`,
+					...pagePurchaseOrderIds,
+				)
+			: [];
 
 	const itemsByPoId = new Map();
 	for (const itemRow of toPlain(itemRows || [])) {
@@ -5976,7 +8432,7 @@ export const receivePurchaseOrder = async (id) => {
 			return;
 		}
 		const items = await tx.$queryRawUnsafe(
-			`SELECT * FROM "PurchaseOrderItem" WHERE purchaseOrderId = ?`,
+			`SELECT * FROM "PurchaseOrderItem" WHERE "purchaseOrderId" = ?`,
 			purchaseOrderId,
 		);
 		for (const item of toPlain(items || [])) {
@@ -6042,6 +8498,158 @@ export const receivePurchaseOrder = async (id) => {
 	return row;
 };
 
+export const deletePurchaseOrder = async (id) => {
+	const prisma = await getPrismaClient();
+	const purchaseOrderId = toPositiveInteger(id, "Purchase order id");
+	const [rows, itemRows] = await Promise.all([
+		prisma.$queryRawUnsafe(
+			`SELECT po.id,
+			        po.poNumber,
+			        po.supplierId,
+			        po.status,
+			        po.notes,
+			        po.expectedDate,
+			        po.receivedAt,
+			        po.createdAt,
+			        po.updatedAt,
+			        s.name as supplierName
+			 FROM "PurchaseOrder" po
+			 LEFT JOIN "Supplier" s ON s.id = po.supplierId
+			 WHERE po.id = ?
+			 LIMIT 1`,
+			purchaseOrderId,
+		),
+		prisma.$queryRawUnsafe(
+			`SELECT poi.id,
+			        poi."purchaseOrderId" as purchaseOrderId,
+			        poi."inventoryItemId" as inventoryItemId,
+			        poi.quantity,
+			        poi."unitCost" as unitCost,
+			        ii.name as itemName,
+			        ii.sku as itemSku
+			 FROM "PurchaseOrderItem" poi
+			 LEFT JOIN "InventoryItem" ii ON ii.id = poi."inventoryItemId"
+			 WHERE poi."purchaseOrderId" = ?
+			 ORDER BY poi.id ASC`,
+			purchaseOrderId,
+		),
+	]);
+	const purchaseOrder = toPlain(rows?.[0] || null);
+	if (!purchaseOrder) {
+		throw new Error("Purchase order not found.");
+	}
+	const isReceived =
+		normalizeText(purchaseOrder.status).toUpperCase() === "RECEIVED";
+
+	const snapshot = {
+		id: toNumber(purchaseOrder.id, 0),
+		poNumber: purchaseOrder.poNumber,
+		supplierId: toNumber(purchaseOrder.supplierId, 0),
+		supplierName: purchaseOrder.supplierName || null,
+		status: purchaseOrder.status,
+		notes: purchaseOrder.notes || null,
+		expectedDate: purchaseOrder.expectedDate || null,
+		receivedAt: purchaseOrder.receivedAt || null,
+		createdAt: purchaseOrder.createdAt,
+		updatedAt: purchaseOrder.updatedAt,
+		items: toPlain(itemRows || []).map((item) => ({
+			id: toNumber(item.id, 0),
+			purchaseOrderId: toNumber(item.purchaseOrderId, 0),
+			inventoryItemId: toNumber(item.inventoryItemId, 0),
+			quantity: toNumber(item.quantity, 0),
+			unitCost: roundMoney(item.unitCost),
+			itemName: item.itemName || null,
+			itemSku: item.itemSku || null,
+		})),
+	};
+
+	await prisma.$transaction(async (tx) => {
+		if (isReceived) {
+			for (const item of snapshot.items) {
+				const quantityToRollback = toPositiveInteger(item.quantity, "Quantity");
+				const inventoryItemId = toPositiveInteger(
+					item.inventoryItemId,
+					"Inventory item id",
+				);
+				const inventoryBefore = await tx.inventoryItem.findFirst({
+					where: {
+						id: inventoryItemId,
+						deletedAt: null,
+					},
+				});
+				if (!inventoryBefore) {
+					throw new Error(`Inventory item ${inventoryItemId} not found.`);
+				}
+				const nextQuantity = toNumber(inventoryBefore.quantity, 0) - quantityToRollback;
+				if (nextQuantity < 0) {
+					throw new Error(
+						`Cannot delete delivered purchase order. Item "${inventoryBefore.name}" has insufficient stock to rollback.`,
+					);
+				}
+				const inventoryAfter = await tx.inventoryItem.update({
+					where: { id: inventoryItemId },
+					data: { quantity: nextQuantity },
+				});
+				await createStockAdjustment(tx, {
+					inventoryItemId,
+					delta: -quantityToRollback,
+					reason: "RETURN",
+					note: `PO deleted (${snapshot.poNumber})`,
+				});
+				await logDomainAction(tx, {
+					action: "STOCK_ADJUSTED",
+					module: "Inventory",
+					entityType: "product",
+					entityId: inventoryAfter.id,
+					entityLabel: inventoryAfter.name,
+					oldValue: { quantity: inventoryBefore.quantity },
+					newValue: {
+						quantity: inventoryAfter.quantity,
+						delta: -quantityToRollback,
+						reason: "RETURN",
+						note: `PO deleted (${snapshot.poNumber})`,
+					},
+					details: `Stock rolled back after deleting purchase order "${snapshot.poNumber}" (${quantityToRollback}).`,
+					isSuspicious: Math.abs(quantityToRollback) >= 20,
+				});
+				await maybeLogLowStockAlert(
+					tx,
+					inventoryAfter,
+					inventoryBefore.quantity,
+					nextQuantity,
+					`Product "${inventoryAfter.name}" crossed low-stock threshold after deleting purchase order "${snapshot.poNumber}".`,
+				);
+			}
+		}
+
+		await tx.$executeRawUnsafe(
+			`DELETE FROM "PurchaseOrderItem" WHERE "purchaseOrderId" = ?`,
+			purchaseOrderId,
+		);
+		await tx.$executeRawUnsafe(
+			`DELETE FROM "PurchaseOrder" WHERE id = ?`,
+			purchaseOrderId,
+		);
+	});
+
+	await logDomainAction(prisma, {
+		action: "PO_DELETED",
+		module: "Suppliers",
+		entityType: "purchase_order",
+		entityId: snapshot.id,
+		entityLabel: snapshot.poNumber,
+		oldValue: snapshot,
+		newValue: {
+			rolledBackInventory: isReceived,
+		},
+		details: isReceived
+			? `Delivered purchase order "${snapshot.poNumber}" deleted and inventory rolled back.`
+			: `Purchase order "${snapshot.poNumber}" deleted.`,
+		isSuspicious: true,
+	});
+	return { ok: true };
+};
+
 export const importInventoryCsvRecords = async (records = [], options = {}) => {
 	const prisma = await getPrismaClient();
 	if (!Array.isArray(records) || records.length < 1) {
@@ -6072,6 +8680,7 @@ export const importInventoryCsvRecords = async (records = [], options = {}) => {
 			category: normalizeText(
 				record.category || record.Category || defaultInventoryCategory,
 			),
+			categories: normalizeText(record.categories || record.Categories || ""),
 			type: normalizeText(record.type || record.Type || "BOTH").toUpperCase(),
 			brand: asNullableText(record.brand || record.Brand),
 			model: asNullableText(record.model || record.Model),
@@ -6082,6 +8691,7 @@ export const importInventoryCsvRecords = async (records = [], options = {}) => {
 			),
 			costPrice: roundMoney(record.costPrice || record.CostPrice || 0),
 			sellPrice: roundMoney(record.sellPrice || record.SellPrice || 0),
+			priceChangeReason: "Updated through CSV import",
 		};
 
 		try {
@@ -6126,11 +8736,13 @@ export const exportInventoryCsvRecords = async () => {
 		},
 		orderBy: [{ category: "asc" }, { name: "asc" }],
 	});
-	return toPlain(rows).map((row) => ({
+	const rowsWithCategories = await attachInventoryCategories(prisma, rows);
+	return rowsWithCategories.map((row) => ({
 		sku: row.sku,
 		name: row.name,
 		barcode: row.barcode || "",
 		category: row.category,
+		categories: (row.categories || []).join(" | "),
 		type: row.type,
 		brand: row.brand || "",
 		model: row.model || "",
@@ -6151,12 +8763,236 @@ export const getCustomerLoyaltyBalance = async (customerId) => {
 	};
 };
 
-export const getInvoices = async (filters = {}) => {
+export const getRefunds = async (filters = {}, options = {}) => {
+	const prisma = await getPrismaClient();
+	const { page, pageSize, skip, take } = toPageInput(filters);
+	const search = normalizeText(filters.search).toLowerCase();
+	const { from, to } = toDateRange(filters);
+	const sourceTypeRaw = normalizeText(filters.sourceType).toUpperCase();
+	const sourceType =
+		sourceTypeRaw === "SALE" || sourceTypeRaw === "REPAIR" ? sourceTypeRaw : null;
+	const sortByRaw = normalizeText(filters.sortBy);
+	const sortOrder =
+		normalizeText(filters.sortOrder).toLowerCase() === "asc" ? "ASC" : "DESC";
+	const sortableColumns = {
+		createdAt: `rr."createdAt"`,
+		amount: `rr."amount"`,
+		refundNumber: `rr."refundNumber"`,
+		sourceType: `rr."sourceType"`,
+	};
+	const sortColumn = sortableColumns[sortByRaw] || sortableColumns.createdAt;
+
+	const whereFragments = ["1 = 1"];
+	const whereParams = [];
+	if (sourceType) {
+		whereFragments.push(`rr."sourceType" = ?`);
+		whereParams.push(sourceType);
+	}
+	if (from) {
+		whereFragments.push(`datetime(rr."createdAt") >= datetime(?)`);
+		whereParams.push(toSqliteLocalTimestamp(from));
+	}
+	if (to) {
+		whereFragments.push(`datetime(rr."createdAt") <= datetime(?)`);
+		whereParams.push(toSqliteLocalTimestamp(to));
+	}
+	if (search) {
+		const pattern = `%${search}%`;
+		whereFragments.push(
+			`(
+				LOWER(COALESCE(rr."refundNumber", '')) LIKE ?
+				OR LOWER(COALESCE(rr."reason", '')) LIKE ?
+				OR LOWER(COALESCE(i."invoiceNumber", '')) LIKE ?
+				OR LOWER(COALESCE(s."saleNumber", '')) LIKE ?
+				OR LOWER(COALESCE(rj."ticketNumber", '')) LIKE ?
+				OR LOWER(COALESCE(c.name, ic.name, rc.name, '')) LIKE ?
+				OR LOWER(COALESCE(rr."refundedByName", '')) LIKE ?
+			)`,
+		);
+		whereParams.push(
+			pattern,
+			pattern,
+			pattern,
+			pattern,
+			pattern,
+			pattern,
+			pattern,
+		);
+	}
+
+	if (shouldRestrictInvoicesToCashier(options?.user)) {
+		const cashierNames = resolveUserCashierNames(options?.user);
+		if (cashierNames.length < 1) {
+			return {
+				...toListResult([], 0, page, pageSize),
+				summary: {
+					totalCount: 0,
+					totalAmount: 0,
+					saleAmount: 0,
+					repairAmount: 0,
+				},
+			};
+		}
+		whereFragments.push(
+			`i."cashierName" IN (${cashierNames.map(() => "?").join(", ")})`,
+		);
+		whereParams.push(...cashierNames);
+	}
+
+	const whereSql = `WHERE ${whereFragments.join(" AND ")}`;
+	const baseFromSql = `
+		FROM "RefundRecord" rr
+		LEFT JOIN "Invoice" i ON i.id = rr."invoiceId"
+		LEFT JOIN "Sale" s ON s.id = rr."saleId"
+		LEFT JOIN "RepairJob" rj ON rj.id = rr."repairJobId"
+		LEFT JOIN "Customer" c ON c.id = rr."customerId"
+		LEFT JOIN "Customer" ic ON ic.id = i."customerId"
+		LEFT JOIN "Customer" rc ON rc.id = rj."customerId"
+	`;
+
+	const [countRows, rows, summaryRows] = await Promise.all([
+		prisma.$queryRawUnsafe(
+			`SELECT COUNT(*) as total
+			 ${baseFromSql}
+			 ${whereSql}`,
+			...whereParams,
+		),
+		prisma.$queryRawUnsafe(
+			`SELECT rr.id,
+			        rr."refundNumber" as refundNumber,
+			        rr."sourceType" as sourceType,
+			        rr."saleId" as saleId,
+			        rr."repairJobId" as repairJobId,
+			        rr."invoiceId" as invoiceId,
+			        rr."customerId" as customerId,
+			        rr."amount" as amount,
+			        rr."reason" as reason,
+			        rr."paymentMethod" as paymentMethod,
+			        rr."oldAmountPaid" as oldAmountPaid,
+			        rr."newAmountPaid" as newAmountPaid,
+			        rr."oldAmountDue" as oldAmountDue,
+			        rr."newAmountDue" as newAmountDue,
+			        rr."oldStatus" as oldStatus,
+			        rr."newStatus" as newStatus,
+			        rr."refundedByUserId" as refundedByUserId,
+			        rr."refundedByName" as refundedByName,
+			        rr."refundedByRole" as refundedByRole,
+			        rr."metadataJson" as metadataJson,
+			        rr."createdAt" as createdAt,
+			        i."invoiceNumber" as invoiceNumber,
+			        s."saleNumber" as saleNumber,
+			        rj."ticketNumber" as ticketNumber,
+			        COALESCE(c.name, ic.name, rc.name) as customerName,
+			        COALESCE(c.phone, ic.phone, rc.phone) as customerPhone
+			 ${baseFromSql}
+			 ${whereSql}
+			 ORDER BY ${sortColumn} ${sortOrder}
+			 LIMIT ?
+			 OFFSET ?`,
+			...whereParams,
+			take,
+			skip,
+		),
+		prisma.$queryRawUnsafe(
+			`SELECT COUNT(*) as totalCount,
+			        COALESCE(SUM(rr."amount"), 0) as totalAmount,
+			        COALESCE(SUM(CASE WHEN rr."sourceType" = 'SALE' THEN rr."amount" ELSE 0 END), 0) as saleAmount,
+			        COALESCE(SUM(CASE WHEN rr."sourceType" = 'REPAIR' THEN rr."amount" ELSE 0 END), 0) as repairAmount
+			 ${baseFromSql}
+			 ${whereSql}`,
+			...whereParams,
+		),
+	]);
+
+	const total = toNumber(countRows?.[0]?.total, 0);
+	const summaryRow = summaryRows?.[0] || {};
+	return {
+		...toListResult(
+			toPlain(rows).map((row) => mapRefundRecordRow(row)),
+			total,
+			page,
+			pageSize,
+		),
+		summary: {
+			totalCount: toNumber(summaryRow.totalCount, 0),
+			totalAmount: toNumber(summaryRow.totalAmount, 0),
+			saleAmount: toNumber(summaryRow.saleAmount, 0),
+			repairAmount: toNumber(summaryRow.repairAmount, 0),
+		},
+	};
+};
+
+export const getRefundById = async (id, options = {}) => {
+	const prisma = await getPrismaClient();
+	const refundId = toPositiveInteger(id, "Refund id");
+	const whereFragments = [`rr.id = ?`];
+	const whereParams = [refundId];
+
+	if (shouldRestrictInvoicesToCashier(options?.user)) {
+		const cashierNames = resolveUserCashierNames(options?.user);
+		if (cashierNames.length < 1) {
+			throw new Error("Refund not found.");
+		}
+		whereFragments.push(
+			`i."cashierName" IN (${cashierNames.map(() => "?").join(", ")})`,
+		);
+		whereParams.push(...cashierNames);
+	}
+
+	const whereSql = `WHERE ${whereFragments.join(" AND ")}`;
+	const rows = await prisma.$queryRawUnsafe(
+		`SELECT rr.id,
+		        rr."refundNumber" as refundNumber,
+		        rr."sourceType" as sourceType,
+		        rr."saleId" as saleId,
+		        rr."repairJobId" as repairJobId,
+		        rr."invoiceId" as invoiceId,
+		        rr."customerId" as customerId,
+		        rr."amount" as amount,
+		        rr."reason" as reason,
+		        rr."paymentMethod" as paymentMethod,
+		        rr."oldAmountPaid" as oldAmountPaid,
+		        rr."newAmountPaid" as newAmountPaid,
+		        rr."oldAmountDue" as oldAmountDue,
+		        rr."newAmountDue" as newAmountDue,
+		        rr."oldStatus" as oldStatus,
+		        rr."newStatus" as newStatus,
+		        rr."refundedByUserId" as refundedByUserId,
+		        rr."refundedByName" as refundedByName,
+		        rr."refundedByRole" as refundedByRole,
+		        rr."metadataJson" as metadataJson,
+		        rr."createdAt" as createdAt,
+		        i."invoiceNumber" as invoiceNumber,
+		        s."saleNumber" as saleNumber,
+		        rj."ticketNumber" as ticketNumber,
+		        COALESCE(c.name, ic.name, rc.name) as customerName,
+		        COALESCE(c.phone, ic.phone, rc.phone) as customerPhone
+		 FROM "RefundRecord" rr
+		 LEFT JOIN "Invoice" i ON i.id = rr."invoiceId"
+		 LEFT JOIN "Sale" s ON s.id = rr."saleId"
+		 LEFT JOIN "RepairJob" rj ON rj.id = rr."repairJobId"
+		 LEFT JOIN "Customer" c ON c.id = rr."customerId"
+		 LEFT JOIN "Customer" ic ON ic.id = i."customerId"
+		 LEFT JOIN "Customer" rc ON rc.id = rj."customerId"
+		 ${whereSql}
+		 LIMIT 1`,
+		...whereParams,
+	);
+	const row = rows?.[0];
+	if (!row) {
+		throw new Error("Refund not found.");
+	}
+	return mapRefundRecordRow(toPlain(row));
+};
+
+export const getInvoices = async (filters = {}, options = {}) => {
 	const prisma = await getPrismaClient();
 	const { page, pageSize, skip, take } = toPageInput(filters);
 	const search = normalizeText(filters.search);
 	const { from, to } = toDateRange(filters);
+	const cashierScopeWhere = buildInvoiceCashierScopeWhere(options?.user);
 	const where = withNotDeletedWhere({
+		...(cashierScopeWhere || {}),
 		...(search
 			? {
 					OR: [
@@ -6198,13 +9034,15 @@ export const getInvoices = async (filters = {}) => {
 	return toListResult(rows, total, page, pageSize);
 };
 
-export const getInvoiceById = async (id) => {
+export const getInvoiceById = async (id, options = {}) => {
 	const prisma = await getPrismaClient();
 	const invoiceId = toPositiveInteger(id, "Invoice id");
+	const cashierScopeWhere = buildInvoiceCashierScopeWhere(options?.user);
 	const invoice = await prisma.invoice.findFirst({
 		where: {
 			id: invoiceId,
 			deletedAt: null,
+			...(cashierScopeWhere || {}),
 		},
 		include: withInvoiceIncludes,
 	});
@@ -6214,7 +9052,8 @@ export const getInvoiceById = async (id) => {
 	return toPlain(invoice);
 };
 
-export const getInvoicePdfData = async (id) => getInvoiceById(id);
+export const getInvoicePdfData = async (id, options = {}) =>
+	getInvoiceById(id, options);
 
 export const getRepairTicketData = async (id) => getRepairById(id);
 
@@ -6235,13 +9074,15 @@ export const createInvoice = async (payload) => {
 	return toPlain(invoice);
 };
 
-export const updateInvoice = async (id, payload) => {
+export const updateInvoice = async (id, payload, options = {}) => {
 	const prisma = await getPrismaClient();
 	const invoiceId = toPositiveInteger(id, "Invoice id");
+	const cashierScopeWhere = buildInvoiceCashierScopeWhere(options?.user);
 	const existingInvoice = await prisma.invoice.findFirst({
 		where: {
 			id: invoiceId,
 			deletedAt: null,
+			...(cashierScopeWhere || {}),
 		},
 		include: withInvoiceIncludes,
 	});
@@ -6310,6 +9151,17 @@ export const updateInvoice = async (id, payload) => {
 			payload.customerId !== undefined
 				? toPositiveInteger(payload.customerId, "Customer id")
 				: existingInvoice.customerId;
+		const previousAmountPaid = toNumber(existingInvoice.amountPaid, 0);
+		const paidAtInput =
+			payload.paidAt !== undefined ? asNullableDate(payload.paidAt) : undefined;
+		const hasNewPayment = amountPaid > previousAmountPaid + 0.0001;
+		const nextPaidAt =
+			status === "PAID"
+				? paidAtInput || existingInvoice.paidAt || new Date()
+				: status === "PARTIAL" && amountPaid > 0
+					? paidAtInput ||
+						(hasNewPayment ? new Date() : existingInvoice.paidAt || existingInvoice.createdAt)
+					: null;
 
 		return tx.invoice.update({
 			where: { id: invoiceId },
@@ -6327,12 +9179,7 @@ export const updateInvoice = async (id, payload) => {
 					payload.dueDate !== undefined
 						? asNullableDate(payload.dueDate)
 						: existingInvoice.dueDate,
-				paidAt:
-					status === "PAID"
-						? payload.paidAt !== undefined
-							? asNullableDate(payload.paidAt) || new Date()
-							: existingInvoice.paidAt || new Date()
-						: null,
+				paidAt: nextPaidAt,
 				notes:
 					payload.notes !== undefined
 						? asNullableText(payload.notes)
@@ -6355,16 +9202,18 @@ export const updateInvoice = async (id, payload) => {
 	return toPlain(invoice);
 };
 
-export const updateInvoiceStatus = async (id, status) => {
+export const updateInvoiceStatus = async (id, status, options = {}) => {
 	const prisma = await getPrismaClient();
 	const invoiceId = toPositiveInteger(id, "Invoice id");
 	if (!APP_ENUMS.invoiceStatus.includes(status)) {
 		throw new Error("Invalid invoice status.");
 	}
+	const cashierScopeWhere = buildInvoiceCashierScopeWhere(options?.user);
 	const existingInvoice = await prisma.invoice.findFirst({
 		where: {
 			id: invoiceId,
 			deletedAt: null,
+			...(cashierScopeWhere || {}),
 		},
 	});
 	if (!existingInvoice) {
@@ -6399,6 +9248,181 @@ export const updateInvoiceStatus = async (id, status) => {
 	return toPlain(nextInvoice);
 };
 
+export const refundRepairPayment = async (id, payload = {}) => {
+	const prisma = await getPrismaClient();
+	const repairId = toPositiveInteger(id, "Repair job id");
+	const reason = asNullableText(payload.reason);
+	const pinConfirmed = await ensureRefundPinConfirmation(prisma, payload.pin);
+	let refundAmount = 0;
+	let previousInvoiceSnapshot = null;
+	let nextInvoiceSnapshot = null;
+	let previousRepairStatus = null;
+	let nextRepairStatus = null;
+
+	const repair = await prisma.$transaction(async (tx) => {
+		const existingRepair = await tx.repairJob.findFirst({
+			where: {
+				id: repairId,
+				deletedAt: null,
+			},
+			include: {
+				invoice: true,
+			},
+		});
+		if (!existingRepair) {
+			throw new Error("Repair job not found.");
+		}
+		if (!existingRepair.invoice || existingRepair.invoice.deletedAt) {
+			throw new Error("Repair invoice not found.");
+		}
+		previousRepairStatus = existingRepair.status;
+		nextRepairStatus = existingRepair.status;
+
+		const invoice = existingRepair.invoice;
+		if (invoice.status === "VOID") {
+			throw new Error("Cannot refund a void invoice.");
+		}
+		const currentAmountPaid = Math.max(0, toNumber(invoice.amountPaid, 0));
+		if (currentAmountPaid <= 0) {
+			throw new Error("No paid amount is available to refund.");
+		}
+
+		const hasAmountInPayload =
+			payload.amount !== undefined &&
+			payload.amount !== null &&
+			`${payload.amount}`.trim() !== "";
+		const requestedRefundAmount = hasAmountInPayload
+			? toNumber(payload.amount, Number.NaN)
+			: currentAmountPaid;
+		if (!Number.isFinite(requestedRefundAmount) || requestedRefundAmount <= 0) {
+			throw new Error("Refund amount must be greater than zero.");
+		}
+		if (requestedRefundAmount > currentAmountPaid + 0.0001) {
+			throw new Error("Refund amount cannot exceed amount paid.");
+		}
+		refundAmount = roundMoney(requestedRefundAmount);
+
+		const nextAmountPaid = roundMoney(
+			Math.max(0, currentAmountPaid - refundAmount),
+		);
+		const total = Math.max(0, toNumber(invoice.total, 0));
+		const isFullRefund = nextAmountPaid <= 0;
+		const partialAmountDue = roundMoney(Math.max(total - nextAmountPaid, 0));
+		const nextStatus = isFullRefund
+			? "VOID"
+			: partialAmountDue <= 0
+				? "PAID"
+				: "PARTIAL";
+		const nextAmountDue = nextStatus === "VOID" ? 0 : partialAmountDue;
+		const nextPaidAt =
+			nextStatus === "PAID"
+				? invoice.paidAt || new Date()
+				: nextStatus === "PARTIAL"
+					? invoice.paidAt || new Date()
+					: null;
+		const refundNote = reason
+			? `Refund ${refundAmount.toFixed(2)} (${reason})`
+			: `Refund ${refundAmount.toFixed(2)}`;
+		const nextNotes = [invoice.notes, refundNote].filter(Boolean).join("\n");
+
+		previousInvoiceSnapshot = {
+			invoiceId: invoice.id,
+			invoiceNumber: invoice.invoiceNumber,
+			repairStatus: existingRepair.status,
+			status: invoice.status,
+			total: toNumber(invoice.total, 0),
+			amountPaid: currentAmountPaid,
+			amountDue: toNumber(invoice.amountDue, 0),
+		};
+		const updatedInvoice = await tx.invoice.update({
+			where: { id: invoice.id },
+			data: {
+				status: nextStatus,
+				amountPaid: nextAmountPaid,
+				amountDue: nextAmountDue,
+				paidAt: nextPaidAt,
+				notes: nextNotes,
+			},
+		});
+		nextInvoiceSnapshot = {
+			invoiceId: updatedInvoice.id,
+			invoiceNumber: updatedInvoice.invoiceNumber,
+			repairStatus: nextRepairStatus,
+			status: updatedInvoice.status,
+			total: toNumber(updatedInvoice.total, 0),
+			amountPaid: toNumber(updatedInvoice.amountPaid, 0),
+			amountDue: toNumber(updatedInvoice.amountDue, 0),
+			refundAmount,
+			reason,
+		};
+		await createRefundRecord(tx, {
+			sourceType: "REPAIR",
+			repairJobId: existingRepair.id,
+			invoiceId: updatedInvoice.id,
+			customerId: existingRepair.customerId,
+			amount: refundAmount,
+			reason: reason || "Repair payment refund",
+			paymentMethod: null,
+			oldAmountPaid: previousInvoiceSnapshot.amountPaid,
+			newAmountPaid: nextInvoiceSnapshot.amountPaid,
+			oldAmountDue: previousInvoiceSnapshot.amountDue,
+			newAmountDue: nextInvoiceSnapshot.amountDue,
+			oldStatus: previousInvoiceSnapshot.status,
+			newStatus: nextInvoiceSnapshot.status,
+			metadata: {
+				ticketNumber: existingRepair.ticketNumber,
+				invoiceNumber: updatedInvoice.invoiceNumber,
+			},
+		});
+		if (nextStatus === "VOID" && existingRepair.status !== "CANCELLED") {
+			await tx.repairJob.update({
+				where: { id: existingRepair.id },
+				data: { status: "CANCELLED" },
+			});
+			await tx.repairStatusHistory.create({
+				data: {
+					repairJobId: existingRepair.id,
+					fromStatus: existingRepair.status,
+					toStatus: "CANCELLED",
+					note: "Refund completed and invoice voided.",
+				},
+			});
+			nextRepairStatus = "CANCELLED";
+			nextInvoiceSnapshot.repairStatus = nextRepairStatus;
+		}
+
+		return tx.repairJob.findFirst({
+			where: {
+				id: repairId,
+				deletedAt: null,
+			},
+			include: withRepairIncludes,
+		});
+	});
+	if (!repair) {
+		throw new Error("Repair job not found.");
+	}
+
+	await logDomainAction(prisma, {
+		action: "REFUND_ISSUED",
+		module: "Repairs",
+		entityType: "repair_job",
+		entityId: repair.id,
+		entityLabel: repair.ticketNumber,
+		oldValue: previousInvoiceSnapshot,
+		newValue: nextInvoiceSnapshot,
+		details: reason
+			? `Repair refund issued for "${repair.ticketNumber}": ${refundAmount.toFixed(2)} (${reason}). ${nextRepairStatus !== previousRepairStatus ? `Repair status ${previousRepairStatus || "-"} -> ${nextRepairStatus}. ` : ""}${pinConfirmed ? "PIN confirmed." : "No PIN confirmation."}`
+			: `Repair refund issued for "${repair.ticketNumber}": ${refundAmount.toFixed(2)}. ${nextRepairStatus !== previousRepairStatus ? `Repair status ${previousRepairStatus || "-"} -> ${nextRepairStatus}. ` : ""}${pinConfirmed ? "PIN confirmed." : "No PIN confirmation."}`,
+	});
+
+	return toPlain({
+		...repair,
+		hasPasswordPin: Boolean(repair.passwordPin),
+		passwordPin: null,
+	});
+};
+
 export const deleteInvoice = async (id) => {
 	const prisma = await getPrismaClient();
 	const invoiceId = toPositiveInteger(id, "Invoice id");
@@ -6411,12 +9435,39 @@ export const deleteInvoice = async (id) => {
 	if (!existing) {
 		throw new Error("Invoice not found.");
 	}
-	const invoice = await prisma.invoice.update({
-		where: { id: invoiceId },
-		data: {
-			status: "VOID",
-			deletedAt: new Date(),
-		},
+
+	const invoice = await prisma.$transaction(async (tx) => {
+		if (existing.saleId) {
+			const sale = await tx.sale.findUnique({
+				where: { id: toPositiveInteger(existing.saleId, "Sale id") },
+			});
+			if (sale) {
+				await tx.sale.update({
+					where: { id: sale.id },
+					data: {
+						status: "VOIDED",
+						totalAmount: 0,
+						discountAmount: 0,
+						taxAmount: 0,
+						finalAmount: 0,
+						receivedAmount: 0,
+						changeDue: 0,
+						notes: [sale.notes, "INVOICE_DELETED"].filter(Boolean).join("\n"),
+					},
+				});
+			}
+		}
+
+		return tx.invoice.update({
+			where: { id: invoiceId },
+			data: {
+				status: "VOID",
+				amountPaid: 0,
+				amountDue: 0,
+				paidAt: null,
+				deletedAt: new Date(),
+			},
+		});
 	});
 	await logDomainAction(prisma, {
 		action: "SETTINGS_CHANGED",
@@ -6745,7 +9796,7 @@ export const getCashierActivityDashboard = async () => {
 	const users = await prisma.appUser.findMany({
 		where: {
 			role: {
-				in: ["CASHIER", "TECHNICIAN"],
+				in: ["ADMIN", "CASHIER", "TECHNICIAN"],
 			},
 		},
 		orderBy: [{ role: "asc" }, { username: "asc" }],

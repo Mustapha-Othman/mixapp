@@ -33,6 +33,7 @@ coverage/
 
 # OS / editor noise
 .DS_Store
+.vscode/
 
 # Local SQLite runtime DB files (keep bootstrap seed DB in repo)
 dev.db
@@ -43,3 +44,10 @@ prisma/dev.db
 prisma/dev.db-journal
 prisma/dev.db-shm
 prisma/dev.db-wal
+docs
+
+# Licensing secrets / local runtime files
+license/keys/
+license/activation-codes.json
+license/*.license
+license/*.lic

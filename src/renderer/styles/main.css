@@ -25,6 +25,13 @@
 	font-display: swap;
 	src: url("./fonts/cairo-v31-arabic-900.woff2") format("woff2");
 }
+@theme {
+  --color-main: #6366f1;
+  --color-main-black: #1a1a1f;
+  --text-md: 16px;
+  --text-md--line-height: 26px;
+}
+
 :root {
 	--bg: #0f0f10;
 	--surface: #1a1a1f;
@@ -90,17 +97,32 @@ textarea {
 }
 
 .animate-page {
-	animation: page-fade 220ms ease-out;
+	animation: none;
 }
 
-@keyframes page-fade {
+.page-fade {
+	opacity: 1;
+}
+
+.page-fade-idle {
+	opacity: 1;
+}
+
+.page-fade-out {
+	opacity: 0;
+	transition: opacity 50ms ease;
+}
+
+.page-fade-in {
+	animation: page-fade-in 50ms ease;
+}
+
+@keyframes page-fade-in {
 	from {
 		opacity: 0;
-		transform: translateY(6px);
 	}
 	to {
 		opacity: 1;
-		transform: translateY(0);
 	}
 }
 
@@ -176,4 +198,34 @@ button {
 
 table {
   font-size: 22px !important;
+}
+
+.appbg {
+  @apply dark:bg-black! bg-gray-100! dark:bg-[url('/img/bootbgblack.jpg')] bg-[url('/img/bootbg2.jpg')] bg-cover bg-top bg-no-repeat bg-fixed;
+}
+
+/* Settings readability: labels large, fields/body text medium */
+.settings-readable :is(input, select, textarea, button, p, span, td, th, li, a) {
+	font-size: 20px;
+	line-height: 30px;
+}
+
+.settings-readable label > :is(p, span) {
+	font-size: 20px;
+	/* line-height: 30px; */
+  @apply text-main! dark:text-main!;
+}
+
+
+.settings-readable h3, h1, h2, h4, h5 {
+  @apply text-main!;
+}
+.settingLabel {
+  @apply mt-4! block!;
+}
+
+.settings-readable label > :is(h3) {
+	font-size: 30px;
+	line-height: 30px;
+  @apply text-main! dark:text-main!;
 }

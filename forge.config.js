@@ -1,6 +1,11 @@
 const { FusesPlugin } = require('@electron-forge/plugin-fuses');
 const { FuseV1Options, FuseVersion } = require('@electron/fuses');
 
+const LICENSE_RUNTIME_FILES = new Set([
+  '/license/public-key.pem',
+  '/license/keys/public.pem',
+]);
+
 const shouldIgnoreFile = (filePath) => {
   if (!filePath) {
     return false;
@@ -12,6 +17,14 @@ const shouldIgnoreFile = (filePath) => {
 
   if (filePath === '/.vite' || filePath.startsWith('/.vite/')) {
     return false;
+  }
+
+  if (filePath === '/license' || filePath === '/license/keys') {
+    return false;
+  }
+
+  if (filePath.startsWith('/license/')) {
+    return !LICENSE_RUNTIME_FILES.has(filePath);
   }
 
   // Keep only runtime dependencies needed by Prisma and better-sqlite3.
@@ -48,8 +61,8 @@ const winMaker = isWindowsHost
       name: '@electron-forge/maker-squirrel',
       platforms: ['win32'],
       config: {
-        name: 'phonefixpro',
-        setupExe: 'phonefixpro-Setup.exe',
+        name: 'uno-lite-system',
+        setupExe: 'uno-lite-system-Setup.exe',
       },
     }
   : {
@@ -65,7 +78,7 @@ module.exports = {
       unpack: '{**/node_modules/.prisma/client/*.node,**/node_modules/better-sqlite3/build/Release/*.node}',
     },
     appBundleId: 'com.mustapha.phonefixpro',
-    executableName: 'phonefixpro',
+    executableName: 'uno-lite-system',
     ignore: shouldIgnoreFile,
   },
   rebuildConfig: {},

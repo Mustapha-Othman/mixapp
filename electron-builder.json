@@ -1,11 +1,13 @@
 {
   "appId": "com.mustapha.phonefixpro",
-  "productName": "PhoneFixPro",
+  "productName": "Uno Lite System",
   "directories": {
     "output": "dist-builder"
   },
   "files": [
     ".vite/**/*",
+    "license/public-key.pem",
+    "license/keys/public.pem",
     "prisma/bootstrap.db",
     "node_modules/**/*",
     {

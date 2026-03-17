@@ -1,16 +1,20 @@
 import { memo, useEffect, useState } from "react";
+import { useLocation } from "react-router-dom";
 import { useShallow } from "zustand/react/shallow";
 import type {
-	ApiListResult,
 	AppConfig,
 	InventoryCategoryOption,
-	PurchaseOrder,
+	LicenseStatus,
+	SystemPrinter,
+	WhatsAppDiagnostics,
 } from "../../types/database";
+import { useLang } from "../hooks/useLang";
 import { useAppActionsStore } from "../stores/appActionsStore";
 import { useAuthStore } from "../stores/authStore";
 import { useFormsStore } from "../stores/formsStore";
 import { useOperationsStore } from "../stores/operationsStore";
 import { useUiStore } from "../stores/uiStore";
+import { toFileImageSrc } from "../utils/fileImageSrc";
 
 const cx = (...classes: Array<string | false | null | undefined>) =>
 	classes.filter(Boolean).join(" ");
@@ -21,17 +25,86 @@ const isValidOptionalPin = (value: string) => {
 };
 
 type SettingsTabKey =
-	| "shop"
-	| "backup"
-	| "password"
-	| "users"
-	| "categories"
-	| "technicians"
-	| "suppliers"
+	| "store"
+	| "whatsapp"
 	| "operations"
-	| "purchase-orders";
+	| "people-catalog"
+	| "system-data"
+	| "license";
+
+const SETTINGS_TAB_KEYS: SettingsTabKey[] = [
+	"store",
+	"whatsapp",
+	"operations",
+	"people-catalog",
+	"system-data",
+	"license",
+];
+
+const resolveSettingsTabFromSearch = (
+	search: string,
+): SettingsTabKey | null => {
+	const requestedTab = new URLSearchParams(search).get("tab");
+	if (!requestedTab) {
+		return null;
+	}
+	return SETTINGS_TAB_KEYS.includes(requestedTab as SettingsTabKey)
+		? (requestedTab as SettingsTabKey)
+		: null;
+};
+
+type PeopleCatalogTabKey = "users" | "categories" | "technicians" | "suppliers";
+
+const REPORT_SETTINGS_DEFAULTS: Pick<
+	AppConfig,
+	| "reportThresholdCashDifferenceRiskAmount"
+	| "reportThresholdExpenseRatioWatchPercent"
+	| "reportThresholdExpenseRatioRiskPercent"
+	| "reportThresholdLowStockRiskCount"
+	| "reportThresholdDeadStockRiskCount"
+	| "reportThresholdRepairBacklogInProgressCount"
+	| "reportThresholdDataQualityWatchScore"
+	| "reportThresholdDataQualityRiskScore"
+	| "reportTargetRepairCompletionRatePercent"
+	| "reportTargetNetCashFlowAmount"
+	| "reportTargetRevenueAmount"
+	| "reportTargetTransactionsCount"
+	| "reportTargetNetProfitAmount"
+	| "dashboardCashCriticalAmount"
+	| "dashboardCashWarningAmount"
+	| "dashboardOutstandingRepairCriticalAmount"
+	| "dashboardOutstandingRepairWarningAmount"
+	| "dashboardLowStockCountCritical"
+	| "dashboardLowStockCountWarning"
+	| "dashboardLowStockValueCriticalAmount"
+	| "dashboardLowStockValueWarningAmount"
+> = {
+	reportThresholdCashDifferenceRiskAmount: 100,
+	reportThresholdExpenseRatioWatchPercent: 45,
+	reportThresholdExpenseRatioRiskPercent: 60,
+	reportThresholdLowStockRiskCount: 10,
+	reportThresholdDeadStockRiskCount: 5,
+	reportThresholdRepairBacklogInProgressCount: 5,
+	reportThresholdDataQualityWatchScore: 85,
+	reportThresholdDataQualityRiskScore: 70,
+	reportTargetRepairCompletionRatePercent: 75,
+	reportTargetNetCashFlowAmount: 0,
+	reportTargetRevenueAmount: 0,
+	reportTargetTransactionsCount: 0,
+	reportTargetNetProfitAmount: 0,
+	dashboardCashCriticalAmount: 0,
+	dashboardCashWarningAmount: 1000,
+	dashboardOutstandingRepairCriticalAmount: 25000,
+	dashboardOutstandingRepairWarningAmount: 10000,
+	dashboardLowStockCountCritical: 10,
+	dashboardLowStockCountWarning: 5,
+	dashboardLowStockValueCriticalAmount: 20000,
+	dashboardLowStockValueWarningAmount: 10000,
+};
 
 function SettingsPage() {
+	const { t } = useLang();
+	const location = useLocation();
 	const {
 		uiLanguage,
 		setUiLanguage,
@@ -80,11 +153,9 @@ function SettingsPage() {
 	);
 
 	const {
-		t,
 		saveSettings,
 		runTask,
 		api,
-		addToast,
 		loadSettingsLists,
 		loadInventory,
 		refreshBootstrap,
@@ -95,11 +166,9 @@ function SettingsPage() {
 		deleteUserAccount,
 	} = useAppActionsStore(
 		useShallow((state) => ({
-			t: state.actions.t,
 			saveSettings: state.actions.saveSettings,
 			runTask: state.actions.runTask,
 			api: state.actions.api,
-			addToast: state.actions.addToast,
 			loadSettingsLists: state.actions.loadSettingsLists,
 			loadInventory: state.actions.loadInventory,
 			refreshBootstrap: state.actions.refreshBootstrap,
@@ -111,21 +180,45 @@ function SettingsPage() {
 		})),
 	);
 
-	const [settingsTab, setSettingsTab] = useState<SettingsTabKey>("shop");
+	const [settingsTab, setSettingsTab] = useState<SettingsTabKey>(
+		resolveSettingsTabFromSearch(location.search) || "store",
+	);
+	const [peopleCatalogTab, setPeopleCatalogTab] =
+		useState<PeopleCatalogTabKey>("users");
 	const [appConfig, setAppConfig] = useState<AppConfig | null>(null);
-	const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>([]);
-	const [purchaseOrderSupplierId, setPurchaseOrderSupplierId] = useState("");
-	const [purchaseOrderItemsInput, setPurchaseOrderItemsInput] = useState("");
-	const [purchaseOrderNotes, setPurchaseOrderNotes] = useState("");
-	const [editingAuthUserId, setEditingAuthUserId] = useState<number | null>(null);
+	const [availablePrinters, setAvailablePrinters] = useState<SystemPrinter[]>(
+		[],
+	);
+	const [isLoadingPrinters, setIsLoadingPrinters] = useState(false);
+	const [editingAuthUserId, setEditingAuthUserId] = useState<number | null>(
+		null,
+	);
 	const [clearAuthUserPinOnSave, setClearAuthUserPinOnSave] = useState(false);
+	const [licenseActivationCode, setLicenseActivationCode] = useState("");
+	const [licenseActivationEndpoint, setLicenseActivationEndpoint] =
+		useState("");
 	const [inventoryCategories, setInventoryCategories] = useState<
 		InventoryCategoryOption[]
 	>([]);
-	const [inventoryCategoryDraftName, setInventoryCategoryDraftName] = useState("");
+	const [whatsAppDiagnostics, setWhatsAppDiagnostics] =
+		useState<WhatsAppDiagnostics | null>(null);
+	const [licenseStatus, setLicenseStatus] = useState<LicenseStatus | null>(
+		null,
+	);
+	const [inventoryCategoryDraftName, setInventoryCategoryDraftName] =
+		useState("");
 	const [editingInventoryCategoryId, setEditingInventoryCategoryId] = useState<
 		number | null
 	>(null);
+	const settingsText = (en: string, ar: string) =>
+		uiLanguage === "ar" ? ar : en;
+	const isArabic = uiLanguage === "ar";
+	const resetReportSettingsToDefaults = () => {
+		setAppConfig((prev: any) => ({
+			...(prev || {}),
+			...REPORT_SETTINGS_DEFAULTS,
+		}));
+	};
 
 	const resetAuthUserDraft = () => {
 		setAuthUserForm({
@@ -161,42 +254,108 @@ function SettingsPage() {
 		setInventoryCategories(rows || []);
 	};
 
-	const submitAuthUser = () => {
+	const reloadWhatsAppDiagnostics = async () => {
+		const payload = await api.whatsapp.getDiagnostics({ limit: 20 });
+		setWhatsAppDiagnostics(payload || null);
+	};
+
+	const reloadLicenseStatus = async () => {
+		const status = await api.license.getStatus();
+		setLicenseStatus(status || null);
+		setLicenseActivationEndpoint((previous) =>
+			previous.trim() ? previous : status.activationEndpoint || "",
+		);
+		return status;
+	};
+
+	const activateLicenseOnline = () => {
 		void runTask(async () => {
-			if (!isAdmin) {
-				throw new Error("Only admin users can manage user accounts.");
-			}
-			const username = authUserForm.username.trim();
-			const displayName = authUserForm.displayName.trim();
-			const pin = authUserForm.password.trim();
-			if (!username) {
-				throw new Error("Username is required.");
-			}
-			if (!isValidOptionalPin(pin)) {
-				throw new Error("PIN must be empty or 4-6 digits.");
-			}
+			const status = await api.license.activateOnline({
+				activationCode: licenseActivationCode.trim(),
+				endpoint: licenseActivationEndpoint.trim() || undefined,
+			});
+			setLicenseStatus(status || null);
+			setLicenseActivationEndpoint((previous) =>
+				previous.trim() ? previous : status.activationEndpoint || "",
+			);
+			return status;
+		}, t("license.toast.activated"));
+	};
 
-			if (editingAuthUserId) {
-				const updatePayload: any = {
-					username,
-					displayName,
-					role: authUserForm.role,
-					...(pin && !clearAuthUserPinOnSave ? { pin } : {}),
-					...(clearAuthUserPinOnSave ? { pin: "" } : {}),
-				};
-				await api.auth.users.update(editingAuthUserId, updatePayload);
-			} else {
-				await api.auth.users.create({
-					username,
-					displayName,
-					pin,
-					role: authUserForm.role,
-				});
-			}
+	const saveLicenseChallenge = () => {
+		void runTask(
+			() => api.license.saveChallenge(licenseActivationCode.trim()),
+			t("license.toast.challengeSaved"),
+		);
+	};
 
-			resetAuthUserDraft();
-			await reloadAuthUsers();
-		}, editingAuthUserId ? "User updated." : "User account created.");
+	const importLicenseFile = () => {
+		void runTask(async () => {
+			const result = await api.license.importLicense();
+			if (result.cancelled) {
+				return result;
+			}
+			setLicenseStatus(result.status || null);
+			setLicenseActivationEndpoint((previous) =>
+				previous.trim() ? previous : result.status.activationEndpoint || "",
+			);
+			return result;
+		}, t("license.toast.fileImported"));
+	};
+
+	const formatLicenseDate = (value: string | null | undefined) => {
+		const raw = `${value ?? ""}`.trim();
+		if (!raw) {
+			return "-";
+		}
+		const parsed = new Date(raw);
+		if (Number.isNaN(parsed.getTime())) {
+			return raw;
+		}
+		return parsed.toLocaleString(uiLanguage === "ar" ? "ar" : "en-US");
+	};
+
+	const submitAuthUser = () => {
+		void runTask(
+			async () => {
+				if (!isAdmin) {
+					throw new Error("settings.onlyAdminCanManageUserAccounts");
+				}
+				const username = authUserForm.username.trim();
+				const displayName = authUserForm.displayName.trim();
+				const pin = authUserForm.password.trim();
+				if (!username) {
+					throw new Error("validation.usernameRequired");
+				}
+				if (!isValidOptionalPin(pin)) {
+					throw new Error("validation.pinOptionalDigits");
+				}
+
+				if (editingAuthUserId) {
+					const updatePayload: any = {
+						username,
+						displayName,
+						role: authUserForm.role,
+						...(pin && !clearAuthUserPinOnSave ? { pin } : {}),
+						...(clearAuthUserPinOnSave ? { pin: "" } : {}),
+					};
+					await api.auth.users.update(editingAuthUserId, updatePayload);
+				} else {
+					await api.auth.users.create({
+						username,
+						displayName,
+						pin,
+						role: authUserForm.role,
+					});
+				}
+
+				resetAuthUserDraft();
+				await reloadAuthUsers();
+			},
+			editingAuthUserId
+				? t("settings.userUpdated")
+				: t("settings.userAccountCreated"),
+		);
 	};
 
 	const beginEditAuthUser = (user: any) => {
@@ -214,26 +373,33 @@ function SettingsPage() {
 	};
 
 	const submitInventoryCategory = () => {
-		void runTask(async () => {
-			if (!isAdmin) {
-				throw new Error("Only admin users can manage categories.");
-			}
-			const name = inventoryCategoryDraftName.trim();
-			if (!name) {
-				throw new Error("Category name is required.");
-			}
-			if (editingInventoryCategoryId) {
-				await api.inventory.categories.update(editingInventoryCategoryId, { name });
-			} else {
-				await api.inventory.categories.create({ name });
-			}
-			resetInventoryCategoryDraft();
-			await Promise.all([
-				reloadInventoryCategories(),
-				refreshBootstrap(),
-				loadInventory(),
-			]);
-		}, editingInventoryCategoryId ? "Category updated." : "Category created.");
+		void runTask(
+			async () => {
+				if (!isAdmin) {
+					throw new Error("settings.onlyAdminCanManageCategories");
+				}
+				const name = inventoryCategoryDraftName.trim();
+				if (!name) {
+					throw new Error("settings.categoryNameRequired");
+				}
+				if (editingInventoryCategoryId) {
+					await api.inventory.categories.update(editingInventoryCategoryId, {
+						name,
+					});
+				} else {
+					await api.inventory.categories.create({ name });
+				}
+				resetInventoryCategoryDraft();
+				await Promise.all([
+					reloadInventoryCategories(),
+					refreshBootstrap(),
+					loadInventory(),
+				]);
+			},
+			editingInventoryCategoryId
+				? t("settings.categoryUpdated")
+				: t("settings.categoryCreated"),
+		);
 	};
 
 	const beginEditInventoryCategory = (category: InventoryCategoryOption) => {
@@ -248,7 +414,11 @@ function SettingsPage() {
 		if (!isAdmin) {
 			return;
 		}
-		if (!window.confirm(`Delete category "${category.name}"?`)) {
+		if (
+			!window.confirm(
+				`${t("settings.deleteCategoryConfirm")} "${category.name}"?`,
+			)
+		) {
 			return;
 		}
 		void runTask(async () => {
@@ -261,8 +431,16 @@ function SettingsPage() {
 				refreshBootstrap(),
 				loadInventory(),
 			]);
-		}, "Category deleted.");
+		}, t("settings.categoryDeleted"));
 	};
+
+	useEffect(() => {
+		const requestedTab = resolveSettingsTabFromSearch(location.search);
+		if (!requestedTab) {
+			return;
+		}
+		setSettingsTab(requestedTab);
+	}, [location.search]);
 
 	useEffect(() => {
 		let active = true;
@@ -286,23 +464,30 @@ function SettingsPage() {
 	}, [api]);
 
 	useEffect(() => {
-		if (settingsTab !== "purchase-orders") {
+		if (settingsTab !== "operations") {
 			return;
 		}
 		let active = true;
-		void api.purchaseOrders
-			.getAll({ page: 1, pageSize: 100 })
-			.then((payload: ApiListResult<PurchaseOrder>) => {
+		setIsLoadingPrinters(true);
+		void api.system
+			.getPrinters()
+			.then((rows: SystemPrinter[]) => {
 				if (!active) {
 					return;
 				}
-				setPurchaseOrders(payload.rows || []);
+				setAvailablePrinters(rows || []);
 			})
 			.catch(() => {
 				if (!active) {
 					return;
 				}
-				setPurchaseOrders([]);
+				setAvailablePrinters([]);
+			})
+			.finally(() => {
+				if (!active) {
+					return;
+				}
+				setIsLoadingPrinters(false);
 			});
 		return () => {
 			active = false;
@@ -310,7 +495,7 @@ function SettingsPage() {
 	}, [api, settingsTab]);
 
 	useEffect(() => {
-		if (settingsTab !== "categories" || !isAdmin) {
+		if (settingsTab !== "people-catalog" || !isAdmin) {
 			return;
 		}
 		let active = true;
@@ -333,1026 +518,2375 @@ function SettingsPage() {
 		};
 	}, [api, isAdmin, settingsTab]);
 
+	useEffect(() => {
+		if (settingsTab !== "whatsapp") {
+			return;
+		}
+		let active = true;
+		void api.whatsapp
+			.getDiagnostics({ limit: 20 })
+			.then((payload: WhatsAppDiagnostics) => {
+				if (!active) {
+					return;
+				}
+				setWhatsAppDiagnostics(payload || null);
+			})
+			.catch(() => {
+				if (!active) {
+					return;
+				}
+				setWhatsAppDiagnostics(null);
+			});
+		return () => {
+			active = false;
+		};
+	}, [api, settingsTab]);
+
+	useEffect(() => {
+		if (settingsTab !== "license") {
+			return;
+		}
+		let active = true;
+		void api.license
+			.getStatus()
+			.then((payload: LicenseStatus) => {
+				if (!active) {
+					return;
+				}
+				setLicenseStatus(payload || null);
+				setLicenseActivationEndpoint(payload?.activationEndpoint || "");
+			})
+			.catch(() => {
+				if (!active) {
+					return;
+				}
+				setLicenseStatus(null);
+			});
+		return () => {
+			active = false;
+		};
+	}, [api, settingsTab]);
+
 	const settingsTabs: Array<{
 		key: SettingsTabKey;
 		label: string;
 		visible: boolean;
 	}> = [
-		{ key: "shop", label: "Shop & Invoice", visible: true },
-		{ key: "operations", label: "POS & Scanner", visible: true },
-		{ key: "backup", label: "Database Backup", visible: true },
-		{ key: "password", label: "Password", visible: true },
-		{ key: "users", label: t("users.accounts"), visible: isAdmin },
-		{ key: "categories", label: "Categories", visible: isAdmin },
-		{ key: "technicians", label: t("r.technician"), visible: true },
-		{ key: "suppliers", label: t("all.suppliers"), visible: true },
-		{ key: "purchase-orders", label: "Purchase Orders", visible: true },
+		{ key: "store", label: settingsText("Store", "المتجر"), visible: true },
+		{
+			key: "whatsapp",
+			label: settingsText("WhatsApp", "واتساب"),
+			visible: true,
+		},
+		{
+			key: "operations",
+			label: settingsText("Operations", "العمليات"),
+			visible: true,
+		},
+		{
+			key: "people-catalog",
+			label: settingsText("People & Catalog", "الأشخاص والتصنيفات"),
+			visible: true,
+		},
+		{
+			key: "system-data",
+			label: settingsText("System & Data", "النظام والبيانات"),
+			visible: true,
+		},
+		{
+			key: "license",
+			label: settingsText("License", "الترخيص"),
+			visible: true,
+		},
 	];
 
 	const visibleTabs = settingsTabs.filter((tab) => tab.visible);
 	const activeSettingsTab = visibleTabs.some((tab) => tab.key === settingsTab)
 		? settingsTab
-		: (visibleTabs[0]?.key ?? "shop");
+		: (visibleTabs[0]?.key ?? "store");
+	const peopleCatalogTabs: Array<{
+		key: PeopleCatalogTabKey;
+		label: string;
+		visible: boolean;
+	}> = [
+		{ key: "users", label: t("users.accounts"), visible: isAdmin },
+		{ key: "categories", label: t("settings.categories"), visible: isAdmin },
+		{ key: "technicians", label: t("r.technician"), visible: true },
+		{ key: "suppliers", label: t("all.suppliers"), visible: true },
+	];
+	const visiblePeopleCatalogTabs = peopleCatalogTabs.filter(
+		(tab) => tab.visible,
+	);
+	const activePeopleCatalogTab = visiblePeopleCatalogTabs.some(
+		(tab) => tab.key === peopleCatalogTab,
+	)
+		? peopleCatalogTab
+		: (visiblePeopleCatalogTabs[0]?.key ?? "technicians");
+	const licenseStateLabel =
+		licenseStatus?.state === "ACTIVE"
+			? t("license.state.active")
+			: licenseStatus?.state === "GRACE"
+				? t("license.state.gracePeriod")
+				: licenseStatus?.state === "EXPIRED"
+					? t("license.state.expired")
+					: licenseStatus?.state === "INVALID"
+						? t("license.state.invalid")
+						: licenseStatus?.state === "UNCONFIGURED"
+							? t("license.state.unconfigured")
+							: t("license.state.unlicensed");
+	const translatedLicenseReason = licenseStatus?.reasonKey
+		? t(licenseStatus.reasonKey)
+		: "";
+	const licenseReason = !licenseStatus?.reasonKey
+		? "-"
+		: translatedLicenseReason &&
+				translatedLicenseReason !== licenseStatus?.reasonKey
+			? translatedLicenseReason
+			: licenseStatus?.reasonKey === "validation.licenseActivationRequired"
+				? t("license.reason.activationRequired")
+				: licenseStatus?.reasonKey === "validation.licenseMachineMismatch"
+					? t("license.reason.machineMismatch")
+					: licenseStatus?.reasonKey === "validation.licenseExpired"
+						? t("license.reason.expired")
+						: licenseStatus?.reasonKey === "validation.licensePublicKeyMissing"
+							? t("license.reason.publicKeyMissing")
+							: t("license.reason.validationFailed");
 
 	return (
-		<div className="space-y-4 animate-page">
-			<div className="flex flex-wrap gap-2">
-				{visibleTabs.map((tab) => (
-					<button
-						key={tab.key}
-						type="button"
-						onClick={() => setSettingsTab(tab.key)}
-						className={cx(
-							"rounded-md px-3 py-1 text-xs",
-							activeSettingsTab === tab.key
-								? "bg-[#6366f1] text-white"
-								: "border border-[#2a2a35]",
+		<div className="settings-readable animate-page">
+			<div className="grid grid-cols-1 gap-4 md:grid-cols-[460px_minmax(0,1fr)]">
+				<section className="order-2 space-y-3">
+					<p className="text-sm ">
+						{settingsText(
+							"Purchase Orders moved to the main menu for faster daily work.",
+							"تم نقل أوامر الشراء إلى القائمة الرئيسية لتسهيل العمل اليومي.",
 						)}
-					>
-						{tab.label}
-					</button>
-				))}
-			</div>
-
-			<div className="rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-4 min-h-105">
-				{activeSettingsTab === "shop" ? (
-					<div className="max-w-3xl space-y-3">
-						<h3 className="font-semibold text-[#f1f1f3]  text-2xl">
-							{t("Shop.Invoice.Settings")}
-						</h3>
-						<div className="grid grid-cols-1 gap-2 rounded border border-[#2a2a35] bg-[#0f0f10] p-3 text-xs md:grid-cols-2">
-							<label className="space-y-1">
-								<p className="text-[#9ca3af] text-2xl">
-									{t("settings.language")}
-								</p>
-								<select
-									value={uiLanguage}
-									onChange={(event) =>
-										setUiLanguage(event.target.value as "en" | "ar")
-									}
-									className="w-full  text-2xl! rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-								>
-									<option value="en">{t("lang.en")}</option>
-									<option value="ar">{t("lang.ar")}</option>
-								</select>
-							</label>
-							<label className="space-y-1">
-								<p className="text-[#9ca3af] text-2xl">{t("settings.theme")}</p>
-								<select
-									value={uiTheme}
-									onChange={(event) =>
-										setUiTheme(event.target.value as "dark" | "light")
-									}
-									className="w-full text-2xl! rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-								>
-									<option value="dark">{t("theme.dark")}</option>
-									<option value="light">{t("theme.light")}</option>
-								</select>
-							</label>
-						</div>
-						<div className="space-y-2 text-xs">
-							<label className="space-y-1">
-								<p className="text-[#9ca3af] text-2xl">اسم المحل</p>
-								<input
-									value={settingsForm.shopName}
-									onChange={(event) =>
-										setSettingsForm((prev: any) => ({
-											...prev,
-											shopName: event.target.value,
-										}))
-									}
-									placeholder="Shop name"
-									className="w-full text-4xl! rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1"
-								/>
-							</label>
-							<label className="space-y-1">
-								<p className="text-[#9ca3af]">Shop Address</p>
-								<input
-									value={settingsForm.address}
-									onChange={(event) =>
-										setSettingsForm((prev: any) => ({
-											...prev,
-											address: event.target.value,
-										}))
-									}
-									placeholder="Address"
-									className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1"
-								/>
-							</label>
-							<label className="space-y-1">
-								<p className="text-[#9ca3af]">Shop Phone</p>
-								<input
-									value={settingsForm.phone}
-									onChange={(event) =>
-										setSettingsForm((prev: any) => ({
-											...prev,
-											phone: event.target.value,
-										}))
-									}
-									placeholder="Phone"
-									className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1"
-								/>
-							</label>
-							<label className="space-y-1">
-								<p className="text-[#9ca3af]">Shop Email</p>
-								<input
-									value={settingsForm.email}
-									onChange={(event) =>
-										setSettingsForm((prev: any) => ({
-											...prev,
-											email: event.target.value,
-										}))
-									}
-									placeholder="Email"
-									className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1"
-								/>
-							</label>
-							<div className="grid grid-cols-2 gap-2">
-								<label className="space-y-1">
-									<p className="text-[#9ca3af]">Default Tax Rate (%)</p>
-									<input
-										type="number"
-										value={settingsForm.defaultTaxRate}
-										onChange={(event) =>
-											setSettingsForm((prev: any) => ({
-												...prev,
-												defaultTaxRate: event.target.value,
-											}))
-										}
-										placeholder="Default tax %"
-										className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1"
-									/>
-								</label>
-								<label className="space-y-1">
-									<p className="text-[#9ca3af]">Invoice Prefix</p>
-									<input
-										value={settingsForm.invoicePrefix}
-										onChange={(event) =>
-											setSettingsForm((prev: any) => ({
-												...prev,
-												invoicePrefix: event.target.value,
-											}))
-										}
-										placeholder="Invoice prefix"
-										className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1"
-									/>
-								</label>
-							</div>
-							<label className="space-y-1">
-								<p className="text-[#9ca3af]">Invoice Notes Template</p>
-								<textarea
-									value={settingsForm.invoiceNotesTemplate}
-									onChange={(event) =>
-										setSettingsForm((prev: any) => ({
-											...prev,
-											invoiceNotesTemplate: event.target.value,
-										}))
-									}
-									placeholder="Invoice notes template"
-									className="h-16 w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1"
-								/>
-							</label>
-							<button
-								type="button"
-								onClick={saveSettings}
-								disabled={!isAdmin}
-								className="rounded-md bg-[#6366f1] px-3 py-1 text-xs text-white disabled:cursor-not-allowed disabled:opacity-50"
-							>
-								Save Settings
-							</button>
-						</div>
-					</div>
-				) : null}
-
-				{activeSettingsTab === "operations" ? (
-					<div className="max-w-3xl space-y-3 text-xs">
-						<h3 className="text-sm font-semibold text-[#f1f1f3]">
-							POS, Tax, Scanner & Printer
-						</h3>
-						<div className="grid grid-cols-1 gap-2 rounded border border-[#2a2a35] bg-[#0f0f10] p-3 md:grid-cols-2">
-							<label className="space-y-1">
-								<p className="text-[#9ca3af]">Scanner Mode</p>
-								<select
-									value={appConfig?.scannerMode || "HID"}
-									onChange={(event) =>
-										setAppConfig((prev: any) => ({
-											...(prev || {}),
-											scannerMode: event.target.value,
-										}))
-									}
-									className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-								>
-									<option value="HID">HID (keyboard scanner)</option>
-									<option value="WEBCAM">Webcam scanner</option>
-								</select>
-							</label>
-							<label className="space-y-1">
-								<p className="text-[#9ca3af]">Printer Mode</p>
-								<select
-									value={appConfig?.printerMode || "STANDARD"}
-									onChange={(event) =>
-										setAppConfig((prev: any) => ({
-											...(prev || {}),
-											printerMode: event.target.value,
-										}))
-									}
-									className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-								>
-									<option value="STANDARD">Standard printer</option>
-									<option value="THERMAL">Thermal printer</option>
-								</select>
-							</label>
-							<label className="space-y-1">
-								<p className="text-[#9ca3af]">Thermal Paper Size</p>
-								<select
-									value={appConfig?.thermalPaperSize || "80mm"}
-									onChange={(event) =>
-										setAppConfig((prev: any) => ({
-											...(prev || {}),
-											thermalPaperSize: event.target.value,
-										}))
-									}
-									className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-								>
-									<option value="58mm">58mm</option>
-									<option value="80mm">80mm</option>
-								</select>
-							</label>
-							<label className="space-y-1">
-								<p className="text-[#9ca3af]">Currency Symbol</p>
-								<input
-									value={appConfig?.currencySymbol || "E£"}
-									onChange={(event) =>
-										setAppConfig((prev: any) => ({
-											...(prev || {}),
-											currencySymbol: event.target.value,
-										}))
-									}
-									placeholder="Currency symbol"
-									className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-								/>
-							</label>
-							<label className="space-y-1">
-								<p className="text-[#9ca3af]">Currency Code</p>
-								<input
-									value={appConfig?.currencyCode || "EGP"}
-									onChange={(event) =>
-										setAppConfig((prev: any) => ({
-											...(prev || {}),
-											currencyCode: event.target.value,
-										}))
-									}
-									placeholder="Currency code"
-									className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-								/>
-							</label>
-							<label className="space-y-1">
-								<p className="text-[#9ca3af]">Tax Default</p>
-								<span className="flex items-center gap-2 rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1">
-									<input
-										type="checkbox"
-										checked={Boolean(appConfig?.taxEnabled)}
-										onChange={(event) =>
-											setAppConfig((prev: any) => ({
-												...(prev || {}),
-												taxEnabled: event.target.checked,
-											}))
-										}
-									/>
-									Enable tax by default
-								</span>
-							</label>
-							<label className="space-y-1">
-								<p className="text-[#9ca3af]">POS Tax Rate (%)</p>
-								<input
-									type="number"
-									step="0.01"
-									value={appConfig?.taxRate ?? settingsForm.defaultTaxRate}
-									onChange={(event) =>
-										setAppConfig((prev: any) => ({
-											...(prev || {}),
-											taxRate: event.target.value,
-										}))
-									}
-									placeholder="Default tax %"
-									className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-								/>
-							</label>
-							<label className="space-y-1">
-								<p className="text-[#9ca3af]">
-									Discount Alert Threshold (%)
-								</p>
-								<input
-									type="number"
-									step="0.01"
-									value={appConfig?.discountAlertThresholdPercent ?? 20}
-									onChange={(event) =>
-										setAppConfig((prev: any) => ({
-											...(prev || {}),
-											discountAlertThresholdPercent: event.target.value,
-										}))
-									}
-									placeholder="Suspicious discount threshold"
-									className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-								/>
-							</label>
-							<label className="space-y-1">
-								<p className="text-[#9ca3af]">Session Auto-Lock (minutes)</p>
-								<input
-									type="number"
-									value={appConfig?.sessionLockMinutes || 10}
-									onChange={(event) =>
-										setAppConfig((prev: any) => ({
-											...(prev || {}),
-											sessionLockMinutes: event.target.value,
-										}))
-									}
-									placeholder="Session auto-lock (minutes)"
-									className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-								/>
-							</label>
-							<label className="space-y-1">
-								<p className="text-[#9ca3af]">Default Low Stock Threshold</p>
-								<input
-									type="number"
-									value={appConfig?.lowStockDefaultThreshold || 5}
-									onChange={(event) =>
-										setAppConfig((prev: any) => ({
-											...(prev || {}),
-											lowStockDefaultThreshold: event.target.value,
-										}))
-									}
-									placeholder="Default low stock threshold"
-									className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-								/>
-							</label>
-							<label className="space-y-1 md:col-span-2">
-								<p className="text-[#9ca3af]">Auto Report Scheduler</p>
-								<span className="flex items-center gap-2 rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1">
-									<input
-										type="checkbox"
-										checked={Boolean(appConfig?.reportSchedulerEnabled)}
-										onChange={(event) =>
-											setAppConfig((prev: any) => ({
-												...(prev || {}),
-												reportSchedulerEnabled: event.target.checked,
-											}))
-										}
-									/>
-									Enable automatic daily/monthly report generation (stub)
-								</span>
-							</label>
-							<label className="space-y-1">
-								<p className="text-[#9ca3af]">Generate Daily Report</p>
-								<span className="flex items-center gap-2 rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1">
-									<input
-										type="checkbox"
-										checked={Boolean(appConfig?.reportSchedulerDaily)}
-										onChange={(event) =>
-											setAppConfig((prev: any) => ({
-												...(prev || {}),
-												reportSchedulerDaily: event.target.checked,
-											}))
-										}
-									/>
-									Save Daily Summary PDF automatically
-								</span>
-							</label>
-							<label className="space-y-1">
-								<p className="text-[#9ca3af]">Generate Monthly Report</p>
-								<span className="flex items-center gap-2 rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1">
-									<input
-										type="checkbox"
-										checked={Boolean(appConfig?.reportSchedulerMonthly)}
-										onChange={(event) =>
-											setAppConfig((prev: any) => ({
-												...(prev || {}),
-												reportSchedulerMonthly: event.target.checked,
-											}))
-										}
-									/>
-									Save Monthly P&L PDF automatically
-								</span>
-							</label>
-							<label className="space-y-1 md:col-span-2">
-								<p className="text-[#9ca3af]">Report Output Folder</p>
-								<div className="flex gap-2">
-									<input
-										value={appConfig?.reportSchedulerPath || ""}
-										onChange={(event) =>
-											setAppConfig((prev: any) => ({
-												...(prev || {}),
-												reportSchedulerPath: event.target.value,
-											}))
-										}
-										placeholder="Folder path for generated report files"
-										className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-									/>
-									<button
-										type="button"
-										onClick={() =>
-											void runTask(async () => {
-												const selected = await api.settings.pickReportFolder();
-												if (!selected?.cancelled && selected?.path) {
-													setAppConfig((prev: any) => ({
-														...(prev || {}),
-														reportSchedulerPath: selected.path,
-													}));
-												}
-											})
-										}
-										className="rounded border border-[#2a2a35] px-3 py-1"
-									>
-										Browse
-									</button>
-								</div>
-							</label>
-							<label className="space-y-1">
-								<p className="text-[#9ca3af]">Purchasing Monthly Budget</p>
-								<input
-									type="number"
-									step="0.01"
-									value={appConfig?.purchasingMonthlyBudget ?? 0}
-									onChange={(event) =>
-										setAppConfig((prev: any) => ({
-											...(prev || {}),
-											purchasingMonthlyBudget: event.target.value,
-										}))
-									}
-									placeholder="Monthly spend budget for purchase orders"
-									className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-								/>
-							</label>
-							<button
-								type="button"
-								disabled={!isAdmin}
-								onClick={() =>
-									void runTask(async () => {
-										const updated = await api.appConfig.update(appConfig || {});
-										setAppConfig(updated);
-										await refreshBootstrap();
-									}, "POS configuration saved.")
-								}
-								className="rounded bg-[#6366f1] px-3 py-1 text-white disabled:cursor-not-allowed disabled:opacity-50"
-							>
-								Save POS Configuration
-							</button>
-						</div>
-					</div>
-				) : null}
-
-				{activeSettingsTab === "backup" ? (
-					<div className="max-w-xl space-y-3 text-xs">
-						<h3 className="text-sm font-semibold text-[#f1f1f3]">
-							Database Backup
-						</h3>
-						{!isAdmin ? (
-							<p className="text-[#9ca3af]">
-								Only admin users can run backup and restore.
-							</p>
-						) : null}
-						<div className="space-y-2">
-							<button
-								type="button"
-								disabled={!isAdmin}
-								onClick={() =>
-									void runTask(
-										() => api.settings.backupDatabase().then(() => undefined),
-										"Backup completed.",
-									)
-								}
-								className="rounded-md border border-[#2a2a35] px-3 py-1 disabled:cursor-not-allowed disabled:opacity-50"
-							>
-								Backup Database
-							</button>
-							<button
-								type="button"
-								disabled={!isAdmin}
-								onClick={() =>
-									void runTask(
-										() => api.settings.restoreDatabase().then(() => undefined),
-										"Database restored.",
-									)
-								}
-								className="rounded-md border border-[#2a2a35] px-3 py-1 disabled:cursor-not-allowed disabled:opacity-50"
-							>
-								Restore Database
-							</button>
-							<button
-								type="button"
-								disabled={!isAdmin}
-								onClick={() =>
-									void runTask(async () => {
-										const data = await api.system.getDatabasePath();
-										addToast("info", data.path);
-									})
-								}
-								className="rounded-md border border-[#2a2a35] px-3 py-1 disabled:cursor-not-allowed disabled:opacity-50"
-							>
-								Show DB Path
-							</button>
-						</div>
-					</div>
-				) : null}
-
-				{activeSettingsTab === "password" ? (
-					<div className="max-w-xl space-y-3">
-						<h3 className="text-sm font-semibold text-[#f1f1f3]">Change PIN</h3>
-						<p className="text-xs text-[#9ca3af]">
-							Signed in as {currentUser?.username || "-"} (
-							{currentUser?.role || "USER"})
-						</p>
-						<div className="space-y-2 text-xs">
-							<label className="space-y-1">
-								<p className="text-[#9ca3af]">Current PIN (optional)</p>
-								<input
-									type="password"
-									value={passwordChangeForm.currentPassword}
-									onChange={(event) =>
-										setPasswordChangeForm((prev: any) => ({
-											...prev,
-											currentPassword: event.target.value,
-										}))
-									}
-									placeholder="Current PIN (optional)"
-									className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1"
-								/>
-							</label>
-							<label className="space-y-1">
-								<p className="text-[#9ca3af]">
-									New PIN (optional, 4-6 digits if set)
-								</p>
-								<input
-									type="password"
-									value={passwordChangeForm.nextPassword}
-									onChange={(event) =>
-										setPasswordChangeForm((prev: any) => ({
-											...prev,
-											nextPassword: event.target.value,
-										}))
-									}
-									placeholder="New PIN (optional)"
-									className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1"
-								/>
-							</label>
-							<button
-								type="button"
-								onClick={changeMyPassword}
-								className="rounded-md bg-[#6366f1] px-3 py-1 text-xs text-white"
-							>
-								Update PIN
-							</button>
-						</div>
-					</div>
-				) : null}
-
-				{activeSettingsTab === "users" && isAdmin ? (
-					<div className="space-y-3">
-						<h3 className="text-sm font-semibold text-[#f1f1f3]">
-							User Accounts
-						</h3>
-						<div className="grid max-w-xl grid-cols-1 gap-2 rounded border border-[#2a2a35] bg-[#0f0f10] p-3 text-xs">
-							<label className="space-y-1">
-								<p className="text-[#9ca3af]">Username</p>
-								<input
-									value={authUserForm.username}
-									onChange={(event) =>
-										setAuthUserForm((prev: any) => ({
-											...prev,
-											username: event.target.value,
-										}))
-									}
-									placeholder="Username"
-									className="w-full rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-								/>
-							</label>
-							<label className="space-y-1">
-								<p className="text-[#9ca3af]">Display Name</p>
-								<input
-									value={authUserForm.displayName}
-									onChange={(event) =>
-										setAuthUserForm((prev: any) => ({
-											...prev,
-											displayName: event.target.value,
-										}))
-									}
-									placeholder="Display name"
-									className="w-full rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-								/>
-							</label>
-							<label className="space-y-1">
-								<p className="text-[#9ca3af]">
-									PIN (optional, 4-6 digits if set)
-									{editingAuthUserId ? " - leave blank to keep current PIN" : ""}
-								</p>
-								<input
-									type="password"
-									value={authUserForm.password}
-									onChange={(event) =>
-										setAuthUserForm((prev: any) => ({
-											...prev,
-											password: event.target.value,
-										}))
-									}
-									placeholder="PIN (optional)"
-									disabled={clearAuthUserPinOnSave}
-									className="w-full rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-								/>
-							</label>
-							{editingAuthUserId ? (
-								<label className="inline-flex items-center gap-2 text-[#9ca3af]">
-									<input
-										type="checkbox"
-										checked={clearAuthUserPinOnSave}
-										onChange={(event) =>
-											setClearAuthUserPinOnSave(event.target.checked)
-										}
-										className="h-3.5 w-3.5 rounded border border-[#2a2a35] bg-[#1a1a1f]"
-									/>
-									<span>Clear current PIN (set empty)</span>
-								</label>
-							) : null}
-							<label className="space-y-1">
-								<p className="text-[#9ca3af]">Role</p>
-								<select
-									value={authUserForm.role}
-									onChange={(event) =>
-										setAuthUserForm((prev: any) => ({
-											...prev,
-											role: event.target.value,
-										}))
-									}
-									className="w-full rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-								>
-									<option value="ADMIN">ADMIN</option>
-									<option value="CASHIER">CASHIER</option>
-									<option value="TECHNICIAN">TECHNICIAN</option>
-								</select>
-							</label>
-							<div className="flex items-center gap-2">
-								<button
-									type="button"
-									onClick={submitAuthUser}
-									className="rounded-md bg-[#22c55e] px-3 py-1 text-xs text-black"
-								>
-									{editingAuthUserId ? "Update User" : "Create User"}
-								</button>
-								{editingAuthUserId ? (
-									<button
-										type="button"
-										onClick={resetAuthUserDraft}
-										className="rounded-md border border-[#2a2a35] px-3 py-1 text-xs"
-									>
-										Cancel Edit
-									</button>
-								) : null}
-							</div>
-						</div>
-						<div className="space-y-1 text-xs">
-							{authUsers.map((user: any) => (
-								<div
-									key={user.id}
-									className="flex items-center justify-between rounded border border-[#2a2a35] bg-[#0f0f10] px-3 py-2"
-								>
-									<div>
-										<p className="text-[#f1f1f3]">
-											{user.displayName || user.username}
-										</p>
-										<p className="text-[#9ca3af]">
-											{user.username} • {user.role} •{" "}
-											{user.isActive ? "active" : "inactive"}
-										</p>
-									</div>
-									<div className="flex gap-2">
-										<button
-											type="button"
-											onClick={() => beginEditAuthUser(user)}
-											className="rounded border border-[#2a2a35] px-2 py-1 text-[11px]"
-										>
-											Edit
-										</button>
-										<button
-											type="button"
-											onClick={() => toggleUserActivation(user)}
-											className="rounded border border-[#2a2a35] px-2 py-1 text-[11px]"
-										>
-											{user.isActive ? "Disable" : "Enable"}
-										</button>
-										<button
-											type="button"
-											onClick={() => {
-												if (
-													!window.confirm(`Delete user "${user.username}"?`)
-												) {
-													return;
-												}
-												deleteUserAccount(user);
-											}}
-											className="rounded border border-[#ef4444]/50 px-2 py-1 text-[11px] text-[#ef4444]"
-										>
-											Delete
-										</button>
-									</div>
-								</div>
-							))}
-						</div>
-					</div>
-				) : null}
-
-				{activeSettingsTab === "categories" && isAdmin ? (
-					<div className="space-y-3">
-						<h3 className="text-sm font-semibold text-[#f1f1f3]">
-							Inventory Categories
-						</h3>
-						<div className="grid max-w-xl grid-cols-1 gap-2 rounded border border-[#2a2a35] bg-[#0f0f10] p-3 text-xs">
-							<label className="space-y-1">
-								<p className="text-[#9ca3af]">Category Name</p>
-								<input
-									value={inventoryCategoryDraftName}
-									onChange={(event) =>
-										setInventoryCategoryDraftName(event.target.value)
-									}
-									placeholder="e.g. Screen Protectors"
-									className="w-full rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-								/>
-							</label>
-							<div className="flex items-center gap-2">
-								<button
-									type="button"
-									onClick={submitInventoryCategory}
-									className="rounded-md bg-[#22c55e] px-3 py-1 text-xs text-black"
-								>
-									{editingInventoryCategoryId ? "Update Category" : "Add Category"}
-								</button>
-								{editingInventoryCategoryId ? (
-									<button
-										type="button"
-										onClick={resetInventoryCategoryDraft}
-										className="rounded-md border border-[#2a2a35] px-3 py-1 text-xs"
-									>
-										Cancel Edit
-									</button>
-								) : null}
-							</div>
-						</div>
-						<div className="space-y-1 text-xs">
-							{inventoryCategories.map((category) => (
-								<div
-									key={category.id}
-									className="flex items-center justify-between rounded border border-[#2a2a35] bg-[#0f0f10] px-3 py-2"
-								>
-									<div>
-										<p className="text-[#f1f1f3]">{category.name}</p>
-										<p className="text-[#9ca3af]">
-											{category.itemCount} item
-											{category.itemCount === 1 ? "" : "s"}
-										</p>
-									</div>
-									<div className="flex gap-2">
-										<button
-											type="button"
-											onClick={() => beginEditInventoryCategory(category)}
-											className="rounded border border-[#2a2a35] px-2 py-1 text-[11px]"
-										>
-											Edit
-										</button>
-										<button
-											type="button"
-											onClick={() => removeInventoryCategory(category)}
-											className="rounded border border-[#ef4444]/50 px-2 py-1 text-[11px] text-[#ef4444]"
-										>
-											Delete
-										</button>
-									</div>
-								</div>
-							))}
-						</div>
-						<p className="text-[11px] text-[#9ca3af]">
-							You cannot delete categories that still have products. Reassign items first.
-						</p>
-					</div>
-				) : null}
-
-				{activeSettingsTab === "technicians" ? (
-					<div className="space-y-3">
-						<div className="flex items-center justify-between">
-							<h3 className="text-sm font-semibold text-[#f1f1f3]">
-								{t("r.technician")}
-							</h3>
-							<button
-								type="button"
-								disabled={!isAdmin}
-								onClick={() => setIsTechnicianModalOpen(true)}
-								className="rounded border border-[#2a2a35] px-2 py-1 text-xs disabled:cursor-not-allowed disabled:opacity-50"
-							>
-								Add
-							</button>
-						</div>
-						<div className="space-y-1 text-xs">
-							{technicians.rows.map((technician: any) => (
-								<div
-									key={technician.id}
-									className="flex items-center justify-between rounded border border-[#2a2a35] bg-[#0f0f10] px-3 py-2"
-								>
-									<div>
-										<p className="text-[#f1f1f3]">{technician.name}</p>
-										<p className="text-[#9ca3af]">{technician.specialty}</p>
-									</div>
-									<button
-										type="button"
-										disabled={!isAdmin}
-										onClick={() => {
-											if (!window.confirm("Delete this technician?")) {
-												return;
+					</p>
+					<div className="rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-4 min-h-105">
+						{activeSettingsTab === "store" ? (
+							<div className="space-y-3">
+								<h3 className="font-semibold">
+									{t("settings.shopAndInvoiceSettings")}
+								</h3>
+								<div className="grid grid-cols-1 gap-2 rounded border border-[#2a2a35] bg-[#0f0f10] p-3 text-xs md:grid-cols-2">
+									<label className="settingLabel">
+										<p className=" text-2xl">{t("settings.language")}</p>
+										<select
+											value={uiLanguage}
+											onChange={(event) =>
+												setUiLanguage(event.target.value as "en" | "ar")
 											}
-											void runTask(async () => {
-												await api.technicians.delete(technician.id);
-												await loadSettingsLists();
-											}, "Technician deleted.");
-										}}
-										className="text-[#ef4444] disabled:cursor-not-allowed disabled:opacity-40"
-									>
-										Delete
-									</button>
-								</div>
-							))}
-						</div>
-					</div>
-				) : null}
-
-				{activeSettingsTab === "suppliers" ? (
-					<div className="space-y-3">
-						<div className="flex items-center justify-between">
-							<h3 className="text-sm font-semibold text-[#f1f1f3]">
-								{t("all.suppliers")}
-							</h3>
-							<button
-								type="button"
-								disabled={!isAdmin}
-								onClick={() => setIsSupplierModalOpen(true)}
-								className="rounded border border-[#2a2a35] px-2 py-1 text-xs disabled:cursor-not-allowed disabled:opacity-50"
-							>
-								Add
-							</button>
-						</div>
-						<div className="space-y-1 text-xs">
-							{suppliers.rows.map((supplier: any) => (
-								<div
-									key={supplier.id}
-									className="flex items-center justify-between rounded border border-[#2a2a35] bg-[#0f0f10] px-3 py-2"
-								>
-									<div>
-										<p className="text-[#f1f1f3]">{supplier.name}</p>
-										<p className="text-[#9ca3af]">{supplier.phone}</p>
-									</div>
-									<button
-										type="button"
-										disabled={!isAdmin}
-										onClick={() => {
-											if (!window.confirm("Delete this supplier?")) {
-												return;
+											className="w-full rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+										>
+											<option value="en">{t("lang.en")}</option>
+											<option value="ar">{t("lang.ar")}</option>
+										</select>
+									</label>
+									<label className="settingLabel">
+										<p className=" text-2xl">{t("settings.theme")}</p>
+										<select
+											value={uiTheme}
+											onChange={(event) =>
+												setUiTheme(event.target.value as "dark" | "light")
 											}
-											void runTask(async () => {
-												await api.suppliers.delete(supplier.id);
-												await loadSettingsLists();
-											}, "Supplier deleted.");
-										}}
-										className="text-[#ef4444] disabled:cursor-not-allowed disabled:opacity-40"
-									>
-										Delete
-									</button>
+											className="w-full rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+										>
+											<option value="dark">{t("theme.dark")}</option>
+											<option value="light">{t("theme.light")}</option>
+										</select>
+									</label>
 								</div>
-							))}
-						</div>
-					</div>
-				) : null}
-
-				{activeSettingsTab === "purchase-orders" ? (
-					<div className="space-y-3 text-xs">
-						<h3 className="text-sm font-semibold text-[#f1f1f3]">
-							Purchase Orders
-						</h3>
-						<div className="grid grid-cols-1 gap-2 rounded border border-[#2a2a35] bg-[#0f0f10] p-3 md:grid-cols-2">
-							<label className="space-y-1">
-								<p className="text-[#9ca3af]">Supplier</p>
-								<select
-									value={purchaseOrderSupplierId}
-									onChange={(event) =>
-										setPurchaseOrderSupplierId(event.target.value)
-									}
-									className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-								>
-									<option value="">Select supplier</option>
-									{suppliers.rows.map((supplier: any) => (
-										<option key={supplier.id} value={supplier.id}>
-											{supplier.name}
-										</option>
-									))}
-								</select>
-							</label>
-							<label className="space-y-1">
-								<p className="text-[#9ca3af]">PO Notes</p>
-								<input
-									value={purchaseOrderNotes}
-									onChange={(event) =>
-										setPurchaseOrderNotes(event.target.value)
-									}
-									placeholder="Notes"
-									className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-								/>
-							</label>
-							<label className="space-y-1 md:col-span-2">
-								<p className="text-[#9ca3af]">
-									PO Items (inventoryItemId,qty,unitCost per line)
-								</p>
-								<textarea
-									value={purchaseOrderItemsInput}
-									onChange={(event) =>
-										setPurchaseOrderItemsInput(event.target.value)
-									}
-									placeholder="Items format: inventoryItemId,qty,unitCost (one per line)"
-									className="h-24 w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-								/>
-							</label>
-							<button
-								type="button"
-								disabled={!isAdmin}
-								onClick={() =>
-									void runTask(async () => {
-										const parsedItems = purchaseOrderItemsInput
-											.split("\n")
-											.map((line) => line.trim())
-											.filter(Boolean)
-											.map((line) => {
-												const [inventoryItemId, quantity, unitCost] =
-													line.split(",");
-												return {
-													inventoryItemId: Number(inventoryItemId),
-													quantity: Number(quantity),
-													unitCost: Number(unitCost || 0),
-												};
-											});
-										await api.purchaseOrders.create({
-											supplierId: Number(purchaseOrderSupplierId),
-											items: parsedItems,
-											notes: purchaseOrderNotes,
-										});
-										setPurchaseOrderItemsInput("");
-										setPurchaseOrderNotes("");
-										const latest = await api.purchaseOrders.getAll({
-											page: 1,
-											pageSize: 100,
-										});
-										setPurchaseOrders(latest.rows || []);
-									}, "Purchase order created.")
-								}
-								className="rounded bg-[#22c55e] px-3 py-1 text-black disabled:cursor-not-allowed disabled:opacity-50"
-							>
-								Create PO
-							</button>
-						</div>
-						<div className="space-y-1">
-							{purchaseOrders.map((purchaseOrder) => (
-								<div
-									key={purchaseOrder.id}
-									className="rounded border border-[#2a2a35] bg-[#0f0f10] px-3 py-2"
-								>
-									<div className="flex items-center justify-between gap-2">
-										<div>
-											<p className="text-[#f1f1f3]">
-												{purchaseOrder.poNumber} • {purchaseOrder.supplierName}
-											</p>
-											<p className="text-[#9ca3af]">
-												{purchaseOrder.status} •{" "}
-												{(purchaseOrder.items || []).length} items
-											</p>
-										</div>
-										{purchaseOrder.status !== "RECEIVED" ? (
+								<div className="space-y-2 text-xs">
+									<label className="settingLabel">
+										<p className=" text-2xl">{t("settings.shopName")}</p>
+										<input
+											value={settingsForm.shopName}
+											onChange={(event) =>
+												setSettingsForm((prev: any) => ({
+													...prev,
+													shopName: event.target.value,
+												}))
+											}
+											placeholder={t("settings.shopName")}
+											className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1"
+										/>
+									</label>
+									<label className="settingLabel">
+										<p className="">{t("settings.shopAddress")}</p>
+										<input
+											value={settingsForm.address}
+											onChange={(event) =>
+												setSettingsForm((prev: any) => ({
+													...prev,
+													address: event.target.value,
+												}))
+											}
+											placeholder={t("customers.address")}
+											className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1"
+										/>
+									</label>
+									<label className="settingLabel">
+										<p className="">{t("settings.shopPhone")}</p>
+										<input
+											value={settingsForm.phone}
+											onChange={(event) =>
+												setSettingsForm((prev: any) => ({
+													...prev,
+													phone: event.target.value,
+												}))
+											}
+											placeholder={t("common.phone")}
+											className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1"
+										/>
+									</label>
+									<label className="settingLabel">
+										<p className="">{t("settings.shopEmail")}</p>
+										<input
+											value={settingsForm.email}
+											onChange={(event) =>
+												setSettingsForm((prev: any) => ({
+													...prev,
+													email: event.target.value,
+												}))
+											}
+											placeholder={t("common.email")}
+											className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1"
+										/>
+									</label>
+									<div className="space-y-3">
+										<p className="">{t("settings.shopLogo")}</p>
+										<div className="flex items-center gap-2">
 											<button
 												type="button"
 												disabled={!isAdmin}
 												onClick={() =>
 													void runTask(async () => {
-														await api.purchaseOrders.receive(purchaseOrder.id);
-														const latest = await api.purchaseOrders.getAll({
-															page: 1,
-															pageSize: 100,
-														});
-														setPurchaseOrders(latest.rows || []);
-														await refreshBootstrap();
-													}, "Purchase order received.")
+														const result = await api.settings.pickShopLogo();
+														if (!result?.cancelled && result?.path) {
+															setSettingsForm((prev: any) => ({
+																...prev,
+																logoPath: result.path,
+															}));
+														}
+													})
 												}
-												className="rounded border border-[#2a2a35] px-2 py-1 disabled:cursor-not-allowed disabled:opacity-50"
+												className="rounded border border-[#2a2a35] px-3 py-1 disabled:cursor-not-allowed disabled:opacity-50"
 											>
-												Mark Received
+												{t("common.browse")}
+											</button>
+											<button
+												type="button"
+												disabled={!isAdmin || !settingsForm.logoPath}
+												onClick={() =>
+													setSettingsForm((prev: any) => ({
+														...prev,
+														logoPath: "",
+													}))
+												}
+												className="rounded border border-[#2a2a35] px-3 py-1 disabled:cursor-not-allowed disabled:opacity-50"
+											>
+												{t("common.remove")}
+											</button>
+										</div>
+										<input
+											value={settingsForm.logoPath}
+											onChange={(event) =>
+												setSettingsForm((prev: any) => ({
+													...prev,
+													logoPath: event.target.value,
+												}))
+											}
+											placeholder={t("settings.shopLogo")}
+											className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1"
+										/>
+										{settingsForm.logoPath ? (
+											<img
+												src={toFileImageSrc(settingsForm.logoPath) || undefined}
+												alt={t("settings.shopLogo")}
+												className="max-h-20 rounded border border-[#2a2a35] bg-[#0f0f10] p-1"
+											/>
+										) : null}
+									</div>
+									<label className="settingLabel">
+										<p className="">{t("settings.invoicePrefix")}</p>
+										<input
+											value={settingsForm.invoicePrefix}
+											onChange={(event) =>
+												setSettingsForm((prev: any) => ({
+													...prev,
+													invoicePrefix: event.target.value,
+												}))
+											}
+											placeholder={t("settings.invoicePrefix")}
+											className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1"
+										/>
+									</label>
+									<p className="text-[11px] text-[#6b7280]">
+										{settingsText(
+											"Tax rate is managed from Operations > POS Tax Rate (%).",
+											"يتم ضبط نسبة الضريبة من العمليات > معدل ضريبة نقطة البيع (%).",
+										)}
+									</p>
+									<label className="settingLabel">
+										<p className="">{t("settings.invoiceNotesTemplate")}</p>
+										<textarea
+											value={settingsForm.invoiceNotesTemplate}
+											onChange={(event) =>
+												setSettingsForm((prev: any) => ({
+													...prev,
+													invoiceNotesTemplate: event.target.value,
+												}))
+											}
+											placeholder={t("settings.invoiceNotesTemplate")}
+											className="h-16 w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1"
+										/>
+									</label>
+									<button
+										type="button"
+										onClick={saveSettings}
+										disabled={!isAdmin}
+										className="rounded-md bg-[#6366f1] px-3 py-1 text-xs text-white disabled:cursor-not-allowed disabled:opacity-50"
+									>
+										{t("settings.saveSettings")}
+									</button>
+								</div>
+							</div>
+						) : null}
+
+						{activeSettingsTab === "operations" ? (
+							<div className="space-y-3 text-xs">
+								<h3 className="text-sm font-semibold text-[#f1f1f3]">
+									{t("settings.posTaxScannerPrinter")}
+								</h3>
+								<div className="grid grid-cols-1 gap-2 rounded border border-[#2a2a35] bg-[#0f0f10] p-3 md:grid-cols-2">
+									<label className="settingLabel">
+										<p className="">{t("settings.scannerMode")}</p>
+										<select
+											value={appConfig?.scannerMode || "HID"}
+											onChange={(event) =>
+												setAppConfig((prev: any) => ({
+													...(prev || {}),
+													scannerMode: event.target.value,
+												}))
+											}
+											className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+										>
+											<option value="HID">
+												{t("settings.hidKeyboardScanner")}
+											</option>
+											<option value="WEBCAM">
+												{t("settings.webcamScanner")}
+											</option>
+										</select>
+									</label>
+									<label className="settingLabel">
+										<p className="">{t("settings.printerMode")}</p>
+										<select
+											value={appConfig?.printerMode || "STANDARD"}
+											onChange={(event) =>
+												setAppConfig((prev: any) => ({
+													...(prev || {}),
+													printerMode: event.target.value,
+												}))
+											}
+											className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+										>
+											<option value="STANDARD">
+												{t("settings.standardPrinter")}
+											</option>
+											<option value="THERMAL">
+												{t("settings.thermalPrinter")}
+											</option>
+										</select>
+									</label>
+									<div className="space-y-3 md:col-span-2">
+										<p className="">{t("settings.preferredPrinter")}</p>
+										<div className="flex gap-2">
+											<select
+												value={appConfig?.preferredPrinterName || ""}
+												onChange={(event) =>
+													setAppConfig((prev: any) => ({
+														...(prev || {}),
+														preferredPrinterName: event.target.value,
+													}))
+												}
+												className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+											>
+												<option value="">
+													{t("settings.autoSelectPrinter")}
+												</option>
+												{availablePrinters.map((printer) => (
+													<option key={printer.name} value={printer.name}>
+														{printer.displayName || printer.name}
+													</option>
+												))}
+											</select>
+											<button
+												type="button"
+												disabled={isLoadingPrinters}
+												onClick={() => {
+													setIsLoadingPrinters(true);
+													void runTask(async () => {
+														const rows = await api.system.getPrinters();
+														setAvailablePrinters(rows || []);
+													}).finally(() => {
+														setIsLoadingPrinters(false);
+													});
+												}}
+												className="rounded border border-[#2a2a35] px-3 py-1 disabled:cursor-not-allowed disabled:opacity-50"
+											>
+												{t("settings.refreshPrinters")}
+											</button>
+										</div>
+										{!isLoadingPrinters && availablePrinters.length === 0 ? (
+											<p className="text-[11px] text-[#6b7280]">
+												{t("settings.noPrintersDetected")}
+											</p>
+										) : null}
+									</div>
+									<label className="settingLabel">
+										<p className="">{t("settings.thermalPaperSize")}</p>
+										<select
+											value={appConfig?.thermalPaperSize || "80mm"}
+											onChange={(event) =>
+												setAppConfig((prev: any) => ({
+													...(prev || {}),
+													thermalPaperSize: event.target.value,
+												}))
+											}
+											className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+										>
+											<option value="58mm">
+												{t("settings.thermalPaper58mm")}
+											</option>
+											<option value="80mm">
+												{t("settings.thermalPaper80mm")}
+											</option>
+										</select>
+									</label>
+									<label className="settingLabel">
+										<p className="">{t("settings.currencySymbol")}</p>
+										<input
+											value={appConfig?.currencySymbol || "E£"}
+											onChange={(event) =>
+												setAppConfig((prev: any) => ({
+													...(prev || {}),
+													currencySymbol: event.target.value,
+												}))
+											}
+											placeholder={t("settings.currencySymbol")}
+											className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+										/>
+									</label>
+									<label className="settingLabel">
+										<p className="">{t("settings.currencyCode")}</p>
+										<input
+											value={appConfig?.currencyCode || "EGP"}
+											onChange={(event) =>
+												setAppConfig((prev: any) => ({
+													...(prev || {}),
+													currencyCode: event.target.value,
+												}))
+											}
+											placeholder={t("settings.currencyCode")}
+											className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+										/>
+									</label>
+									<label className="settingLabel">
+										<p className="">{t("settings.taxDefault")}</p>
+										<span className="flex items-center gap-2 rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1">
+											<input
+												type="checkbox"
+												checked={Boolean(appConfig?.taxEnabled)}
+												onChange={(event) =>
+													setAppConfig((prev: any) => ({
+														...(prev || {}),
+														taxEnabled: event.target.checked,
+													}))
+												}
+											/>
+											{t("settings.enableTaxByDefault")}
+										</span>
+									</label>
+									<label className="settingLabel">
+										<p className="">{t("settings.posTaxRatePercent")}</p>
+										<input
+											type="number"
+											step="0.01"
+											value={appConfig?.taxRate ?? settingsForm.defaultTaxRate}
+											onChange={(event) =>
+												setAppConfig((prev: any) => ({
+													...(prev || {}),
+													taxRate: event.target.value,
+												}))
+											}
+											placeholder={t("settings.defaultTaxPercent")}
+											className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+										/>
+									</label>
+									<label className="settingLabel">
+										<p className="">
+											{t("settings.discountAlertThresholdPercent")}
+										</p>
+										<input
+											type="number"
+											step="0.01"
+											value={appConfig?.discountAlertThresholdPercent ?? 20}
+											onChange={(event) =>
+												setAppConfig((prev: any) => ({
+													...(prev || {}),
+													discountAlertThresholdPercent: event.target.value,
+												}))
+											}
+											placeholder={t("settings.suspiciousDiscountThreshold")}
+											className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+										/>
+									</label>
+									<label className="space-y-3 md:col-span-2">
+										<p className="">{t("settings.sessionAutoLockEnabled")}</p>
+										<span className="flex items-center gap-2 rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1">
+											<input
+												type="checkbox"
+												checked={Boolean(appConfig?.sessionAutoLockEnabled)}
+												onChange={(event) =>
+													setAppConfig((prev: any) => ({
+														...(prev || {}),
+														sessionAutoLockEnabled: event.target.checked,
+													}))
+												}
+											/>
+											{t("settings.sessionAutoLockEnabled")}
+										</span>
+									</label>
+									<label className="settingLabel">
+										<p className="">{t("settings.sessionAutoLockMinutes")}</p>
+										<input
+											type="number"
+											min={1}
+											value={appConfig?.sessionLockMinutes || 10}
+											onChange={(event) =>
+												setAppConfig((prev: any) => ({
+													...(prev || {}),
+													sessionLockMinutes: event.target.value,
+												}))
+											}
+											disabled={!appConfig?.sessionAutoLockEnabled}
+											placeholder={t("settings.sessionAutoLockMinutes")}
+											className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 disabled:cursor-not-allowed disabled:opacity-50"
+										/>
+									</label>
+									<label className="space-y-3 md:col-span-2">
+										<p className="">{t("settings.cashierInvoiceVisibility")}</p>
+										<span className="flex items-center gap-2 rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1">
+											<input
+												type="checkbox"
+												checked={Boolean(
+													appConfig?.cashierOwnInvoicesOnly ?? true,
+												)}
+												onChange={(event) =>
+													setAppConfig((prev: any) => ({
+														...(prev || {}),
+														cashierOwnInvoicesOnly: event.target.checked,
+													}))
+												}
+											/>
+											{t("settings.cashierOwnInvoicesOnly")}
+										</span>
+									</label>
+									<label className="space-y-3 md:col-span-2">
+										<p className="">{t("settings.refundPinConfirmation")}</p>
+										<span className="flex items-center gap-2 rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1">
+											<input
+												type="checkbox"
+												checked={Boolean(
+													appConfig?.refundPinConfirmationEnabled ?? true,
+												)}
+												onChange={(event) =>
+													setAppConfig((prev: any) => ({
+														...(prev || {}),
+														refundPinConfirmationEnabled: event.target.checked,
+													}))
+												}
+											/>
+											{t("settings.requireCurrentUserPinForRefunds")}
+										</span>
+									</label>
+									<label className="settingLabel">
+										<p className="">{t("settings.defaultLowStockThreshold")}</p>
+										<input
+											type="number"
+											value={appConfig?.lowStockDefaultThreshold || 5}
+											onChange={(event) =>
+												setAppConfig((prev: any) => ({
+													...(prev || {}),
+													lowStockDefaultThreshold: event.target.value,
+												}))
+											}
+											placeholder={t("settings.defaultLowStockThreshold")}
+											className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+										/>
+									</label>
+									<label className="space-y-3 md:col-span-2">
+										<p className="">{t("settings.autoReportScheduler")}</p>
+										<span className="flex items-center gap-2 rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1">
+											<input
+												type="checkbox"
+												checked={Boolean(appConfig?.reportSchedulerEnabled)}
+												onChange={(event) =>
+													setAppConfig((prev: any) => ({
+														...(prev || {}),
+														reportSchedulerEnabled: event.target.checked,
+													}))
+												}
+											/>
+											{t("settings.enableAutomaticReportGeneration")}
+										</span>
+									</label>
+									<label className="settingLabel">
+										<p className="">{t("settings.generateDailyReport")}</p>
+										<span className="flex items-center gap-2 rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1">
+											<input
+												type="checkbox"
+												checked={Boolean(appConfig?.reportSchedulerDaily)}
+												onChange={(event) =>
+													setAppConfig((prev: any) => ({
+														...(prev || {}),
+														reportSchedulerDaily: event.target.checked,
+													}))
+												}
+											/>
+											{t("settings.saveDailySummaryPdfAutomatically")}
+										</span>
+									</label>
+									<label className="settingLabel">
+										<p className="">{t("settings.generateMonthlyReport")}</p>
+										<span className="flex items-center gap-2 rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1">
+											<input
+												type="checkbox"
+												checked={Boolean(appConfig?.reportSchedulerMonthly)}
+												onChange={(event) =>
+													setAppConfig((prev: any) => ({
+														...(prev || {}),
+														reportSchedulerMonthly: event.target.checked,
+													}))
+												}
+											/>
+											{t("settings.saveMonthlyPlPdfAutomatically")}
+										</span>
+									</label>
+									<label className="space-y-3 md:col-span-2">
+										<p className="">{t("settings.reportOutputFolder")}</p>
+										<div className="flex gap-2">
+											<input
+												value={appConfig?.reportSchedulerPath || ""}
+												onChange={(event) =>
+													setAppConfig((prev: any) => ({
+														...(prev || {}),
+														reportSchedulerPath: event.target.value,
+													}))
+												}
+												placeholder={t(
+													"settings.folderPathForGeneratedReports",
+												)}
+												className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+											/>
+											<button
+												type="button"
+												onClick={() =>
+													void runTask(async () => {
+														const selected =
+															await api.settings.pickReportFolder();
+														if (!selected?.cancelled && selected?.path) {
+															setAppConfig((prev: any) => ({
+																...(prev || {}),
+																reportSchedulerPath: selected.path,
+															}));
+														}
+													})
+												}
+												className="rounded border border-[#2a2a35] px-3 py-1"
+											>
+												{t("common.browse")}
+											</button>
+										</div>
+									</label>
+									<label className="settingLabel">
+										<p className="">{t("settings.purchasingMonthlyBudget")}</p>
+										<input
+											type="number"
+											step="0.01"
+											value={appConfig?.purchasingMonthlyBudget ?? 0}
+											onChange={(event) =>
+												setAppConfig((prev: any) => ({
+													...(prev || {}),
+													purchasingMonthlyBudget: event.target.value,
+												}))
+											}
+											placeholder={t(
+												"settings.monthlySpendBudgetForPurchaseOrders",
+											)}
+											className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+										/>
+									</label>
+									<div className="space-y-2 rounded border border-[#2a2a35] bg-white dark:bg-main-black mt-10 p-3 md:col-span-2">
+										<p className="text-[#f1f1f3]">
+											{settingsText(
+												"Dashboard status thresholds",
+												"حدود حالة لوحة التحكم",
+											)}
+										</p>
+										<p className="text-base ">
+											{settingsText(
+												"Controls when Dashboard shows Critical/Watch/Healthy for cash, outstanding repairs, and low stock.",
+												"تحدد متى تعرض لوحة التحكم حالات حرج/مراقبة/جيد للكاش والصيانة المعلقة ونقص المخزون.",
+											)}
+										</p>
+										<div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+											<label className="settingLabel">
+												<p className="">
+													{settingsText(
+														"Cash critical below",
+														"الكاش حرج إذا أقل من",
+													)}
+												</p>
+												<input
+													type="number"
+													step="0.01"
+													value={appConfig?.dashboardCashCriticalAmount ?? 0}
+													onChange={(event) =>
+														setAppConfig((prev: any) => ({
+															...(prev || {}),
+															dashboardCashCriticalAmount: event.target.value,
+														}))
+													}
+													className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+												/>
+											</label>
+											<label className="settingLabel">
+												<p className="">
+													{settingsText(
+														"Cash warning below",
+														"الكاش مراقبة إذا أقل من",
+													)}
+												</p>
+												<input
+													type="number"
+													step="0.01"
+													value={appConfig?.dashboardCashWarningAmount ?? 1000}
+													onChange={(event) =>
+														setAppConfig((prev: any) => ({
+															...(prev || {}),
+															dashboardCashWarningAmount: event.target.value,
+														}))
+													}
+													className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+												/>
+											</label>
+											<label className="settingLabel">
+												<p className="">
+													{settingsText(
+														"Outstanding repair critical at",
+														"الصيانة المعلقة حرج عند",
+													)}
+												</p>
+												<input
+													type="number"
+													step="0.01"
+													min={0}
+													value={
+														appConfig?.dashboardOutstandingRepairCriticalAmount ??
+														25000
+													}
+													onChange={(event) =>
+														setAppConfig((prev: any) => ({
+															...(prev || {}),
+															dashboardOutstandingRepairCriticalAmount:
+																event.target.value,
+														}))
+													}
+													className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+												/>
+											</label>
+											<label className="settingLabel">
+												<p className="">
+													{settingsText(
+														"Outstanding repair warning at",
+														"الصيانة المعلقة مراقبة عند",
+													)}
+												</p>
+												<input
+													type="number"
+													step="0.01"
+													min={0}
+													value={
+														appConfig?.dashboardOutstandingRepairWarningAmount ??
+														10000
+													}
+													onChange={(event) =>
+														setAppConfig((prev: any) => ({
+															...(prev || {}),
+															dashboardOutstandingRepairWarningAmount:
+																event.target.value,
+														}))
+													}
+													className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+												/>
+											</label>
+											<label className="settingLabel">
+												<p className="">
+													{settingsText(
+														"Low-stock count critical at",
+														"عدد نقص المخزون حرج عند",
+													)}
+												</p>
+												<input
+													type="number"
+													min={0}
+													step={1}
+													value={
+														appConfig?.dashboardLowStockCountCritical ?? 10
+													}
+													onChange={(event) =>
+														setAppConfig((prev: any) => ({
+															...(prev || {}),
+															dashboardLowStockCountCritical:
+																event.target.value,
+														}))
+													}
+													className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+												/>
+											</label>
+											<label className="settingLabel">
+												<p className="">
+													{settingsText(
+														"Low-stock count warning at",
+														"عدد نقص المخزون مراقبة عند",
+													)}
+												</p>
+												<input
+													type="number"
+													min={0}
+													step={1}
+													value={appConfig?.dashboardLowStockCountWarning ?? 5}
+													onChange={(event) =>
+														setAppConfig((prev: any) => ({
+															...(prev || {}),
+															dashboardLowStockCountWarning: event.target.value,
+														}))
+													}
+													className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+												/>
+											</label>
+											<label className="settingLabel">
+												<p className="">
+													{settingsText(
+														"Low-stock value-at-risk critical at",
+														"قيمة مخاطر نقص المخزون حرج عند",
+													)}
+												</p>
+												<input
+													type="number"
+													min={0}
+													step="0.01"
+													value={
+														appConfig?.dashboardLowStockValueCriticalAmount ??
+														20000
+													}
+													onChange={(event) =>
+														setAppConfig((prev: any) => ({
+															...(prev || {}),
+															dashboardLowStockValueCriticalAmount:
+																event.target.value,
+														}))
+													}
+													className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+												/>
+											</label>
+											<label className="settingLabel">
+												<p className="">
+													{settingsText(
+														"Low-stock value-at-risk warning at",
+														"قيمة مخاطر نقص المخزون مراقبة عند",
+													)}
+												</p>
+												<input
+													type="number"
+													min={0}
+													step="0.01"
+													value={
+														appConfig?.dashboardLowStockValueWarningAmount ??
+														10000
+													}
+													onChange={(event) =>
+														setAppConfig((prev: any) => ({
+															...(prev || {}),
+															dashboardLowStockValueWarningAmount:
+																event.target.value,
+														}))
+													}
+													className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+												/>
+											</label>
+										</div>
+									</div>
+									<div className="space-y-2 rounded border border-[#2a2a35] bg-white dark:bg-main-black mt-10 p-3 md:col-span-2">
+										<p className="text-[#f1f1f3]">
+											{settingsText(
+												"Report thresholds (risk rules)",
+												"حدود التقارير (قواعد المخاطر)",
+											)}
+										</p>
+										<p className="text-base ">
+											{settingsText(
+												"Used by alerts, action queue, and data quality health status.",
+												"تُستخدم في التنبيهات وقائمة الإجراءات وحالة جودة البيانات.",
+											)}
+										</p>
+										<div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+											<label className="settingLabel">
+												<p className="">
+													{settingsText(
+														"Cash difference risk amount",
+														"حد مخاطر فرق الكاش",
+													)}
+												</p>
+												<input
+													type="number"
+													step="0.01"
+													value={
+														appConfig?.reportThresholdCashDifferenceRiskAmount ??
+														100
+													}
+													onChange={(event) =>
+														setAppConfig((prev: any) => ({
+															...(prev || {}),
+															reportThresholdCashDifferenceRiskAmount:
+																event.target.value,
+														}))
+													}
+													className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+												/>
+											</label>
+											<label className="settingLabel">
+												<p className="">
+													{settingsText(
+														"Expense ratio watch (%)",
+														"حد متابعة نسبة المصروفات (%)",
+													)}
+												</p>
+												<input
+													type="number"
+													step="0.01"
+													min={0}
+													max={100}
+													value={
+														appConfig?.reportThresholdExpenseRatioWatchPercent ??
+														45
+													}
+													onChange={(event) =>
+														setAppConfig((prev: any) => ({
+															...(prev || {}),
+															reportThresholdExpenseRatioWatchPercent:
+																event.target.value,
+														}))
+													}
+													className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+												/>
+											</label>
+											<label className="settingLabel">
+												<p className="">
+													{settingsText(
+														"Expense ratio risk (%)",
+														"حد مخاطر نسبة المصروفات (%)",
+													)}
+												</p>
+												<input
+													type="number"
+													step="0.01"
+													min={0}
+													max={100}
+													value={
+														appConfig?.reportThresholdExpenseRatioRiskPercent ??
+														60
+													}
+													onChange={(event) =>
+														setAppConfig((prev: any) => ({
+															...(prev || {}),
+															reportThresholdExpenseRatioRiskPercent:
+																event.target.value,
+														}))
+													}
+													className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+												/>
+											</label>
+											<label className="settingLabel">
+												<p className="">
+													{settingsText(
+														"Low-stock high-risk count",
+														"عدد خطر المخزون المنخفض",
+													)}
+												</p>
+												<input
+													type="number"
+													min={0}
+													step={1}
+													value={
+														appConfig?.reportThresholdLowStockRiskCount ?? 10
+													}
+													onChange={(event) =>
+														setAppConfig((prev: any) => ({
+															...(prev || {}),
+															reportThresholdLowStockRiskCount:
+																event.target.value,
+														}))
+													}
+													className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+												/>
+											</label>
+											<label className="settingLabel">
+												<p className="">
+													{settingsText(
+														"Dead-stock high-risk count",
+														"عدد خطر المخزون الراكد",
+													)}
+												</p>
+												<input
+													type="number"
+													min={0}
+													step={1}
+													value={
+														appConfig?.reportThresholdDeadStockRiskCount ?? 5
+													}
+													onChange={(event) =>
+														setAppConfig((prev: any) => ({
+															...(prev || {}),
+															reportThresholdDeadStockRiskCount:
+																event.target.value,
+														}))
+													}
+													className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+												/>
+											</label>
+											<label className="settingLabel">
+												<p className="">
+													{settingsText(
+														"Repair backlog count (in progress)",
+														"عدد تراكم الإصلاحات (قيد التنفيذ)",
+													)}
+												</p>
+												<input
+													type="number"
+													min={0}
+													step={1}
+													value={
+														appConfig?.reportThresholdRepairBacklogInProgressCount ??
+														5
+													}
+													onChange={(event) =>
+														setAppConfig((prev: any) => ({
+															...(prev || {}),
+															reportThresholdRepairBacklogInProgressCount:
+																event.target.value,
+														}))
+													}
+													className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+												/>
+											</label>
+											<label className="settingLabel">
+												<p className="">
+													{settingsText(
+														"Data quality watch score",
+														"درجة متابعة جودة البيانات",
+													)}
+												</p>
+												<input
+													type="number"
+													min={0}
+													max={100}
+													step="0.1"
+													value={
+														appConfig?.reportThresholdDataQualityWatchScore ??
+														85
+													}
+													onChange={(event) =>
+														setAppConfig((prev: any) => ({
+															...(prev || {}),
+															reportThresholdDataQualityWatchScore:
+																event.target.value,
+														}))
+													}
+													className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+												/>
+											</label>
+											<label className="settingLabel">
+												<p className="">
+													{settingsText(
+														"Data quality risk score",
+														"درجة مخاطر جودة البيانات",
+													)}
+												</p>
+												<input
+													type="number"
+													min={0}
+													max={100}
+													step="0.1"
+													value={
+														appConfig?.reportThresholdDataQualityRiskScore ?? 70
+													}
+													onChange={(event) =>
+														setAppConfig((prev: any) => ({
+															...(prev || {}),
+															reportThresholdDataQualityRiskScore:
+																event.target.value,
+														}))
+													}
+													className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+												/>
+											</label>
+										</div>
+									</div>
+									<div className="space-y-2 rounded border border-[#2a2a35] bg-white dark:bg-main-black mt-10 p-3 md:col-span-2">
+										<p className="text-[#f1f1f3]">
+											{settingsText(
+												"Business targets (Targets vs Actual)",
+												"أهداف النشاط (الهدف مقابل الفعلي)",
+											)}
+										</p>
+										<p className="text-[11px] ">
+											{settingsText(
+												"These values replace benchmark/default targets on the Reports page.",
+												"هذه القيم تستبدل الأهداف الافتراضية في صفحة التقارير.",
+											)}
+										</p>
+										<div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+											<label className="settingLabel">
+												<p className="">
+													{settingsText(
+														"Repair completion target (%)",
+														"هدف إكمال الإصلاحات (%)",
+													)}
+												</p>
+												<input
+													type="number"
+													min={0}
+													max={100}
+													step="0.01"
+													value={
+														appConfig?.reportTargetRepairCompletionRatePercent ??
+														75
+													}
+													onChange={(event) =>
+														setAppConfig((prev: any) => ({
+															...(prev || {}),
+															reportTargetRepairCompletionRatePercent:
+																event.target.value,
+														}))
+													}
+													className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+												/>
+											</label>
+											<label className="settingLabel">
+												<p className="">
+													{settingsText(
+														"Net cash flow target",
+														"هدف صافي التدفق النقدي",
+													)}
+												</p>
+												<input
+													type="number"
+													step="0.01"
+													value={appConfig?.reportTargetNetCashFlowAmount ?? 0}
+													onChange={(event) =>
+														setAppConfig((prev: any) => ({
+															...(prev || {}),
+															reportTargetNetCashFlowAmount: event.target.value,
+														}))
+													}
+													className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+												/>
+											</label>
+											<label className="settingLabel">
+												<p className="">
+													{settingsText("Revenue target", "هدف الإيراد")}
+												</p>
+												<input
+													type="number"
+													min={0}
+													step="0.01"
+													value={appConfig?.reportTargetRevenueAmount ?? 0}
+													onChange={(event) =>
+														setAppConfig((prev: any) => ({
+															...(prev || {}),
+															reportTargetRevenueAmount: event.target.value,
+														}))
+													}
+													className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+												/>
+											</label>
+											<label className="settingLabel">
+												<p className="">
+													{settingsText("Transactions target", "هدف المعاملات")}
+												</p>
+												<input
+													type="number"
+													min={0}
+													step={1}
+													value={appConfig?.reportTargetTransactionsCount ?? 0}
+													onChange={(event) =>
+														setAppConfig((prev: any) => ({
+															...(prev || {}),
+															reportTargetTransactionsCount: event.target.value,
+														}))
+													}
+													className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+												/>
+											</label>
+											<label className="space-y-3 md:col-span-2">
+												<p className="">
+													{settingsText("Net profit target", "هدف صافي الربح")}
+												</p>
+												<input
+													type="number"
+													step="0.01"
+													value={appConfig?.reportTargetNetProfitAmount ?? 0}
+													onChange={(event) =>
+														setAppConfig((prev: any) => ({
+															...(prev || {}),
+															reportTargetNetProfitAmount: event.target.value,
+														}))
+													}
+													className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+												/>
+											</label>
+										</div>
+									</div>
+									<div className="flex flex-wrap gap-2 md:col-span-2">
+										<button
+											type="button"
+											disabled={!isAdmin}
+											onClick={resetReportSettingsToDefaults}
+											className="rounded border border-[#2a2a35] px-3 py-1 text-white disabled:cursor-not-allowed disabled:opacity-50"
+										>
+											{settingsText(
+												"Reset report defaults",
+												"إعادة ضبط إعدادات التقارير",
+											)}
+										</button>
+										<button
+											type="button"
+											disabled={!isAdmin}
+											onClick={() =>
+												void runTask(async () => {
+													const updated = await api.appConfig.update(
+														appConfig || {},
+													);
+													const syncedTaxRate = Number(
+														updated?.taxRate ??
+															appConfig?.taxRate ??
+															settingsForm.defaultTaxRate,
+													);
+													if (Number.isFinite(syncedTaxRate)) {
+														await api.settings.update({
+															defaultTaxRate: Math.max(0, syncedTaxRate),
+														});
+													}
+													setAppConfig(updated);
+													await refreshBootstrap();
+												}, t("settings.posConfigurationSaved"))
+											}
+											className="rounded bg-[#6366f1] px-3 py-1 text-white disabled:cursor-not-allowed disabled:opacity-50"
+										>
+											{t("settings.savePosConfiguration")}
+										</button>
+									</div>
+								</div>
+							</div>
+						) : null}
+
+						{activeSettingsTab === "whatsapp" ? (
+							<div className="space-y-3 text-xs">
+								<h3 className="text-sm font-semibold text-[#f1f1f3]">
+									{settingsText("WhatsApp Settings", "إعدادات واتساب")}
+								</h3>
+								<div className="rounded border border-[#2a2a35] bg-[#0f0f10] p-3 space-y-2">
+									<label className="flex items-center gap-2 text-xs ">
+										<input
+											type="checkbox"
+											checked={Boolean(settingsForm.whatsappEnabled)}
+											onChange={(event) =>
+												setSettingsForm((prev: any) => ({
+													...prev,
+													whatsappEnabled: event.target.checked,
+												}))
+											}
+										/>
+										<span>
+											{settingsText(
+												"Enable WhatsApp messaging",
+												"تفعيل رسائل واتساب",
+											)}
+										</span>
+									</label>
+									<label className="flex items-center gap-2 text-xs ">
+										<input
+											type="checkbox"
+											checked={Boolean(
+												settingsForm.whatsappAutoSendStatusUpdates,
+											)}
+											onChange={(event) =>
+												setSettingsForm((prev: any) => ({
+													...prev,
+													whatsappAutoSendStatusUpdates: event.target.checked,
+												}))
+											}
+										/>
+										<span>
+											{settingsText(
+												"Auto-send repair status updates",
+												"إرسال تحديثات حالة الصيانة تلقائيا",
+											)}
+										</span>
+									</label>
+									<label className="flex items-center gap-2 text-xs ">
+										<input
+											type="checkbox"
+											checked={Boolean(settingsForm.whatsappSendOnlyOptedIn)}
+											onChange={(event) =>
+												setSettingsForm((prev: any) => ({
+													...prev,
+													whatsappSendOnlyOptedIn: event.target.checked,
+												}))
+											}
+										/>
+										<span>
+											{settingsText(
+												"Send only to opted-in customers",
+												"الإرسال فقط للعملاء الموافقين",
+											)}
+										</span>
+									</label>
+									<label className="settingLabel">
+										<p className=" text-xs">
+											{settingsText(
+												"Default country code (digits only)",
+												"رمز الدولة الافتراضي (أرقام فقط)",
+											)}
+										</p>
+										<input
+											value={settingsForm.whatsappDefaultCountryCode}
+											onChange={(event) =>
+												setSettingsForm((prev: any) => ({
+													...prev,
+													whatsappDefaultCountryCode: event.target.value,
+												}))
+											}
+											placeholder="1"
+											className="w-full rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+										/>
+									</label>
+									<label className="settingLabel">
+										<p className=" text-xs">Phone Number ID</p>
+										<input
+											value={settingsForm.whatsappPhoneNumberId}
+											onChange={(event) =>
+												setSettingsForm((prev: any) => ({
+													...prev,
+													whatsappPhoneNumberId: event.target.value,
+												}))
+											}
+											placeholder="WhatsApp Cloud API phone number id"
+											className="w-full rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+										/>
+									</label>
+									<label className="settingLabel">
+										<p className=" text-xs">Access Token</p>
+										<input
+											type="password"
+											value={settingsForm.whatsappAccessToken}
+											onChange={(event) =>
+												setSettingsForm((prev: any) => ({
+													...prev,
+													whatsappAccessToken: event.target.value,
+												}))
+											}
+											placeholder="EAA..."
+											className="w-full rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+										/>
+									</label>
+									<label className="settingLabel">
+										<p className=" text-xs">
+											Status template (placeholders: {"{customerName}"}{" "}
+											{"{ticketNumber}"} {"{status}"} {"{shopName}"})
+										</p>
+										<textarea
+											value={settingsForm.whatsappStatusTemplate}
+											onChange={(event) =>
+												setSettingsForm((prev: any) => ({
+													...prev,
+													whatsappStatusTemplate: event.target.value,
+												}))
+											}
+											placeholder="Hello {customerName}, your repair ticket {ticketNumber} status is now {status}. {shopName}"
+											className="h-20 w-full rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+										/>
+									</label>
+									<button
+										type="button"
+										onClick={saveSettings}
+										disabled={!isAdmin}
+										className="rounded-md bg-[#6366f1] px-3 py-1 text-xs text-white disabled:cursor-not-allowed disabled:opacity-50"
+									>
+										{t("settings.saveSettings")}
+									</button>
+								</div>
+								<div className="rounded border border-[#2a2a35] bg-[#0f0f10] p-3 space-y-2">
+									<div className="flex items-center justify-between gap-2">
+										<h4 className="text-sm font-semibold text-[#f1f1f3]">
+											{settingsText("WhatsApp Diagnostics", "تشخيص واتساب")}
+										</h4>
+										<button
+											type="button"
+											onClick={() =>
+												void runTask(
+													reloadWhatsAppDiagnostics,
+													settingsText(
+														"WhatsApp diagnostics refreshed",
+														"تم تحديث تشخيص واتساب",
+													),
+												)
+											}
+											className="rounded border border-[#2a2a35] px-2 py-1 text-[11px]"
+										>
+											{settingsText("Refresh", "تحديث")}
+										</button>
+									</div>
+									{whatsAppDiagnostics ? (
+										<div className="space-y-2">
+											<p className="">
+												Enabled:{" "}
+												{whatsAppDiagnostics.settings.enabled ? "Yes" : "No"} •
+												Auto status:{" "}
+												{whatsAppDiagnostics.settings.autoSendStatusUpdates
+													? "Yes"
+													: "No"}{" "}
+												• Opt-in only:{" "}
+												{whatsAppDiagnostics.settings.sendOnlyOptedIn
+													? "Yes"
+													: "No"}
+											</p>
+											<p className="">
+												Phone ID:{" "}
+												{whatsAppDiagnostics.settings.phoneNumberId ||
+													"missing"}{" "}
+												• Token:{" "}
+												{whatsAppDiagnostics.settings.hasAccessToken
+													? "set"
+													: "missing"}
+											</p>
+											<p className="">
+												Summary: {whatsAppDiagnostics.summary.sent} sent,{" "}
+												{whatsAppDiagnostics.summary.failed} failed,{" "}
+												{whatsAppDiagnostics.summary.skipped} skipped, total{" "}
+												{whatsAppDiagnostics.summary.total}
+											</p>
+											<p className="text-[11px] text-[#f59e0b]">
+												Note: SENT means WhatsApp Cloud API accepted the
+												message. It does not confirm customer delivery without
+												status webhooks.
+											</p>
+											{whatsAppDiagnostics.recommendations.length > 0 ? (
+												<div className="space-y-3">
+													{whatsAppDiagnostics.recommendations.map(
+														(message: string, index: number) => (
+															<p
+																key={`${message}-${index}`}
+																className="text-[#f59e0b]"
+															>
+																• {message}
+															</p>
+														),
+													)}
+												</div>
+											) : null}
+											<div className="max-h-52 overflow-auto rounded border border-[#2a2a35]">
+												<table className="w-full text-[11px]">
+													<thead className="bg-[#1a1a1f] ">
+														<tr>
+															<th className="px-2 py-1 text-left">When</th>
+															<th className="px-2 py-1 text-left">Type</th>
+															<th className="px-2 py-1 text-left">Status</th>
+															<th className="px-2 py-1 text-left">Customer</th>
+															<th className="px-2 py-1 text-left">Error</th>
+														</tr>
+													</thead>
+													<tbody>
+														{whatsAppDiagnostics.recent.map((row) => (
+															<tr
+																key={row.id}
+																className="border-t border-[#2a2a35]"
+															>
+																<td className="px-2 py-1 ">
+																	{row.attemptedAt || "-"}
+																</td>
+																<td className="px-2 py-1 text-[#f1f1f3]">
+																	{row.messageType}
+																</td>
+																<td className="px-2 py-1 text-[#f1f1f3]">
+																	{row.status}
+																</td>
+																<td className="px-2 py-1 ">
+																	{row.customer?.name || row.phoneRaw || "-"}
+																</td>
+																<td className="px-2 py-1 text-[#ef4444]">
+																	{row.errorMessage || ""}
+																</td>
+															</tr>
+														))}
+													</tbody>
+												</table>
+											</div>
+										</div>
+									) : (
+										<p className="">
+											{settingsText(
+												"No diagnostics available yet.",
+												"لا توجد بيانات تشخيص بعد.",
+											)}
+										</p>
+									)}
+								</div>
+							</div>
+						) : null}
+
+						{activeSettingsTab === "system-data" ? (
+							<div className="space-y-3 text-xs">
+								<h3 className="text-sm font-semibold text-[#f1f1f3]">
+									{t("settings.databaseBackup")}
+								</h3>
+								{!isAdmin ? (
+									<p className="">{t("settings.onlyAdminCanBackupRestore")}</p>
+								) : null}
+								<div className="rounded border border-[#2a2a35] bg-[#0f0f10] p-3 space-y-2">
+									<p className="font-semibold text-[#f1f1f3]">
+										{settingsText(
+											"Google Drive / OneDrive Sync Folder",
+											"مجلد مزامنة Google Drive / OneDrive",
+										)}
+									</p>
+									<p className="">
+										{settingsText(
+											"Choose a synced desktop folder. Backups saved here will upload online automatically.",
+											"اختر مجلد مزامنة على سطح المكتب. أي نسخة احتياطية تُحفظ هنا سيتم رفعها أونلاين تلقائيا.",
+										)}
+									</p>
+									<p className="">
+										{settingsText("Last backup:", "آخر نسخة احتياطية:")}{" "}
+										<span className="text-[#f1f1f3]">
+											{formatLicenseDate(appConfig?.databaseLastBackupAt)}
+										</span>
+									</p>
+									<label className="flex items-center gap-2">
+										<input
+											type="checkbox"
+											checked={Boolean(appConfig?.databaseAutoBackupOnClose)}
+											onChange={(event) =>
+												setAppConfig((prev: any) => ({
+													...(prev || {}),
+													databaseAutoBackupOnClose: event.target.checked,
+												}))
+											}
+										/>
+										<span>
+											{settingsText(
+												"Auto backup when app closes",
+												"نسخ احتياطي تلقائي عند إغلاق التطبيق",
+											)}
+										</span>
+									</label>
+									<label className="flex items-center gap-2">
+										<input
+											type="checkbox"
+											checked={Boolean(
+												appConfig?.databaseBackupReminderEnabled,
+											)}
+											onChange={(event) =>
+												setAppConfig((prev: any) => ({
+													...(prev || {}),
+													databaseBackupReminderEnabled: event.target.checked,
+												}))
+											}
+										/>
+										<span>
+											{settingsText(
+												"Show backup reminder toast",
+												"إظهار تنبيه تذكير النسخ الاحتياطي",
+											)}
+										</span>
+									</label>
+									<label className="settingLabel">
+										<p>
+											{settingsText("Remind every (days)", "التذكير كل (أيام)")}
+										</p>
+										<input
+											type="number"
+											min={1}
+											value={Number(appConfig?.databaseBackupReminderDays || 7)}
+											onChange={(event) =>
+												setAppConfig((prev: any) => ({
+													...(prev || {}),
+													databaseBackupReminderDays: event.target.value,
+												}))
+											}
+											className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+										/>
+									</label>
+									<div className="flex gap-2">
+										<input
+											value={appConfig?.databaseBackupFolderPath || ""}
+											onChange={(event) =>
+												setAppConfig((prev: any) => ({
+													...(prev || {}),
+													databaseBackupFolderPath: event.target.value,
+												}))
+											}
+											placeholder={settingsText(
+												"Example: C:\\Users\\You\\My Drive\\MixAppBackups",
+												"مثال: C:\\Users\\You\\My Drive\\MixAppBackups",
+											)}
+											className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+										/>
+										<button
+											type="button"
+											disabled={!isAdmin}
+											onClick={() =>
+												void runTask(async () => {
+													const selected =
+														await api.settings.pickReportFolder();
+													if (!selected?.cancelled && selected?.path) {
+														setAppConfig((prev: any) => ({
+															...(prev || {}),
+															databaseBackupFolderPath: selected.path,
+														}));
+													}
+												})
+											}
+											className="rounded border border-[#2a2a35] px-3 py-1 disabled:cursor-not-allowed disabled:opacity-50"
+										>
+											{t("common.browse")}
+										</button>
+									</div>
+									<div className="flex flex-wrap gap-2">
+										<button
+											type="button"
+											disabled={!isAdmin}
+											onClick={() =>
+												void runTask(
+													async () => {
+														const updated = await api.appConfig.update({
+															databaseBackupFolderPath: `${
+																appConfig?.databaseBackupFolderPath || ""
+															}`.trim(),
+															databaseAutoBackupOnClose: Boolean(
+																appConfig?.databaseAutoBackupOnClose,
+															),
+															databaseBackupReminderEnabled: Boolean(
+																appConfig?.databaseBackupReminderEnabled,
+															),
+															databaseBackupReminderDays: Math.max(
+																1,
+																Math.round(
+																	Number(
+																		appConfig?.databaseBackupReminderDays || 7,
+																	),
+																) || 7,
+															),
+														});
+														setAppConfig(updated);
+													},
+													settingsText(
+														"Backup preferences saved.",
+														"تم حفظ إعدادات النسخ الاحتياطي.",
+													),
+												)
+											}
+											className="rounded border border-[#2a2a35] px-3 py-1 disabled:cursor-not-allowed disabled:opacity-50"
+										>
+											{settingsText(
+												"Save Backup Preferences",
+												"حفظ إعدادات النسخ الاحتياطي",
+											)}
+										</button>
+										<button
+											type="button"
+											disabled={!isAdmin}
+											onClick={() =>
+												void runTask(
+													async () => {
+														const folderPath = `${
+															appConfig?.databaseBackupFolderPath || ""
+														}`.trim();
+														if (!folderPath) {
+															throw new Error(
+																"Backup output path is required.",
+															);
+														}
+														await api.settings.backupDatabase({ folderPath });
+														const latestAppConfig = await api.appConfig.get();
+														setAppConfig(latestAppConfig);
+													},
+													settingsText(
+														"Backup saved to sync folder.",
+														"تم حفظ النسخة الاحتياطية داخل مجلد المزامنة.",
+													),
+												)
+											}
+											className="rounded border border-[#2a2a35] px-3 py-1 disabled:cursor-not-allowed disabled:opacity-50"
+										>
+											{settingsText(
+												"Backup To Sync Folder",
+												"نسخ احتياطي إلى مجلد المزامنة",
+											)}
+										</button>
+									</div>
+								</div>
+								<div className="space-y-2">
+									<button
+										type="button"
+										disabled={!isAdmin}
+										onClick={() =>
+											void runTask(async () => {
+												const result = await api.settings.backupDatabase();
+												if (!result?.cancelled) {
+													const latestAppConfig = await api.appConfig.get();
+													setAppConfig(latestAppConfig);
+												}
+											}, t("settings.backupCompleted"))
+										}
+										className="rounded-md border border-[#2a2a35] px-3 py-1 disabled:cursor-not-allowed disabled:opacity-50"
+									>
+										{t("settings.backupDatabase")}
+									</button>
+									<button
+										type="button"
+										disabled={!isAdmin}
+										onClick={() =>
+											void runTask(
+												() =>
+													api.settings.restoreDatabase().then(() => undefined),
+												t("settings.databaseRestored"),
+											)
+										}
+										className="rounded-md border border-[#2a2a35] px-3 py-1 disabled:cursor-not-allowed disabled:opacity-50"
+									>
+										{t("settings.restoreDatabase")}
+									</button>
+								</div>
+							</div>
+						) : null}
+
+						{activeSettingsTab === "license" ? (
+							<div className="space-y-3 text-xs">
+								<div className="rounded border border-[#2a2a35] bg-[#0f0f10] p-3 space-y-2">
+									<div className="flex items-center justify-between gap-2">
+										<h4 className="text-sm font-semibold text-[#f1f1f3]">
+											{t("license.statusSummary")}
+										</h4>
+										<button
+											type="button"
+											onClick={() =>
+												void runTask(
+													reloadLicenseStatus,
+													t("license.toast.statusRefreshed"),
+												)
+											}
+											className="rounded border border-[#2a2a35] px-2 py-1 text-[11px]"
+										>
+											{t("license.refreshStatus")}
+										</button>
+									</div>
+									{licenseStatus ? (
+										<div className="grid grid-cols-1 gap-1 text-[11px] md:grid-cols-2">
+											<label className="space-y-3 md:col-span-2">
+												<p className="">{t("license.activationCode")}</p>
+												<input
+													value={licenseActivationCode}
+													onChange={(event) =>
+														setLicenseActivationCode(event.target.value)
+													}
+													placeholder={t("license.activationCodePlaceholder")}
+													className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-[11px]"
+												/>
+											</label>
+											<label className="space-y-3 md:col-span-2">
+												<p className="">{t("license.activationEndpoint")}</p>
+												<input
+													value={licenseActivationEndpoint}
+													onChange={(event) =>
+														setLicenseActivationEndpoint(event.target.value)
+													}
+													placeholder={t(
+														"license.activationEndpointPlaceholder",
+													)}
+													className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-[11px]"
+												/>
+											</label>
+											<div className="flex flex-wrap gap-2 md:col-span-2">
+												<button
+													type="button"
+													onClick={activateLicenseOnline}
+													className="rounded border border-[#2a2a35] px-2 py-1 text-[11px]"
+												>
+													{t("license.activateOnline")}
+												</button>
+												<button
+													type="button"
+													onClick={saveLicenseChallenge}
+													className="rounded border border-[#2a2a35] px-2 py-1 text-[11px]"
+												>
+													{t("license.saveOfflineChallenge")}
+												</button>
+												<button
+													type="button"
+													onClick={importLicenseFile}
+													className="rounded border border-[#2a2a35] px-2 py-1 text-[11px]"
+												>
+													{t("license.importLicenseFile")}
+												</button>
+											</div>
+											<p className="">
+												{t("common.status")}:{" "}
+												<span className="text-[#f1f1f3]">
+													{licenseStateLabel}
+												</span>
+											</p>
+											<p className="">
+												{t("license.appUsable")}:{" "}
+												<span className="text-[#f1f1f3]">
+													{licenseStatus.appUsable
+														? t("license.yes")
+														: t("license.no")}
+												</span>
+											</p>
+											<p className=" md:col-span-2">
+												{t("license.reasonLabel")}:{" "}
+												<span className="text-[#f1f1f3]">{licenseReason}</span>
+											</p>
+											<p className="">
+												{t("license.customer")}:{" "}
+												<span className="text-[#f1f1f3]">
+													{licenseStatus.license?.customerName || "-"}
+												</span>
+											</p>
+											<p className="">
+												{t("license.licenseId")}:{" "}
+												<span className="font-mono text-[#f1f1f3]">
+													{licenseStatus.license?.licenseId || "-"}
+												</span>
+											</p>
+											<p className="">
+												{t("license.expires")}:{" "}
+												<span className="text-[#f1f1f3]">
+													{formatLicenseDate(licenseStatus.license?.expiresAt)}
+												</span>
+											</p>
+											<p className="">
+												{t("license.graceEnds")}:{" "}
+												<span className="text-[#f1f1f3]">
+													{formatLicenseDate(licenseStatus.graceEndsAt)}
+												</span>
+											</p>
+											<p className="">
+												{t("license.daysRemaining")}:{" "}
+												<span className="text-[#f1f1f3]">
+													{licenseStatus.daysRemaining ?? "-"}
+												</span>
+											</p>
+											<p className=" md:col-span-2">
+												{t("license.features")}:{" "}
+												<span className="text-[#f1f1f3]">
+													{(licenseStatus.enabledFeatures || []).join(", ") ||
+														"-"}
+												</span>
+											</p>
+											<p className="">
+												{t("license.machine")}:{" "}
+												<span className="text-[#f1f1f3]">
+													{licenseStatus.machineLabel || "-"}
+												</span>
+											</p>
+											<p className=" md:col-span-2">
+												{t("license.machineHash")}:{" "}
+												<span className="break-all font-mono text-[#f1f1f3]">
+													{licenseStatus.machineHash || "-"}
+												</span>
+											</p>
+											<p className=" md:col-span-2">
+												{t("license.activationEndpointLabel")}:{" "}
+												<span className="break-all text-[#f1f1f3]">
+													{licenseStatus.activationEndpoint || "-"}
+												</span>
+											</p>
+											<p className=" md:col-span-2">
+												{t("license.checkedAt")}:{" "}
+												<span className="text-[#f1f1f3]">
+													{formatLicenseDate(licenseStatus.checkedAt)}
+												</span>
+											</p>
+										</div>
+									) : (
+										<p className="">{t("license.notAvailable")}</p>
+									)}
+								</div>
+							</div>
+						) : null}
+
+						{activeSettingsTab === "system-data" ? (
+							<div className="space-y-3">
+								<h3 className="text-sm font-semibold text-[#f1f1f3]">
+									{t("settings.changePin")}
+								</h3>
+								<p className="text-xs ">
+									{t("settings.signedInAs")} {currentUser?.username || "-"} (
+									{currentUser?.role || t("settings.userRoleFallback")})
+								</p>
+								<div className="space-y-2 text-xs">
+									<label className="settingLabel">
+										<p className="">{t("settings.currentPinOptional")}</p>
+										<input
+											type="password"
+											value={passwordChangeForm.currentPassword}
+											onChange={(event) =>
+												setPasswordChangeForm((prev: any) => ({
+													...prev,
+													currentPassword: event.target.value,
+												}))
+											}
+											placeholder={t("settings.currentPinOptional")}
+											className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1"
+										/>
+									</label>
+									<label className="settingLabel">
+										<p className="">{t("settings.newPinOptionalWithDigits")}</p>
+										<input
+											type="password"
+											value={passwordChangeForm.nextPassword}
+											onChange={(event) =>
+												setPasswordChangeForm((prev: any) => ({
+													...prev,
+													nextPassword: event.target.value,
+												}))
+											}
+											placeholder={t("settings.newPinOptional")}
+											className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1"
+										/>
+									</label>
+									<button
+										type="button"
+										onClick={changeMyPassword}
+										className="rounded-md bg-[#6366f1] px-3 py-1 text-xs text-white"
+									>
+										{t("settings.updatePin")}
+									</button>
+								</div>
+							</div>
+						) : null}
+
+						{activeSettingsTab === "people-catalog" ? (
+							<div className="mb-4 flex flex-wrap gap-2">
+								{visiblePeopleCatalogTabs.map((tab) => (
+									<button
+										key={tab.key}
+										type="button"
+										onClick={() => setPeopleCatalogTab(tab.key)}
+										className={cx(
+											"rounded-md px-3 py-1 text-sm",
+											activePeopleCatalogTab === tab.key
+												? "bg-[#6366f1] text-white"
+												: "border border-[#2a2a35]",
+										)}
+									>
+										{tab.label}
+									</button>
+								))}
+							</div>
+						) : null}
+
+						{activeSettingsTab === "people-catalog" &&
+						isAdmin &&
+						activePeopleCatalogTab === "users" ? (
+							<div className="space-y-3">
+								<h3 className="text-sm font-semibold text-[#f1f1f3]">
+									{t("users.accounts")}
+								</h3>
+								<div className="grid max-w-xl grid-cols-1 gap-2 rounded border border-[#2a2a35] bg-[#0f0f10] p-3 text-xs">
+									<label className="settingLabel">
+										<p className="">{t("auth.username")}</p>
+										<input
+											value={authUserForm.username}
+											onChange={(event) =>
+												setAuthUserForm((prev: any) => ({
+													...prev,
+													username: event.target.value,
+												}))
+											}
+											placeholder={t("auth.username")}
+											className="w-full rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+										/>
+									</label>
+									<label className="settingLabel">
+										<p className="">{t("settings.displayName")}</p>
+										<input
+											value={authUserForm.displayName}
+											onChange={(event) =>
+												setAuthUserForm((prev: any) => ({
+													...prev,
+													displayName: event.target.value,
+												}))
+											}
+											placeholder={t("settings.displayName")}
+											className="w-full rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+										/>
+									</label>
+									<label className="settingLabel">
+										<p className="">
+											{t("settings.pinOptionalWithDigits")}
+											{editingAuthUserId
+												? ` - ${t("settings.leaveBlankToKeepCurrentPin")}`
+												: ""}
+										</p>
+										<input
+											type="password"
+											value={authUserForm.password}
+											onChange={(event) =>
+												setAuthUserForm((prev: any) => ({
+													...prev,
+													password: event.target.value,
+												}))
+											}
+											placeholder={t("settings.pinOptional")}
+											disabled={clearAuthUserPinOnSave}
+											className="w-full rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+										/>
+									</label>
+									{editingAuthUserId ? (
+										<label className="inline-flex items-center gap-2 ">
+											<input
+												type="checkbox"
+												checked={clearAuthUserPinOnSave}
+												onChange={(event) =>
+													setClearAuthUserPinOnSave(event.target.checked)
+												}
+												className="h-3.5 w-3.5 rounded border border-[#2a2a35] bg-[#1a1a1f]"
+											/>
+											<span>{t("settings.clearCurrentPinSetEmpty")}</span>
+										</label>
+									) : null}
+									<label className="settingLabel">
+										<p className="">{t("settings.role")}</p>
+										<select
+											value={authUserForm.role}
+											onChange={(event) =>
+												setAuthUserForm((prev: any) => ({
+													...prev,
+													role: event.target.value,
+												}))
+											}
+											className="w-full rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+										>
+											<option value="ADMIN">{t("settings.adminRole")}</option>
+											<option value="CASHIER">
+												{t("settings.cashierRole")}
+											</option>
+											<option value="TECHNICIAN">
+												{t("settings.technicianRole")}
+											</option>
+										</select>
+									</label>
+									<div className="flex items-center gap-2">
+										<button
+											type="button"
+											onClick={submitAuthUser}
+											className="rounded-md bg-[#22c55e] px-3 py-1 text-xs text-black"
+										>
+											{editingAuthUserId
+												? t("settings.updateUser")
+												: t("settings.createUser")}
+										</button>
+										{editingAuthUserId ? (
+											<button
+												type="button"
+												onClick={resetAuthUserDraft}
+												className="rounded-md border border-[#2a2a35] px-3 py-1 text-xs"
+											>
+												{t("common.cancelEdit")}
 											</button>
 										) : null}
 									</div>
 								</div>
+								<div className="space-y-3 text-xs">
+									{authUsers.map((user: any) => (
+										<div
+											key={user.id}
+											className="flex items-center justify-between rounded border border-[#2a2a35] bg-[#0f0f10] px-3 py-2"
+										>
+											<div>
+												<p className="text-[#f1f1f3]">
+													{user.displayName || user.username}
+												</p>
+												<p className="">
+													{user.username} • {user.role} •{" "}
+													{user.isActive
+														? t("settings.active")
+														: t("settings.inactive")}
+												</p>
+											</div>
+											<div className="flex gap-2">
+												<button
+													type="button"
+													onClick={() => beginEditAuthUser(user)}
+													className="rounded border border-[#2a2a35] px-2 py-1 text-[11px]"
+												>
+													{t("common.edit")}
+												</button>
+												<button
+													type="button"
+													onClick={() => toggleUserActivation(user)}
+													className="rounded border border-[#2a2a35] px-2 py-1 text-[11px]"
+												>
+													{user.isActive
+														? t("settings.disable")
+														: t("settings.enable")}
+												</button>
+												<button
+													type="button"
+													onClick={() => {
+														if (
+															!window.confirm(
+																`${t("settings.deleteUserConfirm")} "${user.username}"?`,
+															)
+														) {
+															return;
+														}
+														deleteUserAccount(user);
+													}}
+													className="rounded border border-[#ef4444]/50 px-2 py-1 text-[11px] text-[#ef4444]"
+												>
+													{t("common.delete")}
+												</button>
+											</div>
+										</div>
+									))}
+								</div>
+							</div>
+						) : null}
+
+						{activeSettingsTab === "people-catalog" &&
+						isAdmin &&
+						activePeopleCatalogTab === "categories" ? (
+							<div className="space-y-3">
+								<h3 className="text-sm font-semibold text-[#f1f1f3]">
+									{t("settings.inventoryCategories")}
+								</h3>
+								<div className="grid max-w-xl grid-cols-1 gap-2 rounded border border-[#2a2a35] bg-[#0f0f10] p-3 text-xs">
+									<label className="settingLabel">
+										<p className="">{t("settings.categoryName")}</p>
+										<input
+											value={inventoryCategoryDraftName}
+											onChange={(event) =>
+												setInventoryCategoryDraftName(event.target.value)
+											}
+											placeholder={t("settings.categoryNameExample")}
+											className="w-full rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+										/>
+									</label>
+									<div className="flex items-center gap-2">
+										<button
+											type="button"
+											onClick={submitInventoryCategory}
+											className="rounded-md bg-[#22c55e] px-3 py-1 text-xs text-black"
+										>
+											{editingInventoryCategoryId
+												? t("settings.updateCategory")
+												: t("settings.addCategory")}
+										</button>
+										{editingInventoryCategoryId ? (
+											<button
+												type="button"
+												onClick={resetInventoryCategoryDraft}
+												className="rounded-md border border-[#2a2a35] px-3 py-1 text-xs"
+											>
+												{t("common.cancelEdit")}
+											</button>
+										) : null}
+									</div>
+								</div>
+								<div className="space-y-3 text-xs">
+									{inventoryCategories.map((category) => (
+										<div
+											key={category.id}
+											className="flex items-center justify-between rounded border border-[#2a2a35] bg-[#0f0f10] px-3 py-2"
+										>
+											<div>
+												<p className="text-[#f1f1f3]">{category.name}</p>
+												<p className="">
+													{category.itemCount} {t("settings.item")}
+													{category.itemCount === 1
+														? ""
+														: t("settings.itemsSuffix")}
+												</p>
+											</div>
+											<div className="flex gap-2">
+												<button
+													type="button"
+													onClick={() => beginEditInventoryCategory(category)}
+													className="rounded border border-[#2a2a35] px-2 py-1 text-[11px]"
+												>
+													{t("common.edit")}
+												</button>
+												<button
+													type="button"
+													onClick={() => removeInventoryCategory(category)}
+													className="rounded border border-[#ef4444]/50 px-2 py-1 text-[11px] text-[#ef4444]"
+												>
+													{t("common.delete")}
+												</button>
+											</div>
+										</div>
+									))}
+								</div>
+								<p className="text-[11px] ">
+									{t("settings.cannotDeleteCategoryWithProducts")}
+								</p>
+							</div>
+						) : null}
+
+						{activeSettingsTab === "people-catalog" &&
+						activePeopleCatalogTab === "technicians" ? (
+							<div className="space-y-3">
+								<div className="flex items-center justify-between">
+									<h3 className="text-sm font-semibold text-[#f1f1f3]">
+										{t("r.technician")}
+									</h3>
+									<button
+										type="button"
+										disabled={!isAdmin}
+										onClick={() => setIsTechnicianModalOpen(true)}
+										className="rounded border border-[#2a2a35] px-2 py-1 text-xs disabled:cursor-not-allowed disabled:opacity-50"
+									>
+										{t("common.add")}
+									</button>
+								</div>
+								<div className="space-y-3 text-xs">
+									{technicians.rows.map((technician: any) => (
+										<div
+											key={technician.id}
+											className="flex items-center justify-between rounded border border-[#2a2a35] bg-[#0f0f10] px-3 py-2"
+										>
+											<div>
+												<p className="text-[#f1f1f3]">{technician.name}</p>
+												<p className="">{technician.specialty}</p>
+											</div>
+											<button
+												type="button"
+												disabled={!isAdmin}
+												onClick={() => {
+													if (
+														!window.confirm(
+															t("settings.deleteThisTechnicianConfirm"),
+														)
+													) {
+														return;
+													}
+													void runTask(async () => {
+														await api.technicians.delete(technician.id);
+														await loadSettingsLists();
+													}, t("settings.technicianDeleted"));
+												}}
+												className="text-[#ef4444] disabled:cursor-not-allowed disabled:opacity-40"
+											>
+												{t("common.delete")}
+											</button>
+										</div>
+									))}
+								</div>
+							</div>
+						) : null}
+
+						{activeSettingsTab === "people-catalog" &&
+						activePeopleCatalogTab === "suppliers" ? (
+							<div className="space-y-3">
+								<div className="flex items-center justify-between">
+									<h3 className="text-sm font-semibold text-[#f1f1f3]">
+										{t("all.suppliers")}
+									</h3>
+									<button
+										type="button"
+										disabled={!isAdmin}
+										onClick={() => setIsSupplierModalOpen(true)}
+										className="rounded border border-[#2a2a35] px-2 py-1 text-xs disabled:cursor-not-allowed disabled:opacity-50"
+									>
+										{t("common.add")}
+									</button>
+								</div>
+								<div className="space-y-3 text-xs">
+									{suppliers.rows.map((supplier: any) => (
+										<div
+											key={supplier.id}
+											className="flex items-center justify-between rounded border border-[#2a2a35] bg-[#0f0f10] px-3 py-2"
+										>
+											<div>
+												<p className="text-[#f1f1f3]">{supplier.name}</p>
+												<p className="">{supplier.phone}</p>
+											</div>
+											<button
+												type="button"
+												disabled={!isAdmin}
+												onClick={() => {
+													if (
+														!window.confirm(
+															t("settings.deleteThisSupplierConfirm"),
+														)
+													) {
+														return;
+													}
+													void runTask(async () => {
+														await api.suppliers.delete(supplier.id);
+														await loadSettingsLists();
+													}, t("settings.supplierDeleted"));
+												}}
+												className="text-[#ef4444] disabled:cursor-not-allowed disabled:opacity-40"
+											>
+												{t("common.delete")}
+											</button>
+										</div>
+									))}
+								</div>
+							</div>
+						) : null}
+					</div>
+				</section>
+				<aside className="order-1 mt-10 md:mt-0">
+					<div className="rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-3">
+						<div className="grid grid-cols-2 gap-2 lg:grid-cols-1">
+							{visibleTabs.map((tab) => (
+								<button
+									key={tab.key}
+									type="button"
+									onClick={() => setSettingsTab(tab.key)}
+									className={cx(
+										"rounded-md border px-3 py-2 text-sm",
+										uiLanguage === "ar" ? "text-right" : "text-left",
+										activeSettingsTab === tab.key
+											? "border-[#6366f1] bg-[#6366f1] text-white"
+											: "border-[#2a2a35] text-[#f1f1f3]",
+									)}
+								>
+									{tab.label}
+								</button>
 							))}
 						</div>
 					</div>
-				) : null}
+				</aside>
 			</div>
 		</div>
 	);

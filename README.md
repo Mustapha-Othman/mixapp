@@ -1,4 +1,4 @@
-# PhoneFixPro POS (Electron + Vite + React)
+# Uno Lite System POS (Electron + Vite + React)
 
 Desktop POS and repair-shop management app for phone repair shops that also sell accessories and repair parts.
 
@@ -73,7 +73,19 @@ yarn build:mac
 yarn dist:builder:win
 yarn dist:builder:mac
 yarn dist:builder
+yarn license:keys
+yarn license:issue
+yarn license:server
 ```
+
+## Licensing
+
+Offline and online activation is implemented in-app.
+
+- Full workflow: `LICENSING.md`
+- Arabic workflow: `LICENSING_AR.md`
+- Main-process enforcement: `src/main/licenseManager.js`
+- Renderer activation screen appears before login when license is missing/invalid.
 
 ## Default Login
 

@@ -16,6 +16,8 @@ import { useUiStore } from "../stores/uiStore";
 const INITIAL_CUSTOMER_FORM = {
 	name: "",
 	phone: "",
+	whatsappOptIn: false,
+	whatsappNumber: "",
 	email: "",
 	address: "",
 };
@@ -23,6 +25,8 @@ const INITIAL_CUSTOMER_FORM = {
 const INITIAL_QUICK_CUSTOMER_FORM = {
 	name: "",
 	phone: "",
+	whatsappOptIn: false,
+	whatsappNumber: "",
 	email: "",
 	address: "",
 };
@@ -49,6 +53,7 @@ const INITIAL_INVENTORY_FORM = {
 	name: "",
 	imagePath: "",
 	category: "" as InventoryCategory,
+	categories: [] as InventoryCategory[],
 	type: "BOTH" as InventoryType,
 	brand: "",
 	model: "",
@@ -59,10 +64,31 @@ const INITIAL_INVENTORY_FORM = {
 	supplierId: "",
 };
 
+const normalizeInventoryType = (value: unknown): InventoryType => {
+	const raw = `${value ?? ""}`.trim().toUpperCase();
+	if (raw === "FOR_SALE" || raw === "INTERNAL_USE" || raw === "BOTH") {
+		return raw as InventoryType;
+	}
+	const lower = `${value ?? ""}`.trim().toLowerCase();
+	if (lower === "for_sale" || lower === "for sale" || lower === "forsale") {
+		return "FOR_SALE";
+	}
+	if (
+		lower === "internal_use" ||
+		lower === "internal use" ||
+		lower === "internal-use" ||
+		lower === "internal"
+	) {
+		return "INTERNAL_USE";
+	}
+	return "BOTH";
+};
+
 const INITIAL_INVOICE_FORM = {
 	customerId: "",
 	repairJobId: "",
 	saleId: "",
+	subtotal: "",
 	taxRate: "0",
 	discountAmount: "0",
 	amountPaid: "0",
@@ -105,6 +131,8 @@ function useModalActions({
 		forms.setCustomerForm({
 			name: customer.name || "",
 			phone: customer.phone || "",
+			whatsappOptIn: Boolean(customer.whatsappOptIn),
+			whatsappNumber: customer.whatsappNumber || "",
 			email: customer.email || "",
 			address: customer.address || "",
 		});
@@ -209,7 +237,13 @@ function useModalActions({
 				name: item.name || "",
 				imagePath: item.imagePath || "",
 				category: item.category,
-				type: item.type,
+				categories:
+					Array.isArray(item.categories) && item.categories.length > 0
+						? item.categories
+						: item.category
+							? [item.category]
+							: [],
+				type: normalizeInventoryType(item.type),
 				brand: item.brand || "",
 				model: item.model || "",
 				quantity: `${item.quantity}`,
@@ -231,13 +265,16 @@ function useModalActions({
 		forms.setInvoiceForm({ ...INITIAL_INVOICE_FORM });
 	}, []);
 
-	const openCreateInvoiceModal = useCallback(() => {
-		const ui = useUiStore.getState();
-		const forms = useFormsStore.getState();
-		forms.setEditingInvoiceId(null);
-		forms.setInvoiceForm({ ...INITIAL_INVOICE_FORM });
-		ui.setIsInvoiceModalOpen(true);
-	}, []);
+	const openCreateInvoiceModal = useCallback(
+		(defaults?: Partial<typeof INITIAL_INVOICE_FORM>) => {
+			const ui = useUiStore.getState();
+			const forms = useFormsStore.getState();
+			forms.setEditingInvoiceId(null);
+			forms.setInvoiceForm({ ...INITIAL_INVOICE_FORM, ...(defaults || {}) });
+			ui.setIsInvoiceModalOpen(true);
+		},
+		[],
+	);
 
 	const openEditInvoiceModal = useCallback(
 		(invoice: Invoice) => {
@@ -248,6 +285,7 @@ function useModalActions({
 				customerId: `${invoice.customerId}`,
 				repairJobId: invoice.repairJobId ? `${invoice.repairJobId}` : "",
 				saleId: invoice.saleId ? `${invoice.saleId}` : "",
+				subtotal: `${toNumber(invoice.subtotal, 0)}`,
 				taxRate: `${toNumber(invoice.taxRate, 0)}`,
 				discountAmount: `${toNumber(invoice.discountAmount, 0)}`,
 				amountPaid: `${toNumber(invoice.amountPaid, 0)}`,

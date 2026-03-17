@@ -14,8 +14,10 @@ export type PageKey =
 	| "repair-detail"
 	| "customers"
 	| "inventory"
+	| "purchase-orders"
 	| "pos"
 	| "invoices"
+	| "refunds"
 	| "expenses"
 	| "reports"
 	| "settings";
@@ -29,6 +31,31 @@ export type ToastItem = {
 };
 
 export type UiTheme = "dark" | "light";
+export type InventoryWorkspaceTab = "stock" | "purchase-orders";
+
+const PAGE_KEYS: PageKey[] = [
+	"dashboard",
+	"repairs",
+	"repair-detail",
+	"customers",
+	"inventory",
+	"purchase-orders",
+	"pos",
+	"invoices",
+	"refunds",
+	"expenses",
+	"reports",
+	"settings",
+];
+
+const createEmptyTopSearchByPage = (): Record<PageKey, string> =>
+	PAGE_KEYS.reduce(
+		(acc, pageKey) => {
+			acc[pageKey] = "";
+			return acc;
+		},
+		{} as Record<PageKey, string>,
+	);
 
 const resolveInitialTheme = (): UiTheme => {
 	if (typeof window === "undefined") {
@@ -38,9 +65,7 @@ const resolveInitialTheme = (): UiTheme => {
 	if (storedValue === "light" || storedValue === "dark") {
 		return storedValue;
 	}
-	return window.matchMedia?.("(prefers-color-scheme: light)")?.matches
-		? "light"
-		: "dark";
+	return "dark";
 };
 
 export type UiStoreState = {
@@ -49,7 +74,9 @@ export type UiStoreState = {
 	isBootLoading: boolean;
 	toasts: ToastItem[];
 	topSearch: string;
+	topSearchByPage: Record<PageKey, string>;
 	isLowStockOpen: boolean;
+	inventoryWorkspaceTab: InventoryWorkspaceTab;
 	uiTheme: UiTheme;
 	uiLanguage: UiLanguage;
 	isCustomerModalOpen: boolean;
@@ -65,7 +92,11 @@ export type UiStoreState = {
 	setIsBootLoading: (nextValue: StateUpdater<boolean>) => void;
 	setToasts: (nextValue: StateUpdater<ToastItem[]>) => void;
 	setTopSearch: (nextValue: StateUpdater<string>) => void;
+	resetTopSearches: () => void;
 	setIsLowStockOpen: (nextValue: StateUpdater<boolean>) => void;
+	setInventoryWorkspaceTab: (
+		nextValue: StateUpdater<InventoryWorkspaceTab>,
+	) => void;
 	setUiTheme: (nextValue: StateUpdater<UiTheme>) => void;
 	setUiLanguage: (nextValue: StateUpdater<UiLanguage>) => void;
 	setIsCustomerModalOpen: (nextValue: StateUpdater<boolean>) => void;
@@ -85,7 +116,9 @@ export const useUiStore = create<UiStoreState>((set) => ({
 	isBootLoading: true,
 	toasts: [],
 	topSearch: "",
+	topSearchByPage: createEmptyTopSearchByPage(),
 	isLowStockOpen: false,
+	inventoryWorkspaceTab: "stock",
 	uiTheme: resolveInitialTheme(),
 	uiLanguage: resolveInitialLanguage(),
 	isCustomerModalOpen: false,
@@ -97,7 +130,16 @@ export const useUiStore = create<UiStoreState>((set) => ({
 	isTechnicianModalOpen: false,
 	isInvoiceModalOpen: false,
 	setPage: (nextValue) =>
-		set((state) => ({ page: withUpdater(nextValue, state.page) })),
+		set((state) => {
+			const nextPage = withUpdater(nextValue, state.page);
+			if (nextPage === state.page) {
+				return state;
+			}
+			return {
+				page: nextPage,
+				topSearch: state.topSearchByPage[nextPage] || "",
+			};
+		}),
 	setIsLoading: (nextValue) =>
 		set((state) => ({ isLoading: withUpdater(nextValue, state.isLoading) })),
 	setIsBootLoading: (nextValue) =>
@@ -105,10 +147,35 @@ export const useUiStore = create<UiStoreState>((set) => ({
 	setToasts: (nextValue) =>
 		set((state) => ({ toasts: withUpdater(nextValue, state.toasts) })),
 	setTopSearch: (nextValue) =>
-		set((state) => ({ topSearch: withUpdater(nextValue, state.topSearch) })),
+		set((state) => {
+			const nextTopSearch = withUpdater(nextValue, state.topSearch);
+			const currentPageTopSearch = state.topSearchByPage[state.page] || "";
+			if (
+				nextTopSearch === state.topSearch &&
+				nextTopSearch === currentPageTopSearch
+			) {
+				return state;
+			}
+			return {
+				topSearch: nextTopSearch,
+				topSearchByPage: {
+					...state.topSearchByPage,
+					[state.page]: nextTopSearch,
+				},
+			};
+		}),
+	resetTopSearches: () =>
+		set(() => ({
+			topSearch: "",
+			topSearchByPage: createEmptyTopSearchByPage(),
+		})),
 	setIsLowStockOpen: (nextValue) =>
 		set((state) => ({
 			isLowStockOpen: withUpdater(nextValue, state.isLowStockOpen),
+		})),
+	setInventoryWorkspaceTab: (nextValue) =>
+		set((state) => ({
+			inventoryWorkspaceTab: withUpdater(nextValue, state.inventoryWorkspaceTab),
 		})),
 	setUiTheme: (nextValue) =>
 		set((state) => ({ uiTheme: withUpdater(nextValue, state.uiTheme) })),
@@ -149,11 +216,13 @@ export const useUiStore = create<UiStoreState>((set) => ({
 	resetUiStore: () =>
 		set((state) => ({
 			page: "dashboard",
-			isLoading: false,
-			isBootLoading: true,
-			toasts: [],
-			topSearch: "",
-			isLowStockOpen: false,
+				isLoading: false,
+				isBootLoading: true,
+				toasts: [],
+				topSearch: "",
+				topSearchByPage: createEmptyTopSearchByPage(),
+				isLowStockOpen: false,
+			inventoryWorkspaceTab: "stock",
 			isCustomerModalOpen: false,
 			isRepairModalOpen: false,
 			isInventoryModalOpen: false,

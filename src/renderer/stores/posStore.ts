@@ -1,7 +1,9 @@
 import { create } from "zustand";
-import type { PaymentMethod } from "../../types/database";
+import type { InventoryType, PaymentMethod } from "../../types/database";
 
 type StateUpdater<T> = T | ((previous: T) => T);
+
+const POS_CART_STORAGE_KEY = "phonefixpro.pos.cart";
 
 const withUpdater = <T,>(nextValue: StateUpdater<T>, previous: T): T =>
 	typeof nextValue === "function"
@@ -20,6 +22,37 @@ type CartItem = {
 	available: number;
 };
 
+const readStoredCart = (): CartItem[] => {
+	if (typeof window === "undefined") {
+		return [];
+	}
+	try {
+		const raw = window.localStorage.getItem(POS_CART_STORAGE_KEY);
+		if (!raw) {
+			return [];
+		}
+		const parsed = JSON.parse(raw);
+		return Array.isArray(parsed) ? (parsed as CartItem[]) : [];
+	} catch {
+		return [];
+	}
+};
+
+const writeStoredCart = (cart: CartItem[]) => {
+	if (typeof window === "undefined") {
+		return;
+	}
+	try {
+		if (cart.length < 1) {
+			window.localStorage.removeItem(POS_CART_STORAGE_KEY);
+			return;
+		}
+		window.localStorage.setItem(POS_CART_STORAGE_KEY, JSON.stringify(cart));
+	} catch {
+		// Ignore localStorage write failures (quota/private mode).
+	}
+};
+
 export type SplitPayment = {
 	method: PaymentMethod;
 	amount: number;
@@ -35,6 +68,7 @@ type LastPosSale = {
 export type PosStoreState = {
 	posProductSearch: string;
 	posCategoryFilter: string;
+	posTypeFilter: InventoryType | "";
 	posCustomerId: string;
 	posPaymentMethod: PaymentMethod;
 	posDiscountMode: "fixed" | "percent";
@@ -54,6 +88,7 @@ export type PosStoreState = {
 	cart: CartItem[];
 	setPosProductSearch: (nextValue: StateUpdater<string>) => void;
 	setPosCategoryFilter: (nextValue: StateUpdater<string>) => void;
+	setPosTypeFilter: (nextValue: StateUpdater<InventoryType | "">) => void;
 	setPosCustomerId: (nextValue: StateUpdater<string>) => void;
 	setPosPaymentMethod: (nextValue: StateUpdater<PaymentMethod>) => void;
 	setPosDiscountMode: (nextValue: StateUpdater<"fixed" | "percent">) => void;
@@ -77,6 +112,7 @@ export type PosStoreState = {
 export const usePosStore = create<PosStoreState>((set) => ({
 	posProductSearch: "",
 	posCategoryFilter: "",
+	posTypeFilter: "",
 	posCustomerId: "",
 	posPaymentMethod: "CASH",
 	posDiscountMode: "fixed",
@@ -93,7 +129,7 @@ export const usePosStore = create<PosStoreState>((set) => ({
 	cashTendered: "",
 	splitPayments: [],
 	lastPosSale: null,
-	cart: [],
+	cart: readStoredCart(),
 	setPosProductSearch: (nextValue) =>
 		set((state) => ({
 			posProductSearch: withUpdater(nextValue, state.posProductSearch),
@@ -101,6 +137,10 @@ export const usePosStore = create<PosStoreState>((set) => ({
 	setPosCategoryFilter: (nextValue) =>
 		set((state) => ({
 			posCategoryFilter: withUpdater(nextValue, state.posCategoryFilter),
+		})),
+	setPosTypeFilter: (nextValue) =>
+		set((state) => ({
+			posTypeFilter: withUpdater(nextValue, state.posTypeFilter),
 		})),
 	setPosCustomerId: (nextValue) =>
 		set((state) => ({
@@ -166,27 +206,35 @@ export const usePosStore = create<PosStoreState>((set) => ({
 	setLastPosSale: (nextValue) =>
 		set((state) => ({ lastPosSale: withUpdater(nextValue, state.lastPosSale) })),
 	setCart: (nextValue) =>
-		set((state) => ({ cart: withUpdater(nextValue, state.cart) })),
+		set((state) => {
+			const nextCart = withUpdater(nextValue, state.cart);
+			writeStoredCart(nextCart);
+			return { cart: nextCart };
+		}),
 	resetPosStore: () =>
-		set({
-			posProductSearch: "",
-			posCategoryFilter: "",
-			posCustomerId: "",
-			posPaymentMethod: "CASH",
-			posDiscountMode: "fixed",
-			posDiscountValue: "0",
-			posTaxEnabled: true,
-			posTaxRate: "0",
-			posNotes: "",
-			posBarcodeInput: "",
-			isPosBarcodeMode: false,
-			isPosScannerModalOpen: false,
-			isPosFinalizeModalOpen: false,
-			isPosPostSaleModalOpen: false,
-			isPosHoldListModalOpen: false,
-			cashTendered: "",
-			splitPayments: [],
-			lastPosSale: null,
-			cart: [],
+		set(() => {
+			writeStoredCart([]);
+			return {
+				posProductSearch: "",
+				posCategoryFilter: "",
+				posTypeFilter: "",
+				posCustomerId: "",
+				posPaymentMethod: "CASH",
+				posDiscountMode: "fixed",
+				posDiscountValue: "0",
+				posTaxEnabled: true,
+				posTaxRate: "0",
+				posNotes: "",
+				posBarcodeInput: "",
+				isPosBarcodeMode: false,
+				isPosScannerModalOpen: false,
+				isPosFinalizeModalOpen: false,
+				isPosPostSaleModalOpen: false,
+				isPosHoldListModalOpen: false,
+				cashTendered: "",
+				splitPayments: [],
+				lastPosSale: null,
+				cart: [],
+			};
 		}),
 }));

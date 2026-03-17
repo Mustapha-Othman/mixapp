@@ -4,6 +4,16 @@ const invoke = (channel, payload) => ipcRenderer.invoke(channel, payload);
 
 contextBridge.exposeInMainWorld("api", {
 	bootstrap: () => invoke("api:bootstrap"),
+	license: {
+		getStatus: () => invoke("api:license:getStatus"),
+		activateOnline: (payload) =>
+			invoke("api:license:activateOnline", payload || {}),
+		generateChallenge: (activationCode = "") =>
+			invoke("api:license:generateChallenge", { activationCode }),
+		saveChallenge: (activationCode = "") =>
+			invoke("api:license:saveChallenge", { activationCode }),
+		importLicense: (filePath) => invoke("api:license:import", { filePath }),
+	},
 	auth: {
 		status: () => invoke("api:auth:status"),
 		login: (username, password) =>
@@ -29,6 +39,13 @@ contextBridge.exposeInMainWorld("api", {
 		update: (id, data) => invoke("api:customers:update", { id, data }),
 		delete: (id) => invoke("api:customers:delete", { id }),
 	},
+	whatsapp: {
+		sendCustomerMessage: (payload) =>
+			invoke("api:whatsapp:sendCustomerMessage", payload || {}),
+		sendBroadcast: (payload) => invoke("api:whatsapp:sendBroadcast", payload || {}),
+		getDiagnostics: (payload = {}) =>
+			invoke("api:whatsapp:getDiagnostics", payload || {}),
+	},
 	repairs: {
 		getAll: (filters = {}) => invoke("api:repairs:getAll", filters),
 		getById: (id) => invoke("api:repairs:getById", { id }),
@@ -37,9 +54,25 @@ contextBridge.exposeInMainWorld("api", {
 		delete: (id) => invoke("api:repairs:delete", { id }),
 		updateStatus: (id, status, note = null) =>
 			invoke("api:repairs:updateStatus", { id, status, note }),
-		addPart: (repairId, inventoryItemId, qty, unitCost = null) =>
-			invoke("api:repairs:addPart", { repairId, inventoryItemId, qty, unitCost }),
-		addPhoto: (payload) => invoke("api:repairs:addPhoto", payload),
+			addPart: (
+				repairId,
+				inventoryItemId,
+				qty,
+				unitCost = null,
+				partName = null,
+			) =>
+				invoke("api:repairs:addPart", {
+					repairId,
+					inventoryItemId,
+					qty,
+					unitCost,
+					partName,
+				}),
+			deletePart: (repairPartId) =>
+				invoke("api:repairs:deletePart", { repairPartId }),
+			addPhoto: (payload) => invoke("api:repairs:addPhoto", payload),
+		refund: (id, amount = null, reason = null, pin = null) =>
+			invoke("api:repairs:refund", { id, amount, reason, pin }),
 		revealPin: (id) => invoke("api:repairs:revealPin", { id }),
 		generateTicketPdf: (id) => invoke("api:repairs:generateTicketPdf", { id }),
 	},
@@ -50,6 +83,11 @@ contextBridge.exposeInMainWorld("api", {
 		barcodePrinted: (payload) =>
 			invoke("api:inventory:barcodePrinted", payload || {}),
 		getAll: (filters = {}) => invoke("api:inventory:getAll", filters),
+		getPosProducts: (filters = {}) =>
+			invoke("api:inventory:getPosProducts", filters),
+		getStockCounts: (filters = {}) =>
+			invoke("api:inventory:getStockCounts", filters),
+		getByCode: (code) => invoke("api:inventory:getByCode", { code }),
 		categories: {
 			getAll: () => invoke("api:inventory:categories:getAll"),
 			create: (data) => invoke("api:inventory:categories:create", data),
@@ -65,6 +103,15 @@ contextBridge.exposeInMainWorld("api", {
 			invoke("api:inventory:adjustStock", { id, adjustment, reason, note, metadata }),
 		getLowStock: () => invoke("api:inventory:getLowStock"),
 		getAdjustments: (filters = {}) => invoke("api:inventory:getAdjustments", filters),
+		getPriceHistory: (inventoryItemId, filters = {}) =>
+			invoke("api:inventory:getPriceHistory", { inventoryItemId, filters }),
+		exportPriceHistoryCsv: (inventoryItemId, language) =>
+			invoke("api:inventory:exportPriceHistoryCsv", {
+				inventoryItemId,
+				language,
+			}),
+		printPriceHistory: (inventoryItemId, language) =>
+			invoke("api:inventory:printPriceHistory", { inventoryItemId, language }),
 		importCsv: () => invoke("api:inventory:importCsv"),
 		exportCsv: () => invoke("api:inventory:exportCsv"),
 	},
@@ -77,7 +124,13 @@ contextBridge.exposeInMainWorld("api", {
 		resumeParked: (id) => invoke("api:sales:resumeParked", { id }),
 		deleteParked: (id) => invoke("api:sales:deleteParked", { id }),
 		getLoyalty: (customerId) => invoke("api:sales:getLoyalty", { customerId }),
-		void: (id) => invoke("api:sales:void", { id }),
+		void: (id, pin = null) => invoke("api:sales:void", { id, pin }),
+	},
+	refunds: {
+		getAll: (filters = {}) => invoke("api:refunds:getAll", filters),
+		getById: (id) => invoke("api:refunds:getById", { id }),
+		print: (id) => invoke("api:refunds:print", { id }),
+		generatePdf: (id) => invoke("api:refunds:generatePdf", { id }),
 	},
 	invoices: {
 		getAll: (filters = {}) => invoke("api:invoices:getAll", filters),
@@ -85,8 +138,9 @@ contextBridge.exposeInMainWorld("api", {
 		create: (data) => invoke("api:invoices:create", data),
 		update: (id, data) => invoke("api:invoices:update", { id, data }),
 		delete: (id) => invoke("api:invoices:delete", { id }),
-		print: (id) => invoke("api:invoices:print", { id }),
-		generatePdf: (id) => invoke("api:invoices:generatePdf", { id }),
+		print: (id, language) => invoke("api:invoices:print", { id, language }),
+		generatePdf: (id, language) =>
+			invoke("api:invoices:generatePdf", { id, language }),
 		updateStatus: (id, status) => invoke("api:invoices:updateStatus", { id, status }),
 	},
 	expenses: {
@@ -100,6 +154,7 @@ contextBridge.exposeInMainWorld("api", {
 		getAll: (filters = {}) => invoke("api:purchaseOrders:getAll", filters),
 		create: (data) => invoke("api:purchaseOrders:create", data),
 		receive: (id) => invoke("api:purchaseOrders:receive", { id }),
+		delete: (id) => invoke("api:purchaseOrders:delete", { id }),
 	},
 	reports: {
 		getFinancialDashboard: (payload = {}) =>
@@ -149,7 +204,9 @@ contextBridge.exposeInMainWorld("api", {
 	settings: {
 		get: () => invoke("api:settings:get"),
 		update: (data) => invoke("api:settings:update", data),
-		backupDatabase: () => invoke("api:settings:backupDatabase"),
+		backupDatabase: (payload = {}) =>
+			invoke("api:settings:backupDatabase", payload),
+		pickShopLogo: () => invoke("api:settings:pickShopLogo"),
 		pickReportFolder: () => invoke("api:settings:pickReportFolder"),
 		restoreDatabase: (filePath) => invoke("api:settings:restoreDatabase", { filePath }),
 	},
@@ -171,6 +228,7 @@ contextBridge.exposeInMainWorld("api", {
 	},
 	system: {
 		getDatabasePath: () => invoke("api:system:getDatabasePath"),
+		getPrinters: () => invoke("api:system:getPrinters"),
 	},
 	onMenuAction: (callback) => {
 		if (typeof callback !== "function") {
