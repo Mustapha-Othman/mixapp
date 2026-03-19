@@ -1,6 +1,6 @@
+import crypto from "node:crypto";
 import fssync from "node:fs";
 import fs from "node:fs/promises";
-import crypto from "node:crypto";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import {
@@ -12,9 +12,9 @@ import {
 	net,
 	protocol,
 } from "electron";
-import Papa from "papaparse";
-import { autoUpdater } from "electron-updater";
 import started from "electron-squirrel-startup";
+import { autoUpdater } from "electron-updater";
+import Papa from "papaparse";
 import {
 	addRepairPart,
 	addRepairPhoto,
@@ -29,6 +29,7 @@ import {
 	createInventoryCategory,
 	createInventoryItem,
 	createInvoice,
+	createPurchaseOrder,
 	createRepair,
 	createSale,
 	createSupplier,
@@ -40,18 +41,20 @@ import {
 	deleteInventoryItem,
 	deleteInvoice,
 	deleteParkedSale,
+	deletePurchaseOrder,
 	deleteRepair,
+	deleteRepairPart,
 	deleteSupplier,
 	deleteTechnician,
+	exportInventoryCsvRecords,
 	getAuditLogFilters,
 	getAuditLogSummary,
 	getAuditLogs,
 	getAuditLogsForExport,
-	getCashierActivityDashboard,
-	exportInventoryCsvRecords,
 	getAuthUserById,
 	getAuthUsers,
 	getBootstrapData,
+	getCashierActivityDashboard,
 	getCustomerById,
 	getCustomerLoyaltyBalance,
 	getCustomers,
@@ -61,16 +64,22 @@ import {
 	getExpenses,
 	getIncomeReport,
 	getInventory,
+	getInventoryByCode,
 	getInventoryById,
 	getInventoryCategories,
+	getInventoryPriceHistory,
 	getInventoryReport,
+	getInventoryStockCounts,
 	getInvoiceById,
 	getInvoicePdfData,
 	getInvoices,
 	getLowStockItems,
 	getParkedSales,
+	getPosInventoryProducts,
 	getProfitLoss,
 	getPurchaseOrders,
+	getRefundById,
+	getRefunds,
 	getRepairById,
 	getRepairPerformance,
 	getRepairs,
@@ -82,15 +91,20 @@ import {
 	getStockAdjustments,
 	getSuppliers,
 	getTechnicians,
+	getWhatsAppDiagnostics,
 	importInventoryCsvRecords,
 	initializeDatabase,
 	logAuditAction,
 	parkSale,
-	createPurchaseOrder,
+	payPurchaseOrder,
 	receivePurchaseOrder,
-	resumeParkedSale,
+	refundRepairPayment,
 	restoreDatabaseFrom,
+	resumeParkedSale,
 	revealRepairPin,
+	runWithAuditContext,
+	sendCustomerWhatsAppMessage,
+	sendWhatsAppBroadcast,
 	updateAuthUser,
 	updateCustomer,
 	updateExpense,
@@ -104,17 +118,21 @@ import {
 	updateSupplier,
 	updateTechnician,
 	voidSale,
-	runWithAuditContext,
 } from "../database";
+import { formatHumanDateTime } from "../lib/dateTime";
+import { translate } from "../lib/lang";
 import { getAppConfig, updateAppConfig } from "./configStore";
+import { createLicenseManager } from "./licenseManager";
 import { createReportService } from "./reportService";
 
 let mainWindow;
+let licenseManager;
 const MEDIA_PROTOCOL = "phonefixpro-media";
 const ALL_ROLES = ["ADMIN", "CASHIER", "TECHNICIAN"];
 const FRONT_OFFICE_ROLES = ["ADMIN", "CASHIER"];
 const ADMIN_TECH_ROLES = ["ADMIN", "TECHNICIAN"];
 const ADMIN_ONLY = ["ADMIN"];
+let isHandlingQuitFlow = false;
 const REPORT_ROLE_ACCESS = {
 	"financial-dashboard": ALL_ROLES,
 	"daily-sales-summary": ["ADMIN", "CASHIER"],
@@ -166,14 +184,10 @@ const touchCurrentSession = () => {
 	currentSessionLastActivityAt = Date.now();
 };
 
-const getSessionTimeoutMs = () =>
-	Math.max(1, Number(getAppConfig().sessionLockMinutes) || 10) * 60 * 1000;
-
 const hasSessionTimedOut = () => {
-	if (!currentSessionUser || !currentSessionLastActivityAt) {
-		return false;
-	}
-	return Date.now() - currentSessionLastActivityAt > getSessionTimeoutMs();
+	// Session locking is handled in the renderer via PIN unlock.
+	// Keep main-process session alive to avoid forced re-login on inactivity.
+	return false;
 };
 
 const getCurrentSessionDisplayName = () => {
@@ -209,14 +223,14 @@ const registerMediaProtocol = () => {
 			const requestUrl = new URL(request.url);
 			const mediaPath = requestUrl.searchParams.get("path");
 			if (!mediaPath || !path.isAbsolute(mediaPath)) {
-				return new Response("Invalid media path.", { status: 400 });
+				return new Response(tMain("main.invalidMediaPath"), { status: 400 });
 			}
 			if (!fssync.existsSync(mediaPath)) {
-				return new Response("Media file not found.", { status: 404 });
+				return new Response(tMain("main.mediaFileNotFound"), { status: 404 });
 			}
 			return net.fetch(pathToFileURL(mediaPath).toString());
 		} catch {
-			return new Response("Invalid media request.", { status: 400 });
+			return new Response(tMain("main.invalidMediaRequest"), { status: 400 });
 		}
 	});
 };
@@ -232,15 +246,43 @@ const money = (value) => {
 	}).format(amount);
 };
 
-const dateText = (value) => {
-	if (!value) {
-		return "-";
+const normalizeUiLanguage = (language) => (language === "ar" ? "ar" : "en");
+
+const buildBackupStamp = () => {
+	const now = new Date();
+	return [
+		now.getFullYear(),
+		String(now.getMonth() + 1).padStart(2, "0"),
+		String(now.getDate()).padStart(2, "0"),
+		"-",
+		String(now.getHours()).padStart(2, "0"),
+		String(now.getMinutes()).padStart(2, "0"),
+		String(now.getSeconds()).padStart(2, "0"),
+	].join("");
+};
+
+const moneyLocalized = (value, language = "en") => {
+	const amount = Number.parseFloat(`${value ?? "0"}`) || 0;
+	const locale = normalizeUiLanguage(language) === "ar" ? "ar-EG" : "en-EG";
+	return new Intl.NumberFormat(locale, {
+		style: "currency",
+		currency: "EGP",
+		maximumFractionDigits: 2,
+	}).format(amount);
+};
+
+const tMain = (key, language = "en") =>
+	translate(normalizeUiLanguage(language), key);
+const formatMainText = (key, values = {}) => {
+	let text = tMain(key);
+	for (const [name, value] of Object.entries(values)) {
+		text = text.replaceAll(`{${name}}`, `${value ?? ""}`);
 	}
-	const dateValue = new Date(value);
-	if (Number.isNaN(dateValue.getTime())) {
-		return "-";
-	}
-	return dateValue.toLocaleString();
+	return text;
+};
+
+const dateText = (value, language = "en") => {
+	return formatHumanDateTime(value, normalizeUiLanguage(language), "-");
 };
 
 const flattenObjectToRows = (value, prefix = "") => {
@@ -275,100 +317,117 @@ const rowsToCsv = (rows) => {
 	return rows.map((row) => row.map(escapeCell).join(",")).join("\n");
 };
 
-const buildInvoiceHtml = (invoice, settings) => {
+const toMediaImageSrc = (filePath) => {
+	const rawPath = `${filePath ?? ""}`.trim();
+	if (!rawPath) {
+		return "";
+	}
+	return `${MEDIA_PROTOCOL}://local/image?path=${encodeURIComponent(rawPath)}`;
+};
+
+const buildInvoiceHtml = (invoice, settings, language = "en") => {
+	const normalizedLanguage = normalizeUiLanguage(language);
+	const isArabic = normalizedLanguage === "ar";
+	const t = (key) => tMain(key, normalizedLanguage);
+	const logoSrc = toMediaImageSrc(settings?.logoPath);
 	const lineItems = (invoice.sale?.items || []).map(
 		(item) => `
 		<tr>
-			<td>${item.inventoryItem?.name ?? "Item"}</td>
+			<td>${item.inventoryItem?.name ?? t("pdf.item")}</td>
 			<td>${item.quantity}</td>
-			<td>${money(item.unitPrice)}</td>
-			<td>${money(item.subtotal)}</td>
+			<td>${moneyLocalized(item.unitPrice, normalizedLanguage)}</td>
+			<td>${moneyLocalized(item.subtotal, normalizedLanguage)}</td>
 		</tr>`,
 	);
 
 	if (lineItems.length < 1) {
 		lineItems.push(`
 		<tr>
-			<td>${invoice.repairJob ? `Repair ${invoice.repairJob.ticketNumber}` : "Service"}</td>
+			<td>${invoice.repairJob ? `${t("main.repair")} ${invoice.repairJob.ticketNumber}` : t("main.service")}</td>
 			<td>1</td>
-			<td>${money(invoice.subtotal)}</td>
-			<td>${money(invoice.subtotal)}</td>
+			<td>${moneyLocalized(invoice.subtotal, normalizedLanguage)}</td>
+			<td>${moneyLocalized(invoice.subtotal, normalizedLanguage)}</td>
 		</tr>`);
 	}
 
 	return `
 	<!doctype html>
-	<html>
+	<html lang="${normalizedLanguage}" dir="${isArabic ? "rtl" : "ltr"}">
 		<head>
 			<meta charset="utf-8" />
 			<title>${invoice.invoiceNumber}</title>
-			<style>
-				body { font-family: Arial, sans-serif; margin: 28px; color: #111827; }
-				.header { display: flex; justify-content: space-between; margin-bottom: 18px; }
-				h1 { margin: 0; }
-				.small { color: #4b5563; font-size: 12px; }
+				<style>
+					body { font-family: Tahoma, Arial, sans-serif; margin: 28px; color: #111827; direction: ${isArabic ? "rtl" : "ltr"}; text-align: start; }
+					.header { display: flex; justify-content: space-between; margin-bottom: 18px; gap: 16px; align-items: flex-start; }
+					.brand { display: flex; gap: 12px; align-items: center; }
+					.logo { width: 64px; height: 64px; object-fit: contain; border: 1px solid #d1d5db; border-radius: 6px; padding: 4px; background: #fff; }
+					h1 { margin: 0; }
+					.small { color: #4b5563; font-size: 12px; }
 				table { width: 100%; border-collapse: collapse; margin-top: 18px; }
-				th, td { border: 1px solid #d1d5db; padding: 8px; text-align: left; font-size: 13px; }
+				th, td { border: 1px solid #d1d5db; padding: 8px; text-align: start; font-size: 13px; }
 				th { background: #f3f4f6; }
-				.summary { width: 340px; margin-left: auto; margin-top: 16px; }
+				.summary { width: 340px; margin-inline-start: auto; margin-top: 16px; }
 				.summary td { border: none; padding: 4px 0; }
-				.right { text-align: right; }
+				.right { text-align: end; }
 				.footer { margin-top: 24px; font-size: 12px; color: #4b5563; }
 			</style>
 		</head>
-		<body>
-			<div class="header">
-				<div>
-					<h1>${settings?.shopName || "PhoneFixPro"}</h1>
-					<div class="small">${settings?.address || "Address"}</div>
-					<div class="small">${settings?.phone || "Phone"} ${settings?.email ? `• ${settings.email}` : ""}</div>
+				<body>
+					<div class="header">
+						<div class="brand">
+							${logoSrc ? `<img class="logo" src="${logoSrc}" alt="logo" />` : ""}
+							<div>
+							<h1>${settings?.shopName || t("app.title")}</h1>
+							<div class="small">${settings?.address || t("settings.shopAddress")}</div>
+							<div class="small">${settings?.phone || t("settings.shopPhone")} ${settings?.email ? `• ${settings.email}` : ""}</div>
+							</div>
+						</div>
+						<div>
+						<div><strong>${t("invoices.invoiceNumber")}:</strong> ${invoice.invoiceNumber}</div>
+						<div><strong>${t("pdf.date")}:</strong> ${dateText(invoice.createdAt, normalizedLanguage)}</div>
+						<div><strong>${t("invoices.dueDate")}:</strong> ${dateText(invoice.dueDate, normalizedLanguage)}</div>
+						<div><strong>${t("invoices.cashier")}:</strong> ${invoice.cashierName || "-"}</div>
+					</div>
 				</div>
 				<div>
-					<div><strong>Invoice #:</strong> ${invoice.invoiceNumber}</div>
-					<div><strong>Date:</strong> ${dateText(invoice.createdAt)}</div>
-					<div><strong>Due Date:</strong> ${dateText(invoice.dueDate)}</div>
-					<div><strong>Cashier:</strong> ${invoice.cashierName || "-"}</div>
+					<div><strong>${t("pdf.customer")}:</strong> ${invoice.customer?.name || "-"}</div>
+					<div class="small">${invoice.customer?.phone || ""}</div>
 				</div>
-			</div>
-			<div>
-				<div><strong>Customer:</strong> ${invoice.customer?.name || "-"}</div>
-				<div class="small">${invoice.customer?.phone || ""}</div>
-			</div>
-			<table>
-				<thead>
-					<tr>
-						<th>Description</th>
-						<th>Qty</th>
-						<th>Unit Price</th>
-						<th>Total</th>
-					</tr>
-				</thead>
-				<tbody>
-					${lineItems.join("\n")}
-				</tbody>
-			</table>
-			<table class="summary">
-				<tr><td>Subtotal</td><td class="right">${money(invoice.subtotal)}</td></tr>
-				<tr><td>Tax</td><td class="right">${money(invoice.taxAmount)}</td></tr>
-				<tr><td>Discount</td><td class="right">${money(invoice.discountAmount)}</td></tr>
-				<tr><td><strong>Total</strong></td><td class="right"><strong>${money(invoice.total)}</strong></td></tr>
-				<tr><td>Paid</td><td class="right">${money(invoice.amountPaid)}</td></tr>
-				<tr><td>Amount Due</td><td class="right">${money(invoice.amountDue)}</td></tr>
-				<tr><td>Payment Status</td><td class="right">${invoice.status}</td></tr>
-			</table>
-			<div class="footer">
-				<div>${invoice.notes || settings?.invoiceNotesTemplate || ""}</div>
-				<div style="margin-top: 10px;"><strong>Thank you for your business.</strong></div>
-			</div>
-		</body>
-	</html>`;
+				<table>
+					<thead>
+						<tr>
+							<th>${t("common.description")}</th>
+							<th>${t("pdf.qty")}</th>
+							<th>${t("pdf.unitPrice")}</th>
+							<th>${t("pdf.total")}</th>
+						</tr>
+					</thead>
+					<tbody>
+						${lineItems.join("\n")}
+					</tbody>
+				</table>
+				<table class="summary">
+					<tr><td>${t("sales.subtotal")}</td><td class="right">${moneyLocalized(invoice.subtotal, normalizedLanguage)}</td></tr>
+					<tr><td>${t("sales.tax")}</td><td class="right">${moneyLocalized(invoice.taxAmount, normalizedLanguage)}</td></tr>
+					<tr><td>${t("sales.discount")}</td><td class="right">${moneyLocalized(invoice.discountAmount, normalizedLanguage)}</td></tr>
+					<tr><td><strong>${t("pdf.total")}</strong></td><td class="right"><strong>${moneyLocalized(invoice.total, normalizedLanguage)}</strong></td></tr>
+					<tr><td>${t("main.paid")}</td><td class="right">${moneyLocalized(invoice.amountPaid, normalizedLanguage)}</td></tr>
+					<tr><td>${t("main.amountDue")}</td><td class="right">${moneyLocalized(invoice.amountDue, normalizedLanguage)}</td></tr>
+					<tr><td>${t("main.paymentStatus")}</td><td class="right">${invoice.status}</td></tr>
+				</table>
+				<div class="footer">
+					<div>${invoice.notes || settings?.invoiceNotesTemplate || ""}</div>
+					<div style="margin-top: 10px;"><strong>${t("main.thankYouForBusiness")}</strong></div>
+				</div>
+			</body>
+		</html>`;
 };
 
 const buildRepairTicketHtml = (repair, settings) => {
 	const partsRows = (repair.parts || []).map(
 		(part) => `
 		<tr>
-			<td>${part.inventoryItem?.name || "Part"}</td>
+			<td>${part.inventoryItem?.name || part.partName || tMain("main.part")}</td>
 			<td>${part.quantity}</td>
 			<td>${money(part.unitCost)}</td>
 			<td>${money((Number(part.unitCost) || 0) * (Number(part.quantity) || 0))}</td>
@@ -389,41 +448,204 @@ const buildRepairTicketHtml = (repair, settings) => {
 				th, td { border: 1px solid #d1d5db; padding: 8px; text-align: left; font-size: 13px; }
 				th { background: #f3f4f6; }
 			</style>
+			</head>
+			<body>
+				<h1>${settings?.shopName || tMain("app.title")} - ${tMain("main.repairTicket")}</h1>
+				<div class="row"><strong>${tMain("main.ticketNumber")}:</strong> ${repair.ticketNumber}</div>
+				<div class="row"><strong>${tMain("common.status")}:</strong> ${repair.status}</div>
+				<div class="row"><strong>${tMain("main.priority")}:</strong> ${repair.priority}</div>
+				<div class="row"><strong>${tMain("pdf.customer")}:</strong> ${repair.customer?.name || "-"} (${repair.customer?.phone || ""})</div>
+				<div class="row"><strong>${tMain("r.device")}:</strong> ${repair.deviceBrand} ${repair.deviceModel} (${repair.deviceColor})</div>
+				<div class="row"><strong>${tMain("main.issue")}:</strong> ${repair.issueDescription}</div>
+				<div class="row"><strong>${tMain("repairDetail.received")}:</strong> ${dateText(repair.receivedAt)}</div>
+				<div class="row"><strong>${tMain("r.est.completion")}:</strong> ${dateText(repair.estimatedCompletionDate)}</div>
+				<div class="row"><strong>${tMain("diagnosis.repair")}:</strong> ${repair.diagnosis || "-"}</div>
+				<div class="row"><strong>${tMain("common.notes")}:</strong> ${repair.internalNotes || "-"}</div>
+				<table>
+					<thead>
+						<tr>
+							<th>${tMain("main.part")}</th>
+							<th>${tMain("pdf.qty")}</th>
+							<th>${tMain("main.unitCost")}</th>
+							<th>${tMain("pdf.total")}</th>
+						</tr>
+					</thead>
+					<tbody>
+						${partsRows.length > 0 ? partsRows.join("\n") : `<tr><td colspan="4">${tMain("main.noPartsUsedYet")}</td></tr>`}
+					</tbody>
+				</table>
+			</body>
+	</html>`;
+};
+
+const buildRefundReceiptHtml = (refund, settings) => {
+	const sourceTypeLabel =
+		refund.sourceType === "REPAIR"
+			? tMain("invoices.repairType")
+			: tMain("invoices.saleType");
+	const referenceLabel =
+		refund.sourceType === "REPAIR"
+			? refund.ticketNumber || "-"
+			: refund.saleNumber || "-";
+
+	return `
+	<!doctype html>
+	<html>
+		<head>
+			<meta charset="utf-8" />
+			<title>${refund.refundNumber}</title>
+			<style>
+				body { font-family: Arial, sans-serif; margin: 28px; color: #111827; }
+				.header { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; }
+				h1 { margin: 0 0 8px; font-size: 22px; }
+				.small { color: #4b5563; font-size: 12px; }
+				table { width: 100%; border-collapse: collapse; margin-top: 16px; }
+				th, td { border: 1px solid #d1d5db; padding: 8px; text-align: left; font-size: 13px; }
+				th { background: #f3f4f6; width: 220px; }
+			</style>
 		</head>
 		<body>
-			<h1>${settings?.shopName || "PhoneFixPro"} - Repair Ticket</h1>
-			<div class="row"><strong>Ticket #:</strong> ${repair.ticketNumber}</div>
-			<div class="row"><strong>Status:</strong> ${repair.status}</div>
-			<div class="row"><strong>Priority:</strong> ${repair.priority}</div>
-			<div class="row"><strong>Customer:</strong> ${repair.customer?.name || "-"} (${repair.customer?.phone || ""})</div>
-			<div class="row"><strong>Device:</strong> ${repair.deviceBrand} ${repair.deviceModel} (${repair.deviceColor})</div>
-			<div class="row"><strong>Issue:</strong> ${repair.issueDescription}</div>
-			<div class="row"><strong>Received:</strong> ${dateText(repair.receivedAt)}</div>
-			<div class="row"><strong>Estimated Completion:</strong> ${dateText(repair.estimatedCompletionDate)}</div>
-			<div class="row"><strong>Diagnosis:</strong> ${repair.diagnosis || "-"}</div>
-			<div class="row"><strong>Notes:</strong> ${repair.internalNotes || "-"}</div>
+			<div class="header">
+				<div>
+					<h1>${settings?.shopName || tMain("app.title")} - ${tMain("refunds.refundReceipt")}</h1>
+					<div class="small">${settings?.address || ""}</div>
+					<div class="small">${settings?.phone || ""}</div>
+				</div>
+				<div>
+					<div><strong>${tMain("refunds.refundNumber")}:</strong> ${refund.refundNumber}</div>
+					<div><strong>${tMain("common.date")}:</strong> ${dateText(refund.createdAt)}</div>
+					<div><strong>${tMain("common.type")}:</strong> ${sourceTypeLabel}</div>
+				</div>
+			</div>
 			<table>
-				<thead>
-					<tr>
-						<th>Part</th>
-						<th>Qty</th>
-						<th>Unit Cost</th>
-						<th>Total</th>
-					</tr>
-				</thead>
 				<tbody>
-					${partsRows.length > 0 ? partsRows.join("\n") : '<tr><td colspan="4">No parts used yet.</td></tr>'}
+					<tr>
+						<th>${tMain("common.customer")}</th>
+						<td>${refund.customerName || "-"}</td>
+					</tr>
+					<tr>
+						<th>${tMain("refunds.invoiceNumber")}</th>
+						<td>${refund.invoiceNumber || "-"}</td>
+					</tr>
+					<tr>
+						<th>${tMain("refunds.reference")}</th>
+						<td>${referenceLabel}</td>
+					</tr>
+					<tr>
+						<th>${tMain("common.amount")}</th>
+						<td><strong>${money(refund.amount)}</strong></td>
+					</tr>
+					<tr>
+						<th>${tMain("refunds.refundReason")}</th>
+						<td>${refund.reason || "-"}</td>
+					</tr>
+					<tr>
+						<th>${tMain("refunds.refundedBy")}</th>
+						<td>${refund.refundedByName || "-"}</td>
+					</tr>
 				</tbody>
 			</table>
 		</body>
 	</html>`;
 };
 
-const savePdfFromHtml = async ({ html, defaultFileName, title }) => {
+const formatPriceHistoryEntryType = (entryType, language = "en") => {
+	const normalizedLanguage = normalizeUiLanguage(language);
+	if (`${entryType ?? ""}`.toUpperCase() === "INITIAL") {
+		return normalizedLanguage === "ar" ? "أولي" : "Initial";
+	}
+	return normalizedLanguage === "ar" ? "تحديث" : "Updated";
+};
+
+const formatPriceTransitionText = (oldValue, newValue, language = "en") => {
+	const from = oldValue == null ? "-" : moneyLocalized(oldValue, language);
+	const to = newValue == null ? "-" : moneyLocalized(newValue, language);
+	return `${from} -> ${to}`;
+};
+
+const buildInventoryPriceHistoryHtml = (
+	item,
+	priceHistoryEntries = [],
+	language = "en",
+) => {
+	const normalizedLanguage = normalizeUiLanguage(language);
+	const isArabic = normalizedLanguage === "ar";
+	const t = (key) => tMain(key, normalizedLanguage);
+	const rows = (
+		Array.isArray(priceHistoryEntries) ? priceHistoryEntries : []
+	).map(
+		(entry) => `
+			<tr>
+				<td>${dateText(entry.timestamp, normalizedLanguage)}</td>
+				<td>${entry.changedByName || "-"}${entry.changedByRole ? ` (${entry.changedByRole})` : ""}</td>
+				<td>${formatPriceHistoryEntryType(entry.entryType, normalizedLanguage)}</td>
+				<td>${formatPriceTransitionText(
+					entry.oldCostPrice,
+					entry.newCostPrice,
+					normalizedLanguage,
+				)}</td>
+				<td>${formatPriceTransitionText(
+					entry.oldSellPrice,
+					entry.newSellPrice,
+					normalizedLanguage,
+				)}</td>
+				<td>${entry.reason || "-"}</td>
+			</tr>`,
+	);
+
+	return `
+	<!doctype html>
+	<html lang="${normalizedLanguage}" dir="${isArabic ? "rtl" : "ltr"}">
+		<head>
+			<meta charset="utf-8" />
+			<title>${t("inventory.priceHistory")}</title>
+			<style>
+				body { font-family: Tahoma, Arial, sans-serif; margin: 24px; color: #111827; direction: ${isArabic ? "rtl" : "ltr"}; text-align: start; }
+				h1 { margin: 0 0 6px; }
+				.small { color: #4b5563; font-size: 12px; margin-bottom: 12px; }
+				table { width: 100%; border-collapse: collapse; margin-top: 14px; }
+				th, td { border: 1px solid #d1d5db; padding: 8px; text-align: start; font-size: 12px; vertical-align: top; }
+				th { background: #f3f4f6; }
+			</style>
+		</head>
+		<body>
+			<h1>${t("inventory.priceHistory")}</h1>
+			<div class="small">
+				<strong>${t("common.name")}:</strong> ${item?.name || "-"}<br />
+				<strong>${t("common.sku")}:</strong> ${item?.sku || "-"}
+			</div>
+			<table>
+				<thead>
+					<tr>
+						<th>${t("common.date")}</th>
+						<th>${t("main.changedBy")}</th>
+						<th>${t("common.type")}</th>
+						<th>${t("inventory.costPrice")}</th>
+						<th>${t("inventory.retailPrice")}</th>
+						<th>${t("inventory.priceChangeReason")}</th>
+					</tr>
+				</thead>
+				<tbody>
+					${rows.length > 0 ? rows.join("\n") : `<tr><td colspan="6">${t("inventory.priceHistoryEmpty")}</td></tr>`}
+				</tbody>
+			</table>
+		</body>
+	</html>`;
+};
+
+const savePdfFromHtml = async ({
+	html,
+	defaultFileName,
+	title,
+	language = "en",
+}) => {
+	const normalizedLanguage = normalizeUiLanguage(language);
 	const saveResult = await dialog.showSaveDialog(mainWindow, {
 		title,
 		defaultPath: path.join(app.getPath("downloads"), `${defaultFileName}.pdf`),
-		filters: [{ name: "PDF", extensions: ["pdf"] }],
+		filters: [
+			{ name: tMain("main.pdf", normalizedLanguage), extensions: ["pdf"] },
+		],
 	});
 
 	if (saveResult.canceled || !saveResult.filePath) {
@@ -455,6 +677,127 @@ const savePdfFromHtml = async ({ html, defaultFileName, title }) => {
 	}
 };
 
+const VIRTUAL_PRINTER_NAME_PATTERN =
+	/\b(pdf|xps|fax|onenote|microsoft print to pdf|adobe pdf|save as pdf)\b/i;
+const THERMAL_PRINTER_HINT_PATTERN =
+	/\b(thermal|receipt|pos|epson|tm-|xprinter|xp-|bixolon|star|usb)\b/i;
+
+const getPrinterSearchText = (printer) =>
+	`${printer?.displayName || ""} ${printer?.name || ""} ${printer?.description || ""}`
+		.trim()
+		.toLowerCase();
+
+const isVirtualPrinter = (printer) =>
+	VIRTUAL_PRINTER_NAME_PATTERN.test(getPrinterSearchText(printer));
+
+const findConfiguredPrinter = (printers, configuredName) => {
+	const target = `${configuredName ?? ""}`.trim().toLowerCase();
+	if (!target || !Array.isArray(printers) || printers.length === 0) {
+		return null;
+	}
+	const exactNameMatch = printers.find(
+		(printer) => `${printer?.name ?? ""}`.trim().toLowerCase() === target,
+	);
+	if (exactNameMatch) {
+		return exactNameMatch;
+	}
+	const exactDisplayNameMatch = printers.find(
+		(printer) =>
+			`${printer?.displayName ?? ""}`.trim().toLowerCase() === target,
+	);
+	if (exactDisplayNameMatch) {
+		return exactDisplayNameMatch;
+	}
+	return (
+		printers.find((printer) =>
+			getPrinterSearchText(printer).includes(target),
+		) || null
+	);
+};
+
+const selectTargetPrinter = (printers, appConfig) => {
+	if (!Array.isArray(printers) || printers.length === 0) {
+		return null;
+	}
+	const configuredPrinter = findConfiguredPrinter(
+		printers,
+		appConfig?.preferredPrinterName,
+	);
+	if (configuredPrinter) {
+		return configuredPrinter;
+	}
+	const physicalPrinters = printers.filter(
+		(printer) => !isVirtualPrinter(printer),
+	);
+	const pool = physicalPrinters.length > 0 ? physicalPrinters : printers;
+	if ((appConfig?.printerMode || "STANDARD") === "THERMAL") {
+		const thermalCandidates = pool.filter((printer) =>
+			THERMAL_PRINTER_HINT_PATTERN.test(getPrinterSearchText(printer)),
+		);
+		if (thermalCandidates.length > 0) {
+			return (
+				thermalCandidates.find((printer) => Boolean(printer?.isDefault)) ||
+				thermalCandidates[0]
+			);
+		}
+	}
+	return pool.find((printer) => Boolean(printer?.isDefault)) || pool[0] || null;
+};
+
+const mapPrintFailureReasonToErrorKey = (reason) => {
+	const normalizedReason = `${reason ?? ""}`.trim().toLowerCase();
+	if (!normalizedReason) {
+		return "main.unableToPrintDocument";
+	}
+	if (normalizedReason.includes("cancel")) {
+		return "cancelled";
+	}
+	if (normalizedReason.includes("no printers available")) {
+		return "main.noPrintersAvailable";
+	}
+	if (
+		normalizedReason.includes("invalid printer settings") ||
+		(normalizedReason.includes("printer") &&
+			normalizedReason.includes("unavailable"))
+	) {
+		return "main.printerUnavailable";
+	}
+	return "main.unableToPrintDocument";
+};
+
+const listSystemPrinters = async () => {
+	const printerWindow = new BrowserWindow({
+		show: false,
+		webPreferences: {
+			contextIsolation: true,
+			sandbox: true,
+		},
+	});
+	try {
+		await printerWindow.loadURL("about:blank");
+		const printers = await printerWindow.webContents.getPrintersAsync();
+		const mappedPrinters = (Array.isArray(printers) ? printers : [])
+			.map((printer) => ({
+				name: `${printer?.name ?? ""}`.trim(),
+				displayName: `${printer?.displayName ?? printer?.name ?? ""}`.trim(),
+				description: `${printer?.description ?? ""}`.trim(),
+				isDefault: Boolean(printer?.isDefault),
+				status: Number.isFinite(Number(printer?.status))
+					? Number(printer?.status)
+					: 0,
+			}))
+			.filter((printer) => Boolean(printer.name));
+		const physicalPrinters = mappedPrinters.filter(
+			(printer) => !isVirtualPrinter(printer),
+		);
+		return physicalPrinters.length > 0 ? physicalPrinters : mappedPrinters;
+	} finally {
+		if (!printerWindow.isDestroyed()) {
+			printerWindow.close();
+		}
+	}
+};
+
 const printHtmlDocument = async ({ html }) => {
 	const printWindow = new BrowserWindow({
 		show: false,
@@ -468,25 +811,47 @@ const printHtmlDocument = async ({ html }) => {
 		await printWindow.loadURL(
 			`data:text/html;charset=utf-8,${encodeURIComponent(html)}`,
 		);
-		return await new Promise((resolve, reject) => {
-			printWindow.webContents.print(
-				{
-					silent: false,
-					printBackground: true,
-				},
-				(success, failureReason) => {
+		const printers = await printWindow.webContents.getPrintersAsync();
+		if (!Array.isArray(printers) || printers.length === 0) {
+			throw new Error("main.noPrintersAvailable");
+		}
+		const appConfig = getAppConfig();
+		const targetPrinter = selectTargetPrinter(printers, appConfig);
+
+		const printWithOptions = (options) =>
+			new Promise((resolve, reject) => {
+				printWindow.webContents.print(options, (success, failureReason) => {
 					if (success) {
 						resolve({ cancelled: false });
 						return;
 					}
-					const reason = `${failureReason ?? ""}`.trim();
-					if (reason.toLowerCase().includes("cancel")) {
+					const errorKey = mapPrintFailureReasonToErrorKey(failureReason);
+					if (errorKey === "cancelled") {
 						resolve({ cancelled: true });
 						return;
 					}
-					reject(new Error(reason || "Unable to print document."));
-				},
-			);
+					reject(new Error(errorKey));
+				});
+			});
+
+		if (targetPrinter?.name) {
+			try {
+				return await printWithOptions({
+					silent: true,
+					deviceName: targetPrinter.name,
+					printBackground: true,
+				});
+			} catch (error) {
+				const reason = `${error instanceof Error ? error.message : ""}`.trim();
+				if (reason === "cancelled") {
+					return { cancelled: true };
+				}
+			}
+		}
+
+		return await printWithOptions({
+			silent: false,
+			printBackground: true,
 		});
 	} finally {
 		if (!printWindow.isDestroyed()) {
@@ -495,25 +860,32 @@ const printHtmlDocument = async ({ html }) => {
 	}
 };
 
-const exportInvoicePdf = async (invoiceId) => {
+const exportInvoicePdf = async (invoiceId, context = {}) => {
+	const language = normalizeUiLanguage(context?.language);
 	const [invoice, settings] = await Promise.all([
-		getInvoicePdfData(invoiceId),
+		getInvoicePdfData(invoiceId, {
+			user: context?.user || null,
+		}),
 		getSettings(),
 	]);
 	return savePdfFromHtml({
-		html: buildInvoiceHtml(invoice, settings),
+		html: buildInvoiceHtml(invoice, settings, language),
 		defaultFileName: invoice.invoiceNumber,
-		title: "Export Invoice PDF",
+		title: tMain("main.exportInvoicePdf", language),
+		language,
 	});
 };
 
-const printInvoiceReceipt = async (invoiceId) => {
+const printInvoiceReceipt = async (invoiceId, context = {}) => {
+	const language = normalizeUiLanguage(context?.language);
 	const [invoice, settings] = await Promise.all([
-		getInvoicePdfData(invoiceId),
+		getInvoicePdfData(invoiceId, {
+			user: context?.user || null,
+		}),
 		getSettings(),
 	]);
 	return printHtmlDocument({
-		html: buildInvoiceHtml(invoice, settings),
+		html: buildInvoiceHtml(invoice, settings, language),
 	});
 };
 
@@ -525,7 +897,33 @@ const exportRepairTicketPdf = async (repairId) => {
 	return savePdfFromHtml({
 		html: buildRepairTicketHtml(repair, settings),
 		defaultFileName: repair.ticketNumber,
-		title: "Export Repair Ticket PDF",
+		title: tMain("main.exportRepairTicketPdf"),
+	});
+};
+
+const exportRefundReceiptPdf = async (refundId, context = {}) => {
+	const [refund, settings] = await Promise.all([
+		getRefundById(refundId, {
+			user: context?.user || null,
+		}),
+		getSettings(),
+	]);
+	return savePdfFromHtml({
+		html: buildRefundReceiptHtml(refund, settings),
+		defaultFileName: `${refund.refundNumber}-receipt`,
+		title: tMain("main.exportRefundReceiptPdf"),
+	});
+};
+
+const printRefundReceipt = async (refundId, context = {}) => {
+	const [refund, settings] = await Promise.all([
+		getRefundById(refundId, {
+			user: context?.user || null,
+		}),
+		getSettings(),
+	]);
+	return printHtmlDocument({
+		html: buildRefundReceiptHtml(refund, settings),
 	});
 };
 
@@ -533,24 +931,27 @@ const exportReport = async (type, dateRange, formatType) => {
 	const payload = await getReportExportPayload(type, dateRange);
 	if (formatType === "csv") {
 		const saveResult = await dialog.showSaveDialog(mainWindow, {
-			title: "Export Report CSV",
+			title: tMain("main.exportReportCsv"),
 			defaultPath: path.join(app.getPath("downloads"), `${type}-report.csv`),
-			filters: [{ name: "CSV", extensions: ["csv"] }],
+			filters: [{ name: tMain("main.csv"), extensions: ["csv"] }],
 		});
 		if (saveResult.canceled || !saveResult.filePath) {
 			return { cancelled: true };
 		}
-		const rows = [["field", "value"], ...flattenObjectToRows(payload)];
+		const rows = [
+			[tMain("main.field"), tMain("main.value")],
+			...flattenObjectToRows(payload),
+		];
 		await fs.writeFile(saveResult.filePath, rowsToCsv(rows), "utf8");
 		return { cancelled: false, path: saveResult.filePath };
 	}
 
 	const html = `
 	<!doctype html>
-	<html>
-		<head>
-			<meta charset="utf-8" />
-			<title>${type} report</title>
+		<html>
+			<head>
+				<meta charset="utf-8" />
+				<title>${type} ${tMain("main.report")}</title>
 			<style>
 				body { font-family: Arial, sans-serif; margin: 24px; }
 				h1 { margin: 0 0 8px; }
@@ -559,15 +960,15 @@ const exportReport = async (type, dateRange, formatType) => {
 				th { background: #f3f4f6; }
 			</style>
 		</head>
-		<body>
-			<h1>${type.toUpperCase()} Report</h1>
-			<p>Generated at ${new Date().toLocaleString()}</p>
-			<table>
-				<thead><tr><th>Field</th><th>Value</th></tr></thead>
-				<tbody>
-					${flattenObjectToRows(payload)
-						.map((row) => `<tr><td>${row[0]}</td><td>${row[1]}</td></tr>`)
-						.join("\n")}
+				<body>
+					<h1>${type.toUpperCase()} ${tMain("main.report")}</h1>
+					<p>${tMain("main.generatedAt")} ${formatHumanDateTime(new Date(), "en")}</p>
+					<table>
+					<thead><tr><th>${tMain("main.field")}</th><th>${tMain("main.value")}</th></tr></thead>
+					<tbody>
+						${flattenObjectToRows(payload)
+							.map((row) => `<tr><td>${row[0]}</td><td>${row[1]}</td></tr>`)
+							.join("\n")}
 				</tbody>
 			</table>
 		</body>
@@ -576,17 +977,27 @@ const exportReport = async (type, dateRange, formatType) => {
 	return savePdfFromHtml({
 		html,
 		defaultFileName: `${type}-report`,
-		title: "Export Report PDF",
+		title: tMain("main.exportReportPdf"),
 	});
 };
 
 const createWindow = () => {
+	let iconPath;
+
+	if (process.platform === "win32") {
+		iconPath = path.join(__dirname, "public/icons/icon.ico");
+	} else if (process.platform === "darwin") {
+		iconPath = path.join(__dirname, "public/icons/icon.icns");
+	} else {
+		iconPath = path.join(__dirname, "public/icons/icon.png");
+	}
 	mainWindow = new BrowserWindow({
 		width: 1440,
 		height: 920,
 		minWidth: 1240,
 		minHeight: 760,
-		title: "PhoneFixPro",
+		title: tMain("app.title"),
+		icon: iconPath,
 		webPreferences: {
 			nodeIntegration: false,
 			contextIsolation: true,
@@ -601,7 +1012,7 @@ const createWindow = () => {
 			path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`),
 		);
 	}
-	// mainWindow.maximize();
+	mainWindow.maximize();
 	return mainWindow;
 };
 
@@ -609,7 +1020,12 @@ const registerHandlers = () => {
 	const register = (
 		channel,
 		handler,
-		{ authRequired = true, roles = [] } = {},
+		{
+			authRequired = true,
+			roles = [],
+			licenseRequired = true,
+			features = [],
+		} = {},
 	) => {
 		ipcMain.handle(channel, async (_event, payload) => {
 			const actorUsername =
@@ -622,52 +1038,74 @@ const registerHandlers = () => {
 					requestChannel: channel,
 				},
 				async () => {
-					if (authRequired && !currentSessionUser) {
-						throw new Error("Please log in first.");
-					}
-					if (authRequired && hasSessionTimedOut()) {
-						await logAuditAction({
-							action: "SESSION_EXPIRED",
-							module: "Auth",
-							entityType: "session",
-							entityLabel: currentSessionId || null,
-							details: "Session expired due to inactivity.",
-							isSuspicious: true,
-						});
-						resetCurrentSession();
-						throw new Error("Your session has expired. Please log in again.");
-					}
-					if (authRequired && currentSessionUser?.id) {
-						const latestUser = await getAuthUserById(currentSessionUser.id);
-						if (!latestUser || !latestUser.isActive) {
+					try {
+						if (
+							licenseRequired &&
+							licenseManager &&
+							!licenseManager.isAppUsable()
+						) {
+							throw new Error(licenseManager.getBlockingErrorKey());
+						}
+						if (licenseRequired && licenseManager) {
+							const requiredFeatures =
+								Array.isArray(features) && features.length > 0
+									? features
+									: ["core"];
+							licenseManager.assertFeatureAccess(requiredFeatures);
+						}
+						if (authRequired && !currentSessionUser) {
+							throw new Error("validation.loginRequired");
+						}
+						if (authRequired && hasSessionTimedOut()) {
 							await logAuditAction({
 								action: "SESSION_EXPIRED",
 								module: "Auth",
 								entityType: "session",
 								entityLabel: currentSessionId || null,
-								details: "Session expired because the user is no longer active.",
+								details: tMain("main.sessionExpiredInactivity"),
 								isSuspicious: true,
 							});
 							resetCurrentSession();
-							throw new Error("Your session has expired. Please log in again.");
+							throw new Error("validation.sessionExpiredReLogin");
 						}
-						currentSessionUser = latestUser;
-						touchCurrentSession();
+						if (authRequired && currentSessionUser?.id) {
+							const latestUser = await getAuthUserById(currentSessionUser.id);
+							if (!latestUser || !latestUser.isActive) {
+								await logAuditAction({
+									action: "SESSION_EXPIRED",
+									module: "Auth",
+									entityType: "session",
+									entityLabel: currentSessionId || null,
+									details: tMain("main.sessionExpiredUserInactive"),
+									isSuspicious: true,
+								});
+								resetCurrentSession();
+								throw new Error("validation.sessionExpiredReLogin");
+							}
+							currentSessionUser = latestUser;
+							touchCurrentSession();
+						}
+						if (
+							roles.length > 0 &&
+							(!currentSessionUser || !roles.includes(currentSessionUser.role))
+						) {
+							throw new Error("validation.notAllowedAction");
+						}
+						const result = await handler(payload, {
+							user: currentSessionUser,
+							sessionId: currentSessionId,
+						});
+						if (authRequired && currentSessionUser) {
+							touchCurrentSession();
+						}
+						return result;
+					} catch (error) {
+						const errorMessage =
+							error instanceof Error ? error.message : `${error ?? ""}`;
+						throw new Error(
+							errorMessage || "validation.operationFailedFriendly",
+						);
 					}
-					if (
-						roles.length > 0 &&
-						(!currentSessionUser || !roles.includes(currentSessionUser.role))
-					) {
-						throw new Error("You are not allowed to perform this action.");
-					}
-					const result = await handler(payload, {
-						user: currentSessionUser,
-						sessionId: currentSessionId,
-					});
-					if (authRequired && currentSessionUser) {
-						touchCurrentSession();
-					}
-					return result;
 				},
 			);
 		});
@@ -688,7 +1126,7 @@ const registerHandlers = () => {
 				module: "Auth",
 				entityType: "session",
 				entityLabel: currentSessionId || null,
-				details: "Session expired due to inactivity.",
+				details: tMain("main.sessionExpiredInactivity"),
 				isSuspicious: true,
 			});
 			resetCurrentSession();
@@ -703,6 +1141,122 @@ const registerHandlers = () => {
 		touchCurrentSession();
 		return latestUser;
 	};
+
+	register(
+		"api:license:getStatus",
+		() => {
+			if (!licenseManager) {
+				throw new Error("validation.licenseActivationRequired");
+			}
+			return licenseManager.getPublicStatus();
+		},
+		{
+			authRequired: false,
+			licenseRequired: false,
+		},
+	);
+	register(
+		"api:license:activateOnline",
+		(payload) => {
+			if (!licenseManager) {
+				throw new Error("validation.licenseActivationRequired");
+			}
+			return licenseManager.activateOnline({
+				activationCode: payload?.activationCode,
+				endpoint: payload?.endpoint,
+				timeoutMs: payload?.timeoutMs,
+			});
+		},
+		{
+			authRequired: false,
+			licenseRequired: false,
+		},
+	);
+	register(
+		"api:license:generateChallenge",
+		(payload) => {
+			if (!licenseManager) {
+				throw new Error("validation.licenseActivationRequired");
+			}
+			return licenseManager.buildChallenge(payload?.activationCode);
+		},
+		{
+			authRequired: false,
+			licenseRequired: false,
+		},
+	);
+	register(
+		"api:license:saveChallenge",
+		async (payload) => {
+			if (!licenseManager) {
+				throw new Error("validation.licenseActivationRequired");
+			}
+			const challengePayload = licenseManager.buildChallenge(
+				payload?.activationCode,
+			);
+			const saveResult = await dialog.showSaveDialog(mainWindow, {
+				title: "Save Offline Activation Challenge",
+				defaultPath: path.join(
+					app.getPath("downloads"),
+					challengePayload.suggestedFileName,
+				),
+				filters: [{ name: "JSON", extensions: ["json"] }],
+			});
+			if (saveResult.canceled || !saveResult.filePath) {
+				return { cancelled: true };
+			}
+			await fs.writeFile(
+				saveResult.filePath,
+				challengePayload.challengeText,
+				"utf8",
+			);
+			return {
+				cancelled: false,
+				path: saveResult.filePath,
+				...challengePayload,
+			};
+		},
+		{
+			authRequired: false,
+			licenseRequired: false,
+		},
+	);
+	register(
+		"api:license:import",
+		async (payload) => {
+			if (!licenseManager) {
+				throw new Error("validation.licenseActivationRequired");
+			}
+			let sourcePath = payload?.filePath;
+			if (!sourcePath) {
+				const openResult = await dialog.showOpenDialog(mainWindow, {
+					title: "Select License File",
+					filters: [
+						{
+							name: "License files",
+							extensions: ["json", "lic", "license", "pfplic"],
+						},
+					],
+					properties: ["openFile"],
+				});
+				if (openResult.canceled || openResult.filePaths.length < 1) {
+					return { cancelled: true };
+				}
+				sourcePath = openResult.filePaths[0];
+			}
+			const content = await fs.readFile(sourcePath, "utf8");
+			const status = await licenseManager.importLicenseText(content);
+			return {
+				cancelled: false,
+				path: sourcePath,
+				status,
+			};
+		},
+		{
+			authRequired: false,
+			licenseRequired: false,
+		},
+	);
 
 	register(
 		"api:auth:status",
@@ -766,7 +1320,7 @@ const registerHandlers = () => {
 					module: "Auth",
 					entityType: "session",
 					entityLabel: currentSessionId || null,
-					details: "User logged out.",
+					details: tMain("main.userLoggedOut"),
 				});
 			}
 			resetCurrentSession();
@@ -805,9 +1359,12 @@ const registerHandlers = () => {
 	register(
 		"api:dashboard:getOverview",
 		(_payload, context) =>
-			reportService.getFinancialDashboard({}, {
-				user: context?.user || null,
-			}),
+			reportService.getFinancialDashboard(
+				{},
+				{
+					user: context?.user || null,
+				},
+			),
 		{
 			roles: ALL_ROLES,
 		},
@@ -830,6 +1387,27 @@ const registerHandlers = () => {
 	register("api:customers:delete", (payload) => deleteCustomer(payload.id), {
 		roles: ADMIN_ONLY,
 	});
+	register(
+		"api:whatsapp:sendCustomerMessage",
+		(payload) => sendCustomerWhatsAppMessage(payload || {}),
+		{
+			roles: ALL_ROLES,
+		},
+	);
+	register(
+		"api:whatsapp:sendBroadcast",
+		(payload) => sendWhatsAppBroadcast(payload || {}),
+		{
+			roles: ADMIN_ONLY,
+		},
+	);
+	register(
+		"api:whatsapp:getDiagnostics",
+		(payload) => getWhatsAppDiagnostics(payload || {}),
+		{
+			roles: ALL_ROLES,
+		},
+	);
 
 	register("api:technicians:getAll", (filters) => getTechnicians(filters), {
 		roles: ALL_ROLES,
@@ -864,15 +1442,41 @@ const registerHandlers = () => {
 	register("api:suppliers:delete", (payload) => deleteSupplier(payload.id), {
 		roles: ADMIN_ONLY,
 	});
-	register("api:purchaseOrders:getAll", (filters) => getPurchaseOrders(filters), {
-		roles: ALL_ROLES,
-	});
-	register("api:purchaseOrders:create", (payload) => createPurchaseOrder(payload), {
-		roles: ADMIN_ONLY,
-	});
-	register("api:purchaseOrders:receive", (payload) => receivePurchaseOrder(payload.id), {
-		roles: ADMIN_ONLY,
-	});
+	register(
+		"api:purchaseOrders:getAll",
+		(filters) => getPurchaseOrders(filters),
+		{
+			roles: ALL_ROLES,
+		},
+	);
+	register(
+		"api:purchaseOrders:create",
+		(payload) => createPurchaseOrder(payload),
+		{
+			roles: ADMIN_ONLY,
+		},
+	);
+	register(
+		"api:purchaseOrders:receive",
+		(payload) => receivePurchaseOrder(payload.id),
+		{
+			roles: ADMIN_ONLY,
+		},
+	);
+	register(
+		"api:purchaseOrders:pay",
+		(payload) => payPurchaseOrder(payload.id, payload.amount),
+		{
+			roles: ADMIN_ONLY,
+		},
+	);
+	register(
+		"api:purchaseOrders:delete",
+		(payload) => deletePurchaseOrder(payload.id),
+		{
+			roles: ADMIN_ONLY,
+		},
+	);
 
 	register("api:repairs:getAll", (filters) => getRepairs(filters), {
 		roles: ADMIN_TECH_ROLES,
@@ -910,7 +1514,13 @@ const registerHandlers = () => {
 				payload.inventoryItemId,
 				payload.qty,
 				payload.unitCost,
+				payload.partName,
 			),
+		{ roles: ADMIN_TECH_ROLES },
+	);
+	register(
+		"api:repairs:deletePart",
+		(payload) => deleteRepairPart(payload.repairPartId),
 		{ roles: ADMIN_TECH_ROLES },
 	);
 	register(
@@ -918,10 +1528,10 @@ const registerHandlers = () => {
 		async (payload) => {
 			const pickSourcePath = async () => {
 				const openResult = await dialog.showOpenDialog(mainWindow, {
-					title: "Select Repair Photo",
+					title: tMain("main.selectRepairPhoto"),
 					filters: [
 						{
-							name: "Images",
+							name: tMain("main.images"),
 							extensions: [
 								"jpg",
 								"jpeg",
@@ -980,6 +1590,16 @@ const registerHandlers = () => {
 		},
 		{ roles: ADMIN_TECH_ROLES },
 	);
+	register(
+		"api:repairs:refund",
+		(payload) =>
+			refundRepairPayment(payload.id, {
+				amount: payload.amount,
+				reason: payload.reason,
+				pin: payload.pin,
+			}),
+		{ roles: FRONT_OFFICE_ROLES },
+	);
 	register("api:repairs:revealPin", (payload) => revealRepairPin(payload.id), {
 		roles: ADMIN_TECH_ROLES,
 	});
@@ -993,7 +1613,7 @@ const registerHandlers = () => {
 					module: "Repairs",
 					entityType: "repair_job",
 					entityId: payload.id,
-					details: "Repair ticket exported as PDF.",
+					details: tMain("main.repairTicketExportedPdf"),
 				});
 			}
 			return result;
@@ -1005,10 +1625,10 @@ const registerHandlers = () => {
 		"api:inventory:pickImage",
 		async () => {
 			const openResult = await dialog.showOpenDialog(mainWindow, {
-				title: "Select Inventory Item Image",
+				title: tMain("main.selectInventoryItemImage"),
 				filters: [
 					{
-						name: "Images",
+						name: tMain("main.images"),
 						extensions: [
 							"jpg",
 							"jpeg",
@@ -1036,7 +1656,7 @@ const registerHandlers = () => {
 			const dataUrl = `${payload?.dataUrl ?? ""}`.trim();
 			const match = dataUrl.match(/^data:image\/([a-z0-9.+-]+);base64,(.+)$/i);
 			if (!match) {
-				throw new Error("Invalid captured image payload.");
+				throw new Error("validation.invalidCapturedImagePayload");
 			}
 			const mimeSubtype = `${match[1] || ""}`.toLowerCase();
 			const base64Payload = `${match[2] || ""}`.replace(/\s+/g, "");
@@ -1069,8 +1689,7 @@ const registerHandlers = () => {
 				Number.isInteger(parsedEntityId) && parsedEntityId > 0
 					? parsedEntityId
 					: null;
-			const name =
-				typeof payload?.name === "string" ? payload.name.trim() : "";
+			const name = typeof payload?.name === "string" ? payload.name.trim() : "";
 			await logAuditAction({
 				action: "BARCODE_PRINTED",
 				module: "Inventory",
@@ -1085,8 +1704,8 @@ const registerHandlers = () => {
 					barcode: payload?.barcode || null,
 				},
 				details: name
-					? `Barcode label printed for "${name}".`
-					: "Barcode label printed.",
+					? formatMainText("main.barcodeLabelPrintedForName", { name })
+					: tMain("main.barcodeLabelPrinted"),
 			});
 			return { ok: true };
 		},
@@ -1095,6 +1714,27 @@ const registerHandlers = () => {
 	register("api:inventory:getAll", (filters) => getInventory(filters), {
 		roles: ALL_ROLES,
 	});
+	register(
+		"api:inventory:getPosProducts",
+		(filters) => getPosInventoryProducts(filters || {}),
+		{
+			roles: ALL_ROLES,
+		},
+	);
+	register(
+		"api:inventory:getStockCounts",
+		(filters) => getInventoryStockCounts(filters || {}),
+		{
+			roles: ALL_ROLES,
+		},
+	);
+	register(
+		"api:inventory:getByCode",
+		(payload) => getInventoryByCode(payload?.code),
+		{
+			roles: ALL_ROLES,
+		},
+	);
 	register("api:inventory:categories:getAll", () => getInventoryCategories(), {
 		roles: ALL_ROLES,
 	});
@@ -1154,11 +1794,97 @@ const registerHandlers = () => {
 		},
 	);
 	register(
+		"api:inventory:getPriceHistory",
+		(payload) =>
+			getInventoryPriceHistory(
+				payload?.inventoryItemId,
+				payload?.filters || {},
+			),
+		{
+			roles: ALL_ROLES,
+		},
+	);
+	register(
+		"api:inventory:exportPriceHistoryCsv",
+		async (payload) => {
+			const language = normalizeUiLanguage(payload?.language);
+			const item = await getInventoryById(payload?.inventoryItemId);
+			const history = await getInventoryPriceHistory(item.id, { limit: 1000 });
+			const fileStemRaw = normalizeText(
+				item?.sku || item?.name || `inventory-item-${item?.id ?? ""}`,
+			);
+			const fileStem =
+				fileStemRaw
+					.replace(/[^a-zA-Z0-9_-]+/g, "-")
+					.replace(/-{2,}/g, "-")
+					.replace(/^-+|-+$/g, "")
+					.slice(0, 64) || `inventory-item-${item.id}`;
+			const saveResult = await dialog.showSaveDialog(mainWindow, {
+				title: tMain("main.exportInventoryPriceHistoryCsv", language),
+				defaultPath: path.join(
+					app.getPath("downloads"),
+					`${fileStem}-price-history.csv`,
+				),
+				filters: [{ name: tMain("main.csv", language), extensions: ["csv"] }],
+			});
+			if (saveResult.canceled || !saveResult.filePath) {
+				return { cancelled: true };
+			}
+			const rows = [
+				[
+					tMain("common.date", language),
+					tMain("main.changedBy", language),
+					tMain("common.type", language),
+					tMain("inventory.costPrice", language),
+					tMain("inventory.retailPrice", language),
+					tMain("inventory.priceChangeReason", language),
+					tMain("common.notes", language),
+				],
+				...history.map((entry) => [
+					dateText(entry.timestamp, language),
+					`${entry.changedByName || ""}${entry.changedByRole ? ` (${entry.changedByRole})` : ""}`,
+					formatPriceHistoryEntryType(entry.entryType, language),
+					formatPriceTransitionText(
+						entry.oldCostPrice,
+						entry.newCostPrice,
+						language,
+					),
+					formatPriceTransitionText(
+						entry.oldSellPrice,
+						entry.newSellPrice,
+						language,
+					),
+					entry.reason || "",
+					entry.details || "",
+				]),
+			];
+			await fs.writeFile(saveResult.filePath, rowsToCsv(rows), "utf8");
+			return {
+				cancelled: false,
+				path: saveResult.filePath,
+				rows: history.length,
+			};
+		},
+		{ roles: ALL_ROLES },
+	);
+	register(
+		"api:inventory:printPriceHistory",
+		async (payload) => {
+			const language = normalizeUiLanguage(payload?.language);
+			const item = await getInventoryById(payload?.inventoryItemId);
+			const history = await getInventoryPriceHistory(item.id, { limit: 1000 });
+			return printHtmlDocument({
+				html: buildInventoryPriceHistoryHtml(item, history, language),
+			});
+		},
+		{ roles: ALL_ROLES },
+	);
+	register(
 		"api:inventory:importCsv",
 		async () => {
 			const openResult = await dialog.showOpenDialog(mainWindow, {
-				title: "Import Inventory CSV",
-				filters: [{ name: "CSV", extensions: ["csv"] }],
+				title: tMain("main.importInventoryCsv"),
+				filters: [{ name: tMain("main.csv"), extensions: ["csv"] }],
 				properties: ["openFile"],
 			});
 			if (openResult.canceled || openResult.filePaths.length < 1) {
@@ -1172,7 +1898,11 @@ const registerHandlers = () => {
 				transformHeader: (header) => `${header ?? ""}`.trim(),
 			});
 			if (parsed.errors?.length > 0) {
-				throw new Error(`CSV parse failed: ${parsed.errors[0].message}`);
+				throw new Error(
+					formatMainText("validation.csvParseFailed", {
+						message: parsed.errors[0].message,
+					}),
+				);
 			}
 			const result = await importInventoryCsvRecords(parsed.data, {
 				defaultMinQuantity: getAppConfig().lowStockDefaultThreshold,
@@ -1185,9 +1915,12 @@ const registerHandlers = () => {
 		"api:inventory:exportCsv",
 		async () => {
 			const saveResult = await dialog.showSaveDialog(mainWindow, {
-				title: "Export Inventory CSV",
-				defaultPath: path.join(app.getPath("downloads"), "inventory-export.csv"),
-				filters: [{ name: "CSV", extensions: ["csv"] }],
+				title: tMain("main.exportInventoryCsv"),
+				defaultPath: path.join(
+					app.getPath("downloads"),
+					"inventory-export.csv",
+				),
+				filters: [{ name: tMain("main.csv"), extensions: ["csv"] }],
 			});
 			if (saveResult.canceled || !saveResult.filePath) {
 				return { cancelled: true };
@@ -1248,25 +1981,109 @@ const registerHandlers = () => {
 	register("api:sales:getParked", (filters) => getParkedSales(filters || {}), {
 		roles: FRONT_OFFICE_ROLES,
 	});
-	register("api:sales:resumeParked", (payload) => resumeParkedSale(payload.id), {
-		roles: FRONT_OFFICE_ROLES,
-	});
-	register("api:sales:deleteParked", (payload) => deleteParkedSale(payload.id), {
-		roles: FRONT_OFFICE_ROLES,
-	});
-	register("api:sales:getLoyalty", (payload) => getCustomerLoyaltyBalance(payload.customerId), {
-		roles: FRONT_OFFICE_ROLES,
-	});
-	register("api:sales:void", (payload) => voidSale(payload.id), {
-		roles: ADMIN_ONLY,
-	});
+	register(
+		"api:sales:resumeParked",
+		(payload) => resumeParkedSale(payload.id),
+		{
+			roles: FRONT_OFFICE_ROLES,
+		},
+	);
+	register(
+		"api:sales:deleteParked",
+		(payload) => deleteParkedSale(payload.id),
+		{
+			roles: FRONT_OFFICE_ROLES,
+		},
+	);
+	register(
+		"api:sales:getLoyalty",
+		(payload) => getCustomerLoyaltyBalance(payload.customerId),
+		{
+			roles: FRONT_OFFICE_ROLES,
+		},
+	);
+	register(
+		"api:sales:void",
+		(payload) => voidSale(payload.id, { pin: payload.pin }),
+		{
+			roles: FRONT_OFFICE_ROLES,
+		},
+	);
+	register(
+		"api:refunds:getAll",
+		(filters, context) =>
+			getRefunds(filters || {}, {
+				user: context?.user || null,
+			}),
+		{
+			roles: FRONT_OFFICE_ROLES,
+		},
+	);
+	register(
+		"api:refunds:getById",
+		(payload, context) =>
+			getRefundById(payload.id, {
+				user: context?.user || null,
+			}),
+		{
+			roles: FRONT_OFFICE_ROLES,
+		},
+	);
+	register(
+		"api:refunds:print",
+		async (payload, context) => {
+			const result = await printRefundReceipt(payload.id, context);
+			if (!result?.cancelled) {
+				await logAuditAction({
+					action: "RECEIPT_PRINTED",
+					module: "Refunds",
+					entityType: "refund",
+					entityId: payload.id,
+					details: tMain("main.refundReceiptPrinted"),
+				});
+			}
+			return result;
+		},
+		{ roles: FRONT_OFFICE_ROLES },
+	);
+	register(
+		"api:refunds:generatePdf",
+		async (payload, context) => {
+			const result = await exportRefundReceiptPdf(payload.id, context);
+			if (!result?.cancelled) {
+				await logAuditAction({
+					action: "RECEIPT_SAVED_PDF",
+					module: "Refunds",
+					entityType: "refund",
+					entityId: payload.id,
+					details: tMain("main.refundReceiptExportedPdf"),
+				});
+			}
+			return result;
+		},
+		{ roles: FRONT_OFFICE_ROLES },
+	);
 
-	register("api:invoices:getAll", (filters) => getInvoices(filters), {
-		roles: ALL_ROLES,
-	});
-	register("api:invoices:getById", (payload) => getInvoiceById(payload.id), {
-		roles: ALL_ROLES,
-	});
+	register(
+		"api:invoices:getAll",
+		(filters, context) =>
+			getInvoices(filters, {
+				user: context?.user || null,
+			}),
+		{
+			roles: ALL_ROLES,
+		},
+	);
+	register(
+		"api:invoices:getById",
+		(payload, context) =>
+			getInvoiceById(payload.id, {
+				user: context?.user || null,
+			}),
+		{
+			roles: ALL_ROLES,
+		},
+	);
 	register(
 		"api:invoices:create",
 		(payload) =>
@@ -1278,7 +2095,10 @@ const registerHandlers = () => {
 	);
 	register(
 		"api:invoices:update",
-		(payload) => updateInvoice(payload.id, payload.data),
+		(payload, context) =>
+			updateInvoice(payload.id, payload.data, {
+				user: context?.user || null,
+			}),
 		{ roles: ALL_ROLES },
 	);
 	register("api:invoices:delete", (payload) => deleteInvoice(payload.id), {
@@ -1286,20 +2106,27 @@ const registerHandlers = () => {
 	});
 	register(
 		"api:invoices:updateStatus",
-		(payload) => updateInvoiceStatus(payload.id, payload.status),
+		(payload, context) =>
+			updateInvoiceStatus(payload.id, payload.status, {
+				user: context?.user || null,
+			}),
 		{ roles: ALL_ROLES },
 	);
 	register(
 		"api:invoices:print",
-		async (payload) => {
-			const result = await printInvoiceReceipt(payload.id);
+		async (payload, context) => {
+			const language = normalizeUiLanguage(payload?.language);
+			const result = await printInvoiceReceipt(payload.id, {
+				...(context || {}),
+				language,
+			});
 			if (!result?.cancelled) {
 				await logAuditAction({
 					action: "RECEIPT_PRINTED",
 					module: "POS",
 					entityType: "invoice",
 					entityId: payload.id,
-					details: "Receipt sent to printer.",
+					details: tMain("main.receiptSentToPrinter"),
 				});
 			}
 			return result;
@@ -1308,15 +2135,19 @@ const registerHandlers = () => {
 	);
 	register(
 		"api:invoices:generatePdf",
-		async (payload) => {
-			const result = await exportInvoicePdf(payload.id);
+		async (payload, context) => {
+			const language = normalizeUiLanguage(payload?.language);
+			const result = await exportInvoicePdf(payload.id, {
+				...(context || {}),
+				language,
+			});
 			if (!result?.cancelled) {
 				await logAuditAction({
 					action: "RECEIPT_SAVED_PDF",
 					module: "POS",
 					entityType: "invoice",
 					entityId: payload.id,
-					details: "Invoice exported as PDF.",
+					details: tMain("main.invoiceExportedPdf"),
 				});
 			}
 			return result;
@@ -1333,10 +2164,10 @@ const registerHandlers = () => {
 		"api:expenses:pickReceiptImage",
 		async () => {
 			const openResult = await dialog.showOpenDialog(mainWindow, {
-				title: "Select Expense Receipt Image",
+				title: tMain("main.selectExpenseReceiptImage"),
 				filters: [
 					{
-						name: "Images",
+						name: tMain("main.images"),
 						extensions: ["jpg", "jpeg", "png", "webp", "gif", "bmp"],
 					},
 				],
@@ -1363,21 +2194,14 @@ const registerHandlers = () => {
 
 	const toReportParams = (payload = {}) => ({
 		startDate:
-			payload.startDate ??
-			payload.from ??
-			payload?.dateRange?.from ??
-			null,
-		endDate:
-			payload.endDate ??
-			payload.to ??
-			payload?.dateRange?.to ??
-			null,
+			payload.startDate ?? payload.from ?? payload?.dateRange?.from ?? null,
+		endDate: payload.endDate ?? payload.to ?? payload?.dateRange?.to ?? null,
 		filters: payload.filters || {},
 	});
 
 	const runReportView = async (reportType, payload, context) => {
 		if (!isReportAllowedForRole(reportType, context?.user?.role)) {
-			throw new Error("You are not allowed to view this report.");
+			throw new Error("validation.notAllowedViewReport");
 		}
 		const params = toReportParams(payload || {});
 		const report = await reportService.getReportByType(reportType, params, {
@@ -1394,129 +2218,157 @@ const registerHandlers = () => {
 				endDate: params.endDate,
 				filters: params.filters,
 			},
-			details: `${reportType} viewed.`,
+			details: formatMainText("main.reportViewedWithType", {
+				reportType,
+			}),
 		});
 		return report;
 	};
+	const REPORT_LICENSE_FEATURES = ["core", "reports"];
 
 	register(
 		"api:reports:getFinancialDashboard",
-		(payload, context) => runReportView("financial-dashboard", payload, context),
-		{ roles: ALL_ROLES },
+		(payload, context) =>
+			runReportView("financial-dashboard", payload, context),
+		{ roles: ALL_ROLES, features: REPORT_LICENSE_FEATURES },
 	);
 	register(
 		"api:reports:getDailySalesSummary",
-		(payload, context) => runReportView("daily-sales-summary", payload, context),
-		{ roles: ["ADMIN", "CASHIER"] },
+		(payload, context) =>
+			runReportView("daily-sales-summary", payload, context),
+		{ roles: ["ADMIN", "CASHIER"], features: REPORT_LICENSE_FEATURES },
 	);
 	register(
 		"api:reports:getWeeklyReport",
 		(payload, context) => runReportView("weekly-report", payload, context),
-		{ roles: ADMIN_ONLY },
+		{ roles: ADMIN_ONLY, features: REPORT_LICENSE_FEATURES },
 	);
 	register(
 		"api:reports:getMonthlyProfitLoss",
-		(payload, context) => runReportView("monthly-profit-loss", payload, context),
-		{ roles: ADMIN_ONLY },
+		(payload, context) =>
+			runReportView("monthly-profit-loss", payload, context),
+		{ roles: ADMIN_ONLY, features: REPORT_LICENSE_FEATURES },
 	);
 	register(
 		"api:reports:getIncomeStatement",
 		(payload, context) => runReportView("income-statement", payload, context),
-		{ roles: ADMIN_ONLY },
+		{ roles: ADMIN_ONLY, features: REPORT_LICENSE_FEATURES },
 	);
 	register(
 		"api:reports:getCashFlow",
 		(payload, context) => runReportView("cash-flow", payload, context),
-		{ roles: ADMIN_ONLY },
+		{ roles: ADMIN_ONLY, features: REPORT_LICENSE_FEATURES },
 	);
 	register(
 		"api:reports:getSalesDetail",
 		(payload, context) => runReportView("sales-detail", payload, context),
-		{ roles: ADMIN_ONLY },
+		{ roles: ADMIN_ONLY, features: REPORT_LICENSE_FEATURES },
 	);
 	register(
 		"api:reports:getProductPerformance",
-		(payload, context) => runReportView("product-performance", payload, context),
-		{ roles: ADMIN_ONLY },
+		(payload, context) =>
+			runReportView("product-performance", payload, context),
+		{ roles: ADMIN_ONLY, features: REPORT_LICENSE_FEATURES },
 	);
 	register(
 		"api:reports:getRepairJobsFinancial",
-		(payload, context) => runReportView("repair-jobs-financial", payload, context),
-		{ roles: ["ADMIN", "TECHNICIAN"] },
+		(payload, context) =>
+			runReportView("repair-jobs-financial", payload, context),
+		{
+			roles: ["ADMIN", "TECHNICIAN"],
+			features: REPORT_LICENSE_FEATURES,
+		},
 	);
 	register(
 		"api:reports:getTaxReport",
 		(payload, context) => runReportView("tax-report", payload, context),
-		{ roles: ADMIN_ONLY },
+		{ roles: ADMIN_ONLY, features: REPORT_LICENSE_FEATURES },
 	);
 	register(
 		"api:reports:getInventoryValuation",
-		(payload, context) => runReportView("inventory-valuation", payload, context),
-		{ roles: ADMIN_ONLY },
+		(payload, context) =>
+			runReportView("inventory-valuation", payload, context),
+		{ roles: ADMIN_ONLY, features: REPORT_LICENSE_FEATURES },
 	);
 	register(
 		"api:reports:getExpenseFinancial",
 		(payload, context) => runReportView("expense-report", payload, context),
-		{ roles: ADMIN_ONLY },
+		{ roles: ADMIN_ONLY, features: REPORT_LICENSE_FEATURES },
 	);
 	register(
 		"api:reports:getSupplierPurchasing",
-		(payload, context) => runReportView("supplier-purchasing", payload, context),
-		{ roles: ADMIN_ONLY },
+		(payload, context) =>
+			runReportView("supplier-purchasing", payload, context),
+		{ roles: ADMIN_ONLY, features: REPORT_LICENSE_FEATURES },
+	);
+	register(
+		"api:reports:getSupplierDebits",
+		(payload, context) => runReportView("supplier-debits", payload, context),
+		{ roles: ADMIN_ONLY, features: REPORT_LICENSE_FEATURES },
 	);
 	register(
 		"api:reports:getCustomerRevenue",
 		(payload, context) => runReportView("customer-revenue", payload, context),
-		{ roles: ADMIN_ONLY },
+		{ roles: ADMIN_ONLY, features: REPORT_LICENSE_FEATURES },
 	);
 	register(
 		"api:reports:getCashierShift",
 		(payload, context) => runReportView("cashier-shift", payload, context),
-		{ roles: ["ADMIN", "CASHIER"] },
+		{
+			roles: ["ADMIN", "CASHIER"],
+			features: REPORT_LICENSE_FEATURES,
+		},
 	);
 	register(
 		"api:reports:getYearlySummary",
 		(payload, context) => runReportView("yearly-summary", payload, context),
-		{ roles: ADMIN_ONLY },
+		{ roles: ADMIN_ONLY, features: REPORT_LICENSE_FEATURES },
 	);
 
 	// Legacy report channels kept for backwards compatibility with older renderer code.
 	register(
 		"api:reports:getIncomeReport",
 		(payload, context) => runReportView("income-statement", payload, context),
-		{ roles: ADMIN_ONLY },
+		{ roles: ADMIN_ONLY, features: REPORT_LICENSE_FEATURES },
 	);
 	register(
 		"api:reports:getExpenseReport",
 		(payload, context) => runReportView("expense-report", payload, context),
-		{ roles: ADMIN_ONLY },
+		{ roles: ADMIN_ONLY, features: REPORT_LICENSE_FEATURES },
 	);
 	register(
 		"api:reports:getProfitLoss",
-		(payload, context) => runReportView("monthly-profit-loss", payload, context),
-		{ roles: ADMIN_ONLY },
+		(payload, context) =>
+			runReportView("monthly-profit-loss", payload, context),
+		{ roles: ADMIN_ONLY, features: REPORT_LICENSE_FEATURES },
 	);
 	register(
 		"api:reports:getInventoryReport",
-		(payload, context) => runReportView("inventory-valuation", payload, context),
-		{ roles: ADMIN_ONLY },
+		(payload, context) =>
+			runReportView("inventory-valuation", payload, context),
+		{ roles: ADMIN_ONLY, features: REPORT_LICENSE_FEATURES },
 	);
 	register(
 		"api:reports:getRepairPerformance",
-		(payload, context) => runReportView("repair-jobs-financial", payload, context),
-		{ roles: ["ADMIN", "TECHNICIAN"] },
+		(payload, context) =>
+			runReportView("repair-jobs-financial", payload, context),
+		{
+			roles: ["ADMIN", "TECHNICIAN"],
+			features: REPORT_LICENSE_FEATURES,
+		},
 	);
 
 	register(
 		"api:reports:exportReport",
 		async (payload, context) => {
 			const requestedType = normalizeText(payload?.type).toLowerCase();
-			const reportType = LEGACY_REPORT_TYPE_ALIASES[requestedType] || requestedType;
+			const reportType =
+				LEGACY_REPORT_TYPE_ALIASES[requestedType] || requestedType;
 			if (!reportType) {
-				throw new Error("Report type is required.");
+				throw new Error("validation.reportTypeRequired");
 			}
 			if (!isReportAllowedForRole(reportType, context?.user?.role)) {
-				throw new Error("You are not allowed to export this report.");
+				throw new Error("reports.notAllowedToExport");
 			}
 			const params = toReportParams(payload || {});
 			const result = await reportService.exportReport(
@@ -1540,18 +2392,41 @@ const registerHandlers = () => {
 						endDate: params.endDate,
 						filters: params.filters,
 					},
-					details: `Report exported (${reportType}, ${payload?.format || "pdf"}).`,
+					details: formatMainText("main.reportExportedWithTypeAndFormat", {
+						reportType,
+						format: payload?.format || "pdf",
+					}),
 				});
 			}
 			return result;
 		},
-		{ roles: ALL_ROLES },
+		{ roles: ALL_ROLES, features: REPORT_LICENSE_FEATURES },
 	);
 
 	register("api:settings:get", () => getSettings(), { roles: ALL_ROLES });
 	register("api:settings:update", (payload) => updateSettings(payload), {
 		roles: ADMIN_ONLY,
 	});
+	register(
+		"api:settings:pickShopLogo",
+		async () => {
+			const openResult = await dialog.showOpenDialog(mainWindow, {
+				title: tMain("settings.shopLogo"),
+				filters: [
+					{
+						name: tMain("main.images"),
+						extensions: ["jpg", "jpeg", "png", "webp", "gif", "bmp", "svg"],
+					},
+				],
+				properties: ["openFile"],
+			});
+			if (openResult.canceled || openResult.filePaths.length < 1) {
+				return { cancelled: true };
+			}
+			return { cancelled: false, path: openResult.filePaths[0] };
+		},
+		{ roles: ADMIN_ONLY },
+	);
 	register("api:appConfig:get", () => getAppConfig(), { authRequired: false });
 	register(
 		"api:appConfig:update",
@@ -1562,10 +2437,10 @@ const registerHandlers = () => {
 				action: "SETTINGS_CHANGED",
 				module: "Settings",
 				entityType: "app_config",
-				entityLabel: "POS Config",
+				entityLabel: tMain("main.posConfig"),
 				oldValue: previous,
 				newValue: updated,
-				details: "Application configuration updated.",
+				details: tMain("main.applicationConfigurationUpdated"),
 				isSuspicious: true,
 			});
 			if (Number(previous.taxRate) !== Number(updated.taxRate)) {
@@ -1573,10 +2448,10 @@ const registerHandlers = () => {
 					action: "TAX_RATE_CHANGED",
 					module: "Settings",
 					entityType: "app_config",
-					entityLabel: "POS Tax Rate",
+					entityLabel: tMain("main.posTaxRate"),
 					oldValue: { taxRate: previous.taxRate },
 					newValue: { taxRate: updated.taxRate },
-					details: "POS tax rate changed.",
+					details: tMain("main.posTaxRateChanged"),
 					isSuspicious: true,
 				});
 			}
@@ -1588,20 +2463,40 @@ const registerHandlers = () => {
 	);
 	register(
 		"api:settings:backupDatabase",
-		async () => {
-			const saveResult = await dialog.showSaveDialog(mainWindow, {
-				title: "Backup Database",
-				defaultPath: path.join(
-					app.getPath("downloads"),
-					"phonefixpro-backup.db",
-				),
-				filters: [{ name: "SQLite", extensions: ["db", "sqlite"] }],
-			});
-			if (saveResult.canceled || !saveResult.filePath) {
-				return { cancelled: true };
+		async (payload) => {
+			const explicitFilePath = `${payload?.filePath ?? ""}`.trim();
+			const targetFolderPath = `${payload?.folderPath ?? ""}`.trim();
+			let backupPath = explicitFilePath;
+
+			if (!backupPath && targetFolderPath) {
+				await fs.mkdir(targetFolderPath, { recursive: true });
+				const stamp = buildBackupStamp();
+				backupPath = path.join(
+					targetFolderPath,
+					`phonefixpro-backup-${stamp}.db`,
+				);
 			}
-			await backupDatabaseTo(saveResult.filePath);
-			return { cancelled: false, path: saveResult.filePath };
+
+			if (!backupPath) {
+				const saveResult = await dialog.showSaveDialog(mainWindow, {
+					title: tMain("settings.backupDatabase"),
+					defaultPath: path.join(
+						app.getPath("downloads"),
+						"phonefixpro-backup.db",
+					),
+					filters: [
+						{ name: tMain("main.sqlite"), extensions: ["db", "sqlite"] },
+					],
+				});
+				if (saveResult.canceled || !saveResult.filePath) {
+					return { cancelled: true };
+				}
+				backupPath = saveResult.filePath;
+			}
+
+			await backupDatabaseTo(backupPath);
+			updateAppConfig({ databaseLastBackupAt: new Date().toISOString() });
+			return { cancelled: false, path: backupPath };
 		},
 		{ roles: ADMIN_ONLY },
 	);
@@ -1609,7 +2504,7 @@ const registerHandlers = () => {
 		"api:settings:pickReportFolder",
 		async () => {
 			const result = await dialog.showOpenDialog(mainWindow, {
-				title: "Select Report Output Folder",
+				title: tMain("main.selectReportOutputFolder"),
 				properties: ["openDirectory", "createDirectory"],
 			});
 			if (result.canceled || result.filePaths.length < 1) {
@@ -1625,8 +2520,10 @@ const registerHandlers = () => {
 			let sourcePath = payload?.filePath;
 			if (!sourcePath) {
 				const openResult = await dialog.showOpenDialog(mainWindow, {
-					title: "Restore Database",
-					filters: [{ name: "SQLite", extensions: ["db", "sqlite"] }],
+					title: tMain("settings.restoreDatabase"),
+					filters: [
+						{ name: tMain("main.sqlite"), extensions: ["db", "sqlite"] },
+					],
 					properties: ["openFile"],
 				});
 				if (openResult.canceled || openResult.filePaths.length < 1) {
@@ -1649,24 +2546,27 @@ const registerHandlers = () => {
 				action: "REPORT_VIEWED",
 				module: "Reports",
 				entityType: "audit_log",
-				entityLabel: "activity-log",
+				entityLabel: tMain("reportsTabs.activityLog"),
 				newValue: {
 					page: result.page,
 					pageSize: result.pageSize,
 				},
-				details: "Activity log viewed.",
+				details: tMain("main.activityLogViewed"),
 			});
 			return result;
 		},
 		{
 			roles: ADMIN_ONLY,
+			features: REPORT_LICENSE_FEATURES,
 		},
 	);
 	register("api:audit:getFilters", () => getAuditLogFilters(), {
 		roles: ADMIN_ONLY,
+		features: REPORT_LICENSE_FEATURES,
 	});
 	register("api:audit:getSummary", () => getAuditLogSummary(), {
 		roles: ADMIN_ONLY,
+		features: REPORT_LICENSE_FEATURES,
 	});
 	register(
 		"api:audit:getCashierActivity",
@@ -1676,22 +2576,23 @@ const registerHandlers = () => {
 				action: "REPORT_VIEWED",
 				module: "Reports",
 				entityType: "report",
-				entityLabel: "cashier-activity",
-				details: "Cashier activity dashboard viewed.",
+				entityLabel: tMain("reportsTabs.cashierActivity"),
+				details: tMain("main.cashierActivityDashboardViewed"),
 			});
 			return payload;
 		},
 		{
 			roles: ADMIN_ONLY,
+			features: REPORT_LICENSE_FEATURES,
 		},
 	);
 	register(
 		"api:audit:exportCsv",
 		async (filters) => {
 			const saveResult = await dialog.showSaveDialog(mainWindow, {
-				title: "Export Activity Log CSV",
+				title: tMain("main.exportActivityLogCsv"),
 				defaultPath: path.join(app.getPath("downloads"), "activity-log.csv"),
-				filters: [{ name: "CSV", extensions: ["csv"] }],
+				filters: [{ name: tMain("main.csv"), extensions: ["csv"] }],
 			});
 			if (saveResult.canceled || !saveResult.filePath) {
 				return { cancelled: true };
@@ -1734,12 +2635,12 @@ const registerHandlers = () => {
 				action: "REPORT_EXPORTED",
 				module: "Reports",
 				entityType: "audit_log",
-				entityLabel: "activity-log",
+				entityLabel: tMain("reportsTabs.activityLog"),
 				newValue: {
 					path: saveResult.filePath,
 					rows: rows.length,
 				},
-				details: "Activity log exported to CSV.",
+				details: tMain("main.activityLogExportedToCsv"),
 			});
 			return {
 				cancelled: false,
@@ -1747,7 +2648,7 @@ const registerHandlers = () => {
 				rows: rows.length,
 			};
 		},
-		{ roles: ADMIN_ONLY },
+		{ roles: ADMIN_ONLY, features: REPORT_LICENSE_FEATURES },
 	);
 
 	register(
@@ -1757,33 +2658,36 @@ const registerHandlers = () => {
 		}),
 		{ roles: ADMIN_ONLY },
 	);
+	register("api:system:getPrinters", async () => listSystemPrinters(), {
+		roles: ALL_ROLES,
+	});
 };
 
 const createMenu = () => {
 	const template = [
 		{
-			label: "File",
+			label: tMain("main.menuFile"),
 			submenu: [
 				{
-					label: "New Record",
+					label: tMain("main.menuNewRecord"),
 					accelerator: "CmdOrCtrl+N",
 					click: () => mainWindow?.webContents.send("menu:new-record"),
 				},
 				{
-					label: "Focus Search",
+					label: tMain("main.menuFocusSearch"),
 					accelerator: "CmdOrCtrl+F",
 					click: () => mainWindow?.webContents.send("menu:focus-search"),
 				},
 				{ type: "separator" },
 				{
-					label: "Quit",
+					label: tMain("main.menuQuit"),
 					accelerator: process.platform === "darwin" ? "Cmd+Q" : "Ctrl+Q",
 					click: () => app.quit(),
 				},
 			],
 		},
 		{
-			label: "Edit",
+			label: tMain("main.menuEdit"),
 			submenu: [
 				{ role: "undo" },
 				{ role: "redo" },
@@ -1795,7 +2699,7 @@ const createMenu = () => {
 			],
 		},
 		{
-			label: "View",
+			label: tMain("main.menuView"),
 			submenu: [
 				{ role: "reload" },
 				{ role: "forceReload" },
@@ -1805,7 +2709,7 @@ const createMenu = () => {
 			],
 		},
 		{
-			label: "Window",
+			label: tMain("main.menuWindow"),
 			submenu: [{ role: "minimize" }, { role: "close" }],
 		},
 	];
@@ -1855,6 +2759,8 @@ app
 	.whenReady()
 	.then(async () => {
 		registerMediaProtocol();
+		licenseManager = createLicenseManager();
+		await licenseManager.initialize();
 		registerHandlers();
 		await initializeDatabase();
 		createWindow();
@@ -1870,7 +2776,7 @@ app
 	.catch((error) => {
 		const message = error instanceof Error ? error.message : String(error);
 		console.error("Startup error:", message);
-		dialog.showErrorBox("Startup Error", message);
+		dialog.showErrorBox(tMain("main.startupError"), message);
 		app.quit();
 	});
 
@@ -1880,6 +2786,38 @@ app.on("window-all-closed", () => {
 	}
 });
 
-app.on("before-quit", async () => {
-	await closeDatabase();
+app.on("before-quit", (event) => {
+	if (isHandlingQuitFlow) {
+		return;
+	}
+	event.preventDefault();
+	isHandlingQuitFlow = true;
+	void (async () => {
+		try {
+			const appConfig = getAppConfig();
+			const backupFolderPath =
+				`${appConfig?.databaseBackupFolderPath ?? ""}`.trim();
+			const shouldAutoBackupOnClose =
+				Boolean(appConfig?.databaseAutoBackupOnClose) &&
+				backupFolderPath.length > 0;
+			if (shouldAutoBackupOnClose) {
+				await fs.mkdir(backupFolderPath, { recursive: true });
+				const runtimePath = getDatabaseFilePath();
+				const backupPath = path.join(
+					backupFolderPath,
+					`phonefixpro-backup-close-${buildBackupStamp()}.db`,
+				);
+				await closeDatabase();
+				await fs.copyFile(runtimePath, backupPath);
+				updateAppConfig({ databaseLastBackupAt: new Date().toISOString() });
+			} else {
+				await closeDatabase();
+			}
+		} catch (error) {
+			console.error("Shutdown backup failed:", error);
+			await closeDatabase().catch(() => undefined);
+		} finally {
+			app.quit();
+		}
+	})();
 });

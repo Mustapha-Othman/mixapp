@@ -16,6 +16,8 @@ const withUpdater = <T,>(nextValue: StateUpdater<T>, previous: T): T =>
 type CustomerForm = {
 	name: string;
 	phone: string;
+	whatsappOptIn: boolean;
+	whatsappNumber: string;
 	email: string;
 	address: string;
 };
@@ -42,6 +44,7 @@ type InventoryForm = {
 	name: string;
 	imagePath: string;
 	category: InventoryCategory;
+	categories: InventoryCategory[];
 	type: InventoryType;
 	brand: string;
 	model: string;
@@ -80,9 +83,17 @@ type SettingsForm = {
 	address: string;
 	phone: string;
 	email: string;
+	logoPath: string;
 	defaultTaxRate: string;
 	invoicePrefix: string;
 	invoiceNotesTemplate: string;
+	whatsappEnabled: boolean;
+	whatsappAutoSendStatusUpdates: boolean;
+	whatsappSendOnlyOptedIn: boolean;
+	whatsappDefaultCountryCode: string;
+	whatsappPhoneNumberId: string;
+	whatsappAccessToken: string;
+	whatsappStatusTemplate: string;
 	firstLaunchCompleted: boolean;
 };
 
@@ -90,6 +101,7 @@ type InvoiceForm = {
 	customerId: string;
 	repairJobId: string;
 	saleId: string;
+	subtotal: string;
 	taxRate: string;
 	discountAmount: string;
 	amountPaid: string;
@@ -99,6 +111,7 @@ type InvoiceForm = {
 
 type PartForm = {
 	inventoryItemId: string;
+	manualPartName: string;
 	qty: string;
 	unitCost: string;
 };
@@ -111,6 +124,8 @@ type PhotoForm = {
 const INITIAL_CUSTOMER_FORM: CustomerForm = {
 	name: "",
 	phone: "",
+	whatsappOptIn: false,
+	whatsappNumber: "",
 	email: "",
 	address: "",
 };
@@ -137,6 +152,7 @@ const INITIAL_INVENTORY_FORM: InventoryForm = {
 	name: "",
 	imagePath: "",
 	category: "",
+	categories: [],
 	type: "BOTH",
 	brand: "",
 	model: "",
@@ -175,9 +191,17 @@ const INITIAL_SETTINGS_FORM: SettingsForm = {
 	address: "",
 	phone: "",
 	email: "",
+	logoPath: "",
 	defaultTaxRate: "0",
 	invoicePrefix: "INV",
 	invoiceNotesTemplate: "",
+	whatsappEnabled: false,
+	whatsappAutoSendStatusUpdates: true,
+	whatsappSendOnlyOptedIn: true,
+	whatsappDefaultCountryCode: "1",
+	whatsappPhoneNumberId: "",
+	whatsappAccessToken: "",
+	whatsappStatusTemplate: "",
 	firstLaunchCompleted: false,
 };
 
@@ -185,6 +209,7 @@ const INITIAL_INVOICE_FORM: InvoiceForm = {
 	customerId: "",
 	repairJobId: "",
 	saleId: "",
+	subtotal: "",
 	taxRate: "0",
 	discountAmount: "0",
 	amountPaid: "0",
@@ -194,6 +219,7 @@ const INITIAL_INVOICE_FORM: InvoiceForm = {
 
 const INITIAL_PART_FORM: PartForm = {
 	inventoryItemId: "",
+	manualPartName: "",
 	qty: "1",
 	unitCost: "",
 };

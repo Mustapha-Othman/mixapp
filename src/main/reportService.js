@@ -19,26 +19,73 @@ import { app } from "electron";
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
 import { getPrismaClient } from "../database.js";
+import { formatHumanDateTime } from "../lib/dateTime";
 import { getAppConfig } from "./configStore.js";
 
-const REPORT_TITLES = {
-	"financial-dashboard": "Financial Dashboard",
-	"daily-sales-summary": "Daily Sales Summary",
-	"weekly-report": "Weekly Financial Report",
-	"monthly-profit-loss": "Monthly Profit & Loss Statement",
-	"income-statement": "Income Statement",
-	"cash-flow": "Cash Flow Report",
-	"sales-detail": "Sales Detail Report",
-	"product-performance": "Product Performance Report",
-	"repair-jobs-financial": "Repair Jobs Financial Report",
-	"tax-report": "Tax Report",
-	"inventory-valuation": "Inventory Valuation Report",
-	"expense-report": "Expense Report",
-	"supplier-purchasing": "Supplier & Purchasing Report",
-	"customer-revenue": "Customer Revenue Report",
-	"cashier-shift": "Cashier / Shift Report",
-	"yearly-summary": "Year-to-Date & Annual Summary",
+const REPORT_TITLE_TEXT = {
+	"reportTitles.financialDashboard": "Financial Dashboard",
+	"reportTitles.dailySalesSummary": "Daily Sales Summary",
+	"reportTitles.weeklyFinancialReport": "Weekly Financial Report",
+	"reportTitles.monthlyProfitAndLossStatement": "Monthly Profit & Loss Statement",
+	"reportTitles.incomeStatement": "Income Statement",
+	"reportTitles.cashFlowReport": "Cash Flow Report",
+	"reportTitles.salesDetailReport": "Sales Detail Report",
+	"reportTitles.productPerformanceReport": "Product Performance Report",
+	"reportTitles.repairJobsFinancialReport": "Repair Jobs Financial Report",
+	"reportTitles.taxReport": "Tax Report",
+	"reportTitles.inventoryValuationReport": "Inventory Valuation Report",
+	"reportTitles.expenseReport": "Expense Report",
+	"reportTitles.supplierAndPurchasingReport": "Supplier & Purchasing Report",
+	"reportTitles.customerRevenueReport": "Customer Revenue Report",
+	"reportTitles.cashierShiftReport": "Cashier / Shift Report",
+	"reportTitles.yearToDateAndAnnualSummary": "Year-to-Date & Annual Summary",
 };
+const REPORT_STATIC_TEXT = {
+	"app.title": "Uno Lite System",
+	"main.csv": "CSV",
+	"main.pdf": "PDF",
+	"main.report": "Report",
+	"main.generatedAt": "Generated At",
+	"main.summaryField": "Summary Field",
+	"main.field": "Field",
+	"main.value": "Value",
+	"main.system": "System",
+	"main.exportNamedReport": "Export {reportTitle}",
+	"main.generatedWithValue": "Generated: {value}",
+	"main.currencyWithValue": "Currency: {value}",
+	"main.pageOfTotal": "Page {page} of {total}",
+	"main.tableWithName": "Table: {name}",
+};
+
+const REPORT_TITLE_KEYS = {
+	"financial-dashboard": "reportTitles.financialDashboard",
+	"daily-sales-summary": "reportTitles.dailySalesSummary",
+	"weekly-report": "reportTitles.weeklyFinancialReport",
+	"monthly-profit-loss": "reportTitles.monthlyProfitAndLossStatement",
+	"income-statement": "reportTitles.incomeStatement",
+	"cash-flow": "reportTitles.cashFlowReport",
+	"sales-detail": "reportTitles.salesDetailReport",
+	"product-performance": "reportTitles.productPerformanceReport",
+	"repair-jobs-financial": "reportTitles.repairJobsFinancialReport",
+	"tax-report": "reportTitles.taxReport",
+	"inventory-valuation": "reportTitles.inventoryValuationReport",
+	"expense-report": "reportTitles.expenseReport",
+	"supplier-purchasing": "reportTitles.supplierAndPurchasingReport",
+	"supplier-debits": "reportTitles.supplierDebitsReport",
+	"customer-revenue": "reportTitles.customerRevenueReport",
+	"cashier-shift": "reportTitles.cashierShiftReport",
+	"yearly-summary": "reportTitles.yearToDateAndAnnualSummary",
+};
+const tReport = (key) => REPORT_TITLE_TEXT[key] || REPORT_STATIC_TEXT[key] || key;
+const formatReportText = (key, values = {}) => {
+	let text = tReport(key);
+	for (const [name, value] of Object.entries(values)) {
+		text = text.replaceAll(`{${name}}`, `${value ?? ""}`);
+	}
+	return text;
+};
+const getReportTitle = (reportType) =>
+	tReport(REPORT_TITLE_KEYS[reportType] || "main.report");
 
 const CATEGORY_BUCKETS = ["Accessories", "Repair Parts", "Repair Services"];
 
@@ -87,12 +134,12 @@ const toPeriodRange = (params = {}, defaults = {}) => {
 	const parsedStart = toSafeDate(startCandidate, fallbackStart);
 	const parsedEnd = toSafeDate(endCandidate, fallbackEnd);
 	if (!parsedStart || !parsedEnd) {
-		throw new Error("Invalid report date range.");
+		throw new Error("validation.invalidReportDateRange");
 	}
 	const start = startOfDay(parsedStart);
 	const end = endOfDay(parsedEnd);
 	if (end.getTime() < start.getTime()) {
-		throw new Error("Report end date must be on or after start date.");
+		throw new Error("validation.reportEndDateOnOrAfterStart");
 	}
 
 	return {
@@ -257,12 +304,19 @@ export class ReportService {
 		const yesterdayStart = startOfDay(subDays(now, 1));
 		const yesterdayEnd = endOfDay(subDays(now, 1));
 
-		const [todayOverview, yesterdayOverview] = await Promise.all([
+		const [
+			todayOverview,
+			yesterdayOverview,
+			todayRepairCollections,
+			yesterdayRepairCollections,
+		] = await Promise.all([
 			this._fetchSalesOverview(prisma, todayStart, todayEnd),
 			this._fetchSalesOverview(prisma, yesterdayStart, yesterdayEnd),
+			this._fetchRepairCollectionsOverview(prisma, todayStart, todayEnd),
+			this._fetchRepairCollectionsOverview(prisma, yesterdayStart, yesterdayEnd),
 		]);
 
-		const [todayExpenseRows, todayCogsRows] = await Promise.all([
+		const [todayExpenseRows, todaySalesCogsRows, todayRepairCogsRows] = await Promise.all([
 			prisma.$queryRawUnsafe(
 				`SELECT COALESCE(SUM("amount"), 0) as total
 				 FROM "Expense"
@@ -283,16 +337,33 @@ export class ReportService {
 				todayStart.toISOString(),
 				todayEnd.toISOString(),
 			),
+			prisma.$queryRawUnsafe(
+				`SELECT COALESCE(SUM(rjp.quantity * rjp."unitCost"), 0) as total
+				 FROM "RepairJobPart" rjp
+				 JOIN "RepairJob" rj ON rj.id = rjp."repairJobId"
+				 JOIN "Invoice" inv ON inv."repairJobId" = rj.id
+				 WHERE rj."deletedAt" IS NULL
+				   AND inv."deletedAt" IS NULL
+				   AND inv.status IN ('PAID', 'PARTIAL')
+				   AND COALESCE(inv."amountPaid", 0) > 0
+				   AND COALESCE(inv."paidAt", inv."createdAt") >= ?
+				   AND COALESCE(inv."paidAt", inv."createdAt") <= ?`,
+				todayStart.toISOString(),
+				todayEnd.toISOString(),
+			),
 		]);
 
-		const todayRevenue = roundMoney(todayOverview.netRevenue);
+		const todayRevenue = roundMoney(todayOverview.netRevenue + todayRepairCollections.revenue);
 		const todayProfit = roundMoney(
 			todayRevenue -
 				toNumber(todayExpenseRows?.[0]?.total, 0) -
-				toNumber(todayCogsRows?.[0]?.total, 0),
+				toNumber(todaySalesCogsRows?.[0]?.total, 0) -
+				toNumber(todayRepairCogsRows?.[0]?.total, 0),
 		);
 		const todayMargin = todayRevenue > 0 ? roundMoney((todayProfit / todayRevenue) * 100) : 0;
-		const todayTransactions = toNumber(todayOverview.transactionsCount, 0);
+		const todayTransactions =
+			toNumber(todayOverview.transactionsCount, 0) +
+			toNumber(todayRepairCollections.transactions, 0);
 		const averageTicket =
 			todayTransactions > 0 ? roundMoney(todayRevenue / todayTransactions) : 0;
 
@@ -352,13 +423,26 @@ export class ReportService {
 					   END as cashPosition`,
 				),
 				prisma.$queryRawUnsafe(
-					`SELECT COALESCE(SUM(COALESCE("finalCost", "estimatedCost", 0)), 0) as total
-					 FROM "RepairJob"
-					 WHERE "deletedAt" IS NULL
-					   AND status NOT IN ('DELIVERED', 'CANCELLED')`,
+					`SELECT COALESCE(
+					        SUM(
+					        	CASE
+					        		WHEN inv.id IS NOT NULL THEN COALESCE(inv."amountDue", 0)
+					        		ELSE COALESCE(rj."finalCost", rj."estimatedCost", 0)
+					        	END
+					        ),
+					        0
+					      ) as total
+					 FROM "RepairJob" rj
+					 LEFT JOIN "Invoice" inv
+					   ON inv."repairJobId" = rj.id
+					  AND inv."deletedAt" IS NULL
+					  AND inv.status != 'VOID'
+					 WHERE rj."deletedAt" IS NULL
+					   AND rj.status NOT IN ('DELIVERED', 'CANCELLED')`,
 				),
 				prisma.$queryRawUnsafe(
-					`SELECT COUNT(*) as count,
+					`SELECT
+					        COALESCE(SUM(CASE WHEN quantity <= "minQuantity" THEN 1 ELSE 0 END), 0) as count,
 					        COALESCE(SUM(CASE WHEN quantity <= "minQuantity" THEN quantity * "sellPrice" ELSE 0 END), 0) as valueAtRisk
 					 FROM "InventoryItem"
 					 WHERE "deletedAt" IS NULL`,
@@ -379,9 +463,19 @@ export class ReportService {
 			]);
 
 		const revenueVsYesterday = percentChange(
-			todayOverview.netRevenue,
-			yesterdayOverview.netRevenue,
+			todayOverview.netRevenue + todayRepairCollections.revenue,
+			yesterdayOverview.netRevenue + yesterdayRepairCollections.revenue,
 		);
+		const cashPositionNow = roundMoney(cashPositionRows?.[0]?.cashPosition || 0);
+		const outstandingRepairValueNow = roundMoney(outstandingRows?.[0]?.total || 0);
+		const lowStockCountNow = toNumber(lowStockRows?.[0]?.count, 0);
+		const lowStockValueAtRiskNow = roundMoney(lowStockRows?.[0]?.valueAtRisk || 0);
+		const statusTrend7Days = await this._buildDashboardStatusTrend7Days(prisma, now, {
+			cashPosition: cashPositionNow,
+			outstandingRepairValue: outstandingRepairValueNow,
+			lowStockCount: lowStockCountNow,
+			lowStockValueAtRisk: lowStockValueAtRiskNow,
+		});
 
 		return {
 			reportType: "financial-dashboard",
@@ -389,6 +483,7 @@ export class ReportService {
 				startDate: todayStart.toISOString(),
 				endDate: todayEnd.toISOString(),
 			},
+			statusTrend7Days,
 			topRow: {
 				todayRevenue,
 				todayRevenueVsYesterday: revenueVsYesterday,
@@ -410,11 +505,11 @@ export class ReportService {
 				})),
 			},
 			bottomRow: {
-				cashPositionNow: roundMoney(cashPositionRows?.[0]?.cashPosition || 0),
-				outstandingRepairValue: roundMoney(outstandingRows?.[0]?.total || 0),
+				cashPositionNow,
+				outstandingRepairValue: outstandingRepairValueNow,
 				lowStockAlerts: {
-					count: toNumber(lowStockRows?.[0]?.count, 0),
-					valueAtRisk: roundMoney(lowStockRows?.[0]?.valueAtRisk || 0),
+					count: lowStockCountNow,
+					valueAtRisk: lowStockValueAtRiskNow,
 				},
 				recentTransactions: (recentSalesRows || []).map((row) => ({
 					saleId: toNumber(row.saleId, 0),
@@ -439,6 +534,12 @@ export class ReportService {
 		const overview = await this._fetchSalesOverview(prisma, range.start, range.end, {
 			cashierScope,
 		});
+		const repairCollections = await this._fetchRepairCollectionsOverview(
+			prisma,
+			range.start,
+			range.end,
+			{ cashierScope },
+		);
 		const cashierFilterSql =
 			cashierScope.length > 0
 				? ` AND LOWER(COALESCE(NULLIF(TRIM(s."cashierName"), ''), '')) IN (${cashierScope
@@ -517,13 +618,14 @@ export class ReportService {
 				      AND rj.status NOT IN ('DELIVERED', 'CANCELLED')
 				      AND rj."receivedAt" < ?
 				      ${repairCashierFilterSql}) as inProgress,
-				  (SELECT COALESCE(SUM(inv.total), 0)
+				  (SELECT COALESCE(SUM(inv."amountPaid"), 0)
 				     FROM "Invoice" inv
 				    WHERE inv."repairJobId" IS NOT NULL
 				      AND inv."deletedAt" IS NULL
-				      AND inv.status != 'VOID'
-				      AND inv."createdAt" >= ?
-				      AND inv."createdAt" <= ?
+				      AND inv.status IN ('PAID', 'PARTIAL')
+				      AND COALESCE(inv."amountPaid", 0) > 0
+				      AND COALESCE(inv."paidAt", inv."createdAt") >= ?
+				      AND COALESCE(inv."paidAt", inv."createdAt") <= ?
 				      ${repairCashierFilterSql}) as repairRevenue`,
 				range.start.toISOString(),
 				range.end.toISOString(),
@@ -713,7 +815,11 @@ export class ReportService {
 				startDate: range.start.toISOString(),
 				endDate: range.end.toISOString(),
 			},
-			header: await this._buildHeader(prisma, "Daily Sales Summary", context),
+			header: await this._buildHeader(
+				prisma,
+				getReportTitle("daily-sales-summary"),
+				context,
+			),
 			salesOverview: {
 				transactionsCount: toNumber(overview.transactionsCount, 0),
 				grossSales: roundMoney(overview.grossSales),
@@ -723,6 +829,13 @@ export class ReportService {
 				netRevenue: roundMoney(overview.netRevenue),
 				totalRefundsIssued: roundMoney(overview.totalRefundsIssued),
 				netRevenueAfterRefunds: roundMoney(overview.netRevenueAfterRefunds),
+				repairRevenueCollected: roundMoney(repairCollections.revenue),
+				totalRevenueIncludingRepairs: roundMoney(
+					overview.netRevenue + repairCollections.revenue,
+				),
+				totalTransactionsIncludingRepairs:
+					toNumber(overview.transactionsCount, 0) +
+					toNumber(repairCollections.transactions, 0),
 			},
 			paymentBreakdown,
 			cashRegisterReconciliation: {
@@ -783,15 +896,35 @@ export class ReportService {
 
 		const [dailyRevenueRows, newCustomersRows, repairRatioRows] = await Promise.all([
 			prisma.$queryRawUnsafe(
-				`SELECT DATE("paidAt") as day,
-				        COUNT(*) as transactions,
-				        COALESCE(SUM("finalAmount"), 0) as revenue
-				 FROM "Sale"
-				 WHERE status = 'COMPLETED'
-				   AND "paidAt" >= ?
-				   AND "paidAt" <= ?
-				 GROUP BY DATE("paidAt")
+				`SELECT day,
+				        COALESCE(SUM(transactions), 0) as transactions,
+				        COALESCE(SUM(revenue), 0) as revenue
+				 FROM (
+				   SELECT DATE("paidAt") as day,
+				          COUNT(*) as transactions,
+				          COALESCE(SUM("finalAmount"), 0) as revenue
+				   FROM "Sale"
+				   WHERE status = 'COMPLETED'
+				     AND "paidAt" >= ?
+				     AND "paidAt" <= ?
+				   GROUP BY DATE("paidAt")
+				   UNION ALL
+				   SELECT DATE(COALESCE("paidAt", "createdAt")) as day,
+				          COUNT(*) as transactions,
+				          COALESCE(SUM("amountPaid"), 0) as revenue
+				   FROM "Invoice"
+				   WHERE "saleId" IS NULL
+				     AND "deletedAt" IS NULL
+				     AND status IN ('PAID', 'PARTIAL')
+				     AND COALESCE("amountPaid", 0) > 0
+				     AND COALESCE("paidAt", "createdAt") >= ?
+				     AND COALESCE("paidAt", "createdAt") <= ?
+				   GROUP BY DATE(COALESCE("paidAt", "createdAt"))
+				 ) totals
+				 GROUP BY day
 				 ORDER BY day ASC`,
+				range.start.toISOString(),
+				range.end.toISOString(),
 				range.start.toISOString(),
 				range.end.toISOString(),
 			),
@@ -819,6 +952,11 @@ export class ReportService {
 		const previousEnd = endOfDay(subDays(range.start, 1));
 		const previousStart = startOfDay(subDays(previousEnd, totalDays - 1));
 		const previous = await this._fetchSalesOverview(prisma, previousStart, previousEnd);
+		const previousRepairCollections = await this._fetchRepairCollectionsOverview(
+			prisma,
+			previousStart,
+			previousEnd,
+		);
 
 		const dailyRevenueMap = new Map();
 		for (const row of dailyRevenueRows || []) {
@@ -843,16 +981,29 @@ export class ReportService {
 		const sortedByRevenue = [...dayByDayRevenue].sort((a, b) => b.revenue - a.revenue);
 		const bestDay = sortedByRevenue[0] || null;
 		const worstDay = sortedByRevenue[sortedByRevenue.length - 1] || null;
+		const currentTotalRevenue = roundMoney(
+			toNumber(
+				daily.salesOverview.totalRevenueIncludingRepairs,
+				daily.salesOverview.netRevenue,
+			),
+		);
+		const currentTotalTransactions = toNumber(
+			daily.salesOverview.totalTransactionsIncludingRepairs,
+			daily.salesOverview.transactionsCount,
+		);
+		const previousTotalRevenue = roundMoney(
+			previous.netRevenue + previousRepairCollections.revenue,
+		);
+		const previousTotalTransactions =
+			toNumber(previous.transactionsCount, 0) +
+			toNumber(previousRepairCollections.transactions, 0);
 		const currentAverageTicket =
-			toNumber(daily.salesOverview.transactionsCount, 0) > 0
-				? roundMoney(
-						daily.salesOverview.netRevenue /
-							daily.salesOverview.transactionsCount,
-				  )
+			currentTotalTransactions > 0
+				? roundMoney(currentTotalRevenue / currentTotalTransactions)
 				: 0;
 		const previousAverageTicket =
-			toNumber(previous.transactionsCount, 0) > 0
-				? roundMoney(previous.netRevenue / previous.transactionsCount)
+			previousTotalTransactions > 0
+				? roundMoney(previousTotalRevenue / previousTotalTransactions)
 				: 0;
 
 		return {
@@ -861,19 +1012,23 @@ export class ReportService {
 				startDate: range.start.toISOString(),
 				endDate: range.end.toISOString(),
 			},
-			header: await this._buildHeader(prisma, "Weekly Financial Report", context),
+			header: await this._buildHeader(
+				prisma,
+				getReportTitle("weekly-report"),
+				context,
+			),
 			dailySummary: daily,
 			dayByDayRevenue,
 			bestDay,
 			worstDay,
 			weekOverWeekComparison: {
 				revenueChange: percentChange(
-					daily.salesOverview.netRevenue,
-					previous.netRevenue,
+					currentTotalRevenue,
+					previousTotalRevenue,
 				),
 				transactionsChange: percentChange(
-					daily.salesOverview.transactionsCount,
-					previous.transactionsCount,
+					currentTotalTransactions,
+					previousTotalTransactions,
 				),
 				averageTransactionValueChange: percentChange(
 					currentAverageTicket,
@@ -925,7 +1080,11 @@ export class ReportService {
 				startDate: range.start.toISOString(),
 				endDate: range.end.toISOString(),
 			},
-			header: await this._buildHeader(prisma, "Monthly Profit & Loss Statement", context),
+			header: await this._buildHeader(
+				prisma,
+				getReportTitle("monthly-profit-loss"),
+				context,
+			),
 			statement,
 			monthOverMonthComparison: {
 				thisMonth: this._statementSnapshot(statement),
@@ -949,7 +1108,11 @@ export class ReportService {
 				startDate: range.start.toISOString(),
 				endDate: range.end.toISOString(),
 			},
-			header: await this._buildHeader(prisma, "Income Statement", context),
+			header: await this._buildHeader(
+				prisma,
+				getReportTitle("income-statement"),
+				context,
+			),
 			statement,
 		};
 	}
@@ -978,13 +1141,14 @@ export class ReportService {
 				startIso,
 				endIso,
 			),
-			prisma.$queryRawUnsafe(
-				`SELECT DATE(COALESCE("paidAt", "createdAt")) as day,
-				        COALESCE(SUM("amountPaid"), 0) as amount
-				 FROM "Invoice"
-				 WHERE "repairJobId" IS NOT NULL
-				   AND "deletedAt" IS NULL
-				   AND status IN ('PAID', 'PARTIAL')
+				prisma.$queryRawUnsafe(
+					`SELECT DATE(COALESCE("paidAt", "createdAt")) as day,
+					        COALESCE(SUM("amountPaid"), 0) as amount
+					 FROM "Invoice"
+					 WHERE "saleId" IS NULL
+					   AND "deletedAt" IS NULL
+					   AND status IN ('PAID', 'PARTIAL')
+					   AND COALESCE("amountPaid", 0) > 0
 				   AND COALESCE("paidAt", "createdAt") >= ?
 				   AND COALESCE("paidAt", "createdAt") <= ?
 				 GROUP BY day`,
@@ -1126,7 +1290,11 @@ export class ReportService {
 				startDate: range.start.toISOString(),
 				endDate: range.end.toISOString(),
 			},
-			header: await this._buildHeader(prisma, "Cash Flow Report", context),
+			header: await this._buildHeader(
+				prisma,
+				getReportTitle("cash-flow"),
+				context,
+			),
 			summary: {
 				totalInflows,
 				totalOutflows,
@@ -1301,7 +1469,11 @@ export class ReportService {
 				endDate: range.end.toISOString(),
 			},
 			filters,
-			header: await this._buildHeader(prisma, "Sales Detail Report", context),
+			header: await this._buildHeader(
+				prisma,
+				getReportTitle("sales-detail"),
+				context,
+			),
 			rows: ledgerRows,
 			totals,
 		};
@@ -1405,7 +1577,11 @@ export class ReportService {
 				endDate: range.end.toISOString(),
 			},
 			filters: range.filters,
-			header: await this._buildHeader(prisma, "Product Performance Report", context),
+			header: await this._buildHeader(
+				prisma,
+				getReportTitle("product-performance"),
+				context,
+			),
 			rows: sortedRows,
 			categorySummary: [...categorySummaryMap.values()],
 			highlights: {
@@ -1447,7 +1623,7 @@ export class ReportService {
 			        rj.status as status,
 			        COALESCE(parts.partsCost, 0) as partsCost,
 			        COALESCE(rj."laborCost", 0) as laborCharge,
-			        COALESCE(inv."total", COALESCE(rj."finalCost", rj."estimatedCost", 0)) as totalCharged
+			        COALESCE(inv."total", 0) as totalCharged
 			 FROM "RepairJob" rj
 			 LEFT JOIN "Customer" c ON c.id = rj."customerId"
 			 LEFT JOIN "Technician" t ON t.id = rj."assignedTechnicianId"
@@ -1466,7 +1642,8 @@ export class ReportService {
 			const partsCost = roundMoney(row.partsCost);
 			const laborCharge = roundMoney(row.laborCharge);
 			const totalCharged = roundMoney(row.totalCharged);
-			const profit = roundMoney(totalCharged - (partsCost + laborCharge));
+			// Labor charge is customer-facing revenue, not an expense line.
+			const profit = roundMoney(totalCharged - partsCost);
 			const openedAt = row.openedAt;
 			const completedAt = row.completedAt;
 			const completionHours = openedAt && completedAt
@@ -1534,7 +1711,11 @@ export class ReportService {
 				startDate: range.start.toISOString(),
 				endDate: range.end.toISOString(),
 			},
-			header: await this._buildHeader(prisma, "Repair Jobs Financial Report", context),
+			header: await this._buildHeader(
+				prisma,
+				getReportTitle("repair-jobs-financial"),
+				context,
+			),
 			rows: tableRows,
 			summary: {
 				totalJobs,
@@ -1623,7 +1804,11 @@ export class ReportService {
 				startDate: range.start.toISOString(),
 				endDate: range.end.toISOString(),
 			},
-			header: await this._buildHeader(prisma, "Tax Report", context),
+			header: await this._buildHeader(
+				prisma,
+				getReportTitle("tax-report"),
+				context,
+			),
 			summary: {
 				totalGrossSales,
 				totalTaxableSales,
@@ -1716,7 +1901,11 @@ export class ReportService {
 		return {
 			reportType: "inventory-valuation",
 			asOf: new Date().toISOString(),
-			header: await this._buildHeader(prisma, "Inventory Valuation Report", context),
+			header: await this._buildHeader(
+				prisma,
+				getReportTitle("inventory-valuation"),
+				context,
+			),
 			summary,
 			rows: tableRows,
 		};
@@ -1748,7 +1937,7 @@ export class ReportService {
 			prisma.$queryRawUnsafe(
 				`SELECT
 				  (SELECT COALESCE(SUM("finalAmount"), 0) FROM "Sale" WHERE status = 'COMPLETED' AND "paidAt" >= ? AND "paidAt" <= ?) as salesRevenue,
-				  (SELECT COALESCE(SUM(total), 0) FROM "Invoice" WHERE "repairJobId" IS NOT NULL AND "deletedAt" IS NULL AND status != 'VOID' AND "createdAt" >= ? AND "createdAt" <= ?) as repairRevenue`,
+				  (SELECT COALESCE(SUM("amountPaid"), 0) FROM "Invoice" WHERE "saleId" IS NULL AND "deletedAt" IS NULL AND status IN ('PAID', 'PARTIAL') AND COALESCE("amountPaid", 0) > 0 AND COALESCE("paidAt", "createdAt") >= ? AND COALESCE("paidAt", "createdAt") <= ?) as repairRevenue`,
 				range.start.toISOString(),
 				range.end.toISOString(),
 				range.start.toISOString(),
@@ -1796,7 +1985,11 @@ export class ReportService {
 				startDate: range.start.toISOString(),
 				endDate: range.end.toISOString(),
 			},
-			header: await this._buildHeader(prisma, "Expense Report", context),
+			header: await this._buildHeader(
+				prisma,
+				getReportTitle("expense-report"),
+				context,
+			),
 			rows,
 			categoryTotals,
 			monthOverMonthTrend: monthlyTrend,
@@ -1823,6 +2016,8 @@ export class ReportService {
 				        po."createdAt" as poDate,
 				        po."receivedAt" as receivedDate,
 				        po.status as status,
+				        po."amountPaid" as amountPaid,
+				        po."paymentStatus" as paymentStatus,
 				        po.poNumber as poNumber,
 				        COALESCE(s.name, 'Unknown') as supplier,
 				        COALESCE(itemTotals.itemsCount, 0) as items,
@@ -1889,6 +2084,13 @@ export class ReportService {
 		const totalSpend = roundMoney(
 			(poRows || []).reduce((sum, row) => sum + toNumber(row.totalCost, 0), 0),
 		);
+		const totalDebits = roundMoney(
+			(poRows || []).reduce((sum, row) => {
+				const cost = toNumber(row.totalCost, 0);
+				const paid = toNumber(row.amountPaid, 0);
+				return sum + Math.max(0, cost - paid);
+			}, 0),
+		);
 
 		return {
 			reportType: "supplier-purchasing",
@@ -1896,7 +2098,11 @@ export class ReportService {
 				startDate: range.start.toISOString(),
 				endDate: range.end.toISOString(),
 			},
-			header: await this._buildHeader(prisma, "Supplier & Purchasing Report", context),
+			header: await this._buildHeader(
+				prisma,
+				getReportTitle("supplier-purchasing"),
+				context,
+			),
 			purchaseOrders: (poRows || []).map((row) => ({
 				purchaseOrderId: toNumber(row.purchaseOrderId, 0),
 				poDate: row.poDate,
@@ -1906,6 +2112,8 @@ export class ReportService {
 				status: row.status,
 				receivedDate: row.receivedDate,
 				poNumber: row.poNumber,
+				amountPaid: roundMoney(row.amountPaid),
+				paymentStatus: row.paymentStatus || "UNPAID",
 			})),
 			totalSpentPerSupplier: (supplierSpendRows || []).map((row) => ({
 				supplier: row.supplier,
@@ -1925,6 +2133,104 @@ export class ReportService {
 				totalPurchasingSpend: totalSpend,
 				purchasingBudget,
 				budgetVariance: roundMoney(totalSpend - purchasingBudget),
+				totalSupplierDebits: totalDebits,
+			},
+		};
+	}
+
+	async getSupplierDebitsReport(params = {}, context = {}) {
+		const now = new Date();
+		const range = toPeriodRange(params, {
+			startDate: startOfMonth(now),
+			endDate: endOfDay(now),
+		});
+		const prisma = await getPrismaClient();
+
+		// For Debits, we look at ALL outstanding Purchase Orders, not just ones in the date range,
+		// because a debit is a rolling balance until paid.
+		const [poRows] = await Promise.all([
+			prisma.$queryRawUnsafe(
+				`SELECT po.id as purchaseOrderId,
+				        po."createdAt" as poDate,
+				        po."receivedAt" as receivedDate,
+				        po.status as status,
+				        po."amountPaid" as amountPaid,
+				        po."paymentStatus" as paymentStatus,
+				        po.poNumber as poNumber,
+				        COALESCE(s.name, 'Unknown') as supplier,
+				        COALESCE(s.id, 0) as supplierId,
+				        COALESCE(itemTotals.totalCost, 0) as totalCost
+				 FROM "PurchaseOrder" po
+				 LEFT JOIN "Supplier" s ON s.id = po."supplierId"
+				 LEFT JOIN (
+				   SELECT "purchaseOrderId", COALESCE(SUM(quantity * "unitCost"), 0) as totalCost
+				   FROM "PurchaseOrderItem"
+				   GROUP BY "purchaseOrderId"
+				 ) itemTotals ON itemTotals."purchaseOrderId" = po.id
+				 WHERE po."paymentStatus" IN ('UNPAID', 'PARTIAL')
+				   AND po.status != 'CANCELLED'
+				 ORDER BY po."createdAt" ASC`,
+			),
+		]);
+
+		const supplierDebitsMap = new Map();
+		let totalSystemDebits = 0;
+
+		const unpaidPOs = (poRows || []).map((row) => {
+			const cost = toNumber(row.totalCost, 0);
+			const paid = toNumber(row.amountPaid, 0);
+			const owed = Math.max(0, cost - paid);
+			totalSystemDebits += owed;
+
+			if (!supplierDebitsMap.has(row.supplierId)) {
+				supplierDebitsMap.set(row.supplierId, {
+					supplier: row.supplier,
+					totalOwed: 0,
+					poCount: 0,
+				});
+			}
+			const sStats = supplierDebitsMap.get(row.supplierId);
+			sStats.totalOwed += owed;
+			sStats.poCount += 1;
+
+			return {
+				purchaseOrderId: toNumber(row.purchaseOrderId, 0),
+				poDate: row.poDate,
+				supplier: row.supplier,
+				poNumber: row.poNumber,
+				status: row.status,
+				totalCost: roundMoney(cost),
+				amountPaid: roundMoney(paid),
+				owedBalance: roundMoney(owed),
+				paymentStatus: row.paymentStatus || "UNPAID",
+			};
+		}).filter((po) => po.owedBalance > 0);
+
+		const debitsPerSupplier = Array.from(supplierDebitsMap.values())
+			.map(s => ({
+				supplier: s.supplier,
+				totalOwed: roundMoney(s.totalOwed),
+				unpaidPoCount: s.poCount,
+			}))
+			.sort((a, b) => b.totalOwed - a.totalOwed);
+
+		return {
+			reportType: "supplier-debits",
+			period: {
+				startDate: range.start.toISOString(),
+				endDate: range.end.toISOString(),
+			},
+			header: await this._buildHeader(
+				prisma,
+				getReportTitle("supplier-debits"),
+				context,
+			),
+			unpaidPurchaseOrders: unpaidPOs,
+			debitsPerSupplier,
+			summary: {
+				totalSupplierDebits: roundMoney(totalSystemDebits),
+				suppliersOwedCount: debitsPerSupplier.length,
+				totalUnpaidPurchaseOrders: unpaidPOs.length,
 			},
 		};
 	}
@@ -1954,14 +2260,15 @@ export class ReportService {
 			prisma.$queryRawUnsafe(
 				`SELECT i."customerId" as customerId,
 				        COUNT(*) as repairs,
-				        COALESCE(SUM(i.total), 0) as repairRevenue,
-				        MAX(i."createdAt") as lastRepairVisit
+				        COALESCE(SUM(i."amountPaid"), 0) as repairRevenue,
+				        MAX(COALESCE(i."paidAt", i."createdAt")) as lastRepairVisit
 				 FROM "Invoice" i
 				 WHERE i."repairJobId" IS NOT NULL
 				   AND i."deletedAt" IS NULL
-				   AND i.status != 'VOID'
-				   AND i."createdAt" >= ?
-				   AND i."createdAt" <= ?
+				   AND i.status IN ('PAID', 'PARTIAL')
+				   AND COALESCE(i."amountPaid", 0) > 0
+				   AND COALESCE(i."paidAt", i."createdAt") >= ?
+				   AND COALESCE(i."paidAt", i."createdAt") <= ?
 				 GROUP BY i."customerId"`,
 				range.start.toISOString(),
 				range.end.toISOString(),
@@ -1980,9 +2287,13 @@ export class ReportService {
 				   FROM "Sale"
 				   WHERE status = 'COMPLETED' AND "customerId" IS NOT NULL
 				   UNION ALL
-				   SELECT "customerId" as customerId, "createdAt" as eventAt
+				   SELECT "customerId" as customerId,
+				          COALESCE("paidAt", "createdAt") as eventAt
 				   FROM "Invoice"
-				   WHERE "repairJobId" IS NOT NULL AND "deletedAt" IS NULL AND status != 'VOID'
+				   WHERE "repairJobId" IS NOT NULL
+				     AND "deletedAt" IS NULL
+				     AND status IN ('PAID', 'PARTIAL')
+				     AND COALESCE("amountPaid", 0) > 0
 				 ) allEvents
 				 WHERE customerId IS NOT NULL
 				 GROUP BY customerId`,
@@ -1996,9 +2307,12 @@ export class ReportService {
 				   FROM "Sale"
 				   WHERE status = 'COMPLETED' AND "customerId" IS NOT NULL
 				   UNION ALL
-				   SELECT "customerId" as customerId, total as amount
+				   SELECT "customerId" as customerId, "amountPaid" as amount
 				   FROM "Invoice"
-				   WHERE "repairJobId" IS NOT NULL AND "deletedAt" IS NULL AND status != 'VOID'
+				   WHERE "repairJobId" IS NOT NULL
+				     AND "deletedAt" IS NULL
+				     AND status IN ('PAID', 'PARTIAL')
+				     AND COALESCE("amountPaid", 0) > 0
 				 ) revenues
 				 GROUP BY customerId`,
 			),
@@ -2089,7 +2403,11 @@ export class ReportService {
 				startDate: range.start.toISOString(),
 				endDate: range.end.toISOString(),
 			},
-			header: await this._buildHeader(prisma, "Customer Revenue Report", context),
+			header: await this._buildHeader(
+				prisma,
+				getReportTitle("customer-revenue"),
+				context,
+			),
 			rows,
 			summary: {
 				totalCustomersInPeriod: rows.length,
@@ -2270,7 +2588,11 @@ export class ReportService {
 				startDate: range.start.toISOString(),
 				endDate: range.end.toISOString(),
 			},
-			header: await this._buildHeader(prisma, "Cashier / Shift Report", context),
+			header: await this._buildHeader(
+				prisma,
+				getReportTitle("cashier-shift"),
+				context,
+			),
 			rows,
 			summary,
 		};
@@ -2344,11 +2666,12 @@ export class ReportService {
 			   UNION ALL
 			   SELECT "customerId" as customerId
 			   FROM "Invoice"
-			   WHERE "repairJobId" IS NOT NULL
+			   WHERE "saleId" IS NULL
 			     AND "deletedAt" IS NULL
-			     AND status != 'VOID'
-			     AND "createdAt" >= ?
-			     AND "createdAt" <= ?
+			     AND status IN ('PAID', 'PARTIAL')
+			     AND COALESCE("amountPaid", 0) > 0
+			     AND COALESCE("paidAt", "createdAt") >= ?
+			     AND COALESCE("paidAt", "createdAt") <= ?
 			 ) served`,
 			yearStart.toISOString(),
 			yearEnd.toISOString(),
@@ -2368,7 +2691,11 @@ export class ReportService {
 				endDate: yearEnd.toISOString(),
 				year,
 			},
-			header: await this._buildHeader(prisma, "Year-to-Date & Annual Summary", context),
+			header: await this._buildHeader(
+				prisma,
+				getReportTitle("yearly-summary"),
+				context,
+			),
 			monthlyRevenueChart: monthlyRows.map((row) => ({ month: row.month, revenue: row.revenue })),
 			monthlyProfitChart: monthlyRows.map((row) => ({ month: row.month, profit: row.profit })),
 			bestMonth,
@@ -2435,16 +2762,18 @@ export class ReportService {
 				return this.getExpenseReport(params, context);
 			case "supplier-purchasing":
 				return this.getSupplierPurchasingReport(params, context);
+			case "supplier-debits":
+				return this.getSupplierDebitsReport(params, context);
 			case "customer-revenue":
 				return this.getCustomerRevenueReport(params, context);
 			case "cashier-shift":
 				return this.getCashierShiftReport(params, context);
-			case "yearly-summary":
-				return this.getYearToDateAnnualSummary(params, context);
-			default:
-				throw new Error(`Unsupported report type: ${type}`);
+				case "yearly-summary":
+					return this.getYearToDateAnnualSummary(params, context);
+				default:
+					throw new Error("validation.unsupportedReportType");
+			}
 		}
-	}
 
 	async exportReport(type, params = {}, formatType = "pdf", context = {}) {
 		const reportPayload = await this.getReportByType(type, params, context);
@@ -2452,12 +2781,14 @@ export class ReportService {
 		const extension = normalizedFormat === "csv" ? "csv" : "pdf";
 		const defaultFileName = `${type}-${format(new Date(), "yyyyMMdd-HHmmss")}.${extension}`;
 		const saveResult = await this.dialog.showSaveDialog(this.getMainWindow(), {
-			title: `Export ${REPORT_TITLES[type] || "Report"}`,
+			title: formatReportText("main.exportNamedReport", {
+				reportTitle: getReportTitle(type),
+			}),
 			defaultPath: path.join(app.getPath("downloads"), defaultFileName),
 			filters:
 				normalizedFormat === "csv"
-					? [{ name: "CSV", extensions: ["csv"] }]
-					: [{ name: "PDF", extensions: ["pdf"] }],
+					? [{ name: tReport("main.csv"), extensions: ["csv"] }]
+					: [{ name: tReport("main.pdf"), extensions: ["pdf"] }],
 		});
 		if (saveResult.canceled || !saveResult.filePath) {
 			return { cancelled: true };
@@ -2476,13 +2807,13 @@ export class ReportService {
 
 	generateCSV(type, reportPayload) {
 		const rows = [];
-		rows.push(["Report", REPORT_TITLES[type] || type]);
-		rows.push(["Generated At", new Date().toISOString()]);
+		rows.push([tReport("main.report"), getReportTitle(type)]);
+		rows.push([tReport("main.generatedAt"), formatHumanDateTime(new Date(), "en")]);
 		rows.push([]);
 
 		const summaryRows = flattenScalars(reportPayload);
 		if (summaryRows.length > 0) {
-			rows.push(["Summary Field", "Value"]);
+			rows.push([tReport("main.summaryField"), tReport("main.value")]);
 			rows.push(...summaryRows);
 			rows.push([]);
 		}
@@ -2497,7 +2828,11 @@ export class ReportService {
 			if (columns.length < 1) {
 				continue;
 			}
-			rows.push([`Table: ${table.key}`]);
+			rows.push([
+				formatReportText("main.tableWithName", {
+					name: table.key,
+				}),
+			]);
 			rows.push(columns);
 			for (const row of tableRows) {
 				rows.push(columns.map((column) => `${row?.[column] ?? ""}`));
@@ -2514,7 +2849,7 @@ export class ReportService {
 		const appConfig = getAppConfig();
 		const currencyCode = normalizeText(appConfig?.currencyCode || "EGP") || "EGP";
 
-		const title = REPORT_TITLES[type] || type;
+		const title = getReportTitle(type);
 		const doc = new jsPDF({
 			unit: "pt",
 			format: "a4",
@@ -2525,16 +2860,28 @@ export class ReportService {
 
 		doc.setFont("helvetica", "bold");
 		doc.setFontSize(16);
-		doc.text(normalizeText(settings?.shopName) || "PhoneFixPro", 40, cursorY);
+		doc.text(normalizeText(settings?.shopName) || tReport("app.title"), 40, cursorY);
 		cursorY += 22;
 		doc.setFontSize(13);
 		doc.text(title, 40, cursorY);
 		cursorY += 18;
 		doc.setFont("helvetica", "normal");
 		doc.setFontSize(10);
-		doc.text(`Generated: ${new Date().toLocaleString()}`, 40, cursorY);
+		doc.text(
+			formatReportText("main.generatedWithValue", {
+				value: formatHumanDateTime(new Date(), "en"),
+			}),
+			40,
+			cursorY,
+		);
 		cursorY += 14;
-		doc.text(`Currency: ${currencyCode}`, 40, cursorY);
+		doc.text(
+			formatReportText("main.currencyWithValue", {
+				value: currencyCode,
+			}),
+			40,
+			cursorY,
+		);
 		cursorY += 12;
 
 		const summaryRows = flattenScalars(reportPayload)
@@ -2545,7 +2892,7 @@ export class ReportService {
 			autoTable(doc, {
 				startY: cursorY + 8,
 				theme: "grid",
-				head: [["Field", "Value"]],
+				head: [[tReport("main.field"), tReport("main.value")]],
 				body: summaryRows,
 				styles: {
 					fontSize: 8,
@@ -2600,7 +2947,10 @@ export class ReportService {
 			doc.setFont("helvetica", "normal");
 			doc.setFontSize(8);
 			doc.text(
-				`Page ${page} of ${pageCount}`,
+				formatReportText("main.pageOfTotal", {
+					page,
+					total: pageCount,
+				}),
 				pageWidth - 95,
 				doc.internal.pageSize.getHeight() - 16,
 			);
@@ -2612,13 +2962,13 @@ export class ReportService {
 	async _buildHeader(prisma, reportTitle, context = {}) {
 		const settings = await prisma.appSetting.findUnique({ where: { id: 1 } });
 		return {
-			shopName: normalizeText(settings?.shopName) || "PhoneFixPro",
+			shopName: normalizeText(settings?.shopName) || tReport("app.title"),
 			reportTitle,
 			generatedAt: new Date().toISOString(),
 			generatedBy:
 				normalizeText(context?.user?.displayName) ||
 				normalizeText(context?.user?.username) ||
-				"System",
+				tReport("main.system"),
 		};
 	}
 
@@ -2627,6 +2977,42 @@ export class ReportService {
 			return [];
 		}
 		return resolveUserCashierNames(user);
+	}
+
+	async _fetchRepairCollectionsOverview(prisma, start, end, options = {}) {
+		const clauses = [
+			`i."saleId" IS NULL`,
+			`i."deletedAt" IS NULL`,
+			`i.status IN ('PAID', 'PARTIAL')`,
+			`COALESCE(i."amountPaid", 0) > 0`,
+			`COALESCE(i."paidAt", i."createdAt") >= ?`,
+			`COALESCE(i."paidAt", i."createdAt") <= ?`,
+		];
+		const params = [start.toISOString(), end.toISOString()];
+		const cashierScope = Array.isArray(options.cashierScope)
+			? options.cashierScope.filter(Boolean)
+			: [];
+		if (cashierScope.length > 0) {
+			clauses.push(
+				`LOWER(COALESCE(NULLIF(TRIM(i."cashierName"), ''), '')) IN (${cashierScope
+					.map(() => "?")
+					.join(", ")})`,
+			);
+			params.push(...cashierScope);
+		}
+
+		const rows = await prisma.$queryRawUnsafe(
+			`SELECT COALESCE(COUNT(*), 0) as transactions,
+			        COALESCE(SUM(i."amountPaid"), 0) as revenue
+			 FROM "Invoice" i
+			 WHERE ${clauses.join(" AND ")}`,
+			...params,
+		);
+
+		return {
+			transactions: toNumber(rows?.[0]?.transactions, 0),
+			revenue: roundMoney(rows?.[0]?.revenue || 0),
+		};
 	}
 
 	async _fetchSalesOverview(prisma, start, end, options = {}) {
@@ -2734,14 +3120,15 @@ export class ReportService {
 			await Promise.all([
 				this._fetchSalesCategoryBreakdown(prisma, start, end),
 				prisma.$queryRawUnsafe(
-					`SELECT COALESCE(SUM(total), 0) as revenue,
+					`SELECT COALESCE(SUM("amountPaid"), 0) as revenue,
 					        COALESCE(SUM("discountAmount"), 0) as discounts
 					 FROM "Invoice"
 					 WHERE "repairJobId" IS NOT NULL
 					   AND "deletedAt" IS NULL
-					   AND status != 'VOID'
-					   AND "createdAt" >= ?
-					   AND "createdAt" <= ?`,
+					   AND status IN ('PAID', 'PARTIAL')
+					   AND COALESCE("amountPaid", 0) > 0
+					   AND COALESCE("paidAt", "createdAt") >= ?
+					   AND COALESCE("paidAt", "createdAt") <= ?`,
 					start.toISOString(),
 					end.toISOString(),
 				),
@@ -2750,10 +3137,13 @@ export class ReportService {
 					`SELECT COALESCE(SUM(rjp.quantity * rjp."unitCost"), 0) as total
 					 FROM "RepairJobPart" rjp
 					 JOIN "RepairJob" rj ON rj.id = rjp."repairJobId"
-					 WHERE rj."deletedAt" IS NULL
-					   AND rj.status = 'DELIVERED'
-					   AND COALESCE(rj."deliveredAt", rj."completedAt") >= ?
-					   AND COALESCE(rj."deliveredAt", rj."completedAt") <= ?`,
+					 JOIN "Invoice" inv ON inv."repairJobId" = rj.id
+					 WHERE inv."deletedAt" IS NULL
+					   AND inv.status IN ('PAID', 'PARTIAL')
+					   AND COALESCE(inv."amountPaid", 0) > 0
+					   AND COALESCE(inv."paidAt", inv."createdAt") >= ?
+					   AND COALESCE(inv."paidAt", inv."createdAt") <= ?
+					   AND rj."deletedAt" IS NULL`,
 					start.toISOString(),
 					end.toISOString(),
 				),
@@ -2872,7 +3262,8 @@ export class ReportService {
 		const thisMonthEnd = endOfMonth(thisMonthStart);
 		const lastMonthEnd = endOfMonth(lastMonthStart);
 
-		const [thisRows, lastRows] = await Promise.all([
+		const [thisSalesRows, lastSalesRows, thisRepairRows, lastRepairRows] =
+			await Promise.all([
 			prisma.$queryRawUnsafe(
 				`SELECT CAST(strftime('%d', "paidAt") AS INTEGER) as day,
 				        COALESCE(SUM("finalAmount"), 0) as revenue
@@ -2895,10 +3286,63 @@ export class ReportService {
 				lastMonthStart.toISOString(),
 				lastMonthEnd.toISOString(),
 			),
+				prisma.$queryRawUnsafe(
+					`SELECT CAST(strftime('%d', COALESCE("paidAt", "createdAt")) AS INTEGER) as day,
+					        COALESCE(SUM("amountPaid"), 0) as revenue
+					 FROM "Invoice"
+					 WHERE "saleId" IS NULL
+					   AND "deletedAt" IS NULL
+					   AND status IN ('PAID', 'PARTIAL')
+					   AND COALESCE("amountPaid", 0) > 0
+				   AND COALESCE("paidAt", "createdAt") >= ?
+				   AND COALESCE("paidAt", "createdAt") <= ?
+				 GROUP BY day`,
+				thisMonthStart.toISOString(),
+				thisMonthEnd.toISOString(),
+			),
+				prisma.$queryRawUnsafe(
+					`SELECT CAST(strftime('%d', COALESCE("paidAt", "createdAt")) AS INTEGER) as day,
+					        COALESCE(SUM("amountPaid"), 0) as revenue
+					 FROM "Invoice"
+					 WHERE "saleId" IS NULL
+					   AND "deletedAt" IS NULL
+					   AND status IN ('PAID', 'PARTIAL')
+					   AND COALESCE("amountPaid", 0) > 0
+				   AND COALESCE("paidAt", "createdAt") >= ?
+				   AND COALESCE("paidAt", "createdAt") <= ?
+				 GROUP BY day`,
+				lastMonthStart.toISOString(),
+				lastMonthEnd.toISOString(),
+			),
 		]);
 
-		const thisMap = new Map((thisRows || []).map((row) => [toNumber(row.day, 0), roundMoney(row.revenue)]));
-		const lastMap = new Map((lastRows || []).map((row) => [toNumber(row.day, 0), roundMoney(row.revenue)]));
+		const mergeRowsToMap = (rows = []) => {
+			const map = new Map();
+			for (const row of rows || []) {
+				const day = toNumber(row.day, 0);
+				if (day <= 0) {
+					continue;
+				}
+				map.set(day, roundMoney((map.get(day) || 0) + toNumber(row.revenue, 0)));
+			}
+			return map;
+		};
+		const thisMap = mergeRowsToMap(thisSalesRows);
+		for (const row of thisRepairRows || []) {
+			const day = toNumber(row.day, 0);
+			if (day <= 0) {
+				continue;
+			}
+			thisMap.set(day, roundMoney((thisMap.get(day) || 0) + toNumber(row.revenue, 0)));
+		}
+		const lastMap = mergeRowsToMap(lastSalesRows);
+		for (const row of lastRepairRows || []) {
+			const day = toNumber(row.day, 0);
+			if (day <= 0) {
+				continue;
+			}
+			lastMap.set(day, roundMoney((lastMap.get(day) || 0) + toNumber(row.revenue, 0)));
+		}
 		const maxDays = Math.max(28, new Date(thisMonthEnd).getDate(), new Date(lastMonthEnd).getDate());
 
 		return Array.from({ length: maxDays }, (_, index) => {
@@ -2956,12 +3400,399 @@ export class ReportService {
 		});
 	}
 
+	async _buildDashboardStatusTrend7Days(prisma, now = new Date(), liveMetrics = null) {
+		const trendDays = eachDayOfInterval({
+			start: startOfDay(subDays(now, 6)),
+			end: startOfDay(now),
+		});
+		const [cashByDay, outstandingByDay, lowStockByDay] = await Promise.all([
+			this._computeDashboardCashPositionByDay(prisma, trendDays),
+			this._computeOutstandingRepairValueByDay(prisma, trendDays),
+			this._computeLowStockRiskByDay(prisma, trendDays),
+		]);
+
+		const rows = trendDays.map((dayDate) => {
+			const day = toDateLabel(dayDate);
+			const lowStockRow = lowStockByDay.get(day) || { count: 0, valueAtRisk: 0 };
+			return {
+				day,
+				cashPosition: roundMoney(cashByDay.get(day) || 0),
+				outstandingRepairValue: roundMoney(outstandingByDay.get(day) || 0),
+				lowStockCount: toNumber(lowStockRow.count, 0),
+				lowStockValueAtRisk: roundMoney(lowStockRow.valueAtRisk || 0),
+			};
+		});
+
+		if (rows.length > 0 && liveMetrics) {
+			const lastIndex = rows.length - 1;
+			rows[lastIndex] = {
+				...rows[lastIndex],
+				cashPosition: roundMoney(liveMetrics.cashPosition || 0),
+				outstandingRepairValue: roundMoney(
+					liveMetrics.outstandingRepairValue || 0,
+				),
+				lowStockCount: Math.max(0, Math.round(liveMetrics.lowStockCount || 0)),
+				lowStockValueAtRisk: roundMoney(liveMetrics.lowStockValueAtRisk || 0),
+			};
+		}
+
+		await this._upsertDashboardStatusSnapshots(prisma, rows);
+		return rows;
+	}
+
+	async _computeDashboardCashPositionByDay(prisma, trendDays = []) {
+		if (!Array.isArray(trendDays) || trendDays.length < 1) {
+			return new Map();
+		}
+		const rangeStart = startOfDay(trendDays[0]);
+		const rangeEnd = endOfDay(trendDays[trendDays.length - 1]);
+		const startIso = rangeStart.toISOString();
+		const endIso = rangeEnd.toISOString();
+
+		const [
+			cashSalesRows,
+			repairInflowsRows,
+			refundRows,
+			expenseRows,
+			purchaseRows,
+			openingBalanceRows,
+		] = await Promise.all([
+			prisma.$queryRawUnsafe(
+				`SELECT DATE(s."paidAt") as day,
+				        COALESCE(SUM(sp.amount), 0) as amount
+				 FROM "SalePayment" sp
+				 JOIN "Sale" s ON s.id = sp."saleId"
+				 WHERE s.status = 'COMPLETED'
+				   AND sp.method = 'CASH'
+				   AND s."paidAt" >= ?
+				   AND s."paidAt" <= ?
+				 GROUP BY day`,
+				startIso,
+				endIso,
+			),
+			prisma.$queryRawUnsafe(
+				`SELECT DATE(COALESCE("paidAt", "createdAt")) as day,
+				        COALESCE(SUM("amountPaid"), 0) as amount
+				 FROM "Invoice"
+				 WHERE "saleId" IS NULL
+				   AND "deletedAt" IS NULL
+				   AND status IN ('PAID', 'PARTIAL')
+				   AND COALESCE("amountPaid", 0) > 0
+				   AND COALESCE("paidAt", "createdAt") >= ?
+				   AND COALESCE("paidAt", "createdAt") <= ?
+				 GROUP BY day`,
+				startIso,
+				endIso,
+			),
+			prisma.$queryRawUnsafe(
+				`SELECT DATE(s."paidAt") as day,
+				        COALESCE(SUM(sp.amount), 0) as amount
+				 FROM "SalePayment" sp
+				 JOIN "Sale" s ON s.id = sp."saleId"
+				 WHERE s.status = 'VOIDED'
+				   AND sp.method = 'CASH'
+				   AND s."paidAt" >= ?
+				   AND s."paidAt" <= ?
+				 GROUP BY day`,
+				startIso,
+				endIso,
+			),
+			prisma.$queryRawUnsafe(
+				`SELECT DATE("paidAt") as day,
+				        COALESCE(SUM("amount"), 0) as amount
+				 FROM "Expense"
+				 WHERE "deletedAt" IS NULL
+				   AND "paidAt" >= ?
+				   AND "paidAt" <= ?
+				 GROUP BY day`,
+				startIso,
+				endIso,
+			),
+			prisma.$queryRawUnsafe(
+				`SELECT DATE(COALESCE(po.paid_at, po."receivedAt", po."createdAt")) as day,
+				        COALESCE(SUM(poi.quantity * poi."unitCost"), 0) as amount
+				 FROM "PurchaseOrder" po
+				 JOIN "PurchaseOrderItem" poi ON poi."purchaseOrderId" = po.id
+				 WHERE COALESCE(po.is_paid, 1) = 1
+				   AND COALESCE(po.paid_at, po."receivedAt", po."createdAt") >= ?
+				   AND COALESCE(po.paid_at, po."receivedAt", po."createdAt") <= ?
+				 GROUP BY day`,
+				startIso,
+				endIso,
+			),
+			prisma.$queryRawUnsafe(
+				`SELECT COALESCE(actual_cash, expected_cash, 0) as balance
+				 FROM "cash_register_sessions"
+				 WHERE status = 'closed'
+				   AND closed_at < ?
+				 ORDER BY closed_at DESC
+				 LIMIT 1`,
+				startIso,
+			),
+		]);
+
+		const cashSalesMap = new Map(
+			(cashSalesRows || []).map((row) => [row.day, roundMoney(row.amount)]),
+		);
+		const repairInflowsMap = new Map(
+			(repairInflowsRows || []).map((row) => [row.day, roundMoney(row.amount)]),
+		);
+		const refundMap = new Map(
+			(refundRows || []).map((row) => [row.day, roundMoney(row.amount)]),
+		);
+		const expenseMap = new Map(
+			(expenseRows || []).map((row) => [row.day, roundMoney(row.amount)]),
+		);
+		const purchaseMap = new Map(
+			(purchaseRows || []).map((row) => [row.day, roundMoney(row.amount)]),
+		);
+
+		let runningBalance = roundMoney(openingBalanceRows?.[0]?.balance || 0);
+		const cashByDay = new Map();
+		for (const dayDate of trendDays) {
+			const day = toDateLabel(dayDate);
+			const inflow = roundMoney(
+				(cashSalesMap.get(day) || 0) + (repairInflowsMap.get(day) || 0),
+			);
+			const outflow = roundMoney(
+				(refundMap.get(day) || 0) +
+					(expenseMap.get(day) || 0) +
+					(purchaseMap.get(day) || 0),
+			);
+			runningBalance = roundMoney(runningBalance + inflow - outflow);
+			cashByDay.set(day, runningBalance);
+		}
+
+		return cashByDay;
+	}
+
+	async _computeOutstandingRepairValueByDay(prisma, trendDays = []) {
+		if (!Array.isArray(trendDays) || trendDays.length < 1) {
+			return new Map();
+		}
+		const latestDayEndIso = endOfDay(trendDays[trendDays.length - 1]).toISOString();
+		const [repairRows, statusRows] = await Promise.all([
+			prisma.$queryRawUnsafe(
+				`SELECT rj.id as repairJobId,
+				        rj."receivedAt" as receivedAt,
+				        rj."deletedAt" as deletedAt,
+				        COALESCE(rj."finalCost", rj."estimatedCost", 0) as repairValue
+				 FROM "RepairJob" rj
+				 WHERE rj."receivedAt" <= ?`,
+				latestDayEndIso,
+			),
+			prisma.$queryRawUnsafe(
+				`SELECT rsh."repairJobId" as repairJobId,
+				        rsh."toStatus" as toStatus,
+				        rsh."changedAt" as changedAt
+				 FROM "RepairStatusHistory" rsh
+				 WHERE rsh."changedAt" <= ?
+				 ORDER BY rsh."repairJobId" ASC, rsh."changedAt" ASC, rsh.id ASC`,
+				latestDayEndIso,
+			),
+		]);
+
+		const dayLabels = trendDays.map((dayDate) => toDateLabel(dayDate));
+		const dayEnds = trendDays.map((dayDate) => endOfDay(dayDate));
+		const totalsByDay = new Map(dayLabels.map((day) => [day, 0]));
+		const statusByRepair = new Map();
+
+		for (const row of statusRows || []) {
+			const repairJobId = toNumber(row.repairJobId, 0);
+			if (repairJobId < 1) {
+				continue;
+			}
+			const existing = statusByRepair.get(repairJobId) || [];
+			existing.push({
+				changedAt: toSafeDate(row.changedAt),
+				status: normalizeText(row.toStatus).toUpperCase(),
+			});
+			statusByRepair.set(repairJobId, existing);
+		}
+
+		for (const row of repairRows || []) {
+			const repairJobId = toNumber(row.repairJobId, 0);
+			if (repairJobId < 1) {
+				continue;
+			}
+			const receivedAt = toSafeDate(row.receivedAt);
+			if (!receivedAt) {
+				continue;
+			}
+			const deletedAt = toSafeDate(row.deletedAt);
+			const repairValue = roundMoney(row.repairValue || 0);
+			const history = statusByRepair.get(repairJobId) || [];
+			let historyIndex = 0;
+			let status = "RECEIVED";
+
+			for (let dayIndex = 0; dayIndex < dayLabels.length; dayIndex += 1) {
+				const dayEnd = dayEnds[dayIndex];
+				if (receivedAt > dayEnd) {
+					continue;
+				}
+				if (deletedAt && deletedAt <= dayEnd) {
+					continue;
+				}
+				while (
+					historyIndex < history.length &&
+					history[historyIndex].changedAt &&
+					history[historyIndex].changedAt <= dayEnd
+				) {
+					if (history[historyIndex].status) {
+						status = history[historyIndex].status;
+					}
+					historyIndex += 1;
+				}
+				if (status === "DELIVERED" || status === "CANCELLED") {
+					continue;
+				}
+				const day = dayLabels[dayIndex];
+				totalsByDay.set(day, roundMoney((totalsByDay.get(day) || 0) + repairValue));
+			}
+		}
+
+		return totalsByDay;
+	}
+
+	async _computeLowStockRiskByDay(prisma, trendDays = []) {
+		if (!Array.isArray(trendDays) || trendDays.length < 1) {
+			return new Map();
+		}
+		const earliestDayEndIso = endOfDay(trendDays[0]).toISOString();
+		const latestDayEndIso = endOfDay(trendDays[trendDays.length - 1]).toISOString();
+		const [itemRows, adjustmentRows] = await Promise.all([
+			prisma.$queryRawUnsafe(
+				`SELECT ii.id as inventoryItemId,
+				        ii.quantity as quantity,
+				        ii."minQuantity" as minQuantity,
+				        ii."sellPrice" as sellPrice,
+				        ii."createdAt" as createdAt,
+				        ii."deletedAt" as deletedAt
+				 FROM "InventoryItem" ii
+				 WHERE ii."createdAt" <= ?`,
+				latestDayEndIso,
+			),
+			prisma.$queryRawUnsafe(
+				`SELECT sal."inventoryItemId" as inventoryItemId,
+				        sal.delta as delta,
+				        sal."createdAt" as createdAt
+				 FROM "StockAdjustmentLog" sal
+				 WHERE sal."createdAt" > ?
+				 ORDER BY sal."inventoryItemId" ASC, sal."createdAt" DESC, sal.id DESC`,
+				earliestDayEndIso,
+			),
+		]);
+
+		const dayLabels = trendDays.map((dayDate) => toDateLabel(dayDate));
+		const dayEnds = trendDays.map((dayDate) => endOfDay(dayDate));
+		const resultByDay = new Map(
+			dayLabels.map((day) => [day, { count: 0, valueAtRisk: 0 }]),
+		);
+		const adjustmentsByItem = new Map();
+
+		for (const row of adjustmentRows || []) {
+			const inventoryItemId = toNumber(row.inventoryItemId, 0);
+			if (inventoryItemId < 1) {
+				continue;
+			}
+			const existing = adjustmentsByItem.get(inventoryItemId) || [];
+			existing.push({
+				createdAt: toSafeDate(row.createdAt),
+				delta: toNumber(row.delta, 0),
+			});
+			adjustmentsByItem.set(inventoryItemId, existing);
+		}
+
+		for (const item of itemRows || []) {
+			const inventoryItemId = toNumber(item.inventoryItemId, 0);
+			if (inventoryItemId < 1) {
+				continue;
+			}
+			const createdAt = toSafeDate(item.createdAt);
+			if (!createdAt) {
+				continue;
+			}
+			const deletedAt = toSafeDate(item.deletedAt);
+			const quantityNow = Math.round(toNumber(item.quantity, 0));
+			const minQuantity = Math.round(toNumber(item.minQuantity, 0));
+			const sellPrice = roundMoney(item.sellPrice || 0);
+			const adjustments = adjustmentsByItem.get(inventoryItemId) || [];
+			let rollbackDelta = 0;
+			let adjustmentIndex = 0;
+
+			for (let dayIndex = dayLabels.length - 1; dayIndex >= 0; dayIndex -= 1) {
+				const dayEnd = dayEnds[dayIndex];
+				while (
+					adjustmentIndex < adjustments.length &&
+					adjustments[adjustmentIndex].createdAt &&
+					adjustments[adjustmentIndex].createdAt > dayEnd
+				) {
+					rollbackDelta += adjustments[adjustmentIndex].delta;
+					adjustmentIndex += 1;
+				}
+				if (createdAt > dayEnd) {
+					continue;
+				}
+				if (deletedAt && deletedAt <= dayEnd) {
+					continue;
+				}
+				const quantityAtDay = quantityNow - rollbackDelta;
+				if (quantityAtDay > minQuantity) {
+					continue;
+				}
+				const day = dayLabels[dayIndex];
+				const previous = resultByDay.get(day) || { count: 0, valueAtRisk: 0 };
+				const valueAtRisk = roundMoney(
+					previous.valueAtRisk + Math.max(0, quantityAtDay) * sellPrice,
+				);
+				resultByDay.set(day, {
+					count: previous.count + 1,
+					valueAtRisk,
+				});
+			}
+		}
+
+		return resultByDay;
+	}
+
+	async _upsertDashboardStatusSnapshots(prisma, rows = []) {
+		for (const row of rows || []) {
+			const day = normalizeText(row?.day);
+			if (!day) {
+				continue;
+			}
+			await prisma.$executeRawUnsafe(
+				`INSERT INTO "dashboard_status_snapshots" (
+					"day",
+					"cash_position",
+					"outstanding_repair_value",
+					"low_stock_count",
+					"low_stock_value_at_risk",
+					"created_at",
+					"updated_at"
+				)
+				VALUES (?, ?, ?, ?, ?, datetime('now','localtime'), datetime('now','localtime'))
+				ON CONFLICT("day") DO UPDATE SET
+					"cash_position" = excluded."cash_position",
+					"outstanding_repair_value" = excluded."outstanding_repair_value",
+					"low_stock_count" = excluded."low_stock_count",
+					"low_stock_value_at_risk" = excluded."low_stock_value_at_risk",
+					"updated_at" = datetime('now','localtime')`,
+				day,
+				roundMoney(row.cashPosition || 0),
+				roundMoney(row.outstandingRepairValue || 0),
+				Math.max(0, Math.round(row.lowStockCount || 0)),
+				roundMoney(row.lowStockValueAtRisk || 0),
+			);
+		}
+	}
+
 	async _computePeriodMetrics(prisma, start, end) {
 		const [revenueRows, cogsRows, expenseRows, transactionRows] = await Promise.all([
 			prisma.$queryRawUnsafe(
 				`SELECT
 				  (SELECT COALESCE(SUM("finalAmount"), 0) FROM "Sale" WHERE status = 'COMPLETED' AND "paidAt" >= ? AND "paidAt" <= ?) as salesRevenue,
-				  (SELECT COALESCE(SUM(total), 0) FROM "Invoice" WHERE "repairJobId" IS NOT NULL AND "deletedAt" IS NULL AND status != 'VOID' AND "createdAt" >= ? AND "createdAt" <= ?) as repairRevenue`,
+				  (SELECT COALESCE(SUM("amountPaid"), 0) FROM "Invoice" WHERE "saleId" IS NULL AND "deletedAt" IS NULL AND status IN ('PAID', 'PARTIAL') AND COALESCE("amountPaid", 0) > 0 AND COALESCE("paidAt", "createdAt") >= ? AND COALESCE("paidAt", "createdAt") <= ?) as repairRevenue`,
 				start.toISOString(),
 				end.toISOString(),
 				start.toISOString(),
@@ -3006,11 +3837,12 @@ export class ReportService {
 				     AND "paidAt" <= ?) as saleTransactions,
 				  (SELECT COALESCE(COUNT(*), 0)
 				   FROM "Invoice"
-				   WHERE "repairJobId" IS NOT NULL
+				   WHERE "saleId" IS NULL
 				     AND "deletedAt" IS NULL
-				     AND status != 'VOID'
-				     AND "createdAt" >= ?
-				     AND "createdAt" <= ?) as repairTransactions`,
+				     AND status IN ('PAID', 'PARTIAL')
+				     AND COALESCE("amountPaid", 0) > 0
+				     AND COALESCE("paidAt", "createdAt") >= ?
+				     AND COALESCE("paidAt", "createdAt") <= ?) as repairTransactions`,
 				start.toISOString(),
 				end.toISOString(),
 				start.toISOString(),

@@ -2,11 +2,14 @@ import { memo } from "react";
 import { Doughnut } from "react-chartjs-2";
 import { useShallow } from "zustand/react/shallow";
 import Pager from "../components/Pager";
+import { useLang } from "../hooks/useLang";
 import { useAppActionsStore } from "../stores/appActionsStore";
 import { useOperationsStore } from "../stores/operationsStore";
 import { useUiStore } from "../stores/uiStore";
+import { translateExpenseCategory } from "../utils/expenseCategoryLabel";
 
 function ExpensesPage() {
+	const { t } = useLang();
 	const { expenseQuery, setExpenseQuery, bootstrap, expenses } = useOperationsStore(
 		useShallow((state) => ({
 			expenseQuery: state.expenseQuery,
@@ -47,45 +50,64 @@ function ExpensesPage() {
 		return null;
 	}
 
+	const fromDateLabel = t("reports.fromDate");
+	const toDateLabel = t("reports.toDate");
+
 	return (
 		<div className="space-y-4 animate-page">
-			<div className="flex flex-wrap items-center gap-2">
-				<select
-					value={expenseQuery.category}
-					onChange={(event) =>
-						setExpenseQuery((prev: any) => ({ ...prev, page: 1, category: event.target.value }))
-					}
-					className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-xs"
-				>
-					<option value="">All categories</option>
-					{bootstrap.enums.expenseCategory.map((category: string) => (
-						<option key={category} value={category}>
-							{category}
-						</option>
-					))}
-				</select>
-				<input
-					type="date"
-					value={expenseQuery.from}
-					onChange={(event) =>
-						setExpenseQuery((prev: any) => ({ ...prev, page: 1, from: event.target.value }))
-					}
-					className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-xs"
-				/>
-				<input
-					type="date"
-					value={expenseQuery.to}
-					onChange={(event) =>
-						setExpenseQuery((prev: any) => ({ ...prev, page: 1, to: event.target.value }))
-					}
-					className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-xs"
-				/>
+			<div className="flex flex-wrap items-end gap-2">
+				<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+					<span>{t("common.category")}</span>
+					<select
+						aria-label={t("common.category")}
+						value={expenseQuery.category}
+						onChange={(event) =>
+							setExpenseQuery((prev: any) => ({
+								...prev,
+								page: 1,
+								category: event.target.value,
+							}))
+						}
+						className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-xs"
+					>
+						<option value="">{t("expenses.allCategories")}</option>
+						{bootstrap.enums.expenseCategory.map((category: string) => (
+							<option key={category} value={category}>
+								{translateExpenseCategory(category, t)}
+							</option>
+						))}
+					</select>
+				</label>
+				<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+					<span>{fromDateLabel}</span>
+					<input
+						aria-label={fromDateLabel}
+						type="date"
+						value={expenseQuery.from}
+						onChange={(event) =>
+							setExpenseQuery((prev: any) => ({ ...prev, page: 1, from: event.target.value }))
+						}
+						className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-xs"
+					/>
+				</label>
+				<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+					<span>{toDateLabel}</span>
+					<input
+						aria-label={toDateLabel}
+						type="date"
+						value={expenseQuery.to}
+						onChange={(event) =>
+							setExpenseQuery((prev: any) => ({ ...prev, page: 1, to: event.target.value }))
+						}
+						className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-xs"
+					/>
+				</label>
 				<button
 					type="button"
 					onClick={() => setIsExpenseModalOpen(true)}
 					className="ml-auto rounded-md bg-[#6366f1] px-3 py-1.5 text-xs font-medium text-white"
 				>
-					Add Expense
+					{t("expenses.addExpense")}
 				</button>
 			</div>
 
@@ -95,12 +117,12 @@ function ExpensesPage() {
 						<table className="w-full text-left text-xs">
 							<thead className="bg-[#0f0f10] text-[#9ca3af]">
 								<tr>
-									<th className="px-3 py-2">Date</th>
-									<th className="px-3 py-2">Description</th>
-									<th className="px-3 py-2">Category</th>
-									<th className="px-3 py-2">Amount</th>
-									<th className="px-3 py-2">Notes</th>
-									<th className="px-3 py-2">Actions</th>
+									<th className="px-3 py-2">{t("common.date")}</th>
+									<th className="px-3 py-2">{t("common.description")}</th>
+									<th className="px-3 py-2">{t("common.category")}</th>
+									<th className="px-3 py-2">{t("common.amount")}</th>
+									<th className="px-3 py-2">{t("common.notes")}</th>
+									<th className="px-3 py-2">{t("common.actions")}</th>
 								</tr>
 							</thead>
 							<tbody>
@@ -108,24 +130,26 @@ function ExpensesPage() {
 									<tr key={expense.id} className="border-t border-[#2a2a35]">
 										<td className="px-3 py-2 text-[#9ca3af]">{safeDateLabel(expense.paidAt)}</td>
 										<td className="px-3 py-2 text-[#f1f1f3]">{expense.description}</td>
-										<td className="px-3 py-2 text-[#9ca3af]">{expense.category}</td>
+										<td className="px-3 py-2 text-[#9ca3af]">
+											{translateExpenseCategory(expense.category, t)}
+										</td>
 										<td className="px-3 py-2 text-[#f1f1f3]">{money(expense.amount)}</td>
 										<td className="px-3 py-2 text-[#9ca3af]">{expense.notes || "-"}</td>
 										<td className="px-3 py-2">
 											<button
 												type="button"
 												onClick={() => {
-													if (!window.confirm("Delete this expense?")) {
+													if (!window.confirm(t("expenses.deleteExpenseConfirm"))) {
 														return;
 													}
 													void runTask(async () => {
 														await api.expenses.delete(expense.id);
 														await loadExpenses();
-													}, "Expense deleted.");
+													}, t("expenses.expenseDeleted"));
 												}}
 												className="rounded border border-[#ef4444]/40 px-2 py-1 text-[10px] text-[#ef4444]"
 											>
-												Delete
+												{t("common.delete")}
 											</button>
 										</td>
 									</tr>
@@ -142,9 +166,9 @@ function ExpensesPage() {
 					/>
 				</div>
 				<div className="rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-4">
-					<h3 className="mb-2 text-sm font-semibold text-[#f1f1f3]">Monthly Category Totals</h3>
+					<h3 className="mb-2 text-sm font-semibold text-[#f1f1f3]">{t("expenses.monthlyCategoryTotals")}</h3>
 					{Object.keys(expensesByCategory).length < 1 ? (
-						<p className="text-xs text-[#6b7280]">No expense data for current month.</p>
+						<p className="text-xs text-[#6b7280]">{t("expenses.noExpenseDataCurrentMonth")}</p>
 					) : (
 						<Doughnut
 							data={expenseDonutData}

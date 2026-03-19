@@ -1,5 +1,5 @@
 import { X } from "lucide-react";
-import { useMemo, type ReactNode } from "react";
+import { type ReactNode, useMemo } from "react";
 import { createTranslator } from "../../lib/lang";
 import { useUiStore } from "../stores/uiStore";
 
@@ -9,6 +9,7 @@ type ModalProps = {
 	onClose: () => void;
 	children: ReactNode;
 	t?: (key: string) => string;
+	footer?: ReactNode;
 };
 
 export default function Modal({
@@ -17,14 +18,22 @@ export default function Modal({
 	t,
 	onClose,
 	children,
+	footer,
 }: ModalProps) {
 	const uiLanguage = useUiStore((state) => state.uiLanguage);
-	const fallbackTranslator = useMemo(() => createTranslator(uiLanguage), [uiLanguage]);
+	const fallbackTranslator = useMemo(
+		() => createTranslator(uiLanguage),
+		[uiLanguage],
+	);
 	const translate = t || fallbackTranslator;
 	const modalCloseText = useMemo(() => {
 		const nextCloseText = translate("modal.close");
 		if (nextCloseText !== "modal.close") {
 			return nextCloseText;
+		}
+		const commonCloseText = translate("common.close");
+		if (commonCloseText !== "common.close") {
+			return commonCloseText;
 		}
 		const legacyCloseText = translate("modeal.close");
 		if (legacyCloseText !== "modeal.close") {
@@ -39,19 +48,24 @@ export default function Modal({
 
 	return (
 		<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4">
-			<div className="w-full max-w-3xl rounded-xl border border-[#2a2a35] bg-[#1a1a1f] shadow-2xl">
+			<div className="w-full max-w-3xl rounded-xl border border-[#2a2a35] bg-[#1a1a1f] shadow-2xl overflow-hidden">
 				<div className="flex items-center justify-between border-b border-[#2a2a35] px-5 py-3">
 					<h3 className="text-2xl font-semibold text-[#f1f1f3]">{title}</h3>
 					<button
 						type="button"
 						onClick={onClose}
-						className="rounded-md border border-[#2a2a35] bg-white px-5 py-2 text-xs text-[#141924] hover:bg-red-900 hover:text-white dark:bg-red-800 dark:text-white flex gap-2 items-center"
+						className="rounded-md border border-[#2a2a35] bg-white px-5 py-2 text-xs! text-[#141924] hover:bg-red-900 hover:text-white dark:bg-red-800 dark:text-white flex gap-2 items-center"
 					>
 						{modalCloseText}
 						<X />
 					</button>
 				</div>
-				<div className="max-h-[80vh] overflow-auto p-5">{children}</div>
+				<div className="max-h-[70vh] overflow-auto p-5">{children}</div>
+				{footer && (
+					<div className="sticky w-full bg-white dark:bg-main-black bottom-0 left-0 p-5 rounded-b-xl">
+						{footer}
+					</div>
+				)}
 			</div>
 		</div>
 	);

@@ -1,18 +1,21 @@
 import { memo, useCallback, useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
 import type { RepairPriority } from "../../types/database";
-import Modal from "./Modal";
-import PatternLockInput from "./PatternLockInput";
+import { useLang } from "../hooks/useLang";
 import { useAppActionsStore } from "../stores/appActionsStore";
 import { useCustomerStore } from "../stores/customerStore";
 import { useFormsStore } from "../stores/formsStore";
 import { useOperationsStore } from "../stores/operationsStore";
 import { useRepairStore } from "../stores/repairStore";
 import { useUiStore } from "../stores/uiStore";
+import Modal from "./Modal";
+import PatternLockInput from "./PatternLockInput";
 
 const INITIAL_QUICK_CUSTOMER_FORM = {
 	name: "",
 	phone: "",
+	whatsappOptIn: false,
+	whatsappNumber: "",
 	email: "",
 	address: "",
 };
@@ -33,60 +36,675 @@ const INITIAL_REPAIR_FORM = {
 	internalNotes: "",
 };
 
+const KNOWN_DEVICE_NAMES = [
+	// Apple iPhone
+	"iphone",
+	"ايفون",
+	"iphone 6",
+	"ايفون 6",
+	"iphone 6s",
+	"ايفون 6 اس",
+	"iphone 7",
+	"ايفون 7",
+	"iphone 8",
+	"ايفون 8",
+	"iphone x",
+	"ايفون اكس",
+	"iphone xr",
+	"ايفون اكس ار",
+	"iphone xs",
+	"ايفون اكس اس",
+	"iphone xs max",
+	"ايفون اكس اس ماكس",
+	"iphone 11",
+	"ايفون 11",
+	"iphone 11 pro",
+	"ايفون 11 برو",
+	"iphone 11 pro max",
+	"ايفون 11 برو ماكس",
+	"iphone 12",
+	"ايفون 12",
+	"iphone 12 mini",
+	"ايفون 12 ميني",
+	"iphone 12 pro",
+	"ايفون 12 برو",
+	"iphone 12 pro max",
+	"ايفون 12 برو ماكس",
+	"iphone 13",
+	"ايفون 13",
+	"iphone 13 mini",
+	"ايفون 13 ميني",
+	"iphone 13 pro",
+	"ايفون 13 برو",
+	"iphone 13 pro max",
+	"ايفون 13 برو ماكس",
+	"iphone 14",
+	"ايفون 14",
+	"iphone 14 plus",
+	"ايفون 14 بلس",
+	"iphone 14 pro",
+	"ايفون 14 برو",
+	"iphone 14 pro max",
+	"ايفون 14 برو ماكس",
+	"iphone 15",
+	"ايفون 15",
+	"iphone 15 plus",
+	"ايفون 15 بلس",
+	"iphone 15 pro",
+	"ايفون 15 برو",
+	"iphone 15 pro max",
+	"ايفون 15 برو ماكس",
+	"iphone 16",
+	"ايفون 16",
+	"iphone 16 plus",
+	"ايفون 16 بلس",
+	"iphone 16 pro",
+	"ايفون 16 برو",
+	"iphone 16 pro max",
+	"ايفون 16 برو ماكس",
+	"iphone se",
+	"ايفون اس اي",
+
+	// Samsung Galaxy S
+	"samsung galaxy s10",
+	"سامسونج جالاكسي اس 10",
+	"samsung galaxy s10 plus",
+	"سامسونج جالاكسي اس 10 بلس",
+	"samsung galaxy s20",
+	"سامسونج جالاكسي اس 20",
+	"samsung galaxy s20 plus",
+	"سامسونج جالاكسي اس 20 بلس",
+	"samsung galaxy s20 ultra",
+	"سامسونج جالاكسي اس 20 الترا",
+	"samsung galaxy s21",
+	"سامسونج جالاكسي اس 21",
+	"samsung galaxy s21 plus",
+	"سامسونج جالاكسي اس 21 بلس",
+	"samsung galaxy s21 ultra",
+	"سامسونج جالاكسي اس 21 الترا",
+	"samsung galaxy s22",
+	"سامسونج جالاكسي اس 22",
+	"samsung galaxy s22 plus",
+	"سامسونج جالاكسي اس 22 بلس",
+	"samsung galaxy s22 ultra",
+	"سامسونج جالاكسي اس 22 الترا",
+	"samsung galaxy s23",
+	"سامسونج جالاكسي اس 23",
+	"samsung galaxy s23 plus",
+	"سامسونج جالاكسي اس 23 بلس",
+	"samsung galaxy s23 ultra",
+	"سامسونج جالاكسي اس 23 الترا",
+	"samsung galaxy s24",
+	"سامسونج جالاكسي اس 24",
+	"samsung galaxy s24 plus",
+	"سامسونج جالاكسي اس 24 بلس",
+	"samsung galaxy s24 ultra",
+	"سامسونج جالاكسي اس 24 الترا",
+	"samsung galaxy s25",
+	"سامسونج جالاكسي اس 25",
+	"samsung galaxy s25 plus",
+	"سامسونج جالاكسي اس 25 بلس",
+	"samsung galaxy s25 ultra",
+	"سامسونج جالاكسي اس 25 الترا",
+
+	// Samsung Galaxy A
+	"samsung galaxy a05",
+	"سامسونج جالاكسي اي 05",
+	"samsung galaxy a15",
+	"سامسونج جالاكسي اي 15",
+	"samsung galaxy a25",
+	"سامسونج جالاكسي اي 25",
+	"samsung galaxy a35",
+	"سامسونج جالاكسي اي 35",
+	"samsung galaxy a55",
+	"سامسونج جالاكسي اي 55",
+	"samsung galaxy a14",
+	"سامسونج جالاكسي اي 14",
+	"samsung galaxy a34",
+	"سامسونج جالاكسي اي 34",
+	"samsung galaxy a54",
+	"سامسونج جالاكسي اي 54",
+
+	// Samsung Galaxy Z
+	"samsung galaxy z fold 4",
+	"سامسونج جالاكسي زد فولد 4",
+	"samsung galaxy z fold 5",
+	"سامسونج جالاكسي زد فولد 5",
+	"samsung galaxy z fold 6",
+	"سامسونج جالاكسي زد فولد 6",
+	"samsung galaxy z flip 4",
+	"سامسونج جالاكسي زد فليب 4",
+	"samsung galaxy z flip 5",
+	"سامسونج جالاكسي زد فليب 5",
+	"samsung galaxy z flip 6",
+	"سامسونج جالاكسي زد فليب 6",
+
+	// Google Pixel
+	"google pixel 6",
+	"جوجل بيكسل 6",
+	"google pixel 6 pro",
+	"جوجل بيكسل 6 برو",
+	"google pixel 7",
+	"جوجل بيكسل 7",
+	"google pixel 7 pro",
+	"جوجل بيكسل 7 برو",
+	"google pixel 8",
+	"جوجل بيكسل 8",
+	"google pixel 8 pro",
+	"جوجل بيكسل 8 برو",
+	"google pixel 9",
+	"جوجل بيكسل 9",
+	"google pixel 9 pro",
+	"جوجل بيكسل 9 برو",
+	"google pixel 9 pro xl",
+	"جوجل بيكسل 9 برو اكس ال",
+	"google pixel fold",
+	"جوجل بيكسل فولد",
+
+	// Xiaomi
+	"xiaomi 13",
+	"شاومي 13",
+	"xiaomi 13 pro",
+	"شاومي 13 برو",
+	"xiaomi 14",
+	"شاومي 14",
+	"xiaomi 14 pro",
+	"شاومي 14 برو",
+	"xiaomi 14 ultra",
+	"شاومي 14 الترا",
+	"xiaomi 15",
+	"شاومي 15",
+	"xiaomi 15 pro",
+	"شاومي 15 برو",
+	"xiaomi mix fold 3",
+	"شاومي ميكس فولد 3",
+	"xiaomi mix fold 4",
+	"شاومي ميكس فولد 4",
+
+	// Redmi
+	"redmi note 12",
+	"ريدمي نوت 12",
+	"redmi note 13",
+	"ريدمي نوت 13",
+	"redmi note 13 pro",
+	"ريدمي نوت 13 برو",
+	"redmi note 14",
+	"ريدمي نوت 14",
+	"redmi note 14 pro",
+	"ريدمي نوت 14 برو",
+	"redmi 13c",
+	"ريدمي 13 سي",
+	"redmi 14c",
+	"ريدمي 14 سي",
+	"redmi a3",
+	"ريدمي اي 3",
+
+	// Poco
+	"poco x5",
+	"بوكو اكس 5",
+	"poco x5 pro",
+	"بوكو اكس 5 برو",
+	"poco x6",
+	"بوكو اكس 6",
+	"poco x6 pro",
+	"بوكو اكس 6 برو",
+	"poco f5",
+	"بوكو اف 5",
+	"poco f6",
+	"بوكو اف 6",
+	"poco f6 pro",
+	"بوكو اف 6 برو",
+	"poco m6 pro",
+	"بوكو ام 6 برو",
+
+	// Huawei
+	"huawei p50",
+	"هواوي بي 50",
+	"huawei p50 pro",
+	"هواوي بي 50 برو",
+	"huawei p60",
+	"هواوي بي 60",
+	"huawei p60 pro",
+	"هواوي بي 60 برو",
+	"huawei mate 50",
+	"هواوي ميت 50",
+	"huawei mate 50 pro",
+	"هواوي ميت 50 برو",
+	"huawei mate 60",
+	"هواوي ميت 60",
+	"huawei mate 60 pro",
+	"هواوي ميت 60 برو",
+	"huawei nova 11",
+	"هواوي نوفا 11",
+	"huawei nova 12",
+	"هواوي نوفا 12",
+
+	// Honor
+	"honor 90",
+	"اونر 90",
+	"honor 90 pro",
+	"اونر 90 برو",
+	"honor 200",
+	"اونر 200",
+	"honor 200 pro",
+	"اونر 200 برو",
+	"honor magic 6",
+	"اونر ماجيك 6",
+	"honor magic 6 pro",
+	"اونر ماجيك 6 برو",
+	"honor x8",
+	"اونر اكس 8",
+	"honor x9",
+	"اونر اكس 9",
+
+	// Oppo
+	"oppo find x6",
+	"اوبو فايند اكس 6",
+	"oppo find x6 pro",
+	"اوبو فايند اكس 6 برو",
+	"oppo find x7",
+	"اوبو فايند اكس 7",
+	"oppo find x7 pro",
+	"اوبو فايند اكس 7 برو",
+	"oppo reno 10",
+	"اوبو رينو 10",
+	"oppo reno 10 pro",
+	"اوبو رينو 10 برو",
+	"oppo reno 11",
+	"اوبو رينو 11",
+	"oppo reno 12",
+	"اوبو رينو 12",
+	"oppo a78",
+	"اوبو اي 78",
+	"oppo a98",
+	"اوبو اي 98",
+
+	// Realme
+	"realme 12",
+	"ريلمي 12",
+	"realme 12 pro",
+	"ريلمي 12 برو",
+	"realme 12 pro plus",
+	"ريلمي 12 برو بلس",
+	"realme gt 5",
+	"ريلمي جي تي 5",
+	"realme gt 6",
+	"ريلمي جي تي 6",
+	"realme narzo 60",
+	"ريلمي نارزو 60",
+	"realme c55",
+	"ريلمي سي 55",
+	"realme c65",
+	"ريلمي سي 65",
+
+	// Vivo
+	"vivo x100",
+	"فيفو اكس 100",
+	"vivo x100 pro",
+	"فيفو اكس 100 برو",
+	"vivo v29",
+	"فيفو في 29",
+	"vivo v30",
+	"فيفو في 30",
+	"vivo v30 pro",
+	"فيفو في 30 برو",
+	"vivo y100",
+	"فيفو واي 100",
+	"vivo y200",
+	"فيفو واي 200",
+
+	// OnePlus
+	"oneplus 11",
+	"ون بلس 11",
+	"oneplus 12",
+	"ون بلس 12",
+	"oneplus 12r",
+	"ون بلس 12 ار",
+	"oneplus 13",
+	"ون بلس 13",
+	"oneplus nord 3",
+	"ون بلس نورد 3",
+	"oneplus nord 4",
+	"ون بلس نورد 4",
+	"oneplus nord ce 3",
+	"ون بلس نورد سي اي 3",
+	"oneplus open",
+	"ون بلس اوبن",
+
+	// Nothing
+	"nothing phone 1",
+	"ناثينج فون 1",
+	"nothing phone 2",
+	"ناثينج فون 2",
+	"nothing phone 2a",
+	"ناثينج فون 2 اي",
+	"nothing phone 3a",
+	"ناثينج فون 3 اي",
+
+	// Motorola
+	"motorola edge 40",
+	"موتورولا ايدج 40",
+	"motorola edge 40 pro",
+	"موتورولا ايدج 40 برو",
+	"motorola edge 50",
+	"موتورولا ايدج 50",
+	"motorola edge 50 pro",
+	"موتورولا ايدج 50 برو",
+	"motorola razr 40",
+	"موتورولا رازر 40",
+	"motorola razr 40 ultra",
+	"موتورولا رازر 40 الترا",
+	"motorola moto g84",
+	"موتورولا موتو جي 84",
+	"motorola moto g85",
+	"موتورولا موتو جي 85",
+
+	// Nokia
+	"nokia g42",
+	"نوكيا جي 42",
+	"nokia g60",
+	"نوكيا جي 60",
+	"nokia x30",
+	"نوكيا اكس 30",
+	"nokia c32",
+	"نوكيا سي 32",
+
+	// Sony
+	"sony xperia 1 v",
+	"سوني اكسبيريا 1 في",
+	"sony xperia 5 v",
+	"سوني اكسبيريا 5 في",
+	"sony xperia 10 v",
+	"سوني اكسبيريا 10 في",
+	"sony xperia 1 vi",
+	"سوني اكسبيريا 1 في اي",
+
+	// ASUS
+	"asus rog phone 7",
+	"اسوس روج فون 7",
+	"asus rog phone 8",
+	"اسوس روج فون 8",
+	"asus rog phone 8 pro",
+	"اسوس روج فون 8 برو",
+	"asus zenfone 10",
+	"اسوس زينفون 10",
+	"asus zenfone 11 ultra",
+	"اسوس زينفون 11 الترا",
+
+	// Lenovo
+	"lenovo legion phone duel 2",
+	"لينوفو ليجن فون ديول 2",
+	"lenovo legion phone 3",
+	"لينوفو ليجن فون 3",
+
+	// Infinix
+	"infinix note 30",
+	"انفينيكس نوت 30",
+	"infinix note 40",
+	"انفينيكس نوت 40",
+	"infinix hot 30",
+	"انفينيكس هوت 30",
+	"infinix hot 40",
+	"انفينيكس هوت 40",
+	"infinix zero 30",
+	"انفينيكس زيرو 30",
+
+	// TECNO
+	"tecno camon 20",
+	"تكنو كامون 20",
+	"tecno camon 30",
+	"تكنو كامون 30",
+	"tecno spark 10",
+	"تكنو سبارك 10",
+	"tecno spark 20",
+	"تكنو سبارك 20",
+	"tecno phantom x2",
+	"تكنو فانتوم اكس 2",
+
+	// Razer
+	"razer phone 2",
+	"رازر فون 2",
+
+	// ZTE
+	"zte nubia z50",
+	"زد تي اي نوبيا زد 50",
+	"zte nubia z60 ultra",
+	"زد تي اي نوبيا زد 60 الترا",
+	"zte blade a73",
+	"زد تي اي بليد اي 73",
+];
+
+const KNOWN_DEVICE_COLORS = [
+	"black",
+	"اسود",
+	"white",
+	"ابيض",
+	"silver",
+	"فضي",
+	"gray",
+	"رمادي",
+	"space gray",
+	"رمادي فضائي",
+	"graphite",
+	"جرافيت",
+	"titanium",
+	"تيتانيوم",
+	"gold",
+	"جولد",
+	"ذهبي",
+	"rose gold",
+	"ذهبي وردي",
+	"جولد وردي",
+	"tarlight",
+	"ضوء النجوم",
+	"midnight",
+	"منتصف الليل",
+	"blue",
+	"ازرق",
+	"deep blue",
+	"ازرق غامق",
+	"navy blue",
+	"ازرق كحلي",
+	"sky blue",
+	"ازرق سماوي",
+	"ocean blue",
+	"ازرق محيطي",
+	"sierra blue",
+	"ازرق سييرا",
+	"alpine blue",
+	"ازرق جبلي",
+	"green",
+	"اخضر",
+	"midnight green",
+	"اخضر داكن",
+	"sage green",
+	"اخضر مريمي",
+	"olive green",
+	"اخضر زيتوني",
+	"forest green",
+	"اخضر غابي",
+	"mint",
+	"نعناعي",
+	"teal",
+	"اخضر مزرق",
+	"red",
+	"احمر",
+	"product red",
+	"احمر برودكت",
+	"crimson",
+	"قرمزي",
+	"burgundy",
+	"عنابي",
+	"pink",
+	"وردي",
+	"light pink",
+	"وردي فاتح",
+	"hot pink",
+	"وردي فوشيا",
+	"purple",
+	"بنفسجي",
+	"deep purple",
+	"بنفسجي غامق",
+	"lavender",
+	"لافندر",
+	"lilac",
+	"ليلكي",
+	"violet",
+	"بنفسجي فاتح",
+	"yellow",
+	"اصفر",
+	"canary yellow",
+	"اصفر كناري",
+	"orange",
+	"برتقالي",
+	"coral",
+	"مرجاني",
+	"peach",
+	"خوخي",
+	"cream",
+	"كريمي",
+	"ivory",
+	"عاجي",
+	"sand",
+	"رملي",
+	"desert",
+	"صحراوي",
+	"brown",
+	"بني",
+	"bronze",
+	"برونزي",
+	"copper",
+	"نحاسي",
+	"gradient",
+	"تدرجي",
+	"rainbow",
+	"قوس قزح",
+	"phantom black",
+	"اسود فانتوم",
+	"phantom white",
+	"ابيض فانتوم",
+	"mystic bronze",
+	"برونزي غامض",
+	"prism blue",
+	"ازرق منشوري",
+	"aurora",
+	"اورورا",
+	"nebula",
+	"سديمي",
+	"glacier",
+	"جليدي",
+	"pearl",
+	"لؤلؤي",
+	"ceramic white",
+	"ابيض سيراميك",
+	"matte black",
+	"اسود مطفي",
+];
 const KNOWN_DEVICE_BRANDS = [
 	"Apple",
+	"ابل",
 	"Samsung",
+	"سامسونج",
 	"Google Pixel",
+	"جوجل بيكسل",
 	"Xiaomi",
+	"شاومي",
 	"Redmi",
+	"ريدمي",
 	"Poco",
+	"بوكو",
 	"Huawei",
+	"هواوي",
 	"Honor",
+	"اونر",
 	"Oppo",
+	"اوبو",
 	"Realme",
+	"ريلمي",
 	"Vivo",
+	"فيفو",
 	"OnePlus",
+	"ون بلس",
 	"Nothing",
+	"ناثينج",
 	"Motorola",
+	"موتورولا",
 	"Nokia",
+	"نوكيا",
 	"Sony",
+	"سوني",
 	"ASUS",
+	"اسوس",
 	"Lenovo",
+	"لينوفو",
 	"BlackBerry",
+	"بلاك بيري",
 	"HTC",
+	"اتش تي سي",
 	"LG",
+	"ال جي",
 	"ZTE",
+	"زد تي اي",
 	"TCL",
+	"تي سي اي",
 	"Alcatel",
+	"الكاتيل",
 	"Infinix",
+	"انفينيكس",
 	"TECNO",
+	"تكنو",
 	"itel",
+	"ايتيل",
 	"Meizu",
+	"ميزو",
 	"Microsoft Surface",
+	"مايكروسوفت سيرفيس",
 	"Amazon Fire",
+	"امازون فاير",
 	"HMD",
+	"اتش إم دي",
 	"Fairphone",
+	"فيرفون",
 	"Cat",
+	"كات",
 	"Razer",
+	"رازر",
 	"Sharp",
+	"شارب",
 	"Panasonic",
+	"باناسونيك",
 	"Philips",
+	"فيليبس",
 	"Micromax",
+	"مايكروماكس",
 	"Lava",
+	"لافا",
 	"Karbonn",
+	"كاربون",
 	"Coolpad",
+	"كولباد",
 	"Doogee",
+	"دوجي",
 	"Ulefone",
+	"يوليفون",
 	"Oukitel",
+	"اوكيتيل",
 	"Blackview",
+	"بلاك فيو",
 	"Wiko",
+	"ويكو",
 	"Cubot",
+	"كيوبوت",
 	"Gionee",
+	"جيوني",
 	"LeEco",
+	"لي إيكو",
 	"Essential",
+	"ايسنشيال",
 ];
 
 function AppRepairModal() {
+	const { t } = useLang();
 	const { isRepairModalOpen, setIsRepairModalOpen } = useUiStore(
 		useShallow((state) => ({
 			isRepairModalOpen: state.isRepairModalOpen,
@@ -136,17 +754,14 @@ function AppRepairModal() {
 		})),
 	);
 
-	const {
-		customers,
-		setSelectedCustomerId,
-		setSelectedCustomer,
-	} = useCustomerStore(
-		useShallow((state) => ({
-			customers: state.customers,
-			setSelectedCustomerId: state.setSelectedCustomerId,
-			setSelectedCustomer: state.setSelectedCustomer,
-		})),
-	);
+	const { customers, setSelectedCustomerId, setSelectedCustomer } =
+		useCustomerStore(
+			useShallow((state) => ({
+				customers: state.customers,
+				setSelectedCustomerId: state.setSelectedCustomerId,
+				setSelectedCustomer: state.setSelectedCustomer,
+			})),
+		);
 
 	const { technicians, bootstrap } = useOperationsStore(
 		useShallow((state) => ({
@@ -230,10 +845,10 @@ function AppRepairModal() {
 	const submitQuickCustomerFromRepair = useCallback(() => {
 		const errors: Record<string, string> = {};
 		if (!quickCustomerForm.name.trim()) {
-			errors.name = "Name is required.";
+			errors.name = t("validation.nameRequired");
 		}
 		if (!quickCustomerForm.phone.trim()) {
-			errors.phone = "Phone is required.";
+			errors.phone = t("validation.phoneRequired");
 		}
 		setQuickCustomerErrors(errors);
 		if (Object.keys(errors).length > 0) {
@@ -259,9 +874,10 @@ function AppRepairModal() {
 			setQuickCustomerForm({ ...INITIAL_QUICK_CUSTOMER_FORM });
 			setQuickCustomerErrors({});
 			await loadCustomers();
-		}, "Customer created and selected.");
+		}, t("repairModal.customerCreatedAndSelected"));
 	}, [
 		quickCustomerForm,
+		t,
 		setQuickCustomerErrors,
 		runTask,
 		api,
@@ -279,19 +895,19 @@ function AppRepairModal() {
 	const submitRepairForm = useCallback(() => {
 		const errors: Record<string, string> = {};
 		if (!repairForm.customerId) {
-			errors.customerId = "Select a customer.";
+			errors.customerId = t("repairModal.selectCustomer");
 		}
 		if (!repairForm.deviceBrand.trim()) {
-			errors.deviceBrand = "Device brand is required.";
+			errors.deviceBrand = t("repairModal.deviceBrandRequired");
 		}
 		if (!repairForm.deviceModel.trim()) {
-			errors.deviceModel = "Device model is required.";
+			errors.deviceModel = t("repairModal.deviceModelRequired");
 		}
 		if (!repairForm.deviceColor.trim()) {
-			errors.deviceColor = "Device color is required.";
+			errors.deviceColor = t("repairModal.deviceColorRequired");
 		}
 		if (!repairForm.issueDescription.trim()) {
-			errors.issueDescription = "Issue description is required.";
+			errors.issueDescription = t("repairModal.issueDescriptionRequired");
 		}
 		setRepairErrors(errors);
 		if (Object.keys(errors).length > 0) {
@@ -338,10 +954,13 @@ function AppRepairModal() {
 
 				closeRepairModal();
 			},
-			editingRepairId ? "Repair updated." : "Repair ticket created.",
+			editingRepairId
+				? t("repairModal.repairUpdated")
+				: t("repairModal.repairTicketCreated"),
 		);
 	}, [
 		repairForm,
+		t,
 		setRepairErrors,
 		runTask,
 		editingRepairId,
@@ -356,12 +975,44 @@ function AppRepairModal() {
 	]);
 
 	const repairPriorityOptions = bootstrap?.enums.repairPriority || [];
+	const repairPriorityLabel = useCallback(
+		(priority: RepairPriority) => {
+			switch (priority) {
+				case "LOW":
+					return t("repairPriority.low");
+				case "NORMAL":
+					return t("repairPriority.normal");
+				case "HIGH":
+					return t("repairPriority.high");
+				case "URGENT":
+					return t("repairPriority.urgent");
+				default:
+					return t("repairPriority.normal");
+			}
+		},
+		[t],
+	);
 
 	return (
 		<Modal
-			title={editingRepairId ? "Edit Repair" : "New Repair"}
+			title={
+				editingRepairId
+					? t("repairModal.editRepair")
+					: t("repairModal.newRepair")
+			}
 			open={isRepairModalOpen}
 			onClose={closeRepairModal}
+			footer={
+				<button
+					type="button"
+					onClick={submitRepairForm}
+					className="md:col-span-2 w-full rounded-md bg-[#6366f1] px-3 py-2 text-sm font-medium text-white"
+				>
+					{editingRepairId
+						? t("repairModal.updateRepair")
+						: t("repairModal.createRepair")}
+				</button>
+			}
 		>
 			<div className="grid grid-cols-1 gap-2 md:grid-cols-2">
 				<div className="md:col-span-2 space-y-2 rounded-lg border border-[#2a2a35] p-2">
@@ -374,22 +1025,26 @@ function AppRepairModal() {
 							>
 								{selectedRepairCustomer
 									? `${selectedRepairCustomer.name} (${selectedRepairCustomer.phone})`
-									: "Select customer"}
+									: t("repairModal.selectCustomer")}
 							</button>
 							{isRepairCustomerMenuOpen ? (
 								<div className="absolute left-0 right-0 top-[calc(100%+6px)] z-30 space-y-2 rounded-md border border-[#2a2a35] bg-[#0f0f10] p-2 shadow-lg">
-									<input
-										value={repairCustomerSearch}
-										onChange={(event) =>
-											setRepairCustomerSearch(event.target.value)
-										}
-										placeholder="Search by name or phone"
-										className="w-full rounded-md border border-[#2a2a35] bg-[#121218] px-3 py-2 text-sm"
-									/>
+									<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+										<span>{t("repairModal.searchByNameOrPhone")}</span>
+										<input
+											aria-label={t("repairModal.searchByNameOrPhone")}
+											value={repairCustomerSearch}
+											onChange={(event) =>
+												setRepairCustomerSearch(event.target.value)
+											}
+											placeholder={t("repairModal.searchByNameOrPhone")}
+											className="w-full rounded-md border border-[#2a2a35] bg-[#121218] px-3 py-2 text-sm"
+										/>
+									</label>
 									<div className="max-h-36 overflow-auto rounded-md border border-[#2a2a35] bg-[#121218] p-1">
 										{filteredRepairCustomers.length < 1 ? (
 											<p className="px-2 py-1 text-xs text-[#6b7280]">
-												No customer matches.
+												{t("repairModal.noCustomerMatches")}
 											</p>
 										) : (
 											filteredRepairCustomers.map((customer) => (
@@ -433,7 +1088,7 @@ function AppRepairModal() {
 											disabled={!repairForm.customerId}
 											className="rounded border border-[#2a2a35] px-2 py-1 text-[11px] disabled:opacity-50"
 										>
-											Clear
+											{t("common.clear")}
 										</button>
 										<button
 											type="button"
@@ -443,7 +1098,7 @@ function AppRepairModal() {
 											}}
 											className="rounded border border-[#2a2a35] px-2 py-1 text-[11px]"
 										>
-											Close
+											{t("common.close")}
 										</button>
 									</div>
 								</div>
@@ -463,16 +1118,19 @@ function AppRepairModal() {
 							}}
 							className="rounded-md border border-[#2a2a35] px-3 py-2 text-xs sm:w-[170px]"
 						>
-							{isQuickCustomerOpen ? "Cancel New Customer" : "Add New Customer"}
+							{isQuickCustomerOpen
+								? t("repairModal.cancelNewCustomer")
+								: t("repairModal.addNewCustomer")}
 						</button>
 					</div>
 					{selectedRepairCustomer ? (
 						<p className="text-xs text-[#22c55e]">
-							Selected: {selectedRepairCustomer.name} ({selectedRepairCustomer.phone})
+							{t("repairModal.selectedCustomer")} {selectedRepairCustomer.name}{" "}
+							({selectedRepairCustomer.phone})
 						</p>
 					) : (
 						<p className="text-xs text-[#6b7280]">
-							Select customer from the list or add a new one.
+							{t("repairModal.selectCustomerOrAddNew")}
 						</p>
 					)}
 					{repairErrors.customerId ? (
@@ -480,119 +1138,169 @@ function AppRepairModal() {
 					) : null}
 					{isQuickCustomerOpen ? (
 						<div className="grid grid-cols-1 gap-2 md:grid-cols-2 rounded-md border border-[#2a2a35] bg-[#121218] p-2">
-							<input
-								value={quickCustomerForm.name}
-								onChange={(event) =>
-									setQuickCustomerForm((prev) => ({
-										...prev,
-										name: event.target.value,
-									}))
-								}
-								placeholder="Customer name"
-								className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
-							/>
-							<input
-								value={quickCustomerForm.phone}
-								onChange={(event) =>
-									setQuickCustomerForm((prev) => ({
-										...prev,
-										phone: event.target.value,
-									}))
-								}
-								placeholder="Phone"
-								className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
-							/>
+							<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+								<span>{t("repairModal.customerName")}</span>
+								<input
+									aria-label={t("repairModal.customerName")}
+									value={quickCustomerForm.name}
+									onChange={(event) =>
+										setQuickCustomerForm((prev) => ({
+											...prev,
+											name: event.target.value,
+										}))
+									}
+									placeholder={t("repairModal.customerName")}
+									className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+								/>
+							</label>
+							<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+								<span>{t("common.phone")}</span>
+								<input
+									aria-label={t("common.phone")}
+									value={quickCustomerForm.phone}
+									onChange={(event) =>
+										setQuickCustomerForm((prev) => ({
+											...prev,
+											phone: event.target.value,
+										}))
+									}
+									placeholder={t("common.phone")}
+									className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+								/>
+							</label>
 							{quickCustomerErrors.name ? (
-								<p className="text-xs text-[#ef4444]">{quickCustomerErrors.name}</p>
+								<p className="text-xs text-[#ef4444]">
+									{quickCustomerErrors.name}
+								</p>
 							) : null}
 							{quickCustomerErrors.phone ? (
-								<p className="text-xs text-[#ef4444]">{quickCustomerErrors.phone}</p>
+								<p className="text-xs text-[#ef4444]">
+									{quickCustomerErrors.phone}
+								</p>
 							) : null}
-							<input
-								value={quickCustomerForm.email}
-								onChange={(event) =>
-									setQuickCustomerForm((prev) => ({
-										...prev,
-										email: event.target.value,
-									}))
-								}
-								placeholder="Email (optional)"
-								className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
-							/>
-							<textarea
-								value={quickCustomerForm.address}
-								onChange={(event) =>
-									setQuickCustomerForm((prev) => ({
-										...prev,
-										address: event.target.value,
-									}))
-								}
-								placeholder="Address (optional)"
-								className="h-10 rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
-							/>
+							<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+								<span>{t("repairModal.emailOptional")}</span>
+								<input
+									aria-label={t("repairModal.emailOptional")}
+									value={quickCustomerForm.email}
+									onChange={(event) =>
+										setQuickCustomerForm((prev) => ({
+											...prev,
+											email: event.target.value,
+										}))
+									}
+									placeholder={t("repairModal.emailOptional")}
+									className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+								/>
+							</label>
+							<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+								<span>{t("repairModal.addressOptional")}</span>
+								<textarea
+									aria-label={t("repairModal.addressOptional")}
+									value={quickCustomerForm.address}
+									onChange={(event) =>
+										setQuickCustomerForm((prev) => ({
+											...prev,
+											address: event.target.value,
+										}))
+									}
+									placeholder={t("repairModal.addressOptional")}
+									className="h-10 rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+								/>
+							</label>
 							<button
 								type="button"
 								onClick={submitQuickCustomerFromRepair}
 								className="md:col-span-2 rounded-md bg-[#22c55e] px-3 py-2 text-sm font-medium text-black"
 							>
-								Save And Use This Customer
+								{t("repairModal.saveAndUseThisCustomer")}
 							</button>
 						</div>
 					) : null}
 				</div>
-				<input
-					value={repairForm.deviceBrand}
-					onChange={(event) =>
-						setRepairForm((prev) => ({
-							...prev,
-							deviceBrand: event.target.value,
-						}))
-					}
-					list="repair-device-brand-options"
-					placeholder="Search brand or type custom brand"
-					className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
-				/>
+				<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+					<span>{t("repairModal.searchBrandOrTypeCustom")}</span>
+					<input
+						aria-label={t("repairModal.searchBrandOrTypeCustom")}
+						value={repairForm.deviceBrand}
+						onChange={(event) =>
+							setRepairForm((prev) => ({
+								...prev,
+								deviceBrand: event.target.value,
+							}))
+						}
+						list="repair-device-brand-options"
+						placeholder={t("repairModal.searchBrandOrTypeCustom")}
+						className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+					/>
+				</label>
 				<datalist id="repair-device-brand-options">
 					{KNOWN_DEVICE_BRANDS.map((brand) => (
 						<option key={brand} value={brand} />
 					))}
 				</datalist>
-				<input
-					value={repairForm.deviceModel}
-					onChange={(event) =>
-						setRepairForm((prev) => ({
-							...prev,
-							deviceModel: event.target.value,
-						}))
-					}
-					placeholder="Device model"
-					className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
-				/>
-				<input
-					value={repairForm.deviceColor}
-					onChange={(event) =>
-						setRepairForm((prev) => ({
-							...prev,
-							deviceColor: event.target.value,
-						}))
-					}
-					placeholder="Device color"
-					className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
-				/>
-				<input
-					value={repairForm.serialNumber}
-					onChange={(event) =>
-						setRepairForm((prev) => ({
-							...prev,
-							serialNumber: event.target.value,
-						}))
-					}
-					placeholder="Serial number"
-					className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
-				/>
+				<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+					<span>{t("repairModal.deviceModel")}</span>
+					<input
+						aria-label={t("repairModal.deviceModel")}
+						value={repairForm.deviceModel}
+						onChange={(event) =>
+							setRepairForm((prev) => ({
+								...prev,
+								deviceModel: event.target.value,
+							}))
+						}
+						list="repair-device-model-options"
+						placeholder={t("repairModal.deviceModel")}
+						className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+					/>
+					<datalist id="repair-device-model-options">
+						{KNOWN_DEVICE_NAMES.map((brand) => (
+							<option key={brand} value={brand} />
+						))}
+					</datalist>
+				</label>
+				<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+					<span>{t("repairModal.deviceColor")}</span>
+					<input
+						aria-label={t("repairModal.deviceColor")}
+						value={repairForm.deviceColor}
+						onChange={(event) =>
+							setRepairForm((prev) => ({
+								...prev,
+								deviceColor: event.target.value,
+							}))
+						}
+						list="repair-device-color-options"
+						placeholder={t("repairModal.deviceColor")}
+						className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+					/>
+					<datalist id="repair-device-color-options">
+						{KNOWN_DEVICE_COLORS.map((color) => (
+							<option key={color} value={color} />
+						))}
+					</datalist>
+				</label>
+				<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+					<span>{t("repairModal.serialNumber")}</span>
+					<input
+						aria-label={t("repairModal.serialNumber")}
+						value={repairForm.serialNumber}
+						onChange={(event) =>
+							setRepairForm((prev) => ({
+								...prev,
+								serialNumber: event.target.value,
+							}))
+						}
+						placeholder={t("repairModal.serialNumber")}
+						className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+					/>
+				</label>
 				<div className="md:col-span-2 space-y-2 rounded-lg border border-[#2a2a35] p-2">
 					<div className="flex items-center justify-between gap-2">
-						<p className="text-xs text-[#9ca3af]">Unlock Type</p>
+						<p className="text-xs text-[#9ca3af]">
+							{t("repairModal.unlockType")}
+						</p>
 						<div className="flex items-center gap-1">
 							<button
 								type="button"
@@ -603,7 +1311,7 @@ function AppRepairModal() {
 										: "border border-[#2a2a35] text-[#9ca3af]"
 								}`}
 							>
-								Text
+								{t("repairModal.text")}
 							</button>
 							<button
 								type="button"
@@ -614,139 +1322,168 @@ function AppRepairModal() {
 										: "border border-[#2a2a35] text-[#9ca3af]"
 								}`}
 							>
-								Pattern
+								{t("repairModal.pattern")}
 							</button>
 						</div>
 					</div>
-					{repairCredentialMode === "pattern" ? (
-						<PatternLockInput
-							value={repairForm.passwordPin}
-							onChange={(nextPattern) =>
-								setRepairForm((prev) => ({
-									...prev,
-									passwordPin: nextPattern,
-								}))
-							}
-						/>
-					) : (
-						<input
-							value={repairForm.passwordPin}
-							onChange={(event) =>
-								setRepairForm((prev) => ({
-									...prev,
-									passwordPin: event.target.value,
-								}))
-							}
-							placeholder="PIN/Password"
-							className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
-						/>
-					)}
+					<div className="space-y-1">
+						<p className="text-[11px] text-[#9ca3af]">
+							{t("repairModal.pinPassword")}
+						</p>
+						{repairCredentialMode === "pattern" ? (
+							<PatternLockInput
+								value={repairForm.passwordPin}
+								onChange={(nextPattern) =>
+									setRepairForm((prev) => ({
+										...prev,
+										passwordPin: nextPattern,
+									}))
+								}
+							/>
+						) : (
+							<input
+								aria-label={t("repairModal.pinPassword")}
+								value={repairForm.passwordPin}
+								onChange={(event) =>
+									setRepairForm((prev) => ({
+										...prev,
+										passwordPin: event.target.value,
+									}))
+								}
+								placeholder={t("repairModal.pinPassword")}
+								className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+							/>
+						)}
+					</div>
 					<p className="text-[11px] text-[#6b7280]">
-						Pattern will be saved securely as node order (example: 1-2-3-6).
+						{t("repairModal.patternSavedHint")}
 					</p>
 				</div>
-				<select
-					value={repairForm.priority}
-					onChange={(event) =>
-						setRepairForm((prev) => ({
-							...prev,
-							priority: event.target.value as RepairPriority,
-						}))
-					}
-					className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
-				>
-					{repairPriorityOptions.map((priority) => (
-						<option key={priority} value={priority}>
-							{priority}
-						</option>
-					))}
-				</select>
-				<input
-					type="number"
-					step="0.01"
-					value={repairForm.deposit}
-					onChange={(event) =>
-						setRepairForm((prev) => ({
-							...prev,
-							deposit: event.target.value,
-						}))
-					}
-					placeholder="Deposit paid now (optional)"
-					className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
-				/>
-				<input
-					type="number"
-					step="0.01"
-					value={repairForm.estimatedCost}
-					onChange={(event) =>
-						setRepairForm((prev) => ({
-							...prev,
-							estimatedCost: event.target.value,
-						}))
-					}
-					placeholder="Estimated total repair cost"
-					className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
-				/>
-				<input
-					type="datetime-local"
-					value={repairForm.estimatedCompletionDate}
-					onChange={(event) =>
-						setRepairForm((prev) => ({
-							...prev,
-							estimatedCompletionDate: event.target.value,
-						}))
-					}
-					className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
-				/>
-				<select
-					value={repairForm.assignedTechnicianId}
-					onChange={(event) =>
-						setRepairForm((prev) => ({
-							...prev,
-							assignedTechnicianId: event.target.value,
-						}))
-					}
-					className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
-				>
-					<option value="">Assign technician</option>
-					{technicians.rows.map((tech) => (
-						<option key={tech.id} value={tech.id}>
-							{tech.name}
-						</option>
-					))}
-				</select>
-				<textarea
-					value={repairForm.issueDescription}
-					onChange={(event) =>
-						setRepairForm((prev) => ({
-							...prev,
-							issueDescription: event.target.value,
-						}))
-					}
-					placeholder="Issue description"
-					className="md:col-span-2 h-24 rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
-				/>
+				<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+					<span>{t("r.priority")}</span>
+					<select
+						aria-label={t("r.priority")}
+						value={repairForm.priority}
+						onChange={(event) =>
+							setRepairForm((prev) => ({
+								...prev,
+								priority: event.target.value as RepairPriority,
+							}))
+						}
+						className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+					>
+						{repairPriorityOptions.map((priority) => (
+							<option key={priority} value={priority}>
+								{repairPriorityLabel(priority as RepairPriority)}
+							</option>
+						))}
+					</select>
+				</label>
+				<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+					<span>{t("repairModal.depositPaidNowOptional")}</span>
+					<input
+						aria-label={t("repairModal.depositPaidNowOptional")}
+						type="number"
+						step="0.01"
+						value={repairForm.deposit}
+						onChange={(event) =>
+							setRepairForm((prev) => ({
+								...prev,
+								deposit: event.target.value,
+							}))
+						}
+						placeholder={t("repairModal.depositPaidNowOptional")}
+						className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+					/>
+				</label>
+				<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+					<span>{t("repairModal.estimatedTotalRepairCost")}</span>
+					<input
+						aria-label={t("repairModal.estimatedTotalRepairCost")}
+						type="number"
+						step="0.01"
+						value={repairForm.estimatedCost}
+						onChange={(event) =>
+							setRepairForm((prev) => ({
+								...prev,
+								estimatedCost: event.target.value,
+							}))
+						}
+						placeholder={t("repairModal.estimatedTotalRepairCost")}
+						className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+					/>
+				</label>
+				<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+					<span>{t("r.est.completion")}</span>
+					<input
+						aria-label={t("r.est.completion")}
+						type="datetime-local"
+						value={repairForm.estimatedCompletionDate}
+						onChange={(event) =>
+							setRepairForm((prev) => ({
+								...prev,
+								estimatedCompletionDate: event.target.value,
+							}))
+						}
+						className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+					/>
+				</label>
+				<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+					<span>{t("repairModal.assignTechnician")}</span>
+					<select
+						aria-label={t("repairModal.assignTechnician")}
+						value={repairForm.assignedTechnicianId}
+						onChange={(event) =>
+							setRepairForm((prev) => ({
+								...prev,
+								assignedTechnicianId: event.target.value,
+							}))
+						}
+						className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+					>
+						<option value="">{t("repairModal.assignTechnician")}</option>
+						{technicians.rows.map((tech) => (
+							<option key={tech.id} value={tech.id}>
+								{tech.name}
+							</option>
+						))}
+					</select>
+				</label>
+				<label className="md:col-span-2 flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+					<span>{t("repairModal.issueDescription")}</span>
+					<textarea
+						aria-label={t("repairModal.issueDescription")}
+						value={repairForm.issueDescription}
+						onChange={(event) =>
+							setRepairForm((prev) => ({
+								...prev,
+								issueDescription: event.target.value,
+							}))
+						}
+						placeholder={t("repairModal.issueDescription")}
+						className="h-24 rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+					/>
+				</label>
 				{repairErrors.issueDescription ? (
-					<p className="text-xs text-[#ef4444]">{repairErrors.issueDescription}</p>
+					<p className="text-xs text-[#ef4444]">
+						{repairErrors.issueDescription}
+					</p>
 				) : null}
-				<textarea
-					value={repairForm.internalNotes}
-					onChange={(event) =>
-						setRepairForm((prev) => ({
-							...prev,
-							internalNotes: event.target.value,
-						}))
-					}
-					placeholder="Internal notes"
-					className="md:col-span-2 h-16 rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
-				/>
-				<button
-					type="button"
-					onClick={submitRepairForm}
-					className="md:col-span-2 rounded-md bg-[#6366f1] px-3 py-2 text-sm font-medium text-white"
-				>
-					{editingRepairId ? "Update Repair" : "Create Repair"}
-				</button>
+				<label className="md:col-span-2 flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+					<span>{t("internal.notes")}</span>
+					<textarea
+						aria-label={t("internal.notes")}
+						value={repairForm.internalNotes}
+						onChange={(event) =>
+							setRepairForm((prev) => ({
+								...prev,
+								internalNotes: event.target.value,
+							}))
+						}
+						placeholder={t("internal.notes")}
+						className="h-16 rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+					/>
+				</label>
 			</div>
 		</Modal>
 	);

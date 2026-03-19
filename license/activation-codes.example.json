@@ -1,0 +1,13 @@
+{
+  "codes": {
+    "PFP-TRIAL-001": {
+      "customerName": "Demo Shop",
+      "customerEmail": "owner@example.com",
+      "expiresAt": "2027-12-31T23:59:59.000Z",
+      "gracePeriodDays": 7,
+      "maxDevices": 1,
+      "features": ["core", "reports"],
+      "activations": []
+    }
+  }
+}

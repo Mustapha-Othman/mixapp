@@ -82,20 +82,24 @@ enum StockAdjustmentReason {
 }
 
 model Customer {
-  id        Int         @id @default(autoincrement())
-  name      String
-  phone     String
-  email     String?
-  address   String?
-  deletedAt DateTime?
-  createdAt DateTime    @default(now())
-  updatedAt DateTime    @updatedAt
-  repairs   RepairJob[]
-  invoices  Invoice[]
-  sales     Sale[]
+  id               Int                  @id @default(autoincrement())
+  name             String
+  phone            String
+  whatsappOptIn    Boolean              @default(false)
+  whatsappNumber   String?
+  email            String?
+  address          String?
+  deletedAt        DateTime?
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+  repairs          RepairJob[]
+  invoices         Invoice[]
+  sales            Sale[]
+  whatsappMessages WhatsAppMessageLog[]
 
   @@index([name])
   @@index([phone])
+  @@index([whatsappOptIn])
 }
 
 model Technician {
@@ -187,6 +191,7 @@ model RepairJob {
   statusHistory           RepairStatusHistory[]
   photos                  RepairPhoto[]
   stockAdjustments        StockAdjustmentLog[]
+  whatsappMessages        WhatsAppMessageLog[]
 
   @@index([customerId])
   @@index([assignedTechnicianId])
@@ -223,12 +228,13 @@ model RepairPhoto {
 model RepairJobPart {
   id              Int           @id @default(autoincrement())
   repairJobId     Int
-  inventoryItemId Int
+  inventoryItemId Int?
+  partName        String?
   quantity        Int
   unitCost        Decimal
   createdAt       DateTime      @default(now())
   repairJob       RepairJob     @relation(fields: [repairJobId], references: [id], onDelete: Cascade)
-  inventoryItem   InventoryItem @relation(fields: [inventoryItemId], references: [id], onDelete: Restrict)
+  inventoryItem   InventoryItem? @relation(fields: [inventoryItemId], references: [id], onDelete: SetNull)
 
   @@index([repairJobId])
   @@index([inventoryItemId])
@@ -337,18 +343,50 @@ model StockAdjustmentLog {
 }
 
 model AppSetting {
-  id                   Int      @id
-  shopName             String?  @default("PhoneFixPro")
-  address              String?
-  phone                String?
-  email                String?
-  logoPath             String?
-  defaultTaxRate       Decimal  @default(0)
-  invoicePrefix        String   @default("INV")
-  invoiceNotesTemplate String?
-  firstLaunchCompleted Boolean  @default(false)
-  createdAt            DateTime @default(now())
-  updatedAt            DateTime @updatedAt
+  id                            Int      @id
+  shopName                      String?  @default("Uno Lite System")
+  address                       String?
+  phone                         String?
+  email                         String?
+  logoPath                      String?
+  defaultTaxRate                Decimal  @default(0)
+  invoicePrefix                 String   @default("INV")
+  invoiceNotesTemplate          String?
+  whatsappEnabled               Boolean  @default(false)
+  whatsappAutoSendStatusUpdates Boolean  @default(true)
+  whatsappSendOnlyOptedIn       Boolean  @default(true)
+  whatsappDefaultCountryCode    String?  @default("1")
+  whatsappPhoneNumberId         String?
+  whatsappAccessToken           String?
+  whatsappStatusTemplate        String?
+  firstLaunchCompleted          Boolean  @default(false)
+  createdAt                     DateTime @default(now())
+  updatedAt                     DateTime @updatedAt
+}
+
+model WhatsAppMessageLog {
+  id                   Int       @id @default(autoincrement())
+  customerId           Int?
+  repairJobId          Int?
+  direction            String    @default("OUTBOUND")
+  messageType          String
+  status               String
+  phoneRaw             String?
+  phoneE164            String?
+  messageBody          String
+  providerMessageId    String?
+  providerResponseJson String?
+  errorMessage         String?
+  attemptedAt          DateTime  @default(now())
+  createdAt            DateTime  @default(now())
+  customer             Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  repairJob            RepairJob? @relation(fields: [repairJobId], references: [id], onDelete: SetNull)
+
+  @@index([customerId])
+  @@index([repairJobId])
+  @@index([messageType])
+  @@index([status])
+  @@index([attemptedAt])
 }
 
 model AppUser {

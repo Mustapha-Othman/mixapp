@@ -12,6 +12,7 @@ export type InventoryQueryState = {
 	category: string;
 	type: string;
 	supplierId: string;
+	stockState: string;
 	sortBy: string;
 	sortOrder: SortOrder;
 };
@@ -31,6 +32,7 @@ export const INITIAL_INVENTORY_QUERY: InventoryQueryState = {
 	category: "",
 	type: "",
 	supplierId: "",
+	stockState: "",
 	sortBy: "updatedAt",
 	sortOrder: "desc",
 };

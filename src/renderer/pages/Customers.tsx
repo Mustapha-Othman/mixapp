@@ -1,11 +1,25 @@
+import {
+	Plus,
+	Trash,
+	Trash2,
+	User,
+	User2,
+	UserPen,
+	UserRoundX,
+} from "lucide-react";
 import { memo } from "react";
-import { Plus } from "lucide-react";
+import { useNavigate } from "react-router-dom";
 import { useShallow } from "zustand/react/shallow";
+import { cn } from "../../lib/utils";
 import Pager from "../components/Pager";
+import { useLang } from "../hooks/useLang";
 import { useAppActionsStore } from "../stores/appActionsStore";
 import { useCustomerStore } from "../stores/customerStore";
+import { useOperationsStore } from "../stores/operationsStore";
 
 function CustomersPage() {
+	const { t, uiLanguage } = useLang();
+	const navigate = useNavigate();
 	const {
 		setCustomerQuery,
 		customers,
@@ -30,13 +44,15 @@ function CustomersPage() {
 		money,
 		safeDateLabel,
 		openEditCustomerModal,
+		openRepairDetail,
 		runTask,
 		api,
+		addToast,
 		loadCustomers,
 		loadRepairs,
 		loadInvoices,
 		refreshBootstrap,
-		t,
+		isAdmin,
 	} = useAppActionsStore(
 		useShallow((state) => ({
 			openCreateCustomerModal: state.actions.openCreateCustomerModal,
@@ -44,19 +60,86 @@ function CustomersPage() {
 			money: state.actions.money,
 			safeDateLabel: state.actions.safeDateLabel,
 			openEditCustomerModal: state.actions.openEditCustomerModal,
+			openRepairDetail: state.actions.openRepairDetail,
 			runTask: state.actions.runTask,
 			api: state.actions.api,
+			addToast: state.actions.addToast,
 			loadCustomers: state.actions.loadCustomers,
 			loadRepairs: state.actions.loadRepairs,
 			loadInvoices: state.actions.loadInvoices,
 			refreshBootstrap: state.actions.refreshBootstrap,
-			t: state.actions.t,
+			isAdmin: state.actions.isAdmin,
 		})),
 	);
+	const { bootstrap, setSelectedInvoiceId, setSelectedInvoice } = useOperationsStore(
+		useShallow((state) => ({
+			bootstrap: state.bootstrap,
+			setSelectedInvoiceId: state.setSelectedInvoiceId,
+			setSelectedInvoice: state.setSelectedInvoice,
+		})),
+	);
+	const whatsAppEnabled = Boolean(bootstrap?.settings?.whatsappEnabled);
+	const openInvoiceDetail = (invoiceId: number | null | undefined) => {
+		if (!invoiceId) {
+			return;
+		}
+		setSelectedInvoiceId(invoiceId);
+		setSelectedInvoice(null);
+		navigate("/invoices");
+	};
 
 	return (
 		<div className="space-y-4 animate-page">
-			<div className="flex justify-end">
+			<div className="flex justify-end gap-2">
+				{isAdmin && whatsAppEnabled ? (
+					<button
+						type="button"
+						onClick={() => {
+							const draftMessage = window.prompt(
+								"Broadcast WhatsApp message",
+								"Dear customer, this is a service update from our repair center.",
+							);
+							if (!draftMessage || !draftMessage.trim()) {
+								return;
+							}
+							const sendOnlyOptedIn = window.confirm(
+								"Send only to customers who opted in for WhatsApp? Click OK for opted-in only, Cancel for all customers.",
+							);
+							void runTask(async () => {
+								const result = await api.whatsapp.sendBroadcast({
+										message: draftMessage.trim(),
+										onlyOptedIn: sendOnlyOptedIn,
+									});
+								if (!result || result.total < 1) {
+									throw new Error("No customers matched the broadcast filters.");
+								}
+								if (result.sent < 1) {
+									const firstFailure = result.results.find(
+										(row: any) => row.status === "failed" && row.reason,
+									);
+									throw new Error(
+										firstFailure?.reason ||
+											`Broadcast failed for all ${result.total} customers.`,
+									);
+								}
+								if (result.failed > 0) {
+									addToast(
+										"error",
+										`Broadcast partial: ${result.sent} sent, ${result.failed} failed.`,
+									);
+								} else {
+									addToast(
+										"success",
+										`Broadcast sent to ${result.sent} customers.`,
+									);
+								}
+							});
+						}}
+						className="rounded-xl border border-[#2a2a35] px-5 py-2 text-xs font-medium text-[#f1f1f3]"
+					>
+						Broadcast WhatsApp
+					</button>
+				) : null}
 				<button
 					type="button"
 					onClick={openCreateCustomerModal}
@@ -69,26 +152,39 @@ function CustomersPage() {
 			<div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
 				<div className="overflow-hidden rounded-xl border border-[#2a2a35] bg-[#1a1a1f] xl:col-span-2">
 					<div className="max-h-[68vh] overflow-auto">
-						<table className="w-full text-left text-xs">
-							<thead className="bg-[#0f0f10] text-[#9ca3af]">
+						<table className="w-full">
+							<thead
+								className={cn(
+									"bg-[#0f0f10] text-lg! text-[#9ca3af] sticky top-0 p-5!",
+									uiLanguage === "ar" ? "text-right" : "text-left",
+								)}
+							>
 								<tr>
 									<th className="px-3 py-2">
 										<button
 											type="button"
 											onClick={() => setSort(setCustomerQuery, "name")}
 										>
-											Name
+											{t("common.name")}
 										</button>
 									</th>
-									<th className="px-3 py-2">Phone</th>
-									<th className="px-3 py-2">Email</th>
-									<th className="px-3 py-2">Total Repairs</th>
-									<th className="px-3 py-2">Total Spent</th>
-									<th className="px-3 py-2">Last Visit</th>
-									<th className="px-3 py-2">Actions</th>
+									<th className="px-3 py-2">{t("common.phone")}</th>
+									{whatsAppEnabled ? (
+										<th className="px-3 py-2">WhatsApp</th>
+									) : null}
+									<th className="px-3 py-2">{t("customers.totalRepairs")}</th>
+									<th className="px-3 py-2">{t("customers.totalInvoices")}</th>
+									<th className="px-3 py-2">{t("customers.totalSpent")}</th>
+									<th className="px-3 py-2">{t("customers.lastVisit")}</th>
+									<th className="px-3 py-2">{t("common.actions")}</th>
 								</tr>
 							</thead>
-							<tbody>
+							<tbody
+								className={cn(
+									"",
+									uiLanguage === "ar" ? "text-right" : "text-left",
+								)}
+							>
 								{customers.rows.map((customer: any) => (
 									<tr
 										key={customer.id}
@@ -101,11 +197,16 @@ function CustomersPage() {
 										<td className="px-3 py-2 text-[#f1f1f3]">
 											{customer.phone}
 										</td>
-										<td className="px-3 py-2 text-[#9ca3af]">
-											{customer.email || "-"}
-										</td>
+										{whatsAppEnabled ? (
+											<td className="px-3 py-2 text-[#9ca3af]">
+												{customer.whatsappOptIn ? "Opted in" : "Opted out"}
+											</td>
+										) : null}
 										<td className="px-3 py-2 text-[#9ca3af]">
 											{customer.totalRepairs || 0}
+										</td>
+										<td className="px-3 py-2 text-[#9ca3af]">
+											{customer.totalInvoices || 0}
 										</td>
 										<td className="px-3 py-2 text-[#9ca3af]">
 											{money(customer.totalSpent || 0)}
@@ -121,9 +222,9 @@ function CustomersPage() {
 														event.stopPropagation();
 														openEditCustomerModal(customer);
 													}}
-													className="rounded border border-[#2a2a35] px-2 py-0.5 text-[11px]"
+													className="rounded border border-[#2a2a35] px-2 py-0.5 text-md!"
 												>
-													Edit
+													{t("common.edit")}
 												</button>
 												<button
 													type="button"
@@ -131,7 +232,7 @@ function CustomersPage() {
 														event.stopPropagation();
 														if (
 															!window.confirm(
-																`Delete customer "${customer.name}"?`,
+																`${t("customers.deleteCustomerConfirm")} "${customer.name}"?`,
 															)
 														) {
 															return;
@@ -148,11 +249,12 @@ function CustomersPage() {
 																loadInvoices(),
 																refreshBootstrap(),
 															]);
-														}, "Customer deleted.");
+														}, t("customers.customerDeleted"));
 													}}
 													className="rounded border border-[#ef4444]/50 px-2 py-0.5 text-[11px] text-[#ef4444]"
 												>
-													Delete
+													{/* {t("common.delete")} */}
+													<Trash2 className="text-red-400 size-5" />
 												</button>
 											</div>
 										</td>
@@ -170,94 +272,208 @@ function CustomersPage() {
 					/>
 				</div>
 				<div className="rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-4">
-					<h3 className="mb-2 text-sm font-semibold text-[#f1f1f3]">
-						Customer Profile
+					<h3 className="mb-2 text-lg font-semibold text-[#f1f1f3]">
+						{t("customers.customerProfile")}
 					</h3>
 					{selectedCustomer ? (
 						<div className="space-y-2 text-xs">
-							<div className="rounded border border-[#2a2a35] bg-[#0f0f10] p-3">
-								<p className="text-[#f1f1f3]">{selectedCustomer.name}</p>
-								<p className="text-[#9ca3af]">{selectedCustomer.phone}</p>
-								<p className="text-[#9ca3af]">
-									{selectedCustomer.email || "-"}
-								</p>
-								<p className="text-[#9ca3af]">
-									{selectedCustomer.address || "-"}
-								</p>
-								<button
-									type="button"
-									onClick={() => openEditCustomerModal(selectedCustomer)}
-									className="mt-2 rounded border border-[#2a2a35] px-2 py-1 text-[11px]"
-								>
-									Edit Customer
-								</button>
-								<button
-									type="button"
-									onClick={() => {
-										if (
-											!window.confirm(
-												`Delete customer "${selectedCustomer.name}"?`,
-											)
-										) {
-											return;
-										}
-										void runTask(async () => {
-											await api.customers.delete(selectedCustomer.id);
-											setSelectedCustomerId(null);
-											setSelectedCustomer(null);
-											await Promise.all([
-												loadCustomers(),
-												loadRepairs(),
-												loadInvoices(),
-												refreshBootstrap(),
-											]);
-										}, "Customer deleted.");
-									}}
-									className="ml-2 mt-2 rounded border border-[#ef4444]/50 px-2 py-1 text-[11px] text-[#ef4444]"
-								>
-									Delete Customer
-								</button>
-							</div>
-							<div>
-								<p className="mb-1 font-medium text-[#f1f1f3]">
-									Repair History
-								</p>
-								<div className="max-h-32 space-y-1 overflow-auto">
-									{selectedCustomer.repairs?.map((repair: any) => (
-										<div
-											key={repair.id}
-											className="rounded border border-[#2a2a35] bg-[#0f0f10] p-2"
+							<div className="rounded border flex flex-row border-[#2a2a35] bg-[#0f0f10] p-3">
+								<div className="flex-1 text-md">
+									<p className="text-main dark:text-yellow-400 font-bold text-2xl">
+										{selectedCustomer.name}
+									</p>
+									<p className="text-black dark:text-white  text-lg font-bold">
+										{selectedCustomer.phone}
+									</p>
+									{whatsAppEnabled ? (
+										<p className="text-[#9ca3af]">
+											WA: {selectedCustomer.whatsappNumber || selectedCustomer.phone}
+										</p>
+									) : null}
+									{whatsAppEnabled ? (
+										<p className="text-[#9ca3af]">
+											{selectedCustomer.whatsappOptIn
+												? "Opted in for WhatsApp alerts"
+												: "Not opted in for WhatsApp alerts"}
+										</p>
+									) : null}
+									<p className="text-[#9ca3af]">
+										{selectedCustomer.email || "-"}
+									</p>
+									<p className="text-[#9ca3af]">
+										{selectedCustomer.address || "-"}
+									</p>
+									<p className="text-[#9ca3af]">
+										{t("customers.totalRepairs")}:{" "}
+										<span className="dark:text-white text-black font-bold">
+											{selectedCustomer.totalRepairs ||
+												selectedCustomer.repairs?.length ||
+												0}
+										</span>{" "}
+										• {t("customers.totalInvoices")}:{" "}
+										<span className="dark:text-white text-black font-bold">
+											{selectedCustomer.totalInvoices || 0}
+										</span>
+									</p>
+									<div className="flex gap-2 mt-2">
+										<button
+											type="button"
+											onClick={() => openEditCustomerModal(selectedCustomer)}
+											className="rounded border flex gap-2 items-center justify-center border-[#2a2a35] px-2 py-1 text-[11px]"
 										>
-											{repair.ticketNumber} • {repair.status}
-										</div>
-									))}
+											<UserPen />
+											{t("customers.editCustomer")}
+										</button>
+										{whatsAppEnabled ? (
+											<button
+												type="button"
+												onClick={() => {
+													const draftMessage = window.prompt(
+														"WhatsApp message",
+														`Hello ${selectedCustomer.name}, this is an update from our repair center.`,
+													);
+													if (!draftMessage || !draftMessage.trim()) {
+														return;
+													}
+													void runTask(
+														() =>
+															api.whatsapp.sendCustomerMessage({
+																customerId: selectedCustomer.id,
+																message: draftMessage.trim(),
+															}),
+														"WhatsApp message sent",
+													);
+												}}
+												className="rounded border flex gap-2 items-center justify-center border-[#2a2a35] px-2 py-1 text-[11px]"
+											>
+												WhatsApp
+											</button>
+										) : null}
+										<button
+											type="button"
+											onClick={() => {
+												if (
+													!window.confirm(
+														`${t("customers.deleteCustomerConfirm")} "${selectedCustomer.name}"?`,
+													)
+												) {
+													return;
+												}
+												void runTask(async () => {
+													await api.customers.delete(selectedCustomer.id);
+													setSelectedCustomerId(null);
+													setSelectedCustomer(null);
+													await Promise.all([
+														loadCustomers(),
+														loadRepairs(),
+														loadInvoices(),
+														refreshBootstrap(),
+													]);
+												}, t("customers.customerDeleted"));
+											}}
+											className="rounded border border-[#ef4444]/50 px-2 py-1 text-[11px] text-[#ef4444] flex gap-2 items-center justify-center"
+										>
+											<UserRoundX />
+											{t("customers.deleteCustomer")}
+										</button>
+									</div>
+								</div>
+								<div>
+									<User className="size-38 dark:fill-white fill-gray-500" />
 								</div>
 							</div>
-							<div>
-								<p className="mb-1 font-medium text-[#f1f1f3]">
-									Purchase History
-								</p>
-								<div className="max-h-32 space-y-1 overflow-auto">
-									{selectedCustomer.sales?.map((sale: any) => (
-										<div
-											key={sale.id}
-											className="rounded border border-[#2a2a35] bg-[#0f0f10] p-2"
-										>
-											{sale.saleNumber} • {money(sale.finalAmount)}
-										</div>
-									))}
+								<div>
+									<p className="mb-1 font-medium text-[#f1f1f3] text-xl">
+										{t("customers.repairHistory")}
+									</p>
+									<div className="max-h-32 space-y-1 overflow-auto">
+										{selectedCustomer.repairs?.map((repair: any) => (
+											<div
+												key={repair.id}
+												className="rounded border border-[#2a2a35] bg-[#0f0f10] p-2"
+											>
+												<div className="flex items-center justify-between gap-2">
+													<p className="text-lg text-[#f1f1f3]">
+														{repair.ticketNumber} • {repair.status}
+														{repair.invoice?.invoiceNumber
+															? ` • ${repair.invoice.invoiceNumber}`
+															: ""}
+													</p>
+													<div className="flex items-center gap-1">
+														<button
+															type="button"
+															onClick={() => openRepairDetail(repair.id)}
+															className="rounded border border-[#2a2a35] px-2 py-1 text-[10px] text-[#f1f1f3]"
+														>
+															{t("customers.openRepairJob")}
+														</button>
+														{repair.invoice?.id ? (
+															<button
+																type="button"
+																onClick={() =>
+																	openInvoiceDetail(repair.invoice.id)
+																}
+																className="rounded border border-[#2a2a35] px-2 py-1 text-[10px] text-[#f1f1f3]"
+															>
+																{t("customers.openInvoice")}
+															</button>
+														) : null}
+													</div>
+												</div>
+											</div>
+										))}
+									</div>
 								</div>
-							</div>
-							<p className="text-[#f1f1f3]">
-								Lifetime spend: {money(selectedCustomer.totalSpent || 0)}
+							<div>
+								<p className="mb-1 font-medium text-[#f1f1f3] text-xl">
+									{t("customers.purchaseHistory")}
+								</p>
+									<div className="max-h-32 space-y-1 overflow-auto">
+										{selectedCustomer.sales?.map((sale: any) => (
+											<div
+												key={sale.id}
+												className="rounded border border-[#2a2a35] bg-[#0f0f10] p-2"
+											>
+												<div className="flex items-center justify-between gap-2">
+													<p className="text-lg text-[#f1f1f3]">
+														{sale.saleNumber} •{" "}
+														<span className="text-main dark:text-yellow-400">
+															{money(sale.finalAmount)}
+														</span>
+														{sale.invoice?.invoiceNumber
+															? ` • ${sale.invoice.invoiceNumber}`
+															: ""}
+													</p>
+													{sale.invoice?.id ? (
+														<button
+															type="button"
+															onClick={() => openInvoiceDetail(sale.invoice.id)}
+															className="rounded border border-[#2a2a35] px-2 py-1 text-[10px] text-[#f1f1f3]"
+														>
+															{t("customers.openInvoice")}
+														</button>
+													) : null}
+												</div>
+											</div>
+										))}
+									</div>
+								</div>
+							<p className="text-[#f1f1f3] text-lg py-3">
+								{t("customers.lifetimeSpend")}:{" "}
+								<span className="text-green-600 font-bold">
+									{money(selectedCustomer.totalSpent || 0)}
+								</span>
 							</p>
-							<p className="text-[#9ca3af]">
-								Loyalty points: {selectedCustomer.loyaltyPoints || 0}
+							<p className="text-[#9ca3af] text-lg">
+								{t("customers.loyaltyPoints")}:{" "}
+								<span className="dark:text-white text-black font-bold">
+									{selectedCustomer.loyaltyPoints || 0}
+								</span>
 							</p>
 						</div>
 					) : (
 						<p className="text-xs text-[#6b7280]">
-							Select a customer row to view profile.
+							{t("customers.selectCustomerRow")}
 						</p>
 					)}
 				</div>

@@ -1,3 +1,4 @@
+import { zodResolver } from "@hookform/resolvers/zod";
 import {
 	ArcElement,
 	BarElement,
@@ -10,13 +11,13 @@ import {
 	Tooltip,
 } from "chart.js";
 import { format } from "date-fns";
-import { zodResolver } from "@hookform/resolvers/zod";
 import {
 	BarChart3,
 	ClipboardList,
 	FileText,
 	Package,
 	ReceiptText,
+	RotateCcw,
 	Settings2,
 	ShoppingCart,
 	Users,
@@ -26,37 +27,41 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import toast, { Toaster } from "react-hot-toast";
 import { useLocation, useNavigate } from "react-router-dom";
-import { useShallow } from "zustand/react/shallow";
 import { z } from "zod";
-import { createTranslator } from "../lib/lang";
+import { useShallow } from "zustand/react/shallow";
+import { formatHumanDateTime } from "../lib/dateTime";
+import { createTranslator, localizeErrorMessage } from "../lib/lang";
 import type {
 	ApiListResult,
+	AppConfig,
 	AuthUser,
 	Filters,
 	InventoryItem,
+	LicenseStatus,
 	Numeric,
 	PhoneFixProApi,
 	RepairJob,
 	UserRole,
 } from "../types/database";
-import AppGlobalModals from "./components/AppGlobalModals";
 import AppDataEffects from "./components/AppDataEffects";
+import AppGlobalModals from "./components/AppGlobalModals";
 import AppRepairModal from "./components/AppRepairModal";
 import BootLoading from "./components/BootLoading";
 import Sidebar from "./components/Sidebar";
 import TopBar from "./components/TopBar";
 import WorkingIndicator from "./components/WorkingIndicator";
+import useModalActions from "./hooks/useModalActions";
 import CustomersPage from "./pages/Customers";
 import DashboardPage from "./pages/Dashboard";
 import ExpensesPage from "./pages/Expenses";
-import InventoryPage from "./pages/Inventory";
+import InventoryWorkspacePage from "./pages/InventoryWorkspace";
 import InvoicesPage from "./pages/Invoices";
+import RefundsPage from "./pages/Refunds";
 import RepairJobDetailPage from "./pages/RepairJobDetail";
 import RepairJobsPage from "./pages/RepairJobs";
 import ReportsPage from "./pages/Reports";
 import SalesPage from "./pages/Sales";
 import SettingsPage from "./pages/Settings";
-import useModalActions from "./hooks/useModalActions";
 import { useAppActionsStore } from "./stores/appActionsStore";
 import { useAuthStore } from "./stores/authStore";
 import { useCustomerStore } from "./stores/customerStore";
@@ -84,8 +89,10 @@ type PageKey =
 	| "repair-detail"
 	| "customers"
 	| "inventory"
+	| "purchase-orders"
 	| "pos"
 	| "invoices"
+	| "refunds"
 	| "expenses"
 	| "reports"
 	| "settings";
@@ -93,6 +100,118 @@ type PageKey =
 type ToastType = "success" | "error" | "info";
 
 type SortOrder = "asc" | "desc";
+type DuplicateCustomerConflict = {
+	customerId: number | null;
+	customerName: string;
+	phone: string;
+};
+const PAGE_FADE_DURATION_MS = 50;
+const NON_TEXT_INPUT_TYPES = new Set([
+	"button",
+	"checkbox",
+	"color",
+	"file",
+	"hidden",
+	"image",
+	"radio",
+	"range",
+	"reset",
+	"submit",
+]);
+const LOCALIZED_DIGITS_REGEX = /[٠-٩۰-۹]/;
+const ARABIC_INDIC_DIGITS_REGEX = /[٠-٩]/g;
+const EXTENDED_ARABIC_INDIC_DIGITS_REGEX = /[۰-۹]/g;
+
+const normalizeLocalizedDigits = (value: string | number | null | undefined) =>
+	`${value ?? ""}`
+		.replace(
+			ARABIC_INDIC_DIGITS_REGEX,
+			(digit) => `${digit.charCodeAt(0) - 0x0660}`,
+		)
+		.replace(
+			EXTENDED_ARABIC_INDIC_DIGITS_REGEX,
+			(digit) => `${digit.charCodeAt(0) - 0x06f0}`,
+		);
+
+const normalizeRawErrorText = (message: string) =>
+	`${message ?? ""}`
+		.trim()
+		.replace(/^Error:\s*/i, "")
+		.replace(/^Error invoking remote method ["'][^"']+["']:\s*/i, "")
+		.replace(/^Error invoking remote method [^:]+:\s*/i, "")
+		.replace(/^Error:\s*/i, "")
+		.split(/\r?\n/)[0]
+		.trim();
+
+const parseDuplicateCustomerConflict = (
+	message: string,
+): DuplicateCustomerConflict | null => {
+	const normalizedMessage = normalizeRawErrorText(message);
+	const match = normalizedMessage.match(
+		/^Phone number "(.+?)" is already used by customer "(.+?)"(?: \(ID:\s*(\d+)\))?\.?$/i,
+	);
+	if (!match) {
+		return null;
+	}
+	const parsedCustomerId = Number.parseInt(match[3] || "", 10);
+	return {
+		phone: `${match[1] || ""}`.trim(),
+		customerName: `${match[2] || ""}`.trim(),
+		customerId:
+			Number.isInteger(parsedCustomerId) && parsedCustomerId > 0
+				? parsedCustomerId
+				: null,
+	};
+};
+
+const isEditableInputTarget = (
+	target: EventTarget | null,
+): target is HTMLInputElement | HTMLTextAreaElement => {
+	if (
+		!(
+			target instanceof HTMLInputElement ||
+			target instanceof HTMLTextAreaElement
+		)
+	) {
+		return false;
+	}
+	if (target.disabled || target.readOnly) {
+		return false;
+	}
+	if (
+		target instanceof HTMLInputElement &&
+		NON_TEXT_INPUT_TYPES.has(target.type)
+	) {
+		return false;
+	}
+	return true;
+};
+
+const applyNormalizedInputValue = (
+	target: HTMLInputElement | HTMLTextAreaElement,
+	nextValue: string,
+	selectionStart: number | null,
+	selectionEnd: number | null,
+) => {
+	const prototype =
+		target instanceof HTMLTextAreaElement
+			? HTMLTextAreaElement.prototype
+			: HTMLInputElement.prototype;
+	const valueSetter = Object.getOwnPropertyDescriptor(prototype, "value")?.set;
+	if (valueSetter) {
+		valueSetter.call(target, nextValue);
+	} else {
+		target.value = nextValue;
+	}
+	if (selectionStart !== null && selectionEnd !== null) {
+		try {
+			target.setSelectionRange(selectionStart, selectionEnd);
+		} catch {
+			// Some input types (for example number) do not support selection ranges.
+		}
+	}
+	target.dispatchEvent(new Event("input", { bubbles: true }));
+};
 
 const isValidOptionalPin = (value: string) => {
 	const pin = `${value ?? ""}`.trim();
@@ -100,10 +219,8 @@ const isValidOptionalPin = (value: string) => {
 };
 
 const pinLoginSchema = z.object({
-	username: z.string().min(3, "Username is required."),
-	pin: z
-		.string()
-		.refine(isValidOptionalPin, "PIN must be empty or 4-6 digits."),
+	username: z.string().min(3, "validation.usernameRequired"),
+	pin: z.string().refine(isValidOptionalPin, "validation.pinOptionalDigits"),
 });
 
 type PinLoginValues = z.infer<typeof pinLoginSchema>;
@@ -114,8 +231,10 @@ const PAGE_PATHS: Record<PageKey, string> = {
 	"repair-detail": "/repair-detail",
 	customers: "/customers",
 	inventory: "/inventory",
+	"purchase-orders": "/purchase-orders",
 	pos: "/pos",
 	invoices: "/invoices",
+	refunds: "/refunds",
 	expenses: "/expenses",
 	reports: "/reports",
 	settings: "/settings",
@@ -161,6 +280,11 @@ const NAV_ITEMS: Array<{
 		icon: <ReceiptText className="h-6 w-6" />,
 	},
 	{
+		key: "refunds",
+		labelKey: "nav.refunds",
+		icon: <RotateCcw className="h-6 w-6" />,
+	},
+	{
 		key: "expenses",
 		labelKey: "nav.expenses",
 		icon: <ClipboardList className="h-6 w-6" />,
@@ -184,13 +308,23 @@ const ROLE_PAGE_ACCESS: Record<UserRole, PageKey[]> = {
 		"repair-detail",
 		"customers",
 		"inventory",
+		"purchase-orders",
 		"pos",
 		"invoices",
+		"refunds",
 		"expenses",
 		"reports",
 		"settings",
 	],
-	CASHIER: ["dashboard", "customers", "inventory", "pos", "invoices", "reports"],
+	CASHIER: [
+		"dashboard",
+		"customers",
+		"inventory",
+		"pos",
+		"invoices",
+		"refunds",
+		"reports",
+	],
 	TECHNICIAN: [
 		"dashboard",
 		"repairs",
@@ -215,7 +349,7 @@ const emptyResult = <T,>(): ApiListResult<T> => ({
 });
 
 const toNumber = (value: Numeric, fallback = 0) => {
-	const parsed = Number.parseFloat(`${value ?? ""}`);
+	const parsed = Number.parseFloat(normalizeLocalizedDigits(value));
 	return Number.isFinite(parsed) ? parsed : fallback;
 };
 
@@ -225,17 +359,6 @@ const money = (value: Numeric) =>
 		currency: "EGP",
 		maximumFractionDigits: 2,
 	}).format(toNumber(value));
-
-const safeDateLabel = (value: string | null | undefined) => {
-	if (!value) {
-		return "-";
-	}
-	const parsed = new Date(value);
-	if (Number.isNaN(parsed.getTime())) {
-		return "-";
-	}
-	return format(parsed, "yyyy-MM-dd HH:mm");
-};
 
 const toDateTimeInputValue = (value: string | null | undefined) => {
 	if (!value) {
@@ -250,6 +373,7 @@ const toDateTimeInputValue = (value: string | null | undefined) => {
 
 const HOUR_IN_MS = 60 * 60 * 1000;
 const DAY_IN_MS = 24 * HOUR_IN_MS;
+const INACTIVITY_WARNING_MS = 30 * 1000;
 
 const asValidDate = (value: string | null | undefined) => {
 	if (!value) {
@@ -259,39 +383,74 @@ const asValidDate = (value: string | null | undefined) => {
 	return Number.isNaN(parsed.getTime()) ? null : parsed;
 };
 
-const pluralizeTimeUnit = (value: number, unit: "hour" | "day") =>
-	`${value} ${unit}${value === 1 ? "" : "s"}`;
-
-const formatTranslatedDayCount = (value: number, t: (key: string) => string) =>
-	`${value} ${
+const formatTranslatedUnitCount = (
+	value: number,
+	unit: "hour" | "day",
+	t: (key: string) => string,
+) => {
+	if (unit === "hour") {
+		return `${value} ${
+			value === 1 ? t("time.unit.hour.singular") : t("time.unit.hour.plural")
+		}`;
+	}
+	return `${value} ${
 		value === 1 ? t("time.unit.day.singular") : t("time.unit.day.plural")
 	}`;
+};
+
+const formatTranslatedDayCount = (value: number, t: (key: string) => string) =>
+	formatTranslatedUnitCount(value, "day", t);
 
 const formatElapsedRepairTime = (
 	receivedAt: string | null | undefined,
-	deliveredAt: string | null | undefined,
+	status: RepairJob["status"] | null | undefined,
+	t: (key: string) => string,
 ) => {
+	if (status && status !== "IN_REPAIR") {
+		switch (status) {
+			case "RECEIVED":
+				return t("repairStatus.received");
+			case "DIAGNOSING":
+				return t("repairStatus.diagnosing");
+			case "WAITING_PARTS":
+				return t("repairStatus.waitingParts");
+			case "READY":
+				return t("repairStatus.ready");
+			case "DELIVERED":
+				return t("repairStatus.delivered");
+			case "CANCELLED":
+				return t("repairStatus.cancelled");
+			default:
+				return "-";
+		}
+	}
 	const receivedDate = asValidDate(receivedAt);
 	if (!receivedDate) {
 		return "-";
 	}
-	const endDate = asValidDate(deliveredAt) || new Date();
+	const endDate = new Date();
 	const diffMs = Math.max(0, endDate.getTime() - receivedDate.getTime());
 	const days = Math.floor(diffMs / DAY_IN_MS);
 	const hours = Math.floor((diffMs % DAY_IN_MS) / HOUR_IN_MS);
 	if (days > 0) {
-		return `${pluralizeTimeUnit(days, "day")} ${pluralizeTimeUnit(hours, "hour")}`;
+		return `${formatTranslatedUnitCount(days, "day", t)} ${formatTranslatedUnitCount(hours, "hour", t)}`;
 	}
-	return pluralizeTimeUnit(hours, "hour");
+	return formatTranslatedUnitCount(hours, "hour", t);
 };
 
 const formatRemainingDeliveryTime = (
 	estimatedCompletionDate: string | null | undefined,
-	deliveredAt: string | null | undefined,
+	status: RepairJob["status"] | null | undefined,
 	t: (key: string) => string,
 ) => {
-	if (asValidDate(deliveredAt)) {
-		return t("DELIVERED.devices");
+	if (status === "DELIVERED") {
+		return t("repairStatus.delivered");
+	}
+	if (status === "CANCELLED") {
+		return t("repairStatus.cancelled");
+	}
+	if (status === "READY") {
+		return t("repairStatus.ready");
 	}
 	const estimatedDate = asValidDate(estimatedCompletionDate);
 	if (!estimatedDate) {
@@ -317,9 +476,9 @@ const formatRemainingDeliveryTime = (
 
 const getRemainingDeliveryDays = (
 	estimatedCompletionDate: string | null | undefined,
-	deliveredAt: string | null | undefined,
+	status: RepairJob["status"] | null | undefined,
 ) => {
-	if (asValidDate(deliveredAt)) {
+	if (status === "DELIVERED" || status === "CANCELLED" || status === "READY") {
 		return null;
 	}
 	const estimatedDate = asValidDate(estimatedCompletionDate);
@@ -336,20 +495,23 @@ const getRemainingDeliveryDays = (
 
 const getElapsedRepairDays = (
 	receivedAt: string | null | undefined,
-	deliveredAt: string | null | undefined,
+	status: RepairJob["status"] | null | undefined,
 ) => {
+	if (status && status !== "IN_REPAIR") {
+		return null;
+	}
 	const receivedDate = asValidDate(receivedAt);
 	if (!receivedDate) {
 		return null;
 	}
-	const endDate = asValidDate(deliveredAt) || new Date();
+	const endDate = new Date();
 	const diffMs = Math.max(0, endDate.getTime() - receivedDate.getTime());
 	return Math.floor(diffMs / DAY_IN_MS);
 };
 
 const getApi = (): PhoneFixProApi => {
 	if (!window.api) {
-		throw new Error("`window.api` is unavailable. Check preload wiring.");
+		throw new Error("validation.apiUnavailable");
 	}
 	return window.api;
 };
@@ -360,6 +522,9 @@ export default function App() {
 	const navigate = useNavigate();
 	const searchInputRef = useRef<HTMLInputElement | null>(null);
 	const inactivityTimeoutRef = useRef<number | null>(null);
+	const inactivityWarningTimeoutRef = useRef<number | null>(null);
+	const armInactivityTimerRef = useRef<(() => void) | null>(null);
+	const autoLockInProgressRef = useRef(false);
 	const isSessionLockedRef = useRef(false);
 	const pageRef = useRef<PageKey>("dashboard");
 	const finalizeSaleRef = useRef<() => void>(() => undefined);
@@ -370,9 +535,18 @@ export default function App() {
 		{},
 	);
 	const topSearchDebounceRef = useRef<number | null>(null);
+	const pageTransitionTimeoutRef = useRef<number | null>(null);
 	const activeTasksRef = useRef(0);
+	const [sessionAutoLockEnabled, setSessionAutoLockEnabled] = useState(false);
 	const [sessionLockMinutes, setSessionLockMinutes] = useState(10);
 	const [isSessionLocked, setIsSessionLocked] = useState(false);
+	const [showInactivityWarning, setShowInactivityWarning] = useState(false);
+	const [licenseStatus, setLicenseStatus] = useState<LicenseStatus | null>(
+		null,
+	);
+	const [activationCode, setActivationCode] = useState("");
+	const [activationEndpoint, setActivationEndpoint] = useState("");
+	const [lastChallengeText, setLastChallengeText] = useState("");
 
 	const {
 		register: registerLoginField,
@@ -397,7 +571,7 @@ export default function App() {
 			z.object({
 				pin: z
 					.string()
-					.refine(isValidOptionalPin, "PIN must be empty or 4-6 digits."),
+					.refine(isValidOptionalPin, "validation.pinOptionalDigits"),
 			}),
 		),
 		defaultValues: {
@@ -450,24 +624,16 @@ export default function App() {
 			requestVersionRef.current[key] += 1;
 		});
 	};
-	const {
-		setSelectedRepairId,
-		selectedRepair,
-		setSelectedRepair,
-	} = useRepairStore(
-		useShallow((state) => ({
-			setSelectedRepairId: state.setSelectedRepairId,
-			selectedRepair: state.selectedRepair,
-			setSelectedRepair: state.setSelectedRepair,
-		})),
-	);
+	const { setSelectedRepairId, selectedRepair, setSelectedRepair } =
+		useRepairStore(
+			useShallow((state) => ({
+				setSelectedRepairId: state.setSelectedRepairId,
+				selectedRepair: state.selectedRepair,
+				setSelectedRepair: state.setSelectedRepair,
+			})),
+		);
 
-	const {
-		bootstrap,
-		dashboard,
-		expenses,
-		lowStockCount,
-	} = useOperationsStore(
+	const { bootstrap, dashboard, expenses, lowStockCount } = useOperationsStore(
 		useShallow((state) => ({
 			bootstrap: state.bootstrap,
 			dashboard: state.dashboard,
@@ -503,8 +669,11 @@ export default function App() {
 		setIsLoading,
 		isBootLoading,
 		setIsBootLoading,
+		inventoryWorkspaceTab,
 		uiTheme,
 		uiLanguage,
+		setUiLanguage,
+		setUiTheme,
 		setIsSetupWizardOpen,
 	} = useUiStore(
 		useShallow((state) => ({
@@ -514,11 +683,22 @@ export default function App() {
 			setIsLoading: state.setIsLoading,
 			isBootLoading: state.isBootLoading,
 			setIsBootLoading: state.setIsBootLoading,
+			inventoryWorkspaceTab: state.inventoryWorkspaceTab,
 			uiTheme: state.uiTheme,
 			uiLanguage: state.uiLanguage,
+			setUiLanguage: state.setUiLanguage,
+			setUiTheme: state.setUiTheme,
 			setIsSetupWizardOpen: state.setIsSetupWizardOpen,
 		})),
 	);
+	const [visiblePage, setVisiblePage] = useState<PageKey>(page);
+	const [pageFadeState, setPageFadeState] = useState<"idle" | "out" | "in">(
+		"idle",
+	);
+	const [runtimeAppConfig, setRuntimeAppConfig] = useState<AppConfig | null>(
+		null,
+	);
+	const backupReminderShownForRef = useRef<string>("");
 	const {
 		settingsForm,
 		setSettingsForm,
@@ -594,8 +774,24 @@ export default function App() {
 
 	const isArabic = uiLanguage === "ar";
 	const t = useMemo(() => createTranslator(uiLanguage), [uiLanguage]);
+	const safeDateLabel = useCallback(
+		(value: string | null | undefined) =>
+			formatHumanDateTime(value, uiLanguage, "-"),
+		[uiLanguage],
+	);
 	const currentUser = authSession.user;
 	const currentUserRole = currentUser?.role || null;
+	const hasLicensedFeature = useCallback(
+		(feature: string) => {
+			const enabledFeatures = licenseStatus?.enabledFeatures || [];
+			if (enabledFeatures.includes("all")) {
+				return true;
+			}
+			return enabledFeatures.includes(feature);
+		},
+		[licenseStatus?.enabledFeatures],
+	);
+	const hasReportsFeature = hasLicensedFeature("reports");
 	const isAdmin = currentUserRole === "ADMIN";
 	const canViewRepairs = isRoleAllowed(currentUserRole, [
 		"ADMIN",
@@ -603,14 +799,17 @@ export default function App() {
 	]);
 	const canViewPos = isRoleAllowed(currentUserRole, ["ADMIN", "CASHIER"]);
 	const canViewExpenses = isRoleAllowed(currentUserRole, ["ADMIN"]);
-	const canViewReports = isRoleAllowed(currentUserRole, [
-		"ADMIN",
-		"CASHIER",
-		"TECHNICIAN",
-	]);
+	const canViewReports =
+		isRoleAllowed(currentUserRole, ["ADMIN", "CASHIER", "TECHNICIAN"]) &&
+		hasReportsFeature;
 	const allowedPages = useMemo(
-		() => (currentUserRole ? ROLE_PAGE_ACCESS[currentUserRole] || [] : []),
-		[currentUserRole],
+		() =>
+			currentUserRole
+				? (ROLE_PAGE_ACCESS[currentUserRole] || []).filter(
+						(pageKey) => pageKey !== "reports" || hasReportsFeature,
+					)
+				: [],
+		[currentUserRole, hasReportsFeature],
 	);
 	const visibleNavItems = useMemo(
 		() => NAV_ITEMS.filter((item) => allowedPages.includes(item.key)),
@@ -620,6 +819,77 @@ export default function App() {
 	useEffect(() => {
 		pageRef.current = page;
 	}, [page]);
+
+	useEffect(() => {
+		const normalizeInputDigits = (event: Event) => {
+			const target = event.target;
+			if (
+				!isEditableInputTarget(target) ||
+				!LOCALIZED_DIGITS_REGEX.test(target.value)
+			) {
+				return;
+			}
+			const normalizedValue = normalizeLocalizedDigits(target.value);
+			if (normalizedValue === target.value) {
+				return;
+			}
+			applyNormalizedInputValue(
+				target,
+				normalizedValue,
+				target.selectionStart,
+				target.selectionEnd,
+			);
+		};
+
+		const normalizeDigitKeyPress = (event: KeyboardEvent) => {
+			if (
+				event.ctrlKey ||
+				event.metaKey ||
+				event.altKey ||
+				event.key.length !== 1
+			) {
+				return;
+			}
+			if (!LOCALIZED_DIGITS_REGEX.test(event.key)) {
+				return;
+			}
+			const target = event.target;
+			if (!isEditableInputTarget(target)) {
+				return;
+			}
+			const normalizedKey = normalizeLocalizedDigits(event.key);
+			if (normalizedKey === event.key) {
+				return;
+			}
+			event.preventDefault();
+			const selectionStart = target.selectionStart;
+			const selectionEnd = target.selectionEnd;
+			if (selectionStart !== null && selectionEnd !== null) {
+				const nextValue = `${target.value.slice(0, selectionStart)}${normalizedKey}${target.value.slice(selectionEnd)}`;
+				const nextCursorPosition = selectionStart + normalizedKey.length;
+				applyNormalizedInputValue(
+					target,
+					nextValue,
+					nextCursorPosition,
+					nextCursorPosition,
+				);
+				return;
+			}
+			applyNormalizedInputValue(
+				target,
+				`${target.value}${normalizedKey}`,
+				null,
+				null,
+			);
+		};
+
+		window.addEventListener("keydown", normalizeDigitKeyPress, true);
+		window.addEventListener("input", normalizeInputDigits, true);
+		return () => {
+			window.removeEventListener("keydown", normalizeDigitKeyPress, true);
+			window.removeEventListener("input", normalizeInputDigits, true);
+		};
+	}, []);
 
 	useEffect(() => {
 		isSessionLockedRef.current = isSessionLocked;
@@ -632,21 +902,50 @@ export default function App() {
 		}
 	}, [page]);
 
+	useEffect(() => {
+		if (page === visiblePage) {
+			return;
+		}
+		if (pageTransitionTimeoutRef.current !== null) {
+			window.clearTimeout(pageTransitionTimeoutRef.current);
+			pageTransitionTimeoutRef.current = null;
+		}
+
+		setPageFadeState("out");
+		pageTransitionTimeoutRef.current = window.setTimeout(() => {
+			setVisiblePage(page);
+			setPageFadeState("in");
+			pageTransitionTimeoutRef.current = window.setTimeout(() => {
+				setPageFadeState("idle");
+				pageTransitionTimeoutRef.current = null;
+			}, PAGE_FADE_DURATION_MS);
+		}, PAGE_FADE_DURATION_MS);
+	}, [page, visiblePage]);
+
 	useEffect(
 		() => () => {
 			if (topSearchDebounceRef.current !== null) {
 				window.clearTimeout(topSearchDebounceRef.current);
 				topSearchDebounceRef.current = null;
 			}
+			if (inactivityWarningTimeoutRef.current !== null) {
+				window.clearTimeout(inactivityWarningTimeoutRef.current);
+				inactivityWarningTimeoutRef.current = null;
+			}
 			if (inactivityTimeoutRef.current !== null) {
 				window.clearTimeout(inactivityTimeoutRef.current);
 				inactivityTimeoutRef.current = null;
+			}
+			armInactivityTimerRef.current = null;
+			if (pageTransitionTimeoutRef.current !== null) {
+				window.clearTimeout(pageTransitionTimeoutRef.current);
+				pageTransitionTimeoutRef.current = null;
 			}
 		},
 		[],
 	);
 
-	const addToast = (type: ToastType, message: string) => {
+	const addToast = useCallback((type: ToastType, message: string) => {
 		if (type === "success") {
 			toast.success(message);
 			return;
@@ -656,7 +955,112 @@ export default function App() {
 			return;
 		}
 		toast(message);
-	};
+	}, []);
+
+	const navigateToDuplicateCustomer = useCallback(
+		(conflict: DuplicateCustomerConflict) => {
+			if (topSearchDebounceRef.current !== null) {
+				window.clearTimeout(topSearchDebounceRef.current);
+				topSearchDebounceRef.current = null;
+			}
+			closeAllModals();
+			const customerStore = useCustomerStore.getState();
+			const nextSearch = normalizeLocalizedDigits(conflict.phone).trim();
+			setPage("customers");
+			useUiStore.getState().setTopSearch(nextSearch);
+			customerStore.setCustomerQuery((prev) => ({
+				...prev,
+				page: 1,
+				search: nextSearch,
+			}));
+			customerStore.setSelectedCustomer(null);
+			if (conflict.customerId) {
+				customerStore.setSelectedCustomerId(conflict.customerId);
+			} else {
+				customerStore.setSelectedCustomerId(null);
+			}
+			if (location.pathname !== PAGE_PATHS.customers) {
+				navigate(PAGE_PATHS.customers);
+			}
+		},
+		[closeAllModals, location.pathname, navigate, setPage],
+	);
+
+	const showDuplicateCustomerToast = useCallback(
+		(rawErrorMessage: string, conflict: DuplicateCustomerConflict) => {
+			const localizedMessage = localizeErrorMessage(
+				uiLanguage,
+				rawErrorMessage,
+			);
+			const toastId = conflict.customerId
+				? `duplicate-customer-${conflict.customerId}`
+				: `duplicate-customer-${conflict.phone}`;
+			toast.custom(
+				(toastInstance) => (
+					<div className="w-[380px] rounded-lg border border-[#2a2a35] bg-[#1a1a1f] p-3 shadow-lg">
+						<p className="text-sm font-semibold text-[#f1f1f3]">
+							{localizedMessage}
+						</p>
+						<div className="mt-2 flex justify-end gap-2">
+							<button
+								type="button"
+								onClick={() => toast.dismiss(toastInstance.id)}
+								className="rounded border border-[#2a2a35] px-2 py-1 text-xs text-[#9ca3af]"
+							>
+								{t("common.close")}
+							</button>
+							<button
+								type="button"
+								onClick={() => {
+									toast.dismiss(toastInstance.id);
+									navigateToDuplicateCustomer(conflict);
+								}}
+								className="rounded bg-[#6366f1] px-2 py-1 text-xs text-white"
+							>
+								{t("repairDetail.openCustomer")}
+							</button>
+						</div>
+					</div>
+				),
+				{
+					id: toastId,
+					duration: 12000,
+				},
+			);
+		},
+		[navigateToDuplicateCustomer, t, uiLanguage],
+	);
+
+	const lockSession = useCallback(
+		(reason: "manual" | "inactivity" = "manual") => {
+			if (!authSession.authenticated || !authSession.user) {
+				return;
+			}
+			closeAllModals();
+			useUiStore.getState().setIsLowStockOpen(false);
+			if (topSearchDebounceRef.current !== null) {
+				window.clearTimeout(topSearchDebounceRef.current);
+				topSearchDebounceRef.current = null;
+			}
+			setShowInactivityWarning(false);
+			setIsSessionLocked(true);
+			resetUnlockForm({ pin: "" });
+			addToast(
+				"info",
+				reason === "inactivity"
+					? t("auth.sessionLockedInactivity")
+					: t("auth.sessionLocked"),
+			);
+		},
+		[
+			addToast,
+			authSession.authenticated,
+			authSession.user,
+			closeAllModals,
+			resetUnlockForm,
+			t,
+		],
+	);
 
 	const runTask = async <T,>(
 		task: () => Promise<T>,
@@ -676,9 +1080,20 @@ export default function App() {
 			}
 			return result;
 		} catch (error) {
+			if (error instanceof Error) {
+				const duplicateCustomerConflict = parseDuplicateCustomerConflict(
+					error.message,
+				);
+				if (duplicateCustomerConflict) {
+					showDuplicateCustomerToast(error.message, duplicateCustomerConflict);
+					return undefined as T | undefined;
+				}
+			}
 			addToast(
 				"error",
-				error instanceof Error ? error.message : "Operation failed.",
+				error instanceof Error
+					? localizeErrorMessage(uiLanguage, error.message)
+					: t("validation.operationFailed"),
 			);
 			return undefined as T | undefined;
 		} finally {
@@ -701,9 +1116,14 @@ export default function App() {
 						.setCustomerQuery((prev) => ({ ...prev, page: 1, search: value }));
 					break;
 				case "inventory":
+					if (inventoryWorkspaceTab === "purchase-orders") {
+						break;
+					}
 					useInventoryStore
 						.getState()
 						.setInventoryQuery((prev) => ({ ...prev, page: 1, search: value }));
+					break;
+				case "purchase-orders":
 					break;
 				case "pos":
 					usePosStore.getState().setPosProductSearch(value);
@@ -718,11 +1138,13 @@ export default function App() {
 						.getState()
 						.setExpenseQuery((prev) => ({ ...prev, page: 1, search: value }));
 					break;
+				case "refunds":
+					break;
 				default:
 					break;
 			}
 		},
-		[page],
+		[page, inventoryWorkspaceTab],
 	);
 	const handleSidebarSelect = useCallback(
 		(nextPage: string) => {
@@ -738,6 +1160,94 @@ export default function App() {
 		},
 		[location.pathname, navigate, setPage, setSelectedRepairId],
 	);
+
+	const openBackupSettings = useCallback(() => {
+		const settingsPath = `${PAGE_PATHS.settings}?tab=system-data`;
+		if (
+			location.pathname !== PAGE_PATHS.settings ||
+			!location.search.includes("tab=system-data")
+		) {
+			navigate(settingsPath);
+		}
+		setPage("settings");
+	}, [location.pathname, location.search, navigate, setPage]);
+
+	useEffect(() => {
+		if (!authSession.authenticated || !isAdmin || !runtimeAppConfig) {
+			return;
+		}
+		if (!runtimeAppConfig.databaseBackupReminderEnabled) {
+			return;
+		}
+		const reminderDays = Math.max(
+			1,
+			toNumber(runtimeAppConfig.databaseBackupReminderDays, 7),
+		);
+		const lastBackupAtRaw =
+			`${runtimeAppConfig.databaseLastBackupAt || ""}`.trim();
+		const parsedLastBackupAt = lastBackupAtRaw
+			? new Date(lastBackupAtRaw)
+			: null;
+		const hasValidLastBackupAt =
+			Boolean(parsedLastBackupAt) &&
+			!Number.isNaN(parsedLastBackupAt!.getTime());
+		const daysSinceLastBackup = hasValidLastBackupAt
+			? (Date.now() - parsedLastBackupAt!.getTime()) / (1000 * 60 * 60 * 24)
+			: Number.POSITIVE_INFINITY;
+		if (daysSinceLastBackup < reminderDays) {
+			return;
+		}
+		const reminderSignature = lastBackupAtRaw || "never";
+		if (backupReminderShownForRef.current === reminderSignature) {
+			return;
+		}
+		backupReminderShownForRef.current = reminderSignature;
+		toast.custom(
+			(toastInstance) => (
+				<div className="w-[360px] rounded-lg border border-[#2a2a35] bg-[#1a1a1f] p-3 shadow-lg">
+					<p className="font-semibold text-[#f1f1f3]">
+						{isArabic ? "تذكير النسخ الاحتياطي" : "Backup reminder"}
+					</p>
+					<p className="mt-1 text-sm text-[#9ca3af]">
+						{isArabic
+							? "لا توجد نسخة احتياطية حديثة. افتح إعدادات النسخ الآن."
+							: "No recent backup found. Open backup settings now."}
+					</p>
+					<div className="mt-2 flex justify-end gap-2">
+						<button
+							type="button"
+							onClick={() => toast.dismiss(toastInstance.id)}
+							className="rounded border border-[#2a2a35] px-2 py-1 text-xs"
+						>
+							{isArabic ? "إغلاق" : "Dismiss"}
+						</button>
+						<button
+							type="button"
+							onClick={() => {
+								toast.dismiss(toastInstance.id);
+								openBackupSettings();
+							}}
+							className="rounded bg-[#6366f1] px-2 py-1 text-xs text-white"
+						>
+							{isArabic ? "فتح الإعدادات" : "Open settings"}
+						</button>
+					</div>
+				</div>
+			),
+			{
+				id: "backup-reminder",
+				duration: 14000,
+			},
+		);
+	}, [
+		authSession.authenticated,
+		isAdmin,
+		isArabic,
+		openBackupSettings,
+		runtimeAppConfig,
+		toNumber,
+	]);
+
 	const handleTopSearchChange = useCallback(
 		(value: string) => {
 			if (topSearchDebounceRef.current !== null) {
@@ -770,19 +1280,42 @@ export default function App() {
 			address: payload.settings.address || "",
 			phone: payload.settings.phone || "",
 			email: payload.settings.email || "",
+			logoPath: payload.settings.logoPath || "",
 			defaultTaxRate: `${toNumber(payload.settings.defaultTaxRate, 0)}`,
 			invoicePrefix: payload.settings.invoicePrefix || "INV",
 			invoiceNotesTemplate: payload.settings.invoiceNotesTemplate || "",
+			whatsappEnabled: Boolean(payload.settings.whatsappEnabled),
+			whatsappAutoSendStatusUpdates: Boolean(
+				payload.settings.whatsappAutoSendStatusUpdates ?? true,
+			),
+			whatsappSendOnlyOptedIn: Boolean(
+				payload.settings.whatsappSendOnlyOptedIn ?? true,
+			),
+			whatsappDefaultCountryCode:
+				payload.settings.whatsappDefaultCountryCode || "1",
+			whatsappPhoneNumberId: payload.settings.whatsappPhoneNumberId || "",
+			whatsappAccessToken: payload.settings.whatsappAccessToken || "",
+			whatsappStatusTemplate: payload.settings.whatsappStatusTemplate || "",
 			firstLaunchCompleted: payload.settings.firstLaunchCompleted,
 		});
+		setSessionAutoLockEnabled(
+			appConfig ? Boolean(appConfig.sessionAutoLockEnabled) : false,
+		);
+		setSessionLockMinutes(
+			appConfig ? Math.max(1, toNumber(appConfig.sessionLockMinutes, 10)) : 10,
+		);
 		setPosTaxEnabled(appConfig ? Boolean(appConfig.taxEnabled) : true);
 		setPosTaxRate(
 			`${
 				appConfig
-					? toNumber(appConfig.taxRate, toNumber(payload.settings.defaultTaxRate, 0))
+					? toNumber(
+							appConfig.taxRate,
+							toNumber(payload.settings.defaultTaxRate, 0),
+						)
 					: toNumber(payload.settings.defaultTaxRate, 0)
 			}`,
 		);
+		setRuntimeAppConfig(appConfig || null);
 		setIsSetupWizardOpen(role === "ADMIN" && payload.setupRequired);
 	};
 
@@ -820,6 +1353,7 @@ export default function App() {
 		const inventoryQuery = useInventoryStore.getState().inventoryQuery;
 		const result = await api.inventory.getAll({
 			...inventoryQuery,
+			...(pageRef.current === "pos" ? { stockState: "" } : {}),
 			...(pageSizeOverride ? { pageSize: pageSizeOverride } : {}),
 		});
 		if (!isLatestRequest("inventory", requestVersion)) {
@@ -906,26 +1440,52 @@ export default function App() {
 											: reportTab === "tax-report"
 												? await api.reports.getTaxReport(reportPayload)
 												: reportTab === "inventory-valuation"
-													? await api.reports.getInventoryValuation(reportPayload)
+													? await api.reports.getInventoryValuation(
+															reportPayload,
+														)
 													: reportTab === "expense-report"
-														? await api.reports.getExpenseFinancial(reportPayload)
+														? await api.reports.getExpenseFinancial(
+																reportPayload,
+															)
 														: reportTab === "supplier-purchasing"
-															? await api.reports.getSupplierPurchasing(reportPayload)
-															: reportTab === "customer-revenue"
-																? await api.reports.getCustomerRevenue(reportPayload)
-																: reportTab === "cashier-shift"
-																	? await api.reports.getCashierShift(reportPayload)
-																	: reportTab === "yearly-summary"
-																		? await api.reports.getYearlySummary(reportPayload)
-																		: reportTab === "income"
-																			? await api.reports.getIncomeStatement(reportPayload)
-																			: reportTab === "expenses"
-																				? await api.reports.getExpenseFinancial(reportPayload)
-																				: reportTab === "profit-loss"
-																					? await api.reports.getMonthlyProfitLoss(reportPayload)
-																					: reportTab === "inventory"
-																						? await api.reports.getInventoryValuation(reportPayload)
-																						: await api.reports.getRepairJobsFinancial(reportPayload);
+															? await api.reports.getSupplierPurchasing(
+																	reportPayload,
+																)
+															: reportTab === "supplier-debits"
+																? await api.reports.getSupplierDebits(
+																		reportPayload,
+																	)
+																: reportTab === "customer-revenue"
+																	? await api.reports.getCustomerRevenue(
+																			reportPayload,
+																		)
+																	: reportTab === "cashier-shift"
+																		? await api.reports.getCashierShift(
+																				reportPayload,
+																			)
+																		: reportTab === "yearly-summary"
+																			? await api.reports.getYearlySummary(
+																					reportPayload,
+																				)
+																			: reportTab === "income"
+																				? await api.reports.getIncomeStatement(
+																						reportPayload,
+																					)
+																				: reportTab === "expenses"
+																					? await api.reports.getExpenseFinancial(
+																							reportPayload,
+																						)
+																					: reportTab === "profit-loss"
+																						? await api.reports.getMonthlyProfitLoss(
+																								reportPayload,
+																							)
+																						: reportTab === "inventory"
+																							? await api.reports.getInventoryValuation(
+																									reportPayload,
+																								)
+																							: await api.reports.getRepairJobsFinancial(
+																									reportPayload,
+																								);
 		if (!isLatestRequest("reports", requestVersion)) {
 			return;
 		}
@@ -952,9 +1512,19 @@ export default function App() {
 			window.clearTimeout(topSearchDebounceRef.current);
 			topSearchDebounceRef.current = null;
 		}
+		if (inactivityWarningTimeoutRef.current !== null) {
+			window.clearTimeout(inactivityWarningTimeoutRef.current);
+			inactivityWarningTimeoutRef.current = null;
+		}
+		if (inactivityTimeoutRef.current !== null) {
+			window.clearTimeout(inactivityTimeoutRef.current);
+			inactivityTimeoutRef.current = null;
+		}
+		armInactivityTimerRef.current = null;
+		setShowInactivityWarning(false);
 		setIsLoading(false);
 		setIsSetupWizardOpen(false);
-		useUiStore.getState().setTopSearch("");
+		useUiStore.getState().resetTopSearches();
 		useUiStore.getState().setIsLowStockOpen(false);
 		useCustomerStore.getState().resetCustomerStore();
 		useRepairStore.getState().resetRepairStore();
@@ -963,6 +1533,8 @@ export default function App() {
 		useFormsStore.getState().resetFormsStore();
 		usePosStore.getState().resetPosStore();
 		setAuthUsers([]);
+		setRuntimeAppConfig(null);
+		backupReminderShownForRef.current = "";
 		setPage("dashboard");
 		if (location.pathname !== PAGE_PATHS.dashboard) {
 			navigate(PAGE_PATHS.dashboard);
@@ -979,7 +1551,6 @@ export default function App() {
 		const requests: Array<Promise<unknown>> = [
 			refreshLowStock(),
 			loadCustomers(),
-			loadInventory(200),
 			loadInvoices(),
 			loadSettingsLists(),
 		];
@@ -994,11 +1565,15 @@ export default function App() {
 			useOperationsStore.getState().setSales(emptyResult());
 		}
 		if (role === "ADMIN") {
-			requests.push(loadExpenses(), loadReports(true), loadAuthUsers(role));
+			requests.push(loadExpenses(), loadAuthUsers(role));
 		} else {
 			useOperationsStore.getState().setExpenses(emptyResult());
-			requests.push(loadReports(true));
 			setAuthUsers([]);
+		}
+		if (hasReportsFeature) {
+			requests.push(loadReports(true));
+		} else {
+			useOperationsStore.getState().setReportData({});
 		}
 		await Promise.all(requests);
 	};
@@ -1010,10 +1585,8 @@ export default function App() {
 				values.pin.trim(),
 			);
 			if (!session.authenticated || !session.user) {
-				throw new Error("Login failed.");
+				throw new Error("validation.loginFailed");
 			}
-			const appConfig = await api.appConfig.get();
-			setSessionLockMinutes(Math.max(1, Number(appConfig.sessionLockMinutes) || 10));
 			setAuthSession(session);
 			setIsSessionLocked(false);
 			resetUnlockForm();
@@ -1024,7 +1597,7 @@ export default function App() {
 			} finally {
 				setIsBootLoading(false);
 			}
-		}, "Signed in.");
+		}, t("auth.signedIn"));
 	});
 
 	const submitUnlock = handleUnlockSubmit((values) => {
@@ -1035,12 +1608,12 @@ export default function App() {
 		void runTask(async () => {
 			const session = await api.auth.loginPin(username, values.pin.trim());
 			if (!session.authenticated || !session.user) {
-				throw new Error("Unlock failed.");
+				throw new Error("validation.unlockFailed");
 			}
 			setAuthSession(session);
 			setIsSessionLocked(false);
 			resetUnlockForm();
-		}, "Session unlocked.");
+		}, t("auth.sessionUnlocked"));
 	});
 
 	const handleLogout = () => {
@@ -1049,8 +1622,18 @@ export default function App() {
 			resetAuthStore();
 			clearAuthenticatedData();
 			setIsSessionLocked(false);
-		}, "Signed out.");
+			autoLockInProgressRef.current = false;
+		}, t("auth.signedOut"));
 	};
+
+	const handleLockScreen = () => {
+		lockSession("manual");
+	};
+
+	const handleStayActive = useCallback(() => {
+		setShowInactivityWarning(false);
+		armInactivityTimerRef.current?.();
+	}, []);
 
 	const loadRepairDetail = async (repairId: number) => {
 		const requestVersion = beginRequest("repairDetail");
@@ -1082,6 +1665,53 @@ export default function App() {
 		useOperationsStore.getState().setSelectedInvoice(detail);
 	};
 
+	const refreshLicenseStatus = async () => {
+		const status = await api.license.getStatus();
+		setLicenseStatus(status);
+		setActivationEndpoint((previous) =>
+			previous.trim() ? previous : status.activationEndpoint || "",
+		);
+		return status;
+	};
+
+	const activateLicenseOnline = () => {
+		void runTask(async () => {
+			const status = await api.license.activateOnline({
+				activationCode: activationCode.trim(),
+				endpoint: activationEndpoint.trim() || undefined,
+			});
+			setLicenseStatus(status);
+			if (status.appUsable) {
+				window.location.reload();
+			}
+			return status;
+		}, t("license.toast.activated"));
+	};
+
+	const saveLicenseChallenge = () => {
+		void runTask(async () => {
+			const result = await api.license.saveChallenge(activationCode.trim());
+			if (!result.cancelled) {
+				setLastChallengeText(result.challengeText || "");
+			}
+			return result;
+		}, t("license.toast.challengeSaved"));
+	};
+
+	const importLicenseFile = () => {
+		void runTask(async () => {
+			const result = await api.license.importLicense();
+			if (result.cancelled) {
+				return result;
+			}
+			setLicenseStatus(result.status);
+			if (result.status.appUsable) {
+				window.location.reload();
+			}
+			return result;
+		}, t("license.toast.fileImported"));
+	};
+
 	useEffect(() => {
 		const root = document.documentElement;
 		root.setAttribute("data-theme", uiTheme);
@@ -1098,11 +1728,16 @@ export default function App() {
 		let isMounted = true;
 		const boot = async () => {
 			try {
-				const appConfig = await api.appConfig.get();
-				if (isMounted) {
-					setSessionLockMinutes(
-						Math.max(1, Number(appConfig.sessionLockMinutes) || 10),
-					);
+				const license = await api.license.getStatus();
+				if (!isMounted) {
+					return;
+				}
+				setLicenseStatus(license);
+				setActivationEndpoint(license.activationEndpoint || "");
+				if (!license.appUsable) {
+					resetAuthStore();
+					clearAuthenticatedData();
+					return;
 				}
 				const session = await api.auth.status();
 				if (!session.authenticated || !session.user) {
@@ -1116,7 +1751,9 @@ export default function App() {
 				if (isMounted) {
 					addToast(
 						"error",
-						error instanceof Error ? error.message : "Failed to load app.",
+						error instanceof Error
+							? localizeErrorMessage(uiLanguage, error.message)
+							: t("validation.failedToLoadApp"),
 					);
 				}
 			} finally {
@@ -1135,23 +1772,23 @@ export default function App() {
 			searchInputRef.current?.focus();
 		});
 
-			const keyHandler = (event: KeyboardEvent) => {
-				if (isSessionLockedRef.current) {
-					return;
-				}
-				const activePage = pageRef.current;
-				if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "n") {
-					event.preventDefault();
-					openNewRecordForPage(activePage);
-				}
-				if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f") {
-					event.preventDefault();
-					searchInputRef.current?.focus();
-				}
-				if (event.key === "Escape") {
-					closeAllModals();
-					useUiStore.getState().setIsLowStockOpen(false);
-				}
+		const keyHandler = (event: KeyboardEvent) => {
+			if (isSessionLockedRef.current) {
+				return;
+			}
+			const activePage = pageRef.current;
+			if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "n") {
+				event.preventDefault();
+				openNewRecordForPage(activePage);
+			}
+			if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f") {
+				event.preventDefault();
+				searchInputRef.current?.focus();
+			}
+			if (event.key === "Escape") {
+				closeAllModals();
+				useUiStore.getState().setIsLowStockOpen(false);
+			}
 			if (activePage === "pos" && event.key === "F1") {
 				event.preventDefault();
 				const searchInput = document.getElementById("pos-product-search");
@@ -1201,7 +1838,8 @@ export default function App() {
 	}, []);
 
 	useEffect(() => {
-		const nextPath = location.pathname === "/" ? PAGE_PATHS.dashboard : location.pathname;
+		const nextPath =
+			location.pathname === "/" ? PAGE_PATHS.dashboard : location.pathname;
 		const mappedPage = PATH_PAGES[nextPath];
 		if (!mappedPage) {
 			navigate(PAGE_PATHS.dashboard, { replace: true });
@@ -1231,25 +1869,60 @@ export default function App() {
 	]);
 
 	useEffect(() => {
-		if (!authSession.authenticated || !authSession.user || isSessionLocked) {
+		const clearInactivityTimers = () => {
+			if (inactivityWarningTimeoutRef.current !== null) {
+				window.clearTimeout(inactivityWarningTimeoutRef.current);
+				inactivityWarningTimeoutRef.current = null;
+			}
 			if (inactivityTimeoutRef.current !== null) {
 				window.clearTimeout(inactivityTimeoutRef.current);
 				inactivityTimeoutRef.current = null;
 			}
+		};
+
+		if (
+			!authSession.authenticated ||
+			!authSession.user ||
+			!sessionAutoLockEnabled ||
+			isSessionLocked
+		) {
+			autoLockInProgressRef.current = false;
+			setShowInactivityWarning(false);
+			clearInactivityTimers();
+			armInactivityTimerRef.current = null;
 			return;
 		}
+
 		const timeoutMs = Math.max(1, sessionLockMinutes) * 60 * 1000;
+		const warningDelayMs = Math.max(0, timeoutMs - INACTIVITY_WARNING_MS);
 		const armTimer = () => {
-			if (inactivityTimeoutRef.current !== null) {
-				window.clearTimeout(inactivityTimeoutRef.current);
+			clearInactivityTimers();
+			setShowInactivityWarning(false);
+			if (warningDelayMs > 0) {
+				inactivityWarningTimeoutRef.current = window.setTimeout(() => {
+					setShowInactivityWarning(true);
+				}, warningDelayMs);
+			} else {
+				setShowInactivityWarning(true);
 			}
 			inactivityTimeoutRef.current = window.setTimeout(() => {
-				setIsSessionLocked(true);
-				resetUnlockForm();
-				addToast("info", "Session locked due to inactivity.");
+				if (autoLockInProgressRef.current) {
+					return;
+				}
+				autoLockInProgressRef.current = true;
+				lockSession("inactivity");
+				autoLockInProgressRef.current = false;
 			}, timeoutMs);
 		};
-		const events = ["mousemove", "keydown", "mousedown", "touchstart", "scroll"];
+		armInactivityTimerRef.current = armTimer;
+
+		const events = [
+			"mousemove",
+			"keydown",
+			"mousedown",
+			"touchstart",
+			"scroll",
+		];
 		for (const eventName of events) {
 			window.addEventListener(eventName, armTimer);
 		}
@@ -1258,68 +1931,317 @@ export default function App() {
 			for (const eventName of events) {
 				window.removeEventListener(eventName, armTimer);
 			}
-			if (inactivityTimeoutRef.current !== null) {
-				window.clearTimeout(inactivityTimeoutRef.current);
-				inactivityTimeoutRef.current = null;
-			}
+			clearInactivityTimers();
+			armInactivityTimerRef.current = null;
 		};
 	}, [
 		authSession.authenticated,
 		authSession.user,
-		isSessionLocked,
+		sessionAutoLockEnabled,
 		sessionLockMinutes,
-		resetUnlockForm,
+		isSessionLocked,
+		lockSession,
 	]);
 
 	const showBootLoading = isBootLoading;
+	const showLicenseGate = Boolean(licenseStatus && !licenseStatus.appUsable);
 	const showLogin = !authSession.authenticated || !authSession.user;
-	const showLockScreen = authSession.authenticated && Boolean(authSession.user) && isSessionLocked;
+	const showLockScreen =
+		authSession.authenticated && Boolean(authSession.user) && isSessionLocked;
+	const showInactivityWarningCard =
+		authSession.authenticated &&
+		Boolean(authSession.user) &&
+		!isSessionLocked &&
+		showInactivityWarning;
 	const showDashboardLoading = !bootstrap || !dashboard;
+	const licenseStateLabel =
+		licenseStatus?.state === "ACTIVE"
+			? t("license.state.active")
+			: licenseStatus?.state === "GRACE"
+				? t("license.state.gracePeriod")
+				: licenseStatus?.state === "EXPIRED"
+					? t("license.state.expired")
+					: licenseStatus?.state === "INVALID"
+						? t("license.state.invalid")
+						: licenseStatus?.state === "UNCONFIGURED"
+							? t("license.state.unconfigured")
+							: t("license.state.unlicensed");
+	const translatedLicenseReason = licenseStatus?.reasonKey
+		? t(licenseStatus.reasonKey)
+		: "";
+	const licenseReason =
+		translatedLicenseReason &&
+		translatedLicenseReason !== licenseStatus?.reasonKey
+			? translatedLicenseReason
+			: licenseStatus?.reasonKey === "validation.licenseActivationRequired"
+				? t("license.reason.activationRequired")
+				: licenseStatus?.reasonKey === "validation.licenseMachineMismatch"
+					? t("license.reason.machineMismatch")
+					: licenseStatus?.reasonKey === "validation.licenseExpired"
+						? t("license.reason.expired")
+						: licenseStatus?.reasonKey === "validation.licensePublicKeyMissing"
+							? t("license.reason.publicKeyMissing")
+							: t("license.reason.validationFailed");
+	const licenseView = (
+		<div className="relative min-h-screen appbg">
+			<div
+				className={`absolute top-4 z-10 flex items-center gap-2 rounded-lg border border-[#2a2a35] dark:bg-main-black bg-white p-2 ${
+					isArabic ? "left-4" : "right-4"
+				}`}
+			>
+				<select
+					value={uiLanguage}
+					onChange={(event) => setUiLanguage(event.target.value as "en" | "ar")}
+					className="rounded border border-[#2a2a35] dark:bg-main/20 bg-[#0f0f10] px-0 py-1 text-xs!"
+				>
+					<option value="en">{t("lang.en")}</option>
+					<option value="ar">{t("lang.ar")}</option>
+				</select>
+				<select
+					value={uiTheme}
+					onChange={(event) =>
+						setUiTheme(event.target.value as "dark" | "light")
+					}
+					className="rounded border border-[#2a2a35] dark:bg-main/20 bg-[#0f0f10] px-0 py-1 text-xs!"
+				>
+					<option value="dark">{t("theme.dark")}</option>
+					<option value="light">{t("theme.light")}</option>
+				</select>
+			</div>
+			<div className="mx-auto flex min-h-screen w-full max-w-3xl items-center px-6">
+				<div className="w-full space-y-4 rounded-2xl border border-[#2a2a35] bg-[#1a1a1f] p-6">
+					<div className="flex flex-wrap items-start justify-between gap-3">
+						<div>
+							<p className="text-xs uppercase tracking-[0.2em] text-[#6b7280]">
+								{t("app.title")}
+							</p>
+							<h1 className="mt-1 text-lg font-semibold text-[#f1f1f3]">
+								{t("license.activationRequiredTitle")}
+							</h1>
+							<p className="mt-1 text-sm text-[#9ca3af]">{licenseReason}</p>
+						</div>
+						<span className="rounded-md border border-red-900 px-3 font-bold py-1 bg-red-600 text-xs text-white">
+							{licenseStateLabel}
+						</span>
+					</div>
+
+					<div className="grid gap-3 md:grid-cols-2">
+						<div className="rounded-lg border border-[#2a2a35] bg-gray-500/10 dark:bg-[#111116] p-3 text-xs">
+							<p className="text-black font bold text-sm dark:text-[#9ca3af]">
+								{t("license.machineLabel")}
+							</p>
+							<p className="mt-1 text-main">
+								{licenseStatus?.machineLabel || "-"}
+							</p>
+						</div>
+						<div className="rounded-lg border border-[#2a2a35] bg-gray-500/10 dark:bg-[#111116] p-3 text-xs">
+							<p className="text-black font bold text-sm dark:text-[#9ca3af]">
+								{t("license.machineHash")}
+							</p>
+							<p className="mt-1 break-all font-mono text-main">
+								{licenseStatus?.machineHash || "-"}
+							</p>
+						</div>
+					</div>
+
+					<label className="space-y-1">
+						<span className="text-xs text-[#9ca3af]">
+							{t("license.activationCode")}
+						</span>
+						<input
+							value={activationCode}
+							onChange={(event) => setActivationCode(event.target.value)}
+							placeholder={t("license.activationCodePlaceholder")}
+							autoComplete="off"
+							className="w-full rounded-md border border-[#2a2a35] bg-white dark:bg-[#0f0f10] px-3 py-2 text-sm text-[#f1f1f3]"
+						/>
+					</label>
+
+					<label className="space-y-1">
+						<span className="text-xs text-[#9ca3af]">
+							{t("license.activationEndpoint")}
+						</span>
+						<input
+							value={activationEndpoint}
+							onChange={(event) => setActivationEndpoint(event.target.value)}
+							placeholder={t("license.activationEndpointPlaceholder")}
+							autoComplete="off"
+							className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm text-[#f1f1f3]"
+						/>
+					</label>
+
+					<div className="flex flex-wrap gap-2 mt-5 text-md!">
+						<button
+							type="button"
+							onClick={activateLicenseOnline}
+							className="rounded-xl bg-yellow-400 border-yellow-900 px-3 py-2 text-xs font-medium text-black"
+						>
+							{t("license.activateOnline")}
+						</button>
+						<button
+							type="button"
+							onClick={saveLicenseChallenge}
+							className="rounded-xl border border-black/50 bg-main font-bold px-3 py-2 text-xs text-white"
+						>
+							{t("license.saveOfflineChallenge")}
+						</button>
+						<button
+							type="button"
+							onClick={importLicenseFile}
+							className="rounded-xl border border-green-900 bg-green-600 px-3 py-2 text-xs text-white"
+						>
+							{t("license.importLicenseFile")}
+						</button>
+						<button
+							type="button"
+							onClick={() =>
+								void runTask(
+									refreshLicenseStatus,
+									t("license.toast.statusRefreshed"),
+								)
+							}
+							className="rounded-full dark:text-white dark:bg-black  text-xs! border border-[#2a2a35] bg-black/10 px-3 py-0 text-xs text-black"
+						>
+							{t("license.refreshStatus")}
+						</button>
+					</div>
+
+					{licenseStatus?.license ? (
+						<div className="rounded-lg border border-[#2a2a35] bg-gray-900/10 dark:bg-black p-3 text-xs text-main dark:text-white text-md!">
+							<p>
+								{t("license.customer")}:{" "}
+								<span className="text-black dark:text-main">
+									{licenseStatus.license.customerName}
+								</span>
+							</p>
+							<p className="mt-1">
+								{t("license.licenseId")}:{" "}
+								<span className="font-mono text-black dark:text-main">
+									{licenseStatus.license.licenseId}
+								</span>
+							</p>
+							<p className="mt-1">
+								{t("license.expires")}:{" "}
+								<span className="text-black dark:text-main">
+									{safeDateLabel(licenseStatus.license.expiresAt)}
+								</span>
+							</p>
+							{licenseStatus.graceEndsAt ? (
+								<p className="mt-1">
+									{t("license.graceEnds")}:{" "}
+									<span className="text-black dark:text-main">
+										{safeDateLabel(licenseStatus.graceEndsAt)}
+									</span>
+								</p>
+							) : null}
+							<p className="mt-1">
+								{t("license.features")}:{" "}
+								<span className="text-black dark:text-main">
+									{(licenseStatus.enabledFeatures || []).join(", ") || "-"}
+								</span>
+							</p>
+						</div>
+					) : null}
+
+					{lastChallengeText ? (
+						<div className="rounded-lg border border-[#2a2a35] bg-gray-900/10 text-black dark:bg-black p-3">
+							<p className="text-md text-black dark:text-white">
+								{t("license.latestChallengePreview")}
+							</p>
+							<pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap text-[11px] text-black dark:text-main">
+								{lastChallengeText}
+							</pre>
+						</div>
+					) : null}
+				</div>
+			</div>
+			<Toaster position="top-right" />
+			{isLoading ? <WorkingIndicator message={t("status.working")} /> : null}
+		</div>
+	);
 	const loginView = (
-		<div className="min-h-screen bg-[#0f0f10] text-[#f1f1f3]">
+		<div className="relative min-h-screen appbg">
+			<div
+				className={`absolute top-4 z-10 flex items-center gap-2 rounded-lg border border-[#2a2a35] dark:bg-main bg-white p-2 ${
+					isArabic ? "left-4" : "right-4"
+				}`}
+			>
+				<select
+					value={uiLanguage}
+					onChange={(event) => setUiLanguage(event.target.value as "en" | "ar")}
+					className="rounded border border-[#2a2a35] dark:bg-main-black/40 bg-[#0f0f10] px-0 py-1 text-xs!"
+				>
+					<option value="en">{t("lang.en")}</option>
+					<option value="ar">{t("lang.ar")}</option>
+				</select>
+				<select
+					value={uiTheme}
+					onChange={(event) =>
+						setUiTheme(event.target.value as "dark" | "light")
+					}
+					className="rounded border border-[#2a2a35] dark:bg-main-black/40 bg-[#0f0f10] px-0 py-1 text-xs!"
+				>
+					<option value="dark">{t("theme.dark")}</option>
+					<option value="light">{t("theme.light")}</option>
+				</select>
+			</div>
 			<div className="mx-auto flex min-h-screen w-full max-w-md items-center px-6">
 				<form
 					onSubmit={submitLogin}
-					className="w-full space-y-4 rounded-2xl border border-[#2a2a35] bg-[#1a1a1f] p-6"
+					className="w-full space-y-4 rounded-2xl border border-black/20 bg-[#1a1a1f] p-6 shadow-xl shadow-black/30"
 				>
 					<div>
-						<p className="text-xs uppercase tracking-[0.2em] text-[#6b7280]">
-							PhoneFixPro
+						<p className="text-sm uppercase tracking-[0.2em] text-[#6b7280]">
+							{t("app.title")}
 						</p>
-						<h1 className="mt-1 text-lg font-semibold">PIN Login</h1>
+						<h1 className="mt-1 text-xl font-bold">{t("auth.pinLogin")}</h1>
 					</div>
-					<input
-						{...registerLoginField("username")}
-						placeholder="Username"
-						autoComplete="username"
-						className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
-					/>
+					<label className="space-y-1">
+						<span className="text-md text-[#9ca3af]">{t("auth.username")}</span>
+						<input
+							aria-label={t("auth.username")}
+							{...registerLoginField("username")}
+							placeholder={t("auth.username")}
+							autoComplete="username"
+							className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+						/>
+					</label>
 					{loginErrors.username ? (
-						<p className="text-xs text-[#ef4444]">{loginErrors.username.message}</p>
+						<p className="text-sm text-[#ef4444]">
+							{t(loginErrors.username.message || "")}
+						</p>
 					) : null}
-					<input
-						{...registerLoginField("pin")}
-						type="password"
-						inputMode="numeric"
-						pattern="\d*"
-						maxLength={6}
-						placeholder="PIN (optional)"
-						autoComplete="one-time-code"
-						className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
-					/>
+					<label className="space-y-1">
+						<span className="text-md text-[#9ca3af]">
+							{t("auth.pinOptional")}
+						</span>
+						<input
+							aria-label={t("auth.pinOptional")}
+							{...registerLoginField("pin")}
+							type="password"
+							inputMode="numeric"
+							pattern="\d*"
+							maxLength={6}
+							placeholder={t("auth.pinOptional")}
+							autoComplete="one-time-code"
+							className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+						/>
+					</label>
 					{loginErrors.pin ? (
-						<p className="text-xs text-[#ef4444]">{loginErrors.pin.message}</p>
+						<p className="text-sm text-[#ef4444] pt-1">
+							{t(loginErrors.pin.message || "")}
+						</p>
 					) : null}
-					<div className="w-full flex justify-end">
+					<div className="w-full flex justify-end mt-4">
 						<button
 							type="submit"
 							className="w-fit rounded-md bg-[#6366f1] px-3 py-2 text-lg! font-medium text-white"
 						>
-							Unlock POS
+							{t("auth.unlockPos")}
 						</button>
 					</div>
-					<p className="text-[11px] text-[#6b7280]">
-						Default accounts: <code>admin / 1234</code> and <code>cashier / 1111</code>.
+					<p className="text-sm text-[#6b7280]">
+						{t("auth.defaultAccountsHint")}
 					</p>
 				</form>
 			</div>
@@ -1332,42 +2254,70 @@ export default function App() {
 		<div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0f0f10]/95 px-6">
 			<form
 				onSubmit={submitUnlock}
-				className="w-full max-w-md space-y-4 rounded-2xl border border-[#2a2a35] bg-[#1a1a1f] p-6"
+				className="w-full max-w-md space-y-4 rounded-2xl border border-[#2a2a35] dark:bg-black shadow-lg shadow-black/20 bg-[#1a1a1f] p-6"
 			>
 				<div>
-					<p className="text-xs uppercase tracking-[0.2em] text-[#6b7280]">Session Locked</p>
-					<h2 className="mt-1 text-lg font-semibold text-[#f1f1f3]">
+					<p className="text-md uppercase tracking-[0.2em] dark:text-white text-[#6b7280]">
+						{t("auth.sessionLocked")}
+					</p>
+					<h2 className="mt-1 text-2xl font-semibold text-[#f1f1f3]">
 						{authSession.user?.displayName || authSession.user?.username}
 					</h2>
 				</div>
-				<input
-					{...registerUnlockField("pin")}
-					type="password"
-					inputMode="numeric"
-					pattern="\d*"
-					maxLength={6}
-					placeholder="PIN (optional)"
-					className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm text-[#f1f1f3]"
-				/>
+				<label className="space-y-1">
+					<input
+						aria-label={t("auth.pinOptional")}
+						{...registerUnlockField("pin")}
+						type="password"
+						inputMode="numeric"
+						pattern="\d*"
+						maxLength={6}
+						placeholder={t("auth.pinOptional")}
+						className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm dark:text-white dark:placeholder:text-white text-[#f1f1f3]"
+					/>
+				</label>
 				{unlockErrors.pin ? (
-					<p className="text-xs text-[#ef4444]">{unlockErrors.pin.message}</p>
+					<p className="text-sm text-[#ef4444] mt-2">
+						{t(unlockErrors.pin.message || "")}
+					</p>
 				) : null}
-				<div className="flex justify-end gap-2">
+				<div className="flex justify-end gap-2 mt-4">
 					<button
 						type="button"
 						onClick={handleLogout}
-						className="rounded-md border border-[#2a2a35] px-3 py-2 text-xs text-[#9ca3af]"
+						className="rounded-md border border-[#2a2a35] bg-red-600 px-3 py-2 text-xs text-white"
 					>
-						Sign Out
+						{t("auth.signOut")}
 					</button>
 					<button
 						type="submit"
-						className="rounded-md bg-[#6366f1] px-3 py-2 text-xs font-medium text-white"
+						className="rounded-md bg-green-600 px-8 py-2 text-xs font-medium text-white"
 					>
-						Unlock
+						{t("auth.unlock")}
 					</button>
 				</div>
 			</form>
+		</div>
+	);
+
+	const inactivityWarningView = (
+		<div
+			className={`fixed bottom-4 z-40 w-full max-w-sm rounded-xl border border-[#f59e0b]/40 bg-[#1a1a1f] p-4 shadow-xl ${
+				isArabic ? "left-4" : "right-4"
+			}`}
+		>
+			<p className="text-sm font-semibold text-[#fbbf24]">
+				{t("auth.sessionLockWarning")}
+			</p>
+			<div className="mt-3 flex justify-end">
+				<button
+					type="button"
+					onClick={handleStayActive}
+					className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm font-medium text-[#f1f1f3]"
+				>
+					{t("auth.stayActive")}
+				</button>
+			</div>
 		</div>
 	);
 
@@ -1377,14 +2327,20 @@ export default function App() {
 			: page === "customers"
 				? t("top.search.customers")
 				: page === "inventory"
-					? t("top.search.inventory")
-					: page === "pos"
-						? t("top.search.pos")
-						: page === "invoices"
-							? t("top.search.invoices")
-							: page === "expenses"
-								? t("top.search.expenses")
-								: t("top.search.default");
+					? inventoryWorkspaceTab === "purchase-orders"
+						? t("top.search.purchaseOrders")
+						: t("top.search.inventory")
+					: page === "purchase-orders"
+						? t("top.search.purchaseOrders")
+						: page === "pos"
+							? t("top.search.pos")
+							: page === "invoices"
+								? t("top.search.invoices")
+								: page === "refunds"
+									? t("top.search.refunds")
+									: page === "expenses"
+										? t("top.search.expenses")
+										: t("top.search.default");
 
 	const activePageTitle =
 		page === "repair-detail"
@@ -1431,24 +2387,31 @@ export default function App() {
 	};
 
 	const getRepairDurationLabel = (repair: RepairJob) =>
-		formatElapsedRepairTime(repair.receivedAt, repair.deliveredAt);
+		formatElapsedRepairTime(repair.receivedAt, repair.status, t);
 
 	const getDeliveryRemainingLabel = (repair: RepairJob) =>
 		formatRemainingDeliveryTime(
 			repair.estimatedCompletionDate,
-			repair.deliveredAt,
+			repair.status,
 			t,
 		);
 
 	const getDeliveryRemainingClass = (repair: RepairJob) => {
 		const daysLeft = getRemainingDeliveryDays(
 			repair.estimatedCompletionDate,
-			repair.deliveredAt,
+			repair.status,
 		);
 		if (daysLeft === null) {
-			return repair.deliveredAt
-				? "text-[#22c55e] font-semibold"
-				: "text-[#9ca3af]";
+			if (repair.status === "DELIVERED") {
+				return "text-[#22c55e] font-semibold";
+			}
+			if (repair.status === "CANCELLED") {
+				return "text-[#ef4444] font-semibold";
+			}
+			if (repair.status === "READY") {
+				return "text-[#f59e0b] font-semibold";
+			}
+			return "text-[#9ca3af]";
 		}
 		if (daysLeft <= 1) {
 			return "text-[#ef4444] font-semibold";
@@ -1460,10 +2423,16 @@ export default function App() {
 	};
 
 	const getRepairDurationClass = (repair: RepairJob) => {
-		const elapsedDays = getElapsedRepairDays(
-			repair.receivedAt,
-			repair.deliveredAt,
-		);
+		if (repair.status === "DELIVERED") {
+			return "text-[#22c55e] font-semibold";
+		}
+		if (repair.status === "CANCELLED") {
+			return "text-[#ef4444] font-semibold";
+		}
+		if (repair.status === "READY") {
+			return "text-[#f59e0b] font-semibold";
+		}
+		const elapsedDays = getElapsedRepairDays(repair.receivedAt, repair.status);
 		if (elapsedDays === null) {
 			return "text-[#9ca3af]";
 		}
@@ -1487,7 +2456,7 @@ export default function App() {
 			labels: revenueChart.map((item) => item.date.slice(5)),
 			datasets: [
 				{
-					label: "Income",
+					label: t("dashboard.income"),
 					data: revenueChart.map((item) => item.income),
 					borderColor: "#6366f1",
 					backgroundColor: "rgba(99,102,241,0.24)",
@@ -1495,7 +2464,7 @@ export default function App() {
 					fill: true,
 				},
 				{
-					label: "Expenses",
+					label: t("dashboard.expenses"),
 					data: revenueChart.map((item) => item.expenses),
 					borderColor: "#ef4444",
 					backgroundColor: "rgba(239,68,68,0.16)",
@@ -1504,7 +2473,7 @@ export default function App() {
 				},
 			],
 		};
-	}, [dashboard]);
+	}, [dashboard, t]);
 
 	const topSellingChartData = useMemo(() => {
 		const topSellingItems = dashboard?.topSellingItems || [];
@@ -1512,7 +2481,7 @@ export default function App() {
 			labels: topSellingItems.map((item) => item.name),
 			datasets: [
 				{
-					label: "Revenue",
+					label: t("dashboard.revenue"),
 					data: topSellingItems.map((item) => item.revenue),
 					backgroundColor: "rgba(99,102,241,0.7)",
 					borderColor: "#6366f1",
@@ -1520,7 +2489,7 @@ export default function App() {
 				},
 			],
 		};
-	}, [dashboard]);
+	}, [dashboard, t]);
 
 	const expensesByCategory = useMemo(
 		() =>
@@ -1573,10 +2542,14 @@ export default function App() {
 		[cart],
 	);
 	const orderDiscountAmount = useMemo(() => {
-		const baseAfterItemDiscount = Math.max(cartSubtotal - cartItemDiscountTotal, 0);
+		const baseAfterItemDiscount = Math.max(
+			cartSubtotal - cartItemDiscountTotal,
+			0,
+		);
 		const discountRawValue = toNumber(posDiscountValue, 0);
 		return posDiscountMode === "percent"
-			? Math.max(0, Math.min(100, discountRawValue)) * (baseAfterItemDiscount / 100)
+			? Math.max(0, Math.min(100, discountRawValue)) *
+					(baseAfterItemDiscount / 100)
 			: discountRawValue;
 	}, [cartSubtotal, cartItemDiscountTotal, posDiscountMode, posDiscountValue]);
 	const computedDiscount = useMemo(
@@ -1687,7 +2660,10 @@ export default function App() {
 		if (cart.length < 1) {
 			return;
 		}
-		if (requireConfirmation && !window.confirm("Clear current cart?")) {
+		if (
+			requireConfirmation &&
+			!window.confirm(t("sales.clearCurrentCartConfirm"))
+		) {
 			return;
 		}
 		setCart([]);
@@ -1699,41 +2675,50 @@ export default function App() {
 	};
 
 	const addProductByBarcode = (rawCode: string) => {
-		const code = rawCode.trim().toLowerCase();
+		const normalizedRawCode = rawCode.trim();
+		const code = normalizedRawCode.toLowerCase();
 		if (!code) {
 			return;
 		}
-		const inventoryRows = useInventoryStore.getState().inventory.rows;
-		const matched = inventoryRows.find((item) => {
-			const barcode = `${item.barcode || ""}`.trim().toLowerCase();
-			const sku = `${item.sku || ""}`.trim().toLowerCase();
-			return barcode === code || sku === code;
-		});
-		if (!matched) {
-			addToast("error", `No product found for code "${rawCode}".`);
-			return;
-		}
-		if (matched.quantity <= 0) {
-			addToast("error", `${matched.name} is out of stock.`);
-			return;
-		}
-		addProductToCart(matched);
+		void (async () => {
+			const inventoryRows = useInventoryStore.getState().inventory.rows;
+			let matched: InventoryItem | null | undefined = inventoryRows.find(
+				(item) => {
+					const barcode = `${item.barcode || ""}`.trim().toLowerCase();
+					const sku = `${item.sku || ""}`.trim().toLowerCase();
+					return barcode === code || sku === code;
+				},
+			);
+
+			if (!matched) {
+				matched = await api.inventory.getByCode(normalizedRawCode);
+			}
+			if (!matched) {
+				addToast("error", `${t("sales.noProductFoundForCode")} "${rawCode}".`);
+				return;
+			}
+			if (matched.quantity <= 0) {
+				addToast("error", `${matched.name} ${t("sales.isOutOfStock")}.`);
+				return;
+			}
+			addProductToCart(matched);
+		})();
 	};
 
 	const finalizeSale = () => {
 		if (cart.length < 1) {
-			addToast("error", "Add at least one item to cart.");
+			addToast("error", t("sales.addAtLeastOneItemToCart"));
 			return;
 		}
 		if (!posPaymentMethod) {
-			addToast("error", "Select a payment method.");
+			addToast("error", t("sales.selectPaymentMethod"));
 			return;
 		}
 		setIsPosFinalizeModalOpen(true);
 	};
 	const holdSale = () => {
 		if (cart.length < 1) {
-			addToast("error", "Add at least one item to hold.");
+			addToast("error", t("sales.addAtLeastOneItemToHold"));
 			return;
 		}
 		void runTask(async () => {
@@ -1755,7 +2740,7 @@ export default function App() {
 				},
 			});
 			clearCart(false);
-		}, "Sale held.");
+		}, t("sales.saleHeld"));
 	};
 	const openParkedSales = () => {
 		setIsPosHoldListModalOpen(true);
@@ -1768,18 +2753,25 @@ export default function App() {
 
 	const exportReport = (formatType: "pdf" | "csv") => {
 		if (!canViewReports) {
-			addToast("error", "You are not allowed to export reports.");
+			addToast("error", t("reports.notAllowedToExport"));
 			return;
 		}
-		void runTask(async () => {
-			const { reportTab, reportRange } = useOperationsStore.getState();
-			await api.reports.exportReport(reportTab, reportRange, formatType);
-		}, `Report export started (${formatType.toUpperCase()}).`);
+		void runTask(
+			async () => {
+				const { reportTab, reportRange } = useOperationsStore.getState();
+				await api.reports.exportReport(reportTab, reportRange, formatType);
+			},
+			t(
+				formatType === "pdf"
+					? "reports.reportExportStartedPdf"
+					: "reports.reportExportStartedCsv",
+			),
+		);
 	};
 
 	const saveSettings = () => {
 		if (!isAdmin) {
-			addToast("error", "Only admin users can update settings.");
+			addToast("error", t("settings.onlyAdminCanUpdateSettings"));
 			return;
 		}
 		void runTask(async () => {
@@ -1788,16 +2780,16 @@ export default function App() {
 				defaultTaxRate: Number(settingsForm.defaultTaxRate),
 			});
 			await refreshBootstrap();
-		}, "Settings updated.");
+		}, t("settings.settingsUpdated"));
 	};
 
 	const createUserAccount = () => {
 		void runTask(async () => {
 			if (!authUserForm.username.trim()) {
-				throw new Error("Username is required.");
+				throw new Error("validation.usernameRequired");
 			}
 			if (!isValidOptionalPin(authUserForm.password)) {
-				throw new Error("PIN must be empty or 4-6 digits.");
+				throw new Error("validation.pinOptionalDigits");
 			}
 			await api.auth.users.create({
 				username: authUserForm.username.trim(),
@@ -1812,7 +2804,7 @@ export default function App() {
 				role: "CASHIER",
 			});
 			await loadAuthUsers("ADMIN");
-		}, "User account created.");
+		}, t("settings.userAccountCreated"));
 	};
 
 	const toggleUserActivation = (user: AuthUser) => {
@@ -1821,7 +2813,9 @@ export default function App() {
 				await api.auth.users.update(user.id, { isActive: !user.isActive });
 				await loadAuthUsers("ADMIN");
 			},
-			user.isActive ? "User deactivated." : "User activated.",
+			user.isActive
+				? t("settings.userDeactivated")
+				: t("settings.userActivated"),
 		);
 	};
 
@@ -1829,7 +2823,7 @@ export default function App() {
 		void runTask(async () => {
 			await api.auth.users.delete(user.id);
 			await loadAuthUsers("ADMIN");
-		}, "User deleted.");
+		}, t("settings.userDeleted"));
 	};
 
 	const changeMyPassword = () => {
@@ -1838,7 +2832,7 @@ export default function App() {
 				!isValidOptionalPin(passwordChangeForm.currentPassword) ||
 				!isValidOptionalPin(passwordChangeForm.nextPassword)
 			) {
-				throw new Error("PIN must be empty or 4-6 digits.");
+				throw new Error("validation.pinOptionalDigits");
 			}
 			const response = await api.auth.changePassword(
 				passwordChangeForm.currentPassword.trim(),
@@ -1848,7 +2842,7 @@ export default function App() {
 				setAuthSession({ authenticated: true, user: response.user });
 			}
 			setPasswordChangeForm({ currentPassword: "", nextPassword: "" });
-		}, "PIN updated.");
+		}, t("settings.pinUpdated"));
 	};
 
 	const setSort = <T extends { sortBy: string; sortOrder: SortOrder }>(
@@ -1884,6 +2878,8 @@ export default function App() {
 		loadInventory,
 		loadInvoiceDetail,
 		loadInvoices,
+		loadSales,
+		loadReports,
 		loadRepairDetail,
 		loadRepairs,
 		loadSettingsLists,
@@ -1957,6 +2953,10 @@ export default function App() {
 				actionFunctionRefs.current.loadInvoiceDetail(...args),
 			loadInvoices: (...args: any[]) =>
 				actionFunctionRefs.current.loadInvoices(...args),
+			loadSales: (...args: any[]) =>
+				actionFunctionRefs.current.loadSales(...args),
+			loadReports: (...args: any[]) =>
+				actionFunctionRefs.current.loadReports(...args),
 			loadRepairDetail: (...args: any[]) =>
 				actionFunctionRefs.current.loadRepairDetail(...args),
 			loadRepairs: (...args: any[]) =>
@@ -2067,32 +3067,38 @@ export default function App() {
 		patchAppActions(dynamicAppActions);
 	}, [patchAppActions, dynamicAppActions]);
 
-	const renderPage = () => {
-		if (page === "dashboard") {
+	const renderPage = (activePage: PageKey) => {
+		if (activePage === "dashboard") {
 			return <DashboardPage />;
 		}
-		if (page === "repairs") {
+		if (activePage === "repairs") {
 			return <RepairJobsPage />;
 		}
-		if (page === "repair-detail") {
+		if (activePage === "repair-detail") {
 			return <RepairJobDetailPage />;
 		}
-		if (page === "customers") {
+		if (activePage === "customers") {
 			return <CustomersPage />;
 		}
-		if (page === "inventory") {
-			return <InventoryPage />;
+		if (activePage === "inventory") {
+			return <InventoryWorkspacePage />;
 		}
-		if (page === "pos") {
+		if (activePage === "purchase-orders") {
+			return <InventoryWorkspacePage initialTab="purchase-orders" />;
+		}
+		if (activePage === "pos") {
 			return <SalesPage />;
 		}
-		if (page === "invoices") {
+		if (activePage === "invoices") {
 			return <InvoicesPage />;
 		}
-		if (page === "expenses") {
+		if (activePage === "refunds") {
+			return <RefundsPage />;
+		}
+		if (activePage === "expenses") {
 			return <ExpensesPage />;
 		}
-		if (page === "reports") {
+		if (activePage === "reports") {
 			return <ReportsPage />;
 		}
 		return <SettingsPage />;
@@ -2100,6 +3106,9 @@ export default function App() {
 
 	if (showBootLoading) {
 		return <BootLoading message={t("app.loading")} />;
+	}
+	if (showLicenseGate) {
+		return licenseView;
 	}
 	if (showLogin || !authSession.user) {
 		return loginView;
@@ -2110,13 +3119,10 @@ export default function App() {
 	const authenticatedUser = authSession.user;
 
 	return (
-		<div
-			dir={isArabic ? "rtl" : "ltr"}
-			className="min-h-screen bg-[#0f0f10] text-[#f1f1f3]"
-		>
+		<div dir={isArabic ? "rtl" : "ltr"} className="min-h-screen appbg">
 			<AppDataEffects
 				isBootLoading={isBootLoading}
-				isAuthenticated={authSession.authenticated}
+				isAuthenticated={authSession.authenticated && !isSessionLocked}
 				page={page}
 				canViewRepairs={canViewRepairs}
 				canViewPos={canViewPos}
@@ -2143,8 +3149,8 @@ export default function App() {
 				lowStockCount={lowStockCount}
 				authUser={authenticatedUser}
 				onSelect={handleSidebarSelect}
+				onLock={handleLockScreen}
 				onLogout={handleLogout}
-				t={t}
 			/>
 
 			<div>
@@ -2154,10 +3160,19 @@ export default function App() {
 					isArabic={isArabic}
 					searchInputRef={searchInputRef}
 					onSearchChange={handleTopSearchChange}
-					t={t}
 				/>
 
-				<main className="px-6 py-5">{renderPage()}</main>
+				<main
+					className={`px-6 py-5 page-fade ${
+						pageFadeState === "out"
+							? "page-fade-out"
+							: pageFadeState === "in"
+								? "page-fade-in"
+								: "page-fade-idle"
+					}`}
+				>
+					{renderPage(visiblePage)}
+				</main>
 			</div>
 
 			<Toaster position="top-right" />
@@ -2167,8 +3182,8 @@ export default function App() {
 			<AppGlobalModals />
 
 			<AppRepairModal />
+			{showInactivityWarningCard ? inactivityWarningView : null}
 			{showLockScreen ? lockView : null}
-
 		</div>
 	);
 }

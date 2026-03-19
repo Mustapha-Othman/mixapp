@@ -1,6 +1,8 @@
+import { formatHumanDateTime } from "../../lib/dateTime";
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
 import type { AppSettings, Sale } from "../../types/database";
+import { createTranslator, resolveInitialLanguage } from "../../lib/lang";
 
 const asNumber = (value: number | string | null | undefined) => {
 	const parsed = Number.parseFloat(`${value ?? ""}`);
@@ -14,25 +16,35 @@ const money = (value: number | string, currency = "EGP") =>
 		maximumFractionDigits: 2,
 	}).format(asNumber(value));
 
-export const exportSaleReceiptPdf = (sale: Sale, settings: AppSettings) => {
+export const exportSaleReceiptPdf = (
+	sale: Sale,
+	settings: AppSettings,
+	translate?: (key: string) => string,
+) => {
+	const uiLanguage = resolveInitialLanguage();
+	const t = translate || createTranslator(uiLanguage);
 	const doc = new jsPDF({
 		unit: "mm",
 		format: "a4",
 	});
 
 	doc.setFontSize(16);
-	doc.text(settings.shopName || "PhoneFixPro", 14, 15);
+	doc.text(settings.shopName || t("app.title"), 14, 15);
 	doc.setFontSize(10);
-	doc.text(`Sale #: ${sale.saleNumber}`, 14, 22);
-	doc.text(`Date: ${new Date(sale.paidAt).toLocaleString()}`, 14, 27);
-	doc.text(`Customer: ${sale.customer?.name || "Walk-in"}`, 14, 32);
-	doc.text(`Payment: ${sale.paymentMethod}`, 14, 37);
+	doc.text(`${t("pdf.saleNumber")}: ${sale.saleNumber}`, 14, 22);
+	doc.text(`${t("pdf.date")}: ${formatHumanDateTime(sale.paidAt, uiLanguage)}`, 14, 27);
+	doc.text(
+		`${t("pdf.customer")}: ${sale.customer?.name || t("sales.walkInCustomer")}`,
+		14,
+		32,
+	);
+	doc.text(`${t("pdf.payment")}: ${sale.paymentMethod}`, 14, 37);
 
 	autoTable(doc, {
 		startY: 42,
-		head: [["Item", "Qty", "Unit Price", "Total"]],
+		head: [[t("pdf.item"), t("pdf.qty"), t("pdf.unitPrice"), t("pdf.total")]],
 		body: (sale.items || []).map((item) => [
-			item.inventoryItem?.name || `Item #${item.inventoryItemId}`,
+			item.inventoryItem?.name || `${t("pdf.item")} #${item.inventoryItemId}`,
 			`${item.quantity}`,
 			money(item.unitPrice),
 			money(item.subtotal),
@@ -47,14 +59,14 @@ export const exportSaleReceiptPdf = (sale: Sale, settings: AppSettings) => {
 	});
 
 	const finalY = (doc as any).lastAutoTable?.finalY || 60;
-	doc.text(`Subtotal: ${money(sale.totalAmount)}`, 14, finalY + 8);
-	doc.text(`Discount: ${money(sale.discountAmount)}`, 14, finalY + 13);
+	doc.text(`${t("sales.subtotal")}: ${money(sale.totalAmount)}`, 14, finalY + 8);
+	doc.text(`${t("sales.discount")}: ${money(sale.discountAmount)}`, 14, finalY + 13);
 	doc.setFontSize(12);
-	doc.text(`Total: ${money(sale.finalAmount)}`, 14, finalY + 20);
+	doc.text(`${t("sales.total")}: ${money(sale.finalAmount)}`, 14, finalY + 20);
 
 	if (sale.notes) {
 		doc.setFontSize(10);
-		doc.text(`Notes: ${sale.notes}`, 14, finalY + 28);
+		doc.text(`${t("common.notes")}: ${sale.notes}`, 14, finalY + 28);
 	}
 
 	doc.save(`${sale.saleNumber}.pdf`);

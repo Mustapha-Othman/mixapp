@@ -75,6 +75,8 @@ const defaultActions: AppActions = {
 	loadInventory: noopAsync,
 	loadInvoiceDetail: noopAsync,
 	loadInvoices: noopAsync,
+	loadSales: noopAsync,
+	loadReports: noopAsync,
 	loadRepairDetail: noopAsync,
 	loadRepairs: noopAsync,
 	loadSettingsLists: noopAsync,
