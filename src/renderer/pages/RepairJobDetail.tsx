@@ -1,7 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { RepairPrio, RepairStatus } from "../../lib/utils";
 import { useShallow } from "zustand/react/shallow";
+import { cn, RepairPrio, RepairStatus } from "../../lib/utils";
 import Modal from "../components/Modal";
 import StatusBadge from "../components/StatusBadge";
 import { useLang } from "../hooks/useLang";
@@ -14,7 +14,7 @@ import { useRepairStore } from "../stores/repairStore";
 import { toFileImageSrc } from "../utils/fileImageSrc";
 
 function RepairJobDetailPage() {
-	const { t } = useLang();
+	const { t, uiLanguage } = useLang();
 	const navigate = useNavigate();
 	const { setSelectedCustomerId } = useCustomerStore(
 		useShallow((state) => ({
@@ -59,13 +59,14 @@ function RepairJobDetailPage() {
 			inventory: state.inventory,
 		})),
 	);
-	const { selectedRepair, setSelectedRepairId, setSelectedRepair } = useRepairStore(
-		useShallow((state) => ({
-			selectedRepair: state.selectedRepair,
-			setSelectedRepairId: state.setSelectedRepairId,
-			setSelectedRepair: state.setSelectedRepair,
-		})),
-	);
+	const { selectedRepair, setSelectedRepairId, setSelectedRepair } =
+		useRepairStore(
+			useShallow((state) => ({
+				selectedRepair: state.selectedRepair,
+				setSelectedRepairId: state.setSelectedRepairId,
+				setSelectedRepair: state.setSelectedRepair,
+			})),
+		);
 
 	const {
 		runTask,
@@ -338,45 +339,45 @@ function RepairJobDetailPage() {
 
 	return (
 		<div className="space-y-4 animate-page">
-				<div className="flex flex-wrap items-start gap-2 rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-4">
+			<div className="flex flex-wrap items-start gap-2 rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-4">
 				<div>
 					<p className="text-xs text-[#6b7280]">{t("repairDetail.ticket")}</p>
 					<p className="text-base font-semibold text-[#f1f1f3]">
 						{selectedRepair.ticketNumber}
 					</p>
 				</div>
-					<div className="ml-6 flex items-end gap-2">
-						<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
-							<span>{t("common.status")}</span>
-							<select
-								aria-label={t("common.status")}
-								value={selectedRepair.status}
-								onChange={(event) =>
-									void runTask(async () => {
-										await api.repairs.updateStatus(
-											selectedRepair.id,
-											event.target.value,
-										);
-										await Promise.all([
-											loadRepairDetail(selectedRepair.id),
-											loadRepairs(),
-											loadInvoices(),
-											refreshBootstrap(),
-										]);
-										}, t("repairDetail.repairStatusUpdated"))
-								}
-								className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1 text-xs"
-							>
-								{repairStatusOptions.map((status: string) => (
-									<option key={status} value={status}>
-										{RepairStatus(status, t)}
-									</option>
-								))}
-							</select>
-						</label>
-						<StatusBadge
-							textsize="text-lg!"
-							value={RepairPrio(selectedRepair.priority, t)}
+				<div className="ml-6 flex items-end gap-2">
+					<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+						<span>{t("common.status")}</span>
+						<select
+							aria-label={t("common.status")}
+							value={selectedRepair.status}
+							onChange={(event) =>
+								void runTask(async () => {
+									await api.repairs.updateStatus(
+										selectedRepair.id,
+										event.target.value,
+									);
+									await Promise.all([
+										loadRepairDetail(selectedRepair.id),
+										loadRepairs(),
+										loadInvoices(),
+										refreshBootstrap(),
+									]);
+								}, t("repairDetail.repairStatusUpdated"))
+							}
+							className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1 text-xs"
+						>
+							{repairStatusOptions.map((status: string) => (
+								<option key={status} value={status}>
+									{RepairStatus(status, t)}
+								</option>
+							))}
+						</select>
+					</label>
+					<StatusBadge
+						textsize="text-lg!"
+						value={RepairPrio(selectedRepair.priority, t)}
 					/>
 				</div>
 				<div className="mr-auto flex gap-3">
@@ -385,7 +386,7 @@ function RepairJobDetailPage() {
 						onClick={() => openEditRepairModal(selectedRepair)}
 						className="rounded-md border border-[#2a2a35] px-3 py-1 text-xs"
 					>
-							{t("repairDetail.editRepair")}
+						{t("repairDetail.editRepair")}
 					</button>
 					<button
 						type="button"
@@ -395,12 +396,12 @@ function RepairJobDetailPage() {
 									api.repairs
 										.generateTicketPdf(selectedRepair.id)
 										.then(() => undefined),
-									t("repairDetail.ticketGenerated"),
+								t("repairDetail.ticketGenerated"),
 							)
 						}
 						className="rounded-md border border-[#2a2a35] px-3 py-1 text-xs"
 					>
-							{t("repairDetail.printTicket")}
+						{t("repairDetail.printTicket")}
 					</button>
 					{whatsAppEnabled ? (
 						<button
@@ -457,11 +458,11 @@ function RepairJobDetailPage() {
 							void runTask(async () => {
 								await api.repairs.updateStatus(selectedRepair.id, "READY");
 								await loadRepairDetail(selectedRepair.id);
-								}, t("repairDetail.markedAsReady"))
+							}, t("repairDetail.markedAsReady"))
 						}
 						className="rounded-md border border-[#2a2a35] px-3 py-1 text-xs"
 					>
-							{t("repairDetail.markReady")}
+						{t("repairDetail.markReady")}
 					</button>
 					<button
 						type="button"
@@ -473,11 +474,11 @@ function RepairJobDetailPage() {
 									loadInvoices(),
 									refreshBootstrap(),
 								]);
-								}, t("repairDetail.markedAsDelivered"))
+							}, t("repairDetail.markedAsDelivered"))
 						}
 						className="rounded-md bg-[#22c55e] px-3 py-1 text-xs text-black"
 					>
-							{t("repairDetail.markDelivered")}
+						{t("repairDetail.markDelivered")}
 					</button>
 					{canIssueRefund ? (
 						<button
@@ -509,7 +510,7 @@ function RepairJobDetailPage() {
 						}}
 						className="mt-2 rounded border border-[#2a2a35] px-2 py-1 text-[11px]"
 					>
-							{t("repairDetail.openCustomer")}
+						{t("repairDetail.openCustomer")}
 					</button>
 				</div>
 				<div className="rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-4">
@@ -518,8 +519,8 @@ function RepairJobDetailPage() {
 						{selectedRepair.deviceBrand} {selectedRepair.deviceModel}
 					</p>
 					<p className="text-2xl text-[#9ca3af]">
-						{t("repairDetail.color")} {selectedRepair.deviceColor} • {t("repairDetail.serial")}{" "}
-						{selectedRepair.serialNumber || "-"}
+						{t("repairDetail.color")} {selectedRepair.deviceColor} •{" "}
+						{t("repairDetail.serial")} {selectedRepair.serialNumber || "-"}
 					</p>
 					<p className="text-2xl text-[#9ca3af]">
 						{t("repairDetail.pinPassword")}{" "}
@@ -542,7 +543,8 @@ function RepairJobDetailPage() {
 						</button>
 					) : null}
 					<p className="mt-2 text-lg text-[#9ca3af]">
-						{t("repairDetail.received")} {safeDateLabel(selectedRepair.receivedAt)}
+						{t("repairDetail.received")}{" "}
+						{safeDateLabel(selectedRepair.receivedAt)}
 					</p>
 					<p className="text-lg">
 						{t("repairDetail.daysLeft")}{" "}
@@ -558,14 +560,16 @@ function RepairJobDetailPage() {
 					</p>
 				</div>
 				<div className="rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-4">
-					<p className="text-xs text-[#6b7280]">{t("repairDetail.costBreakdown")}</p>
-					<p className="mt-1 text-xs text-[#9ca3af]">
+					<p className="text-xl text-main font-bold">
+						{t("repairDetail.costBreakdown")}
+					</p>
+					<p className="mt-1 text-xl text-[#9ca3af] font-light!">
 						{t("repairDetail.parts")}: {money(selectedRepair.partsCost || 0)}
 					</p>
-					<p className="text-xs text-[#9ca3af]">
+					<p className="text-xl text-[#9ca3af] font-light!">
 						{t("repairDetail.labor")}: {money(selectedRepair.laborCost)}
 					</p>
-					<p className="mt-1 text-sm font-semibold text-[#f1f1f3]">
+					<p className="mt-1 text-2xl font-bold text-[#f1f1f3]">
 						{t("common.total")}:{" "}
 						{money(
 							(selectedRepair.partsCost || 0) +
@@ -580,71 +584,48 @@ function RepairJobDetailPage() {
 					<h3 className="mb-2 text-sm font-semibold text-[#f1f1f3]">
 						{t("diagnosis.repair")}
 					</h3>
-						<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
-							<span>{t("diagnosis.repair")}</span>
-							<textarea
-								aria-label={t("diagnosis.repair")}
-								className="h-24 w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] p-2 text-xs"
-								value={diagnosisDraft}
-								onChange={(event) => setDiagnosisDraft(event.target.value)}
+					<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+						<span>{t("diagnosis.repair")}</span>
+						<textarea
+							aria-label={t("diagnosis.repair")}
+							className="h-40 w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] p-2 text-lg!"
+							value={diagnosisDraft}
+							onChange={(event) => setDiagnosisDraft(event.target.value)}
+						/>
+					</label>
+					<div
+						className={cn(
+							"mt-2 flex gap-2",
+							uiLanguage === "ar" ? "justify-end" : "justify-start",
+						)}
+					>
+						<label className="flex w-fit flex-row items-center gap-3 text-lg! text-[#9ca3af]">
+							<span>{t("repairDetail.labor")}</span>
+							<input
+								aria-label={t("repairDetail.laborCostPlaceholder")}
+								type="number"
+								step="0.01"
+								value={laborCostDraft}
+								onChange={(event) => setLaborCostDraft(event.target.value)}
+								className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1 w-fit max-w-fit"
+								placeholder={t("repairDetail.laborCostPlaceholder")}
 							/>
-						</label>
-						<div className="mt-2 flex gap-2">
-							<label className="flex w-36 flex-col gap-1 text-[11px] text-[#9ca3af]">
-								<span>{t("repairDetail.labor")}</span>
-								<input
-									aria-label={t("repairDetail.laborCostPlaceholder")}
-									type="number"
-									step="0.01"
-									value={laborCostDraft}
-									onChange={(event) => setLaborCostDraft(event.target.value)}
-									className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1 text-xs"
-									placeholder={t("repairDetail.laborCostPlaceholder")}
-								/>
-							</label>
-						<button
-							type="button"
-							onClick={() =>
-								void runTask(async () => {
-									await api.repairs.update(selectedRepair.id, {
-										diagnosis: diagnosisDraft,
-										laborCost: Number(laborCostDraft),
-									});
-									await loadRepairDetail(selectedRepair.id);
+							<button
+								type="button"
+								onClick={() =>
+									void runTask(async () => {
+										await api.repairs.update(selectedRepair.id, {
+											diagnosis: diagnosisDraft,
+											laborCost: Number(laborCostDraft),
+										});
+										await loadRepairDetail(selectedRepair.id);
 									}, t("repairDetail.diagnosisUpdated"))
-							}
-							className="rounded-md bg-[#6366f1] px-3 py-1 text-xs text-white"
-						>
-								{t("common.save")}
-						</button>
-						<button
-							type="button"
-							onClick={() => {
-									if (
-										!window.confirm(
-											`${t("repairJobs.deleteRepairTicketConfirm")} ${selectedRepair.ticketNumber}?`,
-										)
-									) {
-									return;
 								}
-								void runTask(async () => {
-									await api.repairs.delete(selectedRepair.id);
-									setSelectedRepairId(null);
-									setSelectedRepair(null);
-									setPage("repairs");
-									await Promise.all([
-										loadRepairs(),
-										loadInvoices(),
-										loadInventory(200),
-										refreshLowStock(),
-										refreshBootstrap(),
-									]);
-									}, t("repairJobs.repairDeleted"));
-							}}
-							className="rounded-md border border-[#ef4444]/50 px-3 py-1 text-xs text-[#ef4444]"
-						>
-								{t("common.delete")}
-						</button>
+								className="rounded-md bg-[#6366f1] px-3 py-1 text-xs text-white"
+							>
+								{t("common.save")}
+							</button>
+						</label>
 					</div>
 				</div>
 
@@ -652,15 +633,15 @@ function RepairJobDetailPage() {
 					<h3 className="mb-2 text-sm font-semibold text-[#f1f1f3]">
 						{t("internal.notes")}
 					</h3>
-						<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
-							<span>{t("internal.notes")}</span>
-							<textarea
-								aria-label={t("internal.notes")}
-								className="h-24 w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] p-2 text-xs"
-								value={notesDraft}
-								onChange={(event) => setNotesDraft(event.target.value)}
-							/>
-						</label>
+					<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+						<span>{t("internal.notes")}</span>
+						<textarea
+							aria-label={t("internal.notes")}
+							className="h-24 w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] p-2 text-xs"
+							value={notesDraft}
+							onChange={(event) => setNotesDraft(event.target.value)}
+						/>
+					</label>
 					<button
 						type="button"
 						onClick={() =>
@@ -669,143 +650,144 @@ function RepairJobDetailPage() {
 									internalNotes: notesDraft,
 								});
 								await loadRepairDetail(selectedRepair.id);
-								}, t("repairDetail.notesUpdated"))
+							}, t("repairDetail.notesUpdated"))
 						}
 						className="mt-2 rounded-md bg-[#6366f1] px-3 py-1 text-xs text-white"
 					>
-							{t("repairDetail.saveNotes")}
+						{t("repairDetail.saveNotes")}
 					</button>
 				</div>
 			</div>
 
 			<div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
 				<div className="rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-4">
-						<h3 className="mb-2 text-sm font-semibold text-[#f1f1f3]">
-							{t("repairDetail.partsUsed")}
-						</h3>
-						<div className="mb-2 grid grid-cols-1 gap-2 md:grid-cols-6">
-							<label className="md:col-span-2 flex flex-col gap-1 text-[11px] text-[#9ca3af]">
-								<span>{t("repairDetail.item")}</span>
-								<select
-									aria-label={t("repairDetail.item")}
-									value={partForm.inventoryItemId}
-									onChange={(event) =>
-										setPartForm((prev: any) => ({
-											...prev,
-											inventoryItemId: event.target.value,
-										}))
-									}
-									className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1 text-xs"
-								>
-									<option value="">{t("repairDetail.selectInventoryOptional")}</option>
-									{inventory.rows.map((item: any) => (
-										<option key={item.id} value={item.id}>
-											{item.name} ({item.quantity})
-										</option>
-									))}
-								</select>
-							</label>
-							<label className="md:col-span-2 flex flex-col gap-1 text-[11px] text-[#9ca3af]">
-								<span>{t("repairDetail.manualPartName")}</span>
-								<input
-									aria-label={t("repairDetail.manualPartName")}
-									type="text"
-									value={partForm.manualPartName}
-									onChange={(event) =>
-										setPartForm((prev: any) => ({
-											...prev,
-											manualPartName: event.target.value,
-										}))
-									}
-									placeholder={t("repairDetail.manualPartNamePlaceholder")}
-									className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1 text-xs"
-								/>
-							</label>
-							<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
-								<span>{t("repairDetail.qty")}</span>
-								<input
-									aria-label={t("repairDetail.qty")}
-									type="number"
-									min={1}
-									value={partForm.qty}
-									onChange={(event) =>
-										setPartForm((prev: any) => ({
-											...prev,
-											qty: event.target.value,
-										}))
-									}
-									className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1 text-xs"
-									placeholder={t("repairDetail.qty")}
-									/>
-								</label>
-							<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
-								<span>{t("main.unitCost")}</span>
-								<input
-									aria-label={t("main.unitCost")}
-									type="number"
-									min={0}
-									step="0.01"
-									value={partForm.unitCost}
-									onChange={(event) =>
-										setPartForm((prev: any) => ({
-											...prev,
-											unitCost: event.target.value,
-										}))
-									}
-									className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1 text-xs"
-									placeholder={t("main.unitCost")}
-								/>
-							</label>
-							<button
-								type="button"
-								onClick={() =>
-									void runTask(async () => {
-										const parsedInventoryItemId = Number.parseInt(
-											`${partForm.inventoryItemId || ""}`,
-											10,
-										);
-										const inventoryPartId =
-											Number.isInteger(parsedInventoryItemId) &&
-											parsedInventoryItemId > 0
-												? parsedInventoryItemId
-												: null;
-										const manualPartName = `${partForm.manualPartName || ""}`.trim();
-										if (!inventoryPartId && !manualPartName) {
-											throw new Error(
-												"repairDetail.selectPartOrManualPartToAdd",
-											);
-										}
-										await api.repairs.addPart(
-											selectedRepair.id,
-											inventoryPartId,
-											Number(partForm.qty),
-											partForm.unitCost ? Number(partForm.unitCost) : null,
-											manualPartName || null,
-										);
-										setPartForm({
-											inventoryItemId: "",
-											manualPartName: "",
-											qty: "1",
-											unitCost: "",
-										});
-										await Promise.all([
-											loadRepairDetail(selectedRepair.id),
-											loadInventory(500),
-											refreshLowStock(),
-										]);
-									}, t("repairDetail.partAdded"))
-							}
-								className="md:col-span-6 rounded-md bg-[#22c55e] px-2 py-1 text-xs text-black"
+					<h3 className="mb-2 text-sm font-semibold text-[#f1f1f3]">
+						{t("repairDetail.partsUsed")}
+					</h3>
+					<div className="mb-2 grid grid-cols-1 gap-2 md:grid-cols-6">
+						<label className="md:col-span-2 flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+							<span>{t("repairDetail.item")}</span>
+							<select
+								aria-label={t("repairDetail.item")}
+								value={partForm.inventoryItemId}
+								onChange={(event) =>
+									setPartForm((prev: any) => ({
+										...prev,
+										inventoryItemId: event.target.value,
+									}))
+								}
+								className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1 text-xs"
 							>
-									{t("common.add")}
-							</button>
-						</div>
-						<p className="mb-2 text-[11px] text-[#9ca3af]">
-							{t("repairDetail.selectInventoryOrEnterManualPart")}
-						</p>
-						<div className="space-y-1">
-							{(selectedRepair.parts || []).map((part: any) => (
-								<div
+								<option value="">
+									{t("repairDetail.selectInventoryOptional")}
+								</option>
+								{inventory.rows.map((item: any) => (
+									<option key={item.id} value={item.id}>
+										{item.name} ({item.quantity})
+									</option>
+								))}
+							</select>
+						</label>
+						<label className="md:col-span-2 flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+							<span>{t("repairDetail.manualPartName")}</span>
+							<input
+								aria-label={t("repairDetail.manualPartName")}
+								type="text"
+								value={partForm.manualPartName}
+								onChange={(event) =>
+									setPartForm((prev: any) => ({
+										...prev,
+										manualPartName: event.target.value,
+									}))
+								}
+								placeholder={t("repairDetail.manualPartNamePlaceholder")}
+								className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1 text-xs"
+							/>
+						</label>
+						<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+							<span>{t("repairDetail.qty")}</span>
+							<input
+								aria-label={t("repairDetail.qty")}
+								type="number"
+								min={1}
+								value={partForm.qty}
+								onChange={(event) =>
+									setPartForm((prev: any) => ({
+										...prev,
+										qty: event.target.value,
+									}))
+								}
+								className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1 text-xs"
+								placeholder={t("repairDetail.qty")}
+							/>
+						</label>
+						<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+							<span>{t("main.unitCost")}</span>
+							<input
+								aria-label={t("main.unitCost")}
+								type="number"
+								min={0}
+								step="0.01"
+								value={partForm.unitCost}
+								onChange={(event) =>
+									setPartForm((prev: any) => ({
+										...prev,
+										unitCost: event.target.value,
+									}))
+								}
+								className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1 text-xs"
+								placeholder={t("main.unitCost")}
+							/>
+						</label>
+						<button
+							type="button"
+							onClick={() =>
+								void runTask(async () => {
+									const parsedInventoryItemId = Number.parseInt(
+										`${partForm.inventoryItemId || ""}`,
+										10,
+									);
+									const inventoryPartId =
+										Number.isInteger(parsedInventoryItemId) &&
+										parsedInventoryItemId > 0
+											? parsedInventoryItemId
+											: null;
+									const manualPartName =
+										`${partForm.manualPartName || ""}`.trim();
+									if (!inventoryPartId && !manualPartName) {
+										throw new Error("repairDetail.selectPartOrManualPartToAdd");
+									}
+									await api.repairs.addPart(
+										selectedRepair.id,
+										inventoryPartId,
+										Number(partForm.qty),
+										partForm.unitCost ? Number(partForm.unitCost) : null,
+										manualPartName || null,
+									);
+									setPartForm({
+										inventoryItemId: "",
+										manualPartName: "",
+										qty: "1",
+										unitCost: "",
+									});
+									await Promise.all([
+										loadRepairDetail(selectedRepair.id),
+										loadInventory(500),
+										refreshLowStock(),
+									]);
+								}, t("repairDetail.partAdded"))
+							}
+							className="md:col-span-6 rounded-md bg-[#22c55e] px-2 py-1 text-xs text-black"
+						>
+							{t("common.add")}
+						</button>
+					</div>
+					<p className="mb-2 text-[11px] text-[#9ca3af]">
+						{t("repairDetail.selectInventoryOrEnterManualPart")}
+					</p>
+					<div className="space-y-1">
+						{(selectedRepair.parts || []).map((part: any) => (
+							<div
 								key={part.id}
 								className="flex items-center gap-2 rounded border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-xs"
 							>
@@ -814,84 +796,81 @@ function RepairJobDetailPage() {
 										src={
 											toFileImageSrc(part.inventoryItem.imagePath) || undefined
 										}
-											alt={part.inventoryItem?.name || t("repairDetail.part")}
+										alt={part.inventoryItem?.name || t("repairDetail.part")}
 										className="h-8 w-8 rounded border border-[#2a2a35] object-cover"
 									/>
-									) : (
-										<div className="h-8 w-8 rounded border border-dashed border-[#2a2a35]" />
-									)}
-										<span>
-											{part.inventoryItem?.name ||
-												part.partName ||
-												t("repairDetail.part")}{" "}
-											• {t("repairDetail.qty")} {part.quantity} •{" "}
-											{money(part.unitCost)}
-										</span>
-										<button
-											type="button"
-											onClick={() => {
-												if (
-													!window.confirm(t("repairDetail.deletePartConfirm"))
-												) {
-													return;
-												}
-												void runTask(async () => {
-													await api.repairs.deletePart(part.id);
-													await Promise.all([
-														loadRepairDetail(selectedRepair.id),
-														loadInventory(500),
-														refreshLowStock(),
-													]);
-												}, t("repairDetail.partDeleted"));
-											}}
-											className="ml-auto rounded border border-[#ef4444]/50 px-2 py-1 text-[10px] text-[#ef4444]"
-										>
-											{t("common.delete")}
-										</button>
-									</div>
-								))}
-						</div>
+								) : (
+									<div className="h-8 w-8 rounded border border-dashed border-[#2a2a35]" />
+								)}
+								<span>
+									{part.inventoryItem?.name ||
+										part.partName ||
+										t("repairDetail.part")}{" "}
+									• {t("repairDetail.qty")} {part.quantity} •{" "}
+									{money(part.unitCost)}
+								</span>
+								<button
+									type="button"
+									onClick={() => {
+										if (!window.confirm(t("repairDetail.deletePartConfirm"))) {
+											return;
+										}
+										void runTask(async () => {
+											await api.repairs.deletePart(part.id);
+											await Promise.all([
+												loadRepairDetail(selectedRepair.id),
+												loadInventory(500),
+												refreshLowStock(),
+											]);
+										}, t("repairDetail.partDeleted"));
+									}}
+									className="ml-auto rounded border border-[#ef4444]/50 px-2 py-1 text-[10px] text-[#ef4444]"
+								>
+									{t("common.delete")}
+								</button>
+							</div>
+						))}
 					</div>
+				</div>
 
 				<div className="rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-4">
-						<h3 className="mb-2 text-sm font-semibold text-[#f1f1f3]">
-							{t("repairDetail.timelineAndPhotos")}
-						</h3>
+					<h3 className="mb-2 text-sm font-semibold text-[#f1f1f3]">
+						{t("repairDetail.timelineAndPhotos")}
+					</h3>
 					<div className="space-y-1">
 						{(selectedRepair.statusHistory || []).map((item: any) => (
 							<div
 								key={item.id}
 								className="rounded border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-xs"
 							>
-										{item.fromStatus
-											? RepairStatus(item.fromStatus, t) || item.fromStatus
-											: t("repairDetail.newStatus")}{" "}
-										→{" "}
-										{item.toStatus
-											? RepairStatus(item.toStatus, t) || item.toStatus
-											: "-"}{" "}
-										•{" "}
-										{safeDateLabel(item.changedAt)}
-									</div>
-							))}
+								{item.fromStatus
+									? RepairStatus(item.fromStatus, t) || item.fromStatus
+									: t("repairDetail.newStatus")}{" "}
+								→{" "}
+								{item.toStatus
+									? RepairStatus(item.toStatus, t) || item.toStatus
+									: "-"}{" "}
+								• {safeDateLabel(item.changedAt)}
+							</div>
+						))}
 					</div>
-						<div className="mt-3 grid grid-cols-1 gap-2 md:grid-cols-3">
-							<label className="md:col-span-2 flex flex-col gap-1 text-[11px] text-[#9ca3af]">
-								<span>{t("repairDetail.photoFilePath")}</span>
-								<input
-									aria-label={t("repairDetail.photoFilePath")}
-									type="text"
-									placeholder={t("repairDetail.photoFilePath")}
-									value={photoForm.sourcePath}
-									onChange={(event) =>
-										setPhotoForm((prev: any) => ({
-											...prev,
-											sourcePath: event.target.value,
-										}))
-									}
-									className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1 text-xs"
-								/>
-							</label>
+					<div className="mt-3 grid grid-cols-1 gap-2 md:grid-cols-3">
+						<label className="md:col-span-2 flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+							<span>{t("repairDetail.photoFilePath")}</span>
+							<input
+								aria-label={t("repairDetail.photoFilePath")}
+								type="text"
+								placeholder={t("repairDetail.photoFilePath")}
+								value={photoForm.sourcePath}
+								onChange={(event) =>
+									setPhotoForm((prev: any) => ({
+										...prev,
+										sourcePath: event.target.value,
+									}))
+								}
+								className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1 text-xs"
+							/>
+						</label>
 						<button
 							type="button"
 							onClick={() =>
@@ -906,11 +885,11 @@ function RepairJobDetailPage() {
 									}
 									setPhotoForm({ sourcePath: "", caption: "" });
 									await loadRepairDetail(selectedRepair.id);
-									}, t("repairDetail.photoSaved"))
+								}, t("repairDetail.photoSaved"))
 							}
 							className="rounded-md border border-[#2a2a35] px-2 py-1 text-xs"
 						>
-								{t("common.upload")}
+							{t("common.upload")}
 						</button>
 					</div>
 					<div className="mt-2 space-y-1">
@@ -927,7 +906,10 @@ function RepairJobDetailPage() {
 										{photo.src ? (
 											<img
 												src={photo.src}
-												alt={photo.caption || `${t("repairDetail.photo")} ${index + 1}`}
+												alt={
+													photo.caption ||
+													`${t("repairDetail.photo")} ${index + 1}`
+												}
 												className="h-28 w-full object-cover"
 											/>
 										) : (
@@ -1027,7 +1009,10 @@ function RepairJobDetailPage() {
 									>
 										<img
 											src={photo.src || undefined}
-											alt={photo.caption || `${t("repairDetail.photo")} ${index + 1}`}
+											alt={
+												photo.caption ||
+												`${t("repairDetail.photo")} ${index + 1}`
+											}
 											className="h-16 w-full object-cover"
 										/>
 									</button>
@@ -1036,110 +1021,116 @@ function RepairJobDetailPage() {
 						) : null}
 					</div>
 				</div>
-				) : null}
-				<Modal
-					title={t("common.refund")}
-					open={isRefundPinModalOpen}
-					onClose={() => closeRefundPinModal("cancelled")}
-				>
-					<div className="space-y-3">
-						<p className="text-sm text-[#9ca3af]">
-							{t("invoices.refundPinPrompt")}
-						</p>
-						<label className="space-y-1">
-							<span className="text-[11px] text-[#9ca3af]">PIN</span>
-							<input
-								type="password"
-								inputMode="numeric"
-								autoFocus
-								value={refundPinValue}
-								onChange={(event) => {
-									setRefundPinValue(event.target.value);
-									if (refundPinError) {
-										setRefundPinError("");
-									}
-								}}
-								onKeyDown={(event) => {
-									if (event.key !== "Enter") {
-										return;
-									}
-									closeRefundPinModal(refundPinValue.trim());
-								}}
-								className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
-							/>
-						</label>
-						{refundPinError ? (
-							<p className="text-xs text-[#ef4444]">{refundPinError}</p>
-						) : null}
-						<div className="flex justify-end gap-2">
-							<button
-								type="button"
-								onClick={() => closeRefundPinModal("cancelled")}
-								className="rounded-md border border-[#2a2a35] px-3 py-1.5 text-xs"
-							>
-								{t("common.cancel")}
-							</button>
-							<button
-								type="button"
-								onClick={() => {
-									closeRefundPinModal(refundPinValue.trim());
-								}}
-								className="rounded-md bg-[#6366f1] px-3 py-1.5 text-xs font-medium text-white"
-							>
-								{t("common.save")}
-							</button>
-						</div>
+			) : null}
+			<Modal
+				title={t("common.refund")}
+				open={isRefundPinModalOpen}
+				onClose={() => closeRefundPinModal("cancelled")}
+			>
+				<div className="space-y-3">
+					<p className="text-sm text-[#9ca3af]">
+						{t("invoices.refundPinPrompt")}
+					</p>
+					<label className="space-y-1">
+						<span className="text-[11px] text-[#9ca3af]">PIN</span>
+						<input
+							type="password"
+							inputMode="numeric"
+							autoFocus
+							value={refundPinValue}
+							onChange={(event) => {
+								setRefundPinValue(event.target.value);
+								if (refundPinError) {
+									setRefundPinError("");
+								}
+							}}
+							onKeyDown={(event) => {
+								if (event.key !== "Enter") {
+									return;
+								}
+								closeRefundPinModal(refundPinValue.trim());
+							}}
+							className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+						/>
+					</label>
+					{refundPinError ? (
+						<p className="text-xs text-[#ef4444]">{refundPinError}</p>
+					) : null}
+					<div className="flex justify-end gap-2">
+						<button
+							type="button"
+							onClick={() => closeRefundPinModal("cancelled")}
+							className="rounded-md border border-[#2a2a35] px-3 py-1.5 text-xs"
+						>
+							{t("common.cancel")}
+						</button>
+						<button
+							type="button"
+							onClick={() => {
+								closeRefundPinModal(refundPinValue.trim());
+							}}
+							className="rounded-md bg-[#6366f1] px-3 py-1.5 text-xs font-medium text-white"
+						>
+							{t("common.save")}
+						</button>
 					</div>
-				</Modal>
-				<Modal
-					title={t("common.refund")}
-					open={isRepairRefundModalOpen}
-					onClose={closeRepairRefundModal}
-				>
-					<div className="space-y-3">
-						<label className="space-y-1">
-							<span className="text-[11px] text-[#9ca3af]">{t("common.amount")}</span>
-							<input
-								type="number"
-								step="0.01"
-								min={0}
-								value={repairRefundAmountDraft}
-								onChange={(event) => setRepairRefundAmountDraft(event.target.value)}
-								className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
-								placeholder={t("common.amount")}
-							/>
-						</label>
-						<label className="space-y-1">
-							<span className="text-[11px] text-[#9ca3af]">
-								{t("invoices.refundReasonOptional")}
-							</span>
-							<textarea
-								value={repairRefundReasonDraft}
-								onChange={(event) => setRepairRefundReasonDraft(event.target.value)}
-								className="h-20 w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
-								placeholder={t("invoices.refundReasonOptional")}
-							/>
-						</label>
-						<div className="flex justify-end gap-2">
-							<button
-								type="button"
-								onClick={closeRepairRefundModal}
-								className="rounded-md border border-[#2a2a35] px-3 py-1.5 text-xs"
-							>
-								{t("common.cancel")}
-							</button>
-							<button
-								type="button"
-								onClick={handleConfirmRepairRefund}
-								className="rounded-md bg-[#f59e0b] px-3 py-1.5 text-xs font-medium text-black"
-							>
-								{t("common.refund")}
-							</button>
-						</div>
+				</div>
+			</Modal>
+			<Modal
+				title={t("common.refund")}
+				open={isRepairRefundModalOpen}
+				onClose={closeRepairRefundModal}
+			>
+				<div className="space-y-3">
+					<label className="space-y-1">
+						<span className="text-[11px] text-[#9ca3af]">
+							{t("common.amount")}
+						</span>
+						<input
+							type="number"
+							step="0.01"
+							min={0}
+							value={repairRefundAmountDraft}
+							onChange={(event) =>
+								setRepairRefundAmountDraft(event.target.value)
+							}
+							className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+							placeholder={t("common.amount")}
+						/>
+					</label>
+					<label className="space-y-1">
+						<span className="text-[11px] text-[#9ca3af]">
+							{t("invoices.refundReasonOptional")}
+						</span>
+						<textarea
+							value={repairRefundReasonDraft}
+							onChange={(event) =>
+								setRepairRefundReasonDraft(event.target.value)
+							}
+							className="h-20 w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+							placeholder={t("invoices.refundReasonOptional")}
+						/>
+					</label>
+					<div className="flex justify-end gap-2">
+						<button
+							type="button"
+							onClick={closeRepairRefundModal}
+							className="rounded-md border border-[#2a2a35] px-3 py-1.5 text-xs"
+						>
+							{t("common.cancel")}
+						</button>
+						<button
+							type="button"
+							onClick={handleConfirmRepairRefund}
+							className="rounded-md bg-[#f59e0b] px-3 py-1.5 text-xs font-medium text-black"
+						>
+							{t("common.refund")}
+						</button>
 					</div>
-				</Modal>
-			</div>
-		);
-	}
+				</div>
+			</Modal>
+		</div>
+	);
+}
 
 export default memo(RepairJobDetailPage);

@@ -60,7 +60,6 @@ import {
 	getCustomers,
 	getDashboardData,
 	getDatabaseFilePath,
-	getWhatsAppDiagnostics,
 	getExpenseReport,
 	getExpenses,
 	getIncomeReport,
@@ -68,15 +67,15 @@ import {
 	getInventoryByCode,
 	getInventoryById,
 	getInventoryCategories,
-	getPosInventoryProducts,
-	getInventoryStockCounts,
 	getInventoryPriceHistory,
 	getInventoryReport,
+	getInventoryStockCounts,
 	getInvoiceById,
 	getInvoicePdfData,
 	getInvoices,
 	getLowStockItems,
 	getParkedSales,
+	getPosInventoryProducts,
 	getProfitLoss,
 	getPurchaseOrders,
 	getRefundById,
@@ -92,18 +91,20 @@ import {
 	getStockAdjustments,
 	getSuppliers,
 	getTechnicians,
+	getWhatsAppDiagnostics,
 	importInventoryCsvRecords,
 	initializeDatabase,
 	logAuditAction,
 	parkSale,
+	payPurchaseOrder,
 	receivePurchaseOrder,
 	refundRepairPayment,
 	restoreDatabaseFrom,
 	resumeParkedSale,
 	revealRepairPin,
+	runWithAuditContext,
 	sendCustomerWhatsAppMessage,
 	sendWhatsAppBroadcast,
-	runWithAuditContext,
 	updateAuthUser,
 	updateCustomer,
 	updateExpense,
@@ -570,7 +571,9 @@ const buildInventoryPriceHistoryHtml = (
 	const normalizedLanguage = normalizeUiLanguage(language);
 	const isArabic = normalizedLanguage === "ar";
 	const t = (key) => tMain(key, normalizedLanguage);
-	const rows = (Array.isArray(priceHistoryEntries) ? priceHistoryEntries : []).map(
+	const rows = (
+		Array.isArray(priceHistoryEntries) ? priceHistoryEntries : []
+	).map(
 		(entry) => `
 			<tr>
 				<td>${dateText(entry.timestamp, normalizedLanguage)}</td>
@@ -979,12 +982,22 @@ const exportReport = async (type, dateRange, formatType) => {
 };
 
 const createWindow = () => {
+	let iconPath;
+
+	if (process.platform === "win32") {
+		iconPath = path.join(__dirname, "public/icons/icon.ico");
+	} else if (process.platform === "darwin") {
+		iconPath = path.join(__dirname, "public/icons/icon.icns");
+	} else {
+		iconPath = path.join(__dirname, "public/icons/icon.png");
+	}
 	mainWindow = new BrowserWindow({
 		width: 1440,
 		height: 920,
 		minWidth: 1240,
 		minHeight: 760,
 		title: tMain("app.title"),
+		icon: iconPath,
 		webPreferences: {
 			nodeIntegration: false,
 			contextIsolation: true,
@@ -1178,7 +1191,9 @@ const registerHandlers = () => {
 			if (!licenseManager) {
 				throw new Error("validation.licenseActivationRequired");
 			}
-			const challengePayload = licenseManager.buildChallenge(payload?.activationCode);
+			const challengePayload = licenseManager.buildChallenge(
+				payload?.activationCode,
+			);
 			const saveResult = await dialog.showSaveDialog(mainWindow, {
 				title: "Save Offline Activation Challenge",
 				defaultPath: path.join(
@@ -1190,7 +1205,11 @@ const registerHandlers = () => {
 			if (saveResult.canceled || !saveResult.filePath) {
 				return { cancelled: true };
 			}
-			await fs.writeFile(saveResult.filePath, challengePayload.challengeText, "utf8");
+			await fs.writeFile(
+				saveResult.filePath,
+				challengePayload.challengeText,
+				"utf8",
+			);
 			return {
 				cancelled: false,
 				path: saveResult.filePath,
@@ -1440,6 +1459,13 @@ const registerHandlers = () => {
 	register(
 		"api:purchaseOrders:receive",
 		(payload) => receivePurchaseOrder(payload.id),
+		{
+			roles: ADMIN_ONLY,
+		},
+	);
+	register(
+		"api:purchaseOrders:pay",
+		(payload) => payPurchaseOrder(payload.id, payload.amount),
 		{
 			roles: ADMIN_ONLY,
 		},
@@ -1770,7 +1796,10 @@ const registerHandlers = () => {
 	register(
 		"api:inventory:getPriceHistory",
 		(payload) =>
-			getInventoryPriceHistory(payload?.inventoryItemId, payload?.filters || {}),
+			getInventoryPriceHistory(
+				payload?.inventoryItemId,
+				payload?.filters || {},
+			),
 		{
 			roles: ALL_ROLES,
 		},
@@ -2273,6 +2302,11 @@ const registerHandlers = () => {
 		{ roles: ADMIN_ONLY, features: REPORT_LICENSE_FEATURES },
 	);
 	register(
+		"api:reports:getSupplierDebits",
+		(payload, context) => runReportView("supplier-debits", payload, context),
+		{ roles: ADMIN_ONLY, features: REPORT_LICENSE_FEATURES },
+	);
+	register(
 		"api:reports:getCustomerRevenue",
 		(payload, context) => runReportView("customer-revenue", payload, context),
 		{ roles: ADMIN_ONLY, features: REPORT_LICENSE_FEATURES },
@@ -2450,7 +2484,9 @@ const registerHandlers = () => {
 						app.getPath("downloads"),
 						"phonefixpro-backup.db",
 					),
-					filters: [{ name: tMain("main.sqlite"), extensions: ["db", "sqlite"] }],
+					filters: [
+						{ name: tMain("main.sqlite"), extensions: ["db", "sqlite"] },
+					],
 				});
 				if (saveResult.canceled || !saveResult.filePath) {
 					return { cancelled: true };
@@ -2759,9 +2795,11 @@ app.on("before-quit", (event) => {
 	void (async () => {
 		try {
 			const appConfig = getAppConfig();
-			const backupFolderPath = `${appConfig?.databaseBackupFolderPath ?? ""}`.trim();
+			const backupFolderPath =
+				`${appConfig?.databaseBackupFolderPath ?? ""}`.trim();
 			const shouldAutoBackupOnClose =
-				Boolean(appConfig?.databaseAutoBackupOnClose) && backupFolderPath.length > 0;
+				Boolean(appConfig?.databaseAutoBackupOnClose) &&
+				backupFolderPath.length > 0;
 			if (shouldAutoBackupOnClose) {
 				await fs.mkdir(backupFolderPath, { recursive: true });
 				const runtimePath = getDatabaseFilePath();

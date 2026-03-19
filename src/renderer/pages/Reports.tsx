@@ -1376,6 +1376,7 @@ type FinancialTabKey =
 	| "inventory-valuation"
 	| "expense-report"
 	| "supplier-purchasing"
+	| "supplier-debits"
 	| "customer-revenue"
 	| "cashier-shift"
 	| "yearly-summary";
@@ -1429,6 +1430,11 @@ const TAB_DEFS: Array<{
 	{
 		key: "supplier-purchasing",
 		labelKey: "reportsTabs.supplierPurchasing",
+		roles: ["ADMIN"],
+	},
+	{
+		key: "supplier-debits",
+		labelKey: "reportsTabs.supplierDebits",
 		roles: ["ADMIN"],
 	},
 	{
@@ -1636,19 +1642,18 @@ function ReportsPage() {
 	);
 	const overviewSnapshot = useMemo(() => {
 		const findSummaryMetric = (keywords: string[]) => {
-			for (const metric of summaryMetricEntries) {
-				if (metric.numeric === null) {
-					continue;
-				}
-				if (
-					keywords.some(
-						(keyword) =>
-							metric.normalized === keyword ||
-							metric.normalized.endsWith(`_${keyword}`) ||
-							metric.normalized.includes(keyword),
-					)
-				) {
-					return metric.numeric;
+			for (const keyword of keywords) {
+				for (const metric of summaryMetricEntries) {
+					if (metric.numeric === null) {
+						continue;
+					}
+					if (
+						metric.normalized === keyword ||
+						metric.normalized.endsWith(`_${keyword}`) ||
+						metric.normalized.includes(keyword)
+					) {
+						return metric.numeric;
+					}
 				}
 			}
 			return null;
@@ -1688,6 +1693,7 @@ function ReportsPage() {
 					? dashboardExpenses
 					: 0;
 		const summaryRevenue = findSummaryMetric([
+			"total_revenue_including_repairs",
 			"total_revenue",
 			"net_revenue",
 			"gross_revenue",
@@ -1700,6 +1706,7 @@ function ReportsPage() {
 					? toNumberSafe(dashboard.topRow.todayRevenue, 0)
 					: 0;
 		const summaryTransactions = findSummaryMetric([
+			"total_transactions_including_repairs",
 			"transactions_count",
 			"transactions",
 			"sales_count",

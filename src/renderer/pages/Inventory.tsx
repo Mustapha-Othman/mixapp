@@ -257,7 +257,7 @@ function InventoryPage() {
 			</div>
 			<div className="flex flex-wrap items-end gap-2">
 				<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
-					<span>{t("common.category")}</span>
+					{/* <span>{t("common.category")}</span> */}
 					<select
 						aria-label={t("common.category")}
 						value={inventoryQuery.category}
@@ -268,7 +268,7 @@ function InventoryPage() {
 								category: event.target.value,
 							}))
 						}
-						className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-xs"
+						className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-lg!"
 					>
 						<option value="">{t("inventory.allCategories")}</option>
 						{bootstrap.enums.inventoryCategory.map((category: string) => (
@@ -279,7 +279,7 @@ function InventoryPage() {
 					</select>
 				</label>
 				<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
-					<span>{t("common.type")}</span>
+					{/* <span>{t("common.type")}</span> */}
 					<select
 						aria-label={t("common.type")}
 						value={inventoryQuery.type}
@@ -290,7 +290,7 @@ function InventoryPage() {
 								type: event.target.value,
 							}))
 						}
-						className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-xs"
+						className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-lg!"
 					>
 						<option value="">{t("inventory.allTypes")}</option>
 						{bootstrap.enums.inventoryType.map((type: string) => (
@@ -301,7 +301,7 @@ function InventoryPage() {
 					</select>
 				</label>
 				<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
-					<span>{t("common.supplier")}</span>
+					{/* <span>{t("common.supplier")}</span> */}
 					<select
 						aria-label={t("common.supplier")}
 						value={inventoryQuery.supplierId}
@@ -312,7 +312,7 @@ function InventoryPage() {
 								supplierId: event.target.value,
 							}))
 						}
-						className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-xs"
+						className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-lg!"
 					>
 						<option value="">{t("inventory.allSuppliers")}</option>
 						{suppliers.rows.map((supplier: any) => (
@@ -458,7 +458,9 @@ function InventoryPage() {
 									<th className="px-3 py-2">{t("inventory.minQty")}</th>
 									<th className="px-3 py-2">{t("inventory.costPrice")}</th>
 									<th className="px-3 py-2">{t("inventory.retailPrice")}</th>
-									<th className="px-3 py-2">{t("inventory.lastPriceChange")}</th>
+									<th className="px-3 py-2">
+										{t("inventory.lastPriceChange")}
+									</th>
 									<th className="px-3 py-2">{t("common.status")}</th>
 									<th className="px-3 py-2">{t("common.type")}</th>
 									<th className="px-3 py-2">{t("inventory.barcode")}</th>

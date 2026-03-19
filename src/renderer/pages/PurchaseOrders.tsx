@@ -85,6 +85,12 @@ function PurchaseOrdersPage() {
 	const [debouncedSearch, setDebouncedSearch] = useState("");
 	const [supplierId, setSupplierId] = useState("");
 	const [notes, setNotes] = useState("");
+	const [amountPaid, setAmountPaid] = useState("");
+	const [payTarget, setPayTarget] = useState<{
+		id: number;
+		balance: number;
+	} | null>(null);
+	const [payInput, setPayInput] = useState("");
 	const [draftItems, setDraftItems] = useState<DraftPurchaseOrderItem[]>([
 		createDraftItem(),
 	]);
@@ -116,6 +122,14 @@ function PurchaseOrdersPage() {
 			return localText("Cancelled", "ملغي");
 		}
 		return localText("Pending receipt", "بانتظار الاستلام");
+	};
+
+	const paymentStatusLabel = (
+		paymentStatus: PurchaseOrder["paymentStatus"],
+	) => {
+		if (paymentStatus === "PAID") return localText("Paid", "تتم تسويتها");
+		if (paymentStatus === "PARTIAL") return localText("Partial", "مدفوع جزئياً");
+		return localText("Unpaid", "غير مدفوع");
 	};
 
 	const inventoryById = useMemo(
@@ -297,10 +311,12 @@ function PurchaseOrdersPage() {
 			await api.purchaseOrders.create({
 				supplierId: parsedSupplierId,
 				notes: notes.trim(),
+				amountPaid: parseNonNegativeNumber(amountPaid) ?? 0,
 				items: parsedItems,
 			});
 			setSupplierId("");
 			setNotes("");
+			setAmountPaid("");
 			setDraftItems([createDraftItem()]);
 			setHistoryPage(1);
 			await Promise.all([
@@ -324,6 +340,36 @@ function PurchaseOrdersPage() {
 				refreshBootstrap(),
 			]);
 		}, t("settings.purchaseOrderReceived"));
+	};
+
+	const payPurchaseOrder = (purchaseOrderId: number, balance: number) => {
+		setPayTarget({ id: purchaseOrderId, balance });
+		setPayInput(`${balance}`);
+	};
+
+	const confirmPayment = () => {
+		if (!payTarget) return;
+		const parsedAmount = parseNonNegativeNumber(payInput);
+		if (parsedAmount === null || parsedAmount <= 0) {
+			return;
+		}
+		const { id: purchaseOrderId } = payTarget;
+		setPayTarget(null);
+		setPayInput("");
+		void runTask(
+			async () => {
+				await api.purchaseOrders.pay(purchaseOrderId, parsedAmount);
+				await Promise.all([
+					loadPurchaseOrderHistory(
+						historyPage,
+						debouncedSearch,
+						historyPageSize,
+					),
+					refreshBootstrap(),
+				]);
+			},
+			localText("Payment recorded successfully", "تم تسجيل الدفع بنجاح"),
+		);
 	};
 
 	const deletePurchaseOrder = (purchaseOrder: PurchaseOrder) => {
@@ -404,6 +450,25 @@ function PurchaseOrdersPage() {
 						/>
 					</label>
 				</div>
+				<div>
+					<label className="space-y-1 block max-w-xs">
+						<p className="text-[#9ca3af]">
+							{localText("Amount paid", "المبلغ المدفوع (مقدم)")}
+						</p>
+						<input
+							type="number"
+							min={0}
+							step="0.01"
+							value={amountPaid}
+							onChange={(event) => setAmountPaid(event.target.value)}
+							placeholder={localText(
+								"Leave empty for fully unpaid",
+								"اتركه فارغاً إن لم يتم الدفع",
+							)}
+							className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2"
+						/>
+					</label>
+				</div>
 
 				<div className="space-y-2 rounded-md border border-[#2a2a35] dark:bg-[#0f0f10] p-3">
 					{draftItems.map((row, index) => (
@@ -420,20 +485,26 @@ function PurchaseOrdersPage() {
 									onChange={(event) => {
 										const nextValue = event.target.value;
 										patchDraftItem(row.id, (currentRow) => {
-											const selectedItem = inventoryById.get(
-												parseNumber(nextValue, 0),
-											);
-											const shouldAutoFillCost =
-												!currentRow.unitCost.trim() ||
-												parseNumber(currentRow.unitCost, 0) === 0;
-											return {
-												...currentRow,
-												inventoryItemId: nextValue,
-												unitCost: shouldAutoFillCost
-													? `${parseNumber(selectedItem?.costPrice, 0)}`
-													: currentRow.unitCost,
-											};
-										});
+										const selectedItem = inventoryById.get(
+											parseNumber(nextValue, 0),
+										);
+										const previousItem = inventoryById.get(
+											parseNumber(currentRow.inventoryItemId, 0),
+										);
+										const currentCost = parseNumber(currentRow.unitCost, 0);
+										const previousItemCost = parseNumber(previousItem?.costPrice, 0);
+										const shouldAutoFillCost =
+											!currentRow.unitCost.trim() ||
+											currentCost === 0 ||
+											currentCost === previousItemCost;
+										return {
+											...currentRow,
+											inventoryItemId: nextValue,
+											unitCost: shouldAutoFillCost
+												? `${parseNumber(selectedItem?.costPrice, 0)}`
+												: currentRow.unitCost,
+										};
+									});
 									}}
 									className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2"
 								>
@@ -526,6 +597,7 @@ function PurchaseOrdersPage() {
 						onClick={() => {
 							setSupplierId("");
 							setNotes("");
+							setAmountPaid("");
 							setDraftItems([createDraftItem()]);
 						}}
 						className="rounded-md border border-[#2a2a35] px-4 py-2 text-sm"
@@ -620,6 +692,21 @@ function PurchaseOrdersPage() {
 										{statusLabel(purchaseOrder.status)} •{" "}
 										{(purchaseOrder.items || []).length} {t("sales.items")}
 									</p>
+									<p className="text-sm text-[#9ca3af]">
+										{localText("Payment", "الدفع")}:{" "}
+										<span
+											className={
+												purchaseOrder.paymentStatus === "PAID"
+													? "text-[#22c55e]"
+													: purchaseOrder.paymentStatus === "PARTIAL"
+														? "text-[#eab308]"
+														: "text-[#ef4444]"
+											}
+										>
+											{paymentStatusLabel(purchaseOrder.paymentStatus)}
+										</span>{" "}
+										({formatAmount(purchaseOrder.amountPaid || 0)})
+									</p>
 									<p className="text-xs text-[#6b7280]">
 										{localText("Created", "تاريخ الإنشاء")}:{" "}
 										{formatDate(purchaseOrder.createdAt)}
@@ -642,6 +729,68 @@ function PurchaseOrdersPage() {
 											{t("settings.markReceived")}
 										</button>
 									) : null}
+									{purchaseOrder.paymentStatus !== "PAID" &&
+									purchaseOrder.status !== "CANCELLED"
+										? (() => {
+												const poTotal = (purchaseOrder.items || []).reduce(
+													(sum, item) =>
+														sum + (item.quantity * Number(item.unitCost) || 0),
+													0,
+												);
+												const owed = poTotal - (purchaseOrder.amountPaid || 0);
+												const isPayingThis = payTarget?.id === purchaseOrder.id;
+
+												return isPayingThis ? (
+													<div className="flex items-center gap-2">
+														<input
+															type="number"
+															min={0}
+															step="any"
+															value={payInput}
+															onChange={(e) => setPayInput(e.target.value)}
+															onKeyDown={(e) => {
+																if (e.key === "Enter") confirmPayment();
+																if (e.key === "Escape") {
+																	setPayTarget(null);
+																	setPayInput("");
+																}
+															}}
+															className="w-28 rounded border border-[#eab308] bg-[#0f0f10] px-2 py-1 text-sm"
+															placeholder={formatAmount(owed)}
+														/>
+														<button
+															type="button"
+															onClick={confirmPayment}
+															className="rounded bg-[#eab308] px-3 py-1 text-sm font-medium text-black"
+														>
+															{localText("Confirm", "تأكيد")}
+														</button>
+														<button
+															type="button"
+															onClick={() => {
+																setPayTarget(null);
+																setPayInput("");
+															}}
+															className="rounded border border-[#6b7280] px-2 py-1 text-sm text-[#9ca3af]"
+														>
+															{localText("Cancel", "إلغاء")}
+														</button>
+													</div>
+												) : (
+													<button
+														type="button"
+														disabled={!isAdmin}
+														onClick={() =>
+															payPurchaseOrder(purchaseOrder.id, owed)
+														}
+														className="rounded border border-[#eab308] px-3 py-1 text-sm text-[#eab308] disabled:cursor-not-allowed disabled:opacity-50"
+													>
+														{localText("Pay Balance", "دفع الرصيد")} (
+														{formatAmount(owed)})
+													</button>
+												);
+											})()
+										: null}
 									<button
 										type="button"
 										disabled={!isAdmin}

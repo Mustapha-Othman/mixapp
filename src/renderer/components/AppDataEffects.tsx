@@ -130,7 +130,7 @@ function AppDataEffects({
 		if (
 			isBootLoading ||
 			!isAuthenticated ||
-			(page !== "inventory" && page !== "purchase-orders")
+			(page !== "inventory" && page !== "purchase-orders" && page !== "repair-detail")
 		) {
 			return;
 		}

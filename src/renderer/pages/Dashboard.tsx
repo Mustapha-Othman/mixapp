@@ -44,7 +44,9 @@ function DashboardPage() {
 			setInventoryWorkspaceTab: state.setInventoryWorkspaceTab,
 		})),
 	);
-	const setInventoryQuery = useInventoryStore((state) => state.setInventoryQuery);
+	const setInventoryQuery = useInventoryStore(
+		(state) => state.setInventoryQuery,
+	);
 
 	const { money, safeDateLabel, api } = useAppActionsStore(
 		useShallow((state) => ({
@@ -91,7 +93,9 @@ function DashboardPage() {
 	const outstandingRepairValue = Number(bottomRow.outstandingRepairValue || 0);
 	const lowStockCount = Number(bottomRow.lowStockAlerts?.count || 0);
 	const lowStockRiskValue = Number(bottomRow.lowStockAlerts?.valueAtRisk || 0);
-	const cashCriticalThreshold = Number(appConfig?.dashboardCashCriticalAmount ?? 0);
+	const cashCriticalThreshold = Number(
+		appConfig?.dashboardCashCriticalAmount ?? 0,
+	);
 	const cashWarningThreshold = Math.max(
 		cashCriticalThreshold,
 		Number(appConfig?.dashboardCashWarningAmount ?? 1000),
@@ -113,7 +117,10 @@ function DashboardPage() {
 	);
 	const lowStockCountWarningThreshold = Math.min(
 		lowStockCountCriticalThreshold,
-		Math.max(0, Math.round(Number(appConfig?.dashboardLowStockCountWarning ?? 5))),
+		Math.max(
+			0,
+			Math.round(Number(appConfig?.dashboardLowStockCountWarning ?? 5)),
+		),
 	);
 	const lowStockValueCriticalThreshold = Math.max(
 		0,
@@ -121,7 +128,10 @@ function DashboardPage() {
 	);
 	const lowStockValueWarningThreshold = Math.min(
 		lowStockValueCriticalThreshold,
-		Math.max(0, Number(appConfig?.dashboardLowStockValueWarningAmount ?? 10000)),
+		Math.max(
+			0,
+			Number(appConfig?.dashboardLowStockValueWarningAmount ?? 10000),
+		),
 	);
 
 	const cashLevel: BusinessStatusLevel =
@@ -135,7 +145,7 @@ function DashboardPage() {
 		outstandingRepairValue >= outstandingCriticalThreshold
 			? "critical"
 			: outstandingWarningThreshold > 0 &&
-				  outstandingRepairValue >= outstandingWarningThreshold
+					outstandingRepairValue >= outstandingWarningThreshold
 				? "warning"
 				: "healthy";
 	const stockLevel: BusinessStatusLevel =
@@ -145,8 +155,8 @@ function DashboardPage() {
 			lowStockRiskValue >= lowStockValueCriticalThreshold)
 			? "critical"
 			: (lowStockCountWarningThreshold > 0 &&
-					lowStockCount >= lowStockCountWarningThreshold) ||
-				  (lowStockValueWarningThreshold > 0 &&
+						lowStockCount >= lowStockCountWarningThreshold) ||
+					(lowStockValueWarningThreshold > 0 &&
 						lowStockRiskValue >= lowStockValueWarningThreshold)
 				? "warning"
 				: "healthy";
@@ -210,7 +220,10 @@ function DashboardPage() {
 			: level === "warning"
 				? t("dashboard.watch")
 				: t("dashboard.healthy");
-	const statusTone: Record<BusinessStatusLevel, { card: string; badge: string }> = {
+	const statusTone: Record<
+		BusinessStatusLevel,
+		{ card: string; badge: string }
+	> = {
 		critical: {
 			card: "border-[#ef4444]/50 bg-[#ef4444]/5",
 			badge: "border-[#ef4444]/50 bg-[#ef4444]/15 text-[#fca5a5]",
@@ -239,7 +252,10 @@ function DashboardPage() {
 		.filter((item: any) => Number(item.quantity) <= 0)
 		.sort(
 			(left: any, right: any) =>
-				Math.max(0, Number(right.minQuantity || 0) - Number(right.quantity || 0)) -
+				Math.max(
+					0,
+					Number(right.minQuantity || 0) - Number(right.quantity || 0),
+				) -
 				Math.max(0, Number(left.minQuantity || 0) - Number(left.quantity || 0)),
 		)
 		.slice(0, 5);
@@ -272,7 +288,7 @@ function DashboardPage() {
 			trendOutstandingRepairValue >= outstandingCriticalThreshold
 				? "critical"
 				: outstandingWarningThreshold > 0 &&
-					  trendOutstandingRepairValue >= outstandingWarningThreshold
+						trendOutstandingRepairValue >= outstandingWarningThreshold
 					? "warning"
 					: "healthy";
 		const trendStockLevel: BusinessStatusLevel =
@@ -282,8 +298,8 @@ function DashboardPage() {
 				trendLowStockValueAtRisk >= lowStockValueCriticalThreshold)
 				? "critical"
 				: (lowStockCountWarningThreshold > 0 &&
-						trendLowStockCount >= lowStockCountWarningThreshold) ||
-					  (lowStockValueWarningThreshold > 0 &&
+							trendLowStockCount >= lowStockCountWarningThreshold) ||
+						(lowStockValueWarningThreshold > 0 &&
 							trendLowStockValueAtRisk >= lowStockValueWarningThreshold)
 					? "warning"
 					: "healthy";
@@ -302,7 +318,9 @@ function DashboardPage() {
 			healthy,
 		};
 	};
-	const serverStatusTrendRows = Array.isArray((dashboard as any).statusTrend7Days)
+	const serverStatusTrendRows = Array.isArray(
+		(dashboard as any).statusTrend7Days,
+	)
 		? (dashboard as any).statusTrend7Days
 		: [];
 	const statusTrendRows =
@@ -322,10 +340,14 @@ function DashboardPage() {
 					};
 				})
 			: (() => {
-					const revenueRows = Array.isArray(middleRow.revenueThisMonthVsLastMonth)
+					const revenueRows = Array.isArray(
+						middleRow.revenueThisMonthVsLastMonth,
+					)
 						? middleRow.revenueThisMonthVsLastMonth
 						: [];
-					const expenseRows = Array.isArray(middleRow.expensesThisMonthVsLastMonth)
+					const expenseRows = Array.isArray(
+						middleRow.expensesThisMonthVsLastMonth,
+					)
 						? middleRow.expensesThisMonthVsLastMonth
 						: [];
 					const revenueByDay = new Map<number, number>();
@@ -437,7 +459,7 @@ function DashboardPage() {
 			</div>
 
 			<div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
-				<div className="rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-4 xl:col-span-2">
+				<div className="rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-4 xl:col-span-2 order-1">
 					<h3 className="mb-2 text-2xl font-semibold text-[#f1f1f3]">
 						{t("dashboard.revenueThisMonthVsLastMonth")}
 					</h3>
@@ -466,30 +488,31 @@ function DashboardPage() {
 						</ResponsiveContainer>
 					</div>
 				</div>
-				<div className="rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-4">
+				<div className="rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-4 order-2">
 					<h3 className="mb-2 text-2xl font-semibold text-[#f1f1f3]">
-						{t("dashboard.top5SellingProductsWeek")}
+						{t("dashboard.recentTransactions")}
 					</h3>
 					<div className="space-y-2">
-						{(middleRow.topSellingProductsThisWeek || []).map((row: any) => (
+						{(bottomRow.recentTransactions || []).map((row: any) => (
 							<div
-								key={`${row.sku}-${row.productName}`}
+								key={row.saleId}
 								className="rounded-lg border border-[#2a2a35] bg-[#0f0f10] px-3 py-2"
 							>
-								<p className="text-sm font-medium text-[#f1f1f3]">
-									{row.productName}
+								<p className="text-lg font-medium text-[#f1f1f3]">
+									{row.saleNumber} - {row.customerName}
 								</p>
 								<p className="text-sm text-[#9ca3af]">
-									{row.sku} • {row.unitsSold} {t("dashboard.units")} •{" "}
+									{row.cashierName} •{" "}
 									<b className="dark:text-yellow-400 text-indigo-700">
-										{money(row.revenue)}
-									</b>
+										{money(row.amount)}
+									</b>{" "}
+									• {safeDateLabel(row.paidAt)}
 								</p>
 							</div>
 						))}
-						{(middleRow.topSellingProductsThisWeek || []).length < 1 ? (
-							<p className="text-sm text-[#9ca3af]">
-								{t("dashboard.noSalesWeek")}
+						{(bottomRow.recentTransactions || []).length < 1 ? (
+							<p className="text-[11px] text-[#9ca3af]">
+								{t("dashboard.noTransactionsYet")}
 							</p>
 						) : null}
 					</div>
@@ -497,6 +520,36 @@ function DashboardPage() {
 			</div>
 
 			<div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
+				<div className="space-y-5">
+					<div className="rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-4">
+						<h3 className="mb-2 text-2xl font-semibold text-[#f1f1f3]">
+							{t("dashboard.top5SellingProductsWeek")}
+						</h3>
+						<div className="space-y-2">
+							{(middleRow.topSellingProductsThisWeek || []).map((row: any) => (
+								<div
+									key={`${row.sku}-${row.productName}`}
+									className="rounded-lg border border-[#2a2a35] bg-[#0f0f10] px-3 py-2"
+								>
+									<p className="text-sm font-medium text-[#f1f1f3]">
+										{row.productName}
+									</p>
+									<p className="text-sm text-[#9ca3af]">
+										{row.sku} • {row.unitsSold} {t("dashboard.units")} •{" "}
+										<b className="dark:text-yellow-400 text-indigo-700">
+											{money(row.revenue)}
+										</b>
+									</p>
+								</div>
+							))}
+							{(middleRow.topSellingProductsThisWeek || []).length < 1 ? (
+								<p className="text-sm text-[#9ca3af]">
+									{t("dashboard.noSalesWeek")}
+								</p>
+							) : null}
+						</div>
+					</div>
+				</div>
 				<div className="rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-4 xl:col-span-2">
 					<h3 className="mb-2 text-2xl font-semibold text-[#f1f1f3]">
 						{t("dashboard.expensesThisMonthVsLastMonth")}
@@ -522,42 +575,96 @@ function DashboardPage() {
 						</ResponsiveContainer>
 					</div>
 				</div>
-				<div className="space-y-5">
-					<div className="rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-4">
-						<h3 className="mb-2 text-2xl font-semibold text-[#f1f1f3]">
-							{t("dashboard.businessStatus")}
-						</h3>
-						<p className="mb-3 text-base text-[#9ca3af]">
-							{businessStatusCounts.critical} {t("dashboard.critical")} •{" "}
-							{businessStatusCounts.warning} {t("dashboard.watch")} •{" "}
-							{businessStatusCounts.healthy} {t("dashboard.healthy")} •{" "}
-							{t("dashboard.prioritySortedCriticalFirst")}
-						</p>
-						<div className="space-y-3 text-lg">
-							{businessStatusRows.map((row) => (
+			</div>
+
+			<div className="grid grid-cols-3 gap-5">
+				<div className="rounded-xl border border-[#ef4444]/40 bg-[#ef4444]/5 p-4">
+					<p className="text-lg font-semibold text-[#f1f1f3]">
+						<AlertTriangle className="mr-2 inline-block h-5 w-5 text-[#f87171]" />
+						{localText("Action Needed: Refill", "إجراء مطلوب: إعادة تعبئة")}
+					</p>
+					<p className="mt-1 text-base text-[#9ca3af]">
+						{localText(
+							"Top out-of-stock items that need immediate restock.",
+							"أهم العناصر النافدة من المخزون التي تحتاج إعادة تعبئة فورية.",
+						)}
+					</p>
+					{outOfStockActionItems.length > 0 ? (
+						<div className="mt-3 space-y-2">
+							{outOfStockActionItems.map((item: any) => (
 								<div
-									key={row.key}
-									className={`rounded border p-3 ${statusTone[row.level].card}`}
+									key={item.id}
+									className="rounded border border-gray-300 dark:border-gray-800 bg-[#0f0f10] px-3 py-2"
 								>
-									<div className="flex items-start justify-between gap-2">
-										<p className="text-base text-[#9ca3af]">{row.title}</p>
-										<span
-											className={`rounded border px-2 py-0.5 text-sm font-semibold ${statusTone[row.level].badge}`}
-										>
-											{statusLabel(row.level)}
-										</span>
-									</div>
-									<p className="text-xl font-semibold text-[#f1f1f3]">
-										<b className="dark:text-yellow-400 text-indigo-700">{row.value}</b>
+									<p className="text-sm font-medium text-[#f1f1f3]">
+										{item.name}
 									</p>
-									{row.subValue ? (
-										<p className="text-base text-[#9ca3af]">{row.subValue}</p>
-									) : null}
-									<p className="text-base text-[#9ca3af]">{row.helper}</p>
+									<p className="text-sm text-[#9ca3af]">
+										{item.sku} • {localText("Stock", "المخزون")}:{" "}
+										{item.quantity}
+										{" • "}
+										{localText("Min", "الحد الأدنى")}: {item.minQuantity}
+									</p>
 								</div>
 							))}
 						</div>
+					) : (
+						<p className="mt-3 text-base text-[#9ca3af]">
+							{localText(
+								"No out-of-stock items right now.",
+								"لا توجد عناصر نافدة المخزون حاليًا.",
+							)}
+						</p>
+					)}
+					<div className="mt-3">
+						<button
+							type="button"
+							onClick={openRefillQueue}
+							className="rounded-md bg-[#f59e0b] px-3 py-2 text-sm! font-semibold text-black"
+						>
+							{localText("Open Refill Queue", "افتح قائمة إعادة التعبئة")}
+						</button>
 					</div>
+				</div>
+				<div className="rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-4">
+					<h3 className="mb-2 text-2xl font-semibold text-[#f1f1f3]">
+						{t("dashboard.businessStatus")}
+					</h3>
+					<p className="mb-3 text-base text-[#9ca3af]">
+						{businessStatusCounts.critical} {t("dashboard.critical")} •{" "}
+						{businessStatusCounts.warning} {t("dashboard.watch")} •{" "}
+						{businessStatusCounts.healthy} {t("dashboard.healthy")} •{" "}
+						{t("dashboard.prioritySortedCriticalFirst")}
+					</p>
+					<div className="space-y-3 text-lg">
+						{businessStatusRows.map((row) => (
+							<div
+								key={row.key}
+								className={`rounded border p-3 ${statusTone[row.level].card}`}
+							>
+								<div className="flex items-start justify-between gap-2">
+									<p className="text-base text-[#9ca3af]">{row.title}</p>
+									<span
+										className={`rounded border px-2 py-0.5 text-sm font-semibold ${statusTone[row.level].badge}`}
+									>
+										{statusLabel(row.level)}
+									</span>
+								</div>
+								<p className="text-xl font-semibold text-[#f1f1f3]">
+									<b className="dark:text-yellow-400 text-indigo-700">
+										{row.value}
+									</b>
+								</p>
+								{row.subValue ? (
+									<p className="text-base text-[#9ca3af]">{row.subValue}</p>
+								) : null}
+								<p className="text-base text-[#9ca3af]">{row.helper}</p>
+							</div>
+						))}
+					</div>
+				</div>
+
+				<div className="flex flex-col gap-5">
 					<div className="rounded-xl border border-dashed border-[#2a2a35] bg-[#1a1a1f] p-4">
 						<p className="text-lg font-semibold text-[#f1f1f3]">
 							<ClipboardList className="mr-2 inline-block h-5 w-5 text-[#f59e0b]" />
@@ -566,7 +673,13 @@ function DashboardPage() {
 						{priorityActions.length > 0 ? (
 							<div className="mt-2 space-y-2">
 								{priorityActions.map((action, index) => (
-									<p key={`${action}-${index}`} className="text-base text-[#9ca3af]">
+									<p
+										key={`${action}-${
+											// biome-ignore lint/suspicious/noArrayIndexKey: index key
+											index
+										}`}
+										className="text-base text-[#9ca3af]"
+									>
 										{index + 1}. {action}
 									</p>
 								))}
@@ -575,59 +688,13 @@ function DashboardPage() {
 							<p className="mt-2 text-base text-[#9ca3af]">
 								{t("dashboard.noPriorityActions")}
 							</p>
-							)}
-						</div>
-						<div className="rounded-xl border border-[#ef4444]/40 bg-[#ef4444]/5 p-4">
-							<p className="text-lg font-semibold text-[#f1f1f3]">
-								<AlertTriangle className="mr-2 inline-block h-5 w-5 text-[#f87171]" />
-								{localText("Action Needed: Refill", "إجراء مطلوب: إعادة تعبئة")}
-							</p>
-							<p className="mt-1 text-base text-[#9ca3af]">
-								{localText(
-									"Top out-of-stock items that need immediate restock.",
-									"أهم العناصر النافدة من المخزون التي تحتاج إعادة تعبئة فورية.",
-								)}
-							</p>
-							{outOfStockActionItems.length > 0 ? (
-								<div className="mt-3 space-y-2">
-									{outOfStockActionItems.map((item: any) => (
-										<div
-											key={item.id}
-											className="rounded border border-[#2a2a35] bg-[#11131b] px-3 py-2"
-										>
-											<p className="text-sm font-medium text-[#f1f1f3]">
-												{item.name}
-											</p>
-											<p className="text-sm text-[#9ca3af]">
-												{item.sku} • {localText("Stock", "المخزون")}: {item.quantity}
-												{" • "}
-												{localText("Min", "الحد الأدنى")}: {item.minQuantity}
-											</p>
-										</div>
-									))}
-								</div>
-							) : (
-								<p className="mt-3 text-base text-[#9ca3af]">
-									{localText(
-										"No out-of-stock items right now.",
-										"لا توجد عناصر نافدة المخزون حاليًا.",
-									)}
-								</p>
-							)}
-							<div className="mt-3">
-								<button
-									type="button"
-									onClick={openRefillQueue}
-									className="rounded-md bg-[#f59e0b] px-3 py-2 text-sm font-semibold text-black"
-								>
-									{localText("Open Refill Queue", "افتح قائمة إعادة التعبئة")}
-								</button>
-							</div>
-						</div>
-						<div className="rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-4">
-							<p className="text-lg font-semibold text-[#f1f1f3]">
-								{t("dashboard.statusTrend7Days")}
-							</p>
+						)}
+					</div>
+
+					<div className="rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-4">
+						<p className="text-lg font-semibold text-[#f1f1f3]">
+							{t("dashboard.statusTrend7Days")}
+						</p>
 						<p className="mt-1 text-base text-[#9ca3af]">
 							{t("dashboard.statusTrendHint")}
 						</p>
@@ -636,7 +703,10 @@ function DashboardPage() {
 								<ResponsiveContainer width="100%" height="100%">
 									<BarChart data={statusTrendRows}>
 										<CartesianGrid strokeDasharray="3 3" stroke="#2a2a35" />
-										<XAxis dataKey="day" tick={{ fill: "#9ca3af", fontSize: 12 }} />
+										<XAxis
+											dataKey="day"
+											tick={{ fill: "#9ca3af", fontSize: 12 }}
+										/>
 										<YAxis
 											allowDecimals={false}
 											domain={[0, 3]}
@@ -670,36 +740,6 @@ function DashboardPage() {
 							</p>
 						)}
 					</div>
-				</div>
-			</div>
-
-			<div className="rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-4">
-				<h3 className="mb-2 text-2xl font-semibold text-[#f1f1f3]">
-					{t("dashboard.recentTransactions")}
-				</h3>
-				<div className="space-y-2">
-					{(bottomRow.recentTransactions || []).map((row: any) => (
-						<div
-							key={row.saleId}
-							className="rounded-lg border border-[#2a2a35] bg-[#0f0f10] px-3 py-2"
-						>
-							<p className="text-lg font-medium text-[#f1f1f3]">
-								{row.saleNumber} - {row.customerName}
-							</p>
-							<p className="text-sm text-[#9ca3af]">
-								{row.cashierName} •{" "}
-								<b className="dark:text-yellow-400 text-indigo-700">
-									{money(row.amount)}
-								</b>{" "}
-								• {safeDateLabel(row.paidAt)}
-							</p>
-						</div>
-					))}
-					{(bottomRow.recentTransactions || []).length < 1 ? (
-						<p className="text-[11px] text-[#9ca3af]">
-							{t("dashboard.noTransactionsYet")}
-						</p>
-					) : null}
 				</div>
 			</div>
 		</div>

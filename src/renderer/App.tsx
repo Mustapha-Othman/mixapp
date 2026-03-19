@@ -988,14 +988,19 @@ export default function App() {
 
 	const showDuplicateCustomerToast = useCallback(
 		(rawErrorMessage: string, conflict: DuplicateCustomerConflict) => {
-			const localizedMessage = localizeErrorMessage(uiLanguage, rawErrorMessage);
+			const localizedMessage = localizeErrorMessage(
+				uiLanguage,
+				rawErrorMessage,
+			);
 			const toastId = conflict.customerId
 				? `duplicate-customer-${conflict.customerId}`
 				: `duplicate-customer-${conflict.phone}`;
 			toast.custom(
 				(toastInstance) => (
 					<div className="w-[380px] rounded-lg border border-[#2a2a35] bg-[#1a1a1f] p-3 shadow-lg">
-						<p className="text-sm font-semibold text-[#f1f1f3]">{localizedMessage}</p>
+						<p className="text-sm font-semibold text-[#f1f1f3]">
+							{localizedMessage}
+						</p>
 						<div className="mt-2 flex justify-end gap-2">
 							<button
 								type="button"
@@ -1446,37 +1451,41 @@ export default function App() {
 															? await api.reports.getSupplierPurchasing(
 																	reportPayload,
 																)
-															: reportTab === "customer-revenue"
-																? await api.reports.getCustomerRevenue(
+															: reportTab === "supplier-debits"
+																? await api.reports.getSupplierDebits(
 																		reportPayload,
 																	)
-																: reportTab === "cashier-shift"
-																	? await api.reports.getCashierShift(
+																: reportTab === "customer-revenue"
+																	? await api.reports.getCustomerRevenue(
 																			reportPayload,
 																		)
-																	: reportTab === "yearly-summary"
-																		? await api.reports.getYearlySummary(
+																	: reportTab === "cashier-shift"
+																		? await api.reports.getCashierShift(
 																				reportPayload,
 																			)
-																		: reportTab === "income"
-																			? await api.reports.getIncomeStatement(
+																		: reportTab === "yearly-summary"
+																			? await api.reports.getYearlySummary(
 																					reportPayload,
 																				)
-																			: reportTab === "expenses"
-																				? await api.reports.getExpenseFinancial(
+																			: reportTab === "income"
+																				? await api.reports.getIncomeStatement(
 																						reportPayload,
 																					)
-																				: reportTab === "profit-loss"
-																					? await api.reports.getMonthlyProfitLoss(
+																				: reportTab === "expenses"
+																					? await api.reports.getExpenseFinancial(
 																							reportPayload,
 																						)
-																					: reportTab === "inventory"
-																						? await api.reports.getInventoryValuation(
+																					: reportTab === "profit-loss"
+																						? await api.reports.getMonthlyProfitLoss(
 																								reportPayload,
 																							)
-																						: await api.reports.getRepairJobsFinancial(
-																								reportPayload,
-																							);
+																						: reportTab === "inventory"
+																							? await api.reports.getInventoryValuation(
+																									reportPayload,
+																								)
+																							: await api.reports.getRepairJobsFinancial(
+																									reportPayload,
+																								);
 		if (!isLatestRequest("reports", requestVersion)) {
 			return;
 		}
@@ -1515,7 +1524,7 @@ export default function App() {
 		setShowInactivityWarning(false);
 		setIsLoading(false);
 		setIsSetupWizardOpen(false);
-			useUiStore.getState().resetTopSearches();
+		useUiStore.getState().resetTopSearches();
 		useUiStore.getState().setIsLowStockOpen(false);
 		useCustomerStore.getState().resetCustomerStore();
 		useRepairStore.getState().resetRepairStore();
@@ -2091,7 +2100,7 @@ export default function App() {
 									t("license.toast.statusRefreshed"),
 								)
 							}
-							className="rounded-full text-xs! border border-[#2a2a35] bg-black/10 px-3 py-0 text-xs text-black"
+							className="rounded-full dark:text-white dark:bg-black  text-xs! border border-[#2a2a35] bg-black/10 px-3 py-0 text-xs text-black"
 						>
 							{t("license.refreshStatus")}
 						</button>

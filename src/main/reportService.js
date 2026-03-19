@@ -71,6 +71,7 @@ const REPORT_TITLE_KEYS = {
 	"inventory-valuation": "reportTitles.inventoryValuationReport",
 	"expense-report": "reportTitles.expenseReport",
 	"supplier-purchasing": "reportTitles.supplierAndPurchasingReport",
+	"supplier-debits": "reportTitles.supplierDebitsReport",
 	"customer-revenue": "reportTitles.customerRevenueReport",
 	"cashier-shift": "reportTitles.cashierShiftReport",
 	"yearly-summary": "reportTitles.yearToDateAndAnnualSummary",
@@ -2015,6 +2016,8 @@ export class ReportService {
 				        po."createdAt" as poDate,
 				        po."receivedAt" as receivedDate,
 				        po.status as status,
+				        po."amountPaid" as amountPaid,
+				        po."paymentStatus" as paymentStatus,
 				        po.poNumber as poNumber,
 				        COALESCE(s.name, 'Unknown') as supplier,
 				        COALESCE(itemTotals.itemsCount, 0) as items,
@@ -2081,6 +2084,13 @@ export class ReportService {
 		const totalSpend = roundMoney(
 			(poRows || []).reduce((sum, row) => sum + toNumber(row.totalCost, 0), 0),
 		);
+		const totalDebits = roundMoney(
+			(poRows || []).reduce((sum, row) => {
+				const cost = toNumber(row.totalCost, 0);
+				const paid = toNumber(row.amountPaid, 0);
+				return sum + Math.max(0, cost - paid);
+			}, 0),
+		);
 
 		return {
 			reportType: "supplier-purchasing",
@@ -2102,6 +2112,8 @@ export class ReportService {
 				status: row.status,
 				receivedDate: row.receivedDate,
 				poNumber: row.poNumber,
+				amountPaid: roundMoney(row.amountPaid),
+				paymentStatus: row.paymentStatus || "UNPAID",
 			})),
 			totalSpentPerSupplier: (supplierSpendRows || []).map((row) => ({
 				supplier: row.supplier,
@@ -2121,6 +2133,104 @@ export class ReportService {
 				totalPurchasingSpend: totalSpend,
 				purchasingBudget,
 				budgetVariance: roundMoney(totalSpend - purchasingBudget),
+				totalSupplierDebits: totalDebits,
+			},
+		};
+	}
+
+	async getSupplierDebitsReport(params = {}, context = {}) {
+		const now = new Date();
+		const range = toPeriodRange(params, {
+			startDate: startOfMonth(now),
+			endDate: endOfDay(now),
+		});
+		const prisma = await getPrismaClient();
+
+		// For Debits, we look at ALL outstanding Purchase Orders, not just ones in the date range,
+		// because a debit is a rolling balance until paid.
+		const [poRows] = await Promise.all([
+			prisma.$queryRawUnsafe(
+				`SELECT po.id as purchaseOrderId,
+				        po."createdAt" as poDate,
+				        po."receivedAt" as receivedDate,
+				        po.status as status,
+				        po."amountPaid" as amountPaid,
+				        po."paymentStatus" as paymentStatus,
+				        po.poNumber as poNumber,
+				        COALESCE(s.name, 'Unknown') as supplier,
+				        COALESCE(s.id, 0) as supplierId,
+				        COALESCE(itemTotals.totalCost, 0) as totalCost
+				 FROM "PurchaseOrder" po
+				 LEFT JOIN "Supplier" s ON s.id = po."supplierId"
+				 LEFT JOIN (
+				   SELECT "purchaseOrderId", COALESCE(SUM(quantity * "unitCost"), 0) as totalCost
+				   FROM "PurchaseOrderItem"
+				   GROUP BY "purchaseOrderId"
+				 ) itemTotals ON itemTotals."purchaseOrderId" = po.id
+				 WHERE po."paymentStatus" IN ('UNPAID', 'PARTIAL')
+				   AND po.status != 'CANCELLED'
+				 ORDER BY po."createdAt" ASC`,
+			),
+		]);
+
+		const supplierDebitsMap = new Map();
+		let totalSystemDebits = 0;
+
+		const unpaidPOs = (poRows || []).map((row) => {
+			const cost = toNumber(row.totalCost, 0);
+			const paid = toNumber(row.amountPaid, 0);
+			const owed = Math.max(0, cost - paid);
+			totalSystemDebits += owed;
+
+			if (!supplierDebitsMap.has(row.supplierId)) {
+				supplierDebitsMap.set(row.supplierId, {
+					supplier: row.supplier,
+					totalOwed: 0,
+					poCount: 0,
+				});
+			}
+			const sStats = supplierDebitsMap.get(row.supplierId);
+			sStats.totalOwed += owed;
+			sStats.poCount += 1;
+
+			return {
+				purchaseOrderId: toNumber(row.purchaseOrderId, 0),
+				poDate: row.poDate,
+				supplier: row.supplier,
+				poNumber: row.poNumber,
+				status: row.status,
+				totalCost: roundMoney(cost),
+				amountPaid: roundMoney(paid),
+				owedBalance: roundMoney(owed),
+				paymentStatus: row.paymentStatus || "UNPAID",
+			};
+		}).filter((po) => po.owedBalance > 0);
+
+		const debitsPerSupplier = Array.from(supplierDebitsMap.values())
+			.map(s => ({
+				supplier: s.supplier,
+				totalOwed: roundMoney(s.totalOwed),
+				unpaidPoCount: s.poCount,
+			}))
+			.sort((a, b) => b.totalOwed - a.totalOwed);
+
+		return {
+			reportType: "supplier-debits",
+			period: {
+				startDate: range.start.toISOString(),
+				endDate: range.end.toISOString(),
+			},
+			header: await this._buildHeader(
+				prisma,
+				getReportTitle("supplier-debits"),
+				context,
+			),
+			unpaidPurchaseOrders: unpaidPOs,
+			debitsPerSupplier,
+			summary: {
+				totalSupplierDebits: roundMoney(totalSystemDebits),
+				suppliersOwedCount: debitsPerSupplier.length,
+				totalUnpaidPurchaseOrders: unpaidPOs.length,
 			},
 		};
 	}
@@ -2652,6 +2762,8 @@ export class ReportService {
 				return this.getExpenseReport(params, context);
 			case "supplier-purchasing":
 				return this.getSupplierPurchasingReport(params, context);
+			case "supplier-debits":
+				return this.getSupplierDebitsReport(params, context);
 			case "customer-revenue":
 				return this.getCustomerRevenueReport(params, context);
 			case "cashier-shift":

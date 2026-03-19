@@ -31,7 +31,10 @@ export const UI_TRANSLATIONS: TranslationNode = {
 
 	// App
 	app: {
-		loading: { en: "Loading Uno Lite System...", ar: "جارٍ التحميل Uno Lite System..." },
+		loading: {
+			en: "Loading Uno Lite System...",
+			ar: "جارٍ التحميل Uno Lite System...",
+		},
 		title: { en: "Uno Lite System", ar: "Uno Lite System" },
 	},
 
@@ -210,29 +213,29 @@ export const UI_TRANSLATIONS: TranslationNode = {
 	},
 
 	// Customers
-		customers: {
-			address: { en: "Address", ar: "عنوان" },
-			createCustomer: { en: "Create Customer", ar: "إنشاء عميل" },
-			customerCreated: { en: "Customer created.", ar: "تم إنشاء العميل." },
-			customerDeleted: { en: "Customer deleted.", ar: "تم حذف العميل." },
-			customerProfile: { en: "Customer Profile", ar: "الملف الشخصي للعميل" },
-			customerUpdated: { en: "Customer updated.", ar: "تم تحديث العميل." },
-			deleteCustomer: { en: "Delete Customer", ar: "حذف العميل" },
-			deleteCustomerConfirm: {
-				en: "Delete customer?",
-				ar: "هل تريد حذف العميل؟",
-			},
-			editCustomer: { en: "Edit Customer", ar: "تحرير العميل" },
-			lastVisit: { en: "Last Visit", ar: "الزيارة الأخيرة" },
-			lifetimeSpend: { en: "Lifetime Spend", ar: "الانفاق منذ التسجيل" },
-			loyaltyPoints: { en: "Loyalty Points", ar: "نقاط الولاء" },
-			openInvoice: { en: "Open Invoice", ar: "فتح الفاتورة" },
-			openRepairJob: { en: "Open Repair", ar: "فتح الصيانة" },
-			purchaseHistory: { en: "Purchase History", ar: "تاريخ الشراء" },
-			repairHistory: { en: "Repair History", ar: "سجل الصيانة" },
-			selectCustomerRow: {
-				en: "Select a customer row to view full profile.",
-				ar: "اختار صف عميل عشان تشوف الملف الكامل.",
+	customers: {
+		address: { en: "Address", ar: "عنوان" },
+		createCustomer: { en: "Create Customer", ar: "إنشاء عميل" },
+		customerCreated: { en: "Customer created.", ar: "تم إنشاء العميل." },
+		customerDeleted: { en: "Customer deleted.", ar: "تم حذف العميل." },
+		customerProfile: { en: "Customer Profile", ar: "الملف الشخصي للعميل" },
+		customerUpdated: { en: "Customer updated.", ar: "تم تحديث العميل." },
+		deleteCustomer: { en: "Delete Customer", ar: "حذف العميل" },
+		deleteCustomerConfirm: {
+			en: "Delete customer?",
+			ar: "هل تريد حذف العميل؟",
+		},
+		editCustomer: { en: "Edit Customer", ar: "تحرير العميل" },
+		lastVisit: { en: "Last Visit", ar: "الزيارة الأخيرة" },
+		lifetimeSpend: { en: "Lifetime Spend", ar: "الانفاق منذ التسجيل" },
+		loyaltyPoints: { en: "Loyalty Points", ar: "نقاط الولاء" },
+		openInvoice: { en: "Open Invoice", ar: "فتح الفاتورة" },
+		openRepairJob: { en: "Open Repair", ar: "فتح الصيانة" },
+		purchaseHistory: { en: "Purchase History", ar: "تاريخ الشراء" },
+		repairHistory: { en: "Repair History", ar: "سجل الصيانة" },
+		selectCustomerRow: {
+			en: "Select a customer row to view full profile.",
+			ar: "اختار صف عميل عشان تشوف الملف الكامل.",
 		},
 		totalRepairs: { en: "Total Repairs", ar: "إجمالي الإصلاحات" },
 		totalInvoices: { en: "Total Invoices", ar: "إجمالي الفواتير" },
@@ -413,8 +416,8 @@ export const UI_TRANSLATIONS: TranslationNode = {
 
 	// Inventory
 	inventory: {
-		addInventoryItem: { en: "Add Inventory Item", ar: "إضافة عنصر المخزون" },
-		addItem: { en: "Add Item", ar: "إضافة عنصر" },
+		addInventoryItem: { en: "Add Inventory Item", ar: "أضف صنف جديد للمخزن" },
+		addItem: { en: "Add Item", ar: "أضف صنف جديد" },
 		adjust: { en: "Adjust", ar: "تعديل" },
 		allCategories: { en: "All Categories", ar: "جميع الفئات" },
 		allSuppliers: { en: "All Suppliers", ar: "جميع الموردين" },
@@ -494,8 +497,14 @@ export const UI_TRANSLATIONS: TranslationNode = {
 			ar: "السبب مطلوب عند تغيير سعر التكلفة أو سعر البيع.",
 		},
 		priceHistory: { en: "Price History", ar: "سجل الأسعار" },
-		priceHistoryLoading: { en: "Loading price history...", ar: "جارٍ تحميل سجل الأسعار..." },
-		priceHistoryEmpty: { en: "No price changes yet.", ar: "لا توجد تغييرات أسعار بعد." },
+		priceHistoryLoading: {
+			en: "Loading price history...",
+			ar: "جارٍ تحميل سجل الأسعار...",
+		},
+		priceHistoryEmpty: {
+			en: "No price changes yet.",
+			ar: "لا توجد تغييرات أسعار بعد.",
+		},
 		priceHistoryExportedCsv: {
 			en: "Price history exported as CSV.",
 			ar: "تم تصدير سجل الأسعار كـ CSV.",
@@ -1832,6 +1841,10 @@ export const UI_TRANSLATIONS: TranslationNode = {
 			en: "Supplier Purchasing",
 			ar: "شراء الموردين",
 		},
+		supplierDebits: {
+			en: "Supplier Debits",
+			ar: "ديون الموردين",
+		},
 		tax: { en: "Tax", ar: "ضريبة" },
 		weekly: { en: "Weekly", ar: "أسبوعي" },
 		yearlySummary: { en: "Yearly Summary", ar: "ملخص سنوي" },
@@ -1882,6 +1895,10 @@ export const UI_TRANSLATIONS: TranslationNode = {
 			en: "Supplier & Purchasing Report",
 			ar: "تقرير الموردين والمشتريات",
 		},
+		supplierDebitsReport: {
+			en: "Supplier Debits Report",
+			ar: "تقرير ديون الموردين",
+		},
 		taxReport: { en: "Tax Report", ar: "تقرير الضرائب" },
 		weeklyFinancialReport: {
 			en: "Weekly Financial Report",
@@ -1910,7 +1927,7 @@ export const UI_TRANSLATIONS: TranslationNode = {
 			en: "Camera scan failed. Hold barcode steady and try again.",
 			ar: "فشل فحص الكاميرا. ثبت الرمز الشريطي وحاول مرة أخرى.",
 		},
-		cartEmpty: { en: "Cart is empty.", ar: "العربة فارغة." },
+		cartEmpty: { en: "Cart is empty.", ar: "السله فارغه!" },
 		change: { en: "Change", ar: "الباقي" },
 		clearCurrentCartConfirm: {
 			en: "Clear current cart?",
@@ -1919,7 +1936,7 @@ export const UI_TRANSLATIONS: TranslationNode = {
 		closeScanner: { en: "Close Scanner", ar: "إغلاق الماسح الضوئي" },
 		completed: { en: "completed.", ar: "مكتمل." },
 		confirmSale: { en: "Confirm Sale", ar: "تأكيد البيع" },
-		currentSale: { en: "Current Sale", ar: "البيعة الحالية" },
+		currentSale: { en: "Current Sale", ar: "نظام المبيعات" },
 		decreaseQuantity: { en: "Decrease quantity", ar: "تقليل الكمية" },
 		discount: { en: "Discount", ar: "خصم" },
 		finalize: { en: "Finalize", ar: "إنهاء" },
@@ -2475,22 +2492,22 @@ export const UI_TRANSLATIONS: TranslationNode = {
 			en: "Customer not found.",
 			ar: "العميل غير موجود.",
 		},
-			customerPhoneEmpty: {
-				en: "Customer phone cannot be empty.",
-				ar: "رقم العميل لا يمكن يكون فارغ.",
-			},
-			customerPhoneRequired: {
-				en: "Customer phone is required.",
-				ar: "رقم العميل مطلوب.",
-			},
-			customerPhoneAlreadyUsedByName: {
-				en: 'Phone number "{phone}" is already used by customer "{customerName}".',
-				ar: 'رقم الهاتف "{phone}" مستخدم بالفعل للعميل "{customerName}".',
-			},
-			customerHasLinkedRepairsOrInvoices: {
-				en: "You can’t delete this customer because there are linked repair jobs or invoices. Delete linked repairs and invoices first.",
-				ar: "ماينفعش تحذف العميل ده لأن فيه أوامر صيانة أو فواتير مرتبطة بيه. احذف أوامر الصيانة والفواتير المرتبطة الأول.",
-			},
+		customerPhoneEmpty: {
+			en: "Customer phone cannot be empty.",
+			ar: "رقم العميل لا يمكن يكون فارغ.",
+		},
+		customerPhoneRequired: {
+			en: "Customer phone is required.",
+			ar: "رقم العميل مطلوب.",
+		},
+		customerPhoneAlreadyUsedByName: {
+			en: 'Phone number "{phone}" is already used by customer "{customerName}".',
+			ar: 'رقم الهاتف "{phone}" مستخدم بالفعل للعميل "{customerName}".',
+		},
+		customerHasLinkedRepairsOrInvoices: {
+			en: "You can’t delete this customer because there are linked repair jobs or invoices. Delete linked repairs and invoices first.",
+			ar: "ماينفعش تحذف العميل ده لأن فيه أوامر صيانة أو فواتير مرتبطة بيه. احذف أوامر الصيانة والفواتير المرتبطة الأول.",
+		},
 		customerResolutionFailed: {
 			en: "Couldn’t resolve customer for this invoice. Please select a valid customer.",
 			ar: "تعذر تحديد العميل لهذه الفاتورة. اختر عميلًا صحيحًا.",

@@ -155,6 +155,7 @@ contextBridge.exposeInMainWorld("api", {
 		create: (data) => invoke("api:purchaseOrders:create", data),
 		receive: (id) => invoke("api:purchaseOrders:receive", { id }),
 		delete: (id) => invoke("api:purchaseOrders:delete", { id }),
+		pay: (id, amount) => invoke("api:purchaseOrders:pay", { id, amount }),
 	},
 	reports: {
 		getFinancialDashboard: (payload = {}) =>
@@ -179,6 +180,8 @@ contextBridge.exposeInMainWorld("api", {
 			invoke("api:reports:getExpenseFinancial", payload),
 		getSupplierPurchasing: (payload = {}) =>
 			invoke("api:reports:getSupplierPurchasing", payload),
+		getSupplierDebits: (payload = {}) =>
+			invoke("api:reports:getSupplierDebits", payload),
 		getCustomerRevenue: (payload = {}) =>
 			invoke("api:reports:getCustomerRevenue", payload),
 		getCashierShift: (payload = {}) => invoke("api:reports:getCashierShift", payload),

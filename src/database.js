@@ -1780,6 +1780,8 @@ const ensurePosEnhancementSchema = async (prisma) => {
 			"supplierId" INTEGER NOT NULL,
 			"status" TEXT NOT NULL DEFAULT 'PENDING',
 			"notes" TEXT,
+			"amountPaid" REAL NOT NULL DEFAULT 0,
+			"paymentStatus" TEXT NOT NULL DEFAULT 'UNPAID',
 			"expectedDate" DATETIME,
 			"receivedAt" DATETIME,
 			"createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -1930,6 +1932,17 @@ const ensureFinancialReportingSchema = async (prisma) => {
 	await prisma.$executeRawUnsafe(
 		`CREATE INDEX IF NOT EXISTS "PurchaseOrder_paid_at_idx" ON "PurchaseOrder"("paid_at");`,
 	);
+	
+	if (!(await hasColumn(prisma, "PurchaseOrder", "amountPaid"))) {
+		await prisma.$executeRawUnsafe(
+			`ALTER TABLE "PurchaseOrder" ADD COLUMN "amountPaid" REAL NOT NULL DEFAULT 0;`,
+		);
+	}
+	if (!(await hasColumn(prisma, "PurchaseOrder", "paymentStatus"))) {
+		await prisma.$executeRawUnsafe(
+			`ALTER TABLE "PurchaseOrder" ADD COLUMN "paymentStatus" TEXT NOT NULL DEFAULT 'UNPAID';`,
+		);
+	}
 };
 
 const ensureRefundSchema = async (prisma) => {
@@ -3053,6 +3066,7 @@ const buildDashboardOverview = async (prisma) => {
 
 	const [
 		todayRevenueAggregate,
+		todayRepairAggregate,
 		openRepairs,
 		readyRepairs,
 		lowStockRows,
@@ -3070,6 +3084,18 @@ const buildDashboardOverview = async (prisma) => {
 				},
 			},
 			_sum: { finalAmount: true },
+		}),
+		prisma.invoice.aggregate({
+			where: {
+				saleId: null,
+				deletedAt: null,
+				status: { in: ["PAID", "PARTIAL"] },
+				paidAt: {
+					gte: todayStart,
+					lte: todayEnd,
+				},
+			},
+			_sum: { amountPaid: true },
 		}),
 		prisma.repairJob.count({
 			where: {
@@ -3187,13 +3213,13 @@ const buildDashboardOverview = async (prisma) => {
 			    GROUP BY DATE("paidAt")
 			 ) s ON s.day = d.day
 			 LEFT JOIN (
-			    SELECT DATE("createdAt") as day, SUM("total") as repair_income
+			    SELECT DATE("paidAt") as day, SUM("amountPaid") as repair_income
 			    FROM "Invoice"
-			    WHERE "repairJobId" IS NOT NULL
+			    WHERE "saleId" IS NULL
 			      AND "deletedAt" IS NULL
-			      AND "status" != 'VOID'
-			      AND "createdAt" >= ? AND "createdAt" <= ?
-			    GROUP BY DATE("createdAt")
+			      AND "status" IN ('PAID', 'PARTIAL')
+			      AND "paidAt" >= ? AND "paidAt" <= ?
+			    GROUP BY DATE("paidAt")
 			 ) r ON r.day = d.day
 			 LEFT JOIN (
 			    SELECT DATE("paidAt") as day, SUM("amount") as expense_total
@@ -3256,7 +3282,7 @@ const buildDashboardOverview = async (prisma) => {
 
 	return {
 		kpis: {
-			todayRevenue: toNumber(todayRevenueAggregate?._sum?.finalAmount, 0),
+			todayRevenue: toNumber(todayRevenueAggregate?._sum?.finalAmount, 0) + toNumber(todayRepairAggregate?._sum?.amountPaid, 0),
 			openRepairs,
 			readyForPickup: readyRepairs,
 			lowStockItems: toNumber(lowStockRows?.[0]?.count, 0),
@@ -8245,6 +8271,8 @@ export const getPurchaseOrders = async (filters = {}) => {
 			        po.supplierId,
 			        po.status,
 			        po.notes,
+			        po.amountPaid,
+			        po.paymentStatus,
 			        po.expectedDate,
 			        po.receivedAt,
 			        po.createdAt,
@@ -8303,6 +8331,8 @@ export const getPurchaseOrders = async (filters = {}) => {
 		supplierId: toNumber(row.supplierId, 0),
 		supplierName: row.supplierName || null,
 		status: row.status,
+		amountPaid: toNumber(row.amountPaid, 0),
+		paymentStatus: row.paymentStatus || "UNPAID",
 		notes: row.notes || null,
 		expectedDate: row.expectedDate || null,
 		receivedAt: row.receivedAt || null,
@@ -8332,6 +8362,19 @@ export const createPurchaseOrder = async (payload) => {
 		unitCost: roundMoney(Math.max(0, toNumber(item.unitCost, 0))),
 	}));
 
+	const totalCost = parsedItems.reduce(
+		(sum, item) => sum + item.quantity * item.unitCost,
+		0,
+	);
+	const rawAmountPaid = toNumber(payload?.amountPaid, 0);
+	const clampedAmountPaid = roundMoney(Math.min(rawAmountPaid, totalCost));
+	const paymentStatus =
+		clampedAmountPaid >= totalCost
+			? "PAID"
+			: clampedAmountPaid > 0
+				? "PARTIAL"
+				: "UNPAID";
+
 	const createdId = await prisma.$transaction(async (tx) => {
 		const supplier = await tx.supplier.findFirst({
 			where: {
@@ -8349,10 +8392,12 @@ export const createPurchaseOrder = async (payload) => {
 			"PO",
 		);
 		await tx.$executeRawUnsafe(
-			`INSERT INTO "PurchaseOrder" ("poNumber", "supplierId", "status", "notes", "expectedDate")
-			 VALUES (?, ?, 'PENDING', ?, ?)`,
+			`INSERT INTO "PurchaseOrder" ("poNumber", "supplierId", "status", "amountPaid", "paymentStatus", "notes", "expectedDate")
+			 VALUES (?, ?, 'PENDING', ?, ?, ?, ?)`,
 			poNumber,
 			supplierId,
+			clampedAmountPaid,
+			paymentStatus,
 			asNullableText(payload?.notes),
 			asNullableDate(payload?.expectedDate),
 		);
@@ -8494,6 +8539,68 @@ export const receivePurchaseOrder = async (id) => {
 		entityLabel: row.poNumber,
 		newValue: row,
 		details: `Purchase order "${row.poNumber}" marked as received.`,
+	});
+	return row;
+};
+
+export const payPurchaseOrder = async (id, amount) => {
+	const prisma = await getPrismaClient();
+	const purchaseOrderId = toPositiveInteger(id, "Purchase order id");
+	const paymentAmount = roundMoney(Math.max(0, toNumber(amount, 0)));
+
+	await prisma.$transaction(async (tx) => {
+		const rows = await tx.$queryRawUnsafe(
+			`SELECT * FROM "PurchaseOrder" WHERE id = ? LIMIT 1`,
+			purchaseOrderId,
+		);
+		const purchaseOrder = rows?.[0];
+		if (!purchaseOrder) {
+			throw new Error("Purchase order not found.");
+		}
+
+		const items = await tx.$queryRawUnsafe(
+			`SELECT * FROM "PurchaseOrderItem" WHERE "purchaseOrderId" = ?`,
+			purchaseOrderId,
+		);
+		const totalCost = toPlain(items || []).reduce(
+			(sum, item) => sum + toNumber(item.quantity, 0) * toNumber(item.unitCost, 0),
+			0,
+		);
+
+		const currentAmountPaid = toNumber(purchaseOrder.amountPaid, 0);
+		const nextAmountPaid = roundMoney(Math.min(currentAmountPaid + paymentAmount, totalCost));
+		const paymentStatus =
+			nextAmountPaid >= totalCost
+				? "PAID"
+				: nextAmountPaid > 0
+					? "PARTIAL"
+					: "UNPAID";
+
+		await tx.$executeRawUnsafe(
+			`UPDATE "PurchaseOrder"
+			 SET "amountPaid" = ?,
+			     "paymentStatus" = ?,
+			     updatedAt = CURRENT_TIMESTAMP
+			 WHERE id = ?`,
+			nextAmountPaid,
+			paymentStatus,
+			purchaseOrderId,
+		);
+	});
+
+	const result = await getPurchaseOrders({ page: 1, pageSize: 200 });
+	const row = result.rows.find((item) => item.id === purchaseOrderId);
+	if (!row) {
+		throw new Error("Purchase order paid but could not be loaded.");
+	}
+	await logDomainAction(prisma, {
+		action: "PO_PAID",
+		module: "Suppliers",
+		entityType: "purchase_order",
+		entityId: row.id,
+		entityLabel: row.poNumber,
+		newValue: row,
+		details: `Payment of ${paymentAmount} applied to Purchase order "${row.poNumber}".`,
 	});
 	return row;
 };

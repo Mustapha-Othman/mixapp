@@ -332,6 +332,8 @@ export type PurchaseOrder = {
 	supplierId: number;
 	supplierName: string | null;
 	status: "PENDING" | "RECEIVED" | "CANCELLED";
+	amountPaid: number;
+	paymentStatus: "UNPAID" | "PARTIAL" | "PAID";
 	notes: string | null;
 	expectedDate: string | null;
 	receivedAt: string | null;
@@ -1009,8 +1011,15 @@ export type PhoneFixProApi = {
 	};
 	purchaseOrders: {
 		getAll: (filters?: Filters) => Promise<ApiListResult<PurchaseOrder>>;
-		create: (data: Record<string, unknown>) => Promise<PurchaseOrder>;
+		create: (payload: {
+			supplierId: number;
+			items: Array<{ inventoryItemId: number; quantity: number; unitCost: number }>;
+			amountPaid?: number;
+			notes?: string;
+			expectedDate?: string;
+		}) => Promise<PurchaseOrder>;
 		receive: (id: number) => Promise<PurchaseOrder>;
+		pay: (id: number, amount: number) => Promise<PurchaseOrder>;
 		delete: (id: number) => Promise<{ ok: boolean }>;
 	};
 	reports: {
@@ -1027,6 +1036,7 @@ export type PhoneFixProApi = {
 		getInventoryValuation: (payload?: ReportRequestPayload) => Promise<Record<string, unknown>>;
 		getExpenseFinancial: (payload?: ReportRequestPayload) => Promise<Record<string, unknown>>;
 		getSupplierPurchasing: (payload?: ReportRequestPayload) => Promise<Record<string, unknown>>;
+		getSupplierDebits: (payload?: ReportRequestPayload) => Promise<Record<string, unknown>>;
 		getCustomerRevenue: (payload?: ReportRequestPayload) => Promise<Record<string, unknown>>;
 		getCashierShift: (payload?: ReportRequestPayload) => Promise<Record<string, unknown>>;
 		getYearlySummary: (payload?: ReportRequestPayload) => Promise<Record<string, unknown>>;
