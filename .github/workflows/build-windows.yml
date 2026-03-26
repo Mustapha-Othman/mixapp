@@ -7,6 +7,9 @@ on:
       - main
       - master
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: windows-latest
@@ -33,20 +36,22 @@ jobs:
       - name: Build Windows Artifacts
         run: corepack yarn build:win
 
-      - name: Delete Old Artifacts
-        uses: geekyeggo/delete-artifact@v5
-        with:
-          name: unolitesystem-win-*
-          failOnError: false
+      - name: Get App Version
+        id: version
+        shell: bash
+        run: echo "version=$(node -p "require('./package.json').version")" >> $GITHUB_OUTPUT
 
-      - name: Upload Windows Artifacts
-        uses: actions/upload-artifact@v4
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
         with:
-          name: unolitesystem-win-${{ github.run_number }}
-          path: |
+          tag_name: v${{ steps.version.outputs.version }}-build.${{ github.run_number }}
+          name: "Windows Build #${{ github.run_number }} (v${{ steps.version.outputs.version }})"
+          body: |
+            Automated Windows build from commit ${{ github.sha }}
+            Branch: ${{ github.ref_name }}
+          draft: false
+          prerelease: true
+          files: |
             out/make/**/*.exe
             out/make/**/*.msi
-            out/make/**/*.nupkg
-          if-no-files-found: error
-          retention-days: 1
-          compression-level: 9
+          make_latest: true
