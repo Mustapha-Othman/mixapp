@@ -27,7 +27,7 @@ POST /activate payload:
   {
     "activationCode": "CODE-123",
     "challenge": {
-      "type": "PHONEFIXPRO_OFFLINE_CHALLENGE",
+      "type": "UNOLITESYSTEM_OFFLINE_CHALLENGE",
       "machine": { "hash": "..." }
     }
   }
@@ -45,7 +45,7 @@ if (!privateKeyPath) {
 
 const codesFilePath = path.resolve(
 	process.cwd(),
-	normalizeText(args["codes-file"] || process.env.PHONEFIXPRO_LICENSE_CODES_FILE) ||
+	normalizeText(args["codes-file"] || process.env.UNOLITESYSTEM_LICENSE_CODES_FILE) ||
 		"license/activation-codes.json",
 );
 const port = Number.parseInt(`${args.port || process.env.PORT || "8787"}`, 10) || 8787;
@@ -158,7 +158,7 @@ const server = http.createServer(async (request, response) => {
 			respondJson(response, 400, { error: "Activation code is required." });
 			return;
 		}
-		if (!challenge || normalizeText(challenge.type) !== "PHONEFIXPRO_OFFLINE_CHALLENGE") {
+		if (!challenge || normalizeText(challenge.type) !== "UNOLITESYSTEM_OFFLINE_CHALLENGE") {
 			respondJson(response, 400, { error: "Valid activation challenge is required." });
 			return;
 		}

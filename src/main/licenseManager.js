@@ -7,7 +7,7 @@ import { app, safeStorage } from "electron";
 
 const LICENSE_STORE_VERSION = 1;
 const LICENSE_FILE_NAME = "license-state.json";
-const OFFLINE_CHALLENGE_TYPE = "PHONEFIXPRO_OFFLINE_CHALLENGE";
+const OFFLINE_CHALLENGE_TYPE = "UNOLITESYSTEM_OFFLINE_CHALLENGE";
 
 const normalizeText = (value) => `${value ?? ""}`.trim();
 
@@ -142,7 +142,7 @@ const buildDeviceFingerprint = async () => {
 	const machineIdentifier = await readPlatformMachineIdentifier();
 	const macAddresses = getMacAddresses();
 	const fingerprintSource = [
-		"PhoneFixPro",
+		"UnoLiteSystem",
 		os.platform(),
 		os.arch(),
 		machineIdentifier,
@@ -172,7 +172,7 @@ const buildDeviceFingerprint = async () => {
 };
 
 const resolvePublicKeyPem = async () => {
-	const inlinePem = normalizeText(process.env.PHONEFIXPRO_LICENSE_PUBLIC_KEY).replace(
+	const inlinePem = normalizeText(process.env.UNOLITESYSTEM_LICENSE_PUBLIC_KEY).replace(
 		/\\n/g,
 		"\n",
 	);
@@ -180,7 +180,7 @@ const resolvePublicKeyPem = async () => {
 		return inlinePem;
 	}
 
-	const base64Pem = normalizeText(process.env.PHONEFIXPRO_LICENSE_PUBLIC_KEY_B64);
+	const base64Pem = normalizeText(process.env.UNOLITESYSTEM_LICENSE_PUBLIC_KEY_B64);
 	if (base64Pem) {
 		try {
 			return Buffer.from(base64Pem, "base64").toString("utf8");
@@ -206,7 +206,7 @@ const resolvePublicKeyPem = async () => {
 	};
 
 	const envPathCandidates = toAbsoluteCandidates(
-		process.env.PHONEFIXPRO_LICENSE_PUBLIC_KEY_PATH,
+		process.env.UNOLITESYSTEM_LICENSE_PUBLIC_KEY_PATH,
 	);
 	const candidatePaths = [
 		...envPathCandidates,
@@ -229,7 +229,7 @@ const resolvePublicKeyPem = async () => {
 };
 
 const resolveActivationEndpoint = () => {
-	const endpoint = normalizeText(process.env.PHONEFIXPRO_LICENSE_ACTIVATION_ENDPOINT);
+	const endpoint = normalizeText(process.env.UNOLITESYSTEM_LICENSE_ACTIVATION_ENDPOINT);
 	return endpoint || "";
 };
 
@@ -766,7 +766,7 @@ class LicenseManager {
 		return {
 			challenge,
 			challengeText: `${JSON.stringify(challenge, null, 2)}\n`,
-			suggestedFileName: `phonefixpro-${shortHash}-challenge.json`,
+			suggestedFileName: `unoliteSystem-${shortHash}-challenge.json`,
 		};
 	}
 

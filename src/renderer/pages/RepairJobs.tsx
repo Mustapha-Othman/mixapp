@@ -87,7 +87,7 @@ function RepairJobsPage() {
 	return (
 		<div className="space-y-4 animate-page">
 			<div className="flex flex-wrap items-end gap-2">
-				<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+				<label className="flex flex-col gap-1 text-md! text-black dark:text-white">
 					<span>{t("common.status")}</span>
 					<select
 						aria-label={t("common.status")}
@@ -109,7 +109,7 @@ function RepairJobsPage() {
 						))}
 					</select>
 				</label>
-				<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+				<label className="flex flex-col gap-1 text-md! text-black dark:text-white">
 					<span>{t("r.priority")}</span>
 					<select
 						aria-label={t("r.priority")}
@@ -131,7 +131,7 @@ function RepairJobsPage() {
 						))}
 					</select>
 				</label>
-				<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+				<label className="flex flex-col gap-1 text-md! text-black dark:text-white">
 					<span>{t("r.technician")}</span>
 					<select
 						aria-label={t("r.technician")}
@@ -153,7 +153,7 @@ function RepairJobsPage() {
 						))}
 					</select>
 				</label>
-				<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+				<label className="flex flex-col gap-1 text-md! text-black dark:text-white">
 					<span>{fromDateLabel}</span>
 					<input
 						aria-label={fromDateLabel}
@@ -169,7 +169,7 @@ function RepairJobsPage() {
 						className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-xs"
 					/>
 				</label>
-				<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+				<label className="flex flex-col gap-1 text-md! text-black dark:text-white">
 					<span>{toDateLabel}</span>
 					<input
 						aria-label={toDateLabel}
@@ -243,13 +243,13 @@ function RepairJobsPage() {
 									onClick={() => openRepairDetail(repair.id)}
 									className="cursor-pointer border-t border-[#2a2a35] hover:bg-[#2a2a35]/40"
 								>
-									<td className="px-3 py-2 text-[#f1f1f3]">
+									<td className="px-3 py-2 text-[#f1f1f3] text-sm">
 										{repair.ticketNumber}
 									</td>
-									<td className="px-3 py-2 text-[#f1f1f3]">
+									<td className="px-3 py-2 text-[#f1f1f3] text-sm whitespace-nowrap">
 										{repair.customer?.name || "-"}
 									</td>
-									<td className="px-3 py-2 text-[#f1f1f3]">
+									<td className="px-3 py-2 text-[#f1f1f3] text-sm">
 										{repair.deviceBrand} {repair.deviceModel}
 									</td>
 									<td className="px-3 py-2">
@@ -264,10 +264,10 @@ function RepairJobsPage() {
 											value={RepairPrio(repair.priority, t)}
 										/>
 									</td>
-									<td className="px-3 py-2 text-[#9ca3af] whitespace-nowrap">
+									<td className="px-3 py-2 text-[#9ca3af] text-sm whitespace-nowrap">
 										{safeDateLabel(repair.receivedAt)}
 									</td>
-									<td className="px-3 py-2 text-[#9ca3af] whitespace-nowrap">
+									<td className="px-3 py-2 text-[#9ca3af] text-sm whitespace-nowrap">
 										{safeDateLabel(repair.estimatedCompletionDate)}
 									</td>
 									<td className="px-3 py-2 whitespace-nowrap text-sm">
@@ -280,7 +280,7 @@ function RepairJobsPage() {
 											{getRepairDurationLabel(repair)}
 										</span>
 									</td>
-									<td className="px-3 py-2 text-[#9ca3af] whitespace-nowrap text-sm!">
+									<td className="px-3 py-2 text-[#9ca3af]  text-sm!">
 										{repair.assignedTechnician?.name || "-"}
 									</td>
 									<td

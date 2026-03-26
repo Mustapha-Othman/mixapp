@@ -1,8 +1,8 @@
-import type { PhoneFixProApi } from "./database";
+import type { UnoLiteSystemApi } from "./database";
 
 declare global {
 	interface Window {
-		api?: PhoneFixProApi;
+		api?: UnoLiteSystemApi;
 	}
 }
 

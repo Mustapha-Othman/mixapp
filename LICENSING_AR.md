@@ -58,13 +58,13 @@ yarn license:keys
 
 اضبط واحدًا من المتغيرات التالية قبل تشغيل/بناء التطبيق:
 
-- `PHONEFIXPRO_LICENSE_PUBLIC_KEY` (نص PEM، ويدعم `\n`)
-- `PHONEFIXPRO_LICENSE_PUBLIC_KEY_B64` (PEM بصيغة base64)
-- `PHONEFIXPRO_LICENSE_PUBLIC_KEY_PATH` (مسار ملف PEM)
+- `UNOLITESYSTEM_LICENSE_PUBLIC_KEY` (نص PEM، ويدعم `\n`)
+- `UNOLITESYSTEM_LICENSE_PUBLIC_KEY_B64` (PEM بصيغة base64)
+- `UNOLITESYSTEM_LICENSE_PUBLIC_KEY_PATH` (مسار ملف PEM)
 
 اختياري للتفعيل عبر الإنترنت:
 
-- `PHONEFIXPRO_LICENSE_ACTIVATION_ENDPOINT`
+- `UNOLITESYSTEM_LICENSE_ACTIVATION_ENDPOINT`
 
 ## 3) التفعيل بدون إنترنت (Challenge/Response)
 
@@ -109,7 +109,7 @@ node scripts/license/mock-server.mjs \
 اضبط عنوان الخادم داخل التطبيق:
 
 ```bash
-export PHONEFIXPRO_LICENSE_ACTIVATION_ENDPOINT=http://localhost:8787/activate
+export UNOLITESYSTEM_LICENSE_ACTIVATION_ENDPOINT=http://localhost:8787/activate
 ```
 
 ثم فعّل من داخل التطبيق باستخدام رمز التفعيل.

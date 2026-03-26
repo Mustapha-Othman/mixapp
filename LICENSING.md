@@ -58,13 +58,13 @@ Files are generated under `license/keys/`:
 
 Set one of these before building/running the app:
 
-- `PHONEFIXPRO_LICENSE_PUBLIC_KEY` (PEM text; `\n` allowed)
-- `PHONEFIXPRO_LICENSE_PUBLIC_KEY_B64` (base64 PEM)
-- `PHONEFIXPRO_LICENSE_PUBLIC_KEY_PATH` (path to PEM)
+- `UNOLITESYSTEM_LICENSE_PUBLIC_KEY` (PEM text; `\n` allowed)
+- `UNOLITESYSTEM_LICENSE_PUBLIC_KEY_B64` (base64 PEM)
+- `UNOLITESYSTEM_LICENSE_PUBLIC_KEY_PATH` (path to PEM)
 
 Optional online endpoint:
 
-- `PHONEFIXPRO_LICENSE_ACTIVATION_ENDPOINT`
+- `UNOLITESYSTEM_LICENSE_ACTIVATION_ENDPOINT`
 
 ## 3) Offline challenge/response activation
 
@@ -109,7 +109,7 @@ node scripts/license/mock-server.mjs \
 Set app endpoint:
 
 ```bash
-export PHONEFIXPRO_LICENSE_ACTIVATION_ENDPOINT=http://localhost:8787/activate
+export UNOLITESYSTEM_LICENSE_ACTIVATION_ENDPOINT=http://localhost:8787/activate
 ```
 
 Then activate from app with activation code.

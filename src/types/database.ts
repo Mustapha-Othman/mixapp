@@ -91,7 +91,7 @@ export type LicenseStatus = {
 };
 
 export type OfflineActivationChallenge = {
-	type: "PHONEFIXPRO_OFFLINE_CHALLENGE";
+	type: "UNOLITESYSTEM_OFFLINE_CHALLENGE";
 	version: number;
 	challengeId: string;
 	issuedAt: string;
@@ -776,7 +776,7 @@ export type ReportRequestPayload = {
 	filters?: Filters;
 };
 
-export type PhoneFixProApi = {
+export type UnoLiteSystemApi = {
 	bootstrap: () => Promise<BootstrapPayload>;
 	license: {
 		getStatus: () => Promise<LicenseStatus>;

@@ -1,5 +1,7 @@
+import { Save, UserPlus, UserX } from "lucide-react";
 import { memo, useCallback, useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
+import { cn } from "../../lib/utils";
 import type { RepairPriority } from "../../types/database";
 import { useLang } from "../hooks/useLang";
 import { useAppActionsStore } from "../stores/appActionsStore";
@@ -704,7 +706,7 @@ const KNOWN_DEVICE_BRANDS = [
 ];
 
 function AppRepairModal() {
-	const { t } = useLang();
+	const { t, uiLanguage } = useLang();
 	const { isRepairModalOpen, setIsRepairModalOpen } = useUiStore(
 		useShallow((state) => ({
 			isRepairModalOpen: state.isRepairModalOpen,
@@ -1017,128 +1019,158 @@ function AppRepairModal() {
 			<div className="grid grid-cols-1 gap-2 md:grid-cols-2">
 				<div className="md:col-span-2 space-y-2 rounded-lg border border-[#2a2a35] p-2">
 					<div className="flex flex-col gap-2 sm:flex-row sm:items-start">
-						<div className="relative flex-1">
+						<div className="relative flex-1 flex flex-col gap-y-2">
+							<div>
+								<button
+									type="button"
+									onClick={() => setIsRepairCustomerMenuOpen((prev) => !prev)}
+									className={cn(
+										"w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-left text-sm",
+										uiLanguage === "ar" ? "text-right" : "text-left",
+									)}
+								>
+									{selectedRepairCustomer ? (
+										<>
+											{selectedRepairCustomer.name} + (
+											<span dir="ltr">{selectedRepairCustomer.phone}</span> )
+										</>
+									) : (
+										t("repairModal.selectCustomer")
+									)}
+								</button>
+								{isRepairCustomerMenuOpen ? (
+									<div className="absolute left-0 right-0 top-[calc(100%-20px)] z-30 space-y-2 rounded-md border border-[#2a2a35] bg-[#0f0f10] p-2 shadow-lg">
+										<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+											<input
+												aria-label={t("repairModal.searchByNameOrPhone")}
+												value={repairCustomerSearch}
+												onChange={(event) =>
+													setRepairCustomerSearch(event.target.value)
+												}
+												placeholder={t("repairModal.searchByNameOrPhone")}
+												className="w-full rounded-md border border-[#2a2a35] bg-white dark:bg-main-black px-3 py-2 text-lg!"
+											/>
+										</label>
+										<div className="max-h-36 overflow-auto rounded-md border border-[#2a2a35] dark:bg-main-black bg-white p-1">
+											{filteredRepairCustomers.length < 1 ? (
+												<p className="px-2 py-1 text-xs text-[#6b7280]">
+													{t("repairModal.noCustomerMatches")}
+												</p>
+											) : (
+												filteredRepairCustomers.map((customer) => (
+													<button
+														key={customer.id}
+														type="button"
+														onClick={() => {
+															setRepairForm((prev) => ({
+																...prev,
+																customerId: `${customer.id}`,
+															}));
+															setRepairCustomerSearch("");
+															setIsRepairCustomerMenuOpen(false);
+															setRepairErrors((prev) => ({
+																...prev,
+																customerId: "",
+															}));
+														}}
+														className={cn(
+															"block w-full rounded px-2 py-1 text-left text-md!",
+															(repairForm.customerId as string) ===
+																String(customer.id)
+																? "bg-main text-white"
+																: "text-[#9ca3af] hover:bg-main hover:text-white!",
+															uiLanguage === "ar" ? "text-right" : "text-left",
+														)}
+													>
+														{customer.name}
+														{" + "}
+														<span dir="ltr">({customer.phone})</span>
+													</button>
+												))
+											)}
+										</div>
+										<div className="flex justify-between mt-4">
+											<button
+												type="button"
+												onClick={() => {
+													setRepairCustomerSearch("");
+													setIsRepairCustomerMenuOpen(false);
+												}}
+												className="rounded border border-[#2a2a35] text-white bg-main px-2 py-1 text-md!"
+											>
+												{t("common.close")}
+											</button>
+											<button
+												type="button"
+												onClick={() => {
+													setRepairForm((prev) => ({
+														...prev,
+														customerId: "",
+													}));
+													setRepairCustomerSearch("");
+													setIsRepairCustomerMenuOpen(false);
+												}}
+												disabled={!repairForm.customerId}
+												className="rounded border border-red-800 text-white bg-red-600 px-2 py-1 text-md! disabled:opacity-50"
+											>
+												{t("common.clear")}
+											</button>
+										</div>
+									</div>
+								) : null}
+							</div>
+							{selectedRepairCustomer ? (
+								<p className="text-xs text-[#22c55e]">
+									{t("repairModal.selectedCustomer")}{" "}
+									{selectedRepairCustomer.name} ({selectedRepairCustomer.phone})
+								</p>
+							) : (
+								<p className="text-xs text-[#6b7280]">
+									{t("repairModal.selectCustomerOrAddNew")}
+								</p>
+							)}
+						</div>
+
+						<div>
 							<button
 								type="button"
-								onClick={() => setIsRepairCustomerMenuOpen((prev) => !prev)}
-								className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-left text-sm"
-							>
-								{selectedRepairCustomer
-									? `${selectedRepairCustomer.name} (${selectedRepairCustomer.phone})`
-									: t("repairModal.selectCustomer")}
-							</button>
-							{isRepairCustomerMenuOpen ? (
-								<div className="absolute left-0 right-0 top-[calc(100%+6px)] z-30 space-y-2 rounded-md border border-[#2a2a35] bg-[#0f0f10] p-2 shadow-lg">
-									<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
-										<span>{t("repairModal.searchByNameOrPhone")}</span>
-										<input
-											aria-label={t("repairModal.searchByNameOrPhone")}
-											value={repairCustomerSearch}
-											onChange={(event) =>
-												setRepairCustomerSearch(event.target.value)
-											}
-											placeholder={t("repairModal.searchByNameOrPhone")}
-											className="w-full rounded-md border border-[#2a2a35] bg-[#121218] px-3 py-2 text-sm"
-										/>
-									</label>
-									<div className="max-h-36 overflow-auto rounded-md border border-[#2a2a35] bg-[#121218] p-1">
-										{filteredRepairCustomers.length < 1 ? (
-											<p className="px-2 py-1 text-xs text-[#6b7280]">
-												{t("repairModal.noCustomerMatches")}
-											</p>
-										) : (
-											filteredRepairCustomers.map((customer) => (
-												<button
-													key={customer.id}
-													type="button"
-													onClick={() => {
-														setRepairForm((prev) => ({
-															...prev,
-															customerId: `${customer.id}`,
-														}));
-														setRepairCustomerSearch("");
-														setIsRepairCustomerMenuOpen(false);
-														setRepairErrors((prev) => ({
-															...prev,
-															customerId: "",
-														}));
-													}}
-													className={`block w-full rounded px-2 py-1 text-left text-xs ${
-														`${customer.id}` === repairForm.customerId
-															? "bg-[#1f2937] text-[#f1f1f3]"
-															: "text-[#9ca3af] hover:bg-[#1f2937]/50"
-													}`}
-												>
-													{customer.name} ({customer.phone})
-												</button>
-											))
-										)}
-									</div>
-									<div className="flex justify-between">
-										<button
-											type="button"
-											onClick={() => {
-												setRepairForm((prev) => ({
-													...prev,
-													customerId: "",
-												}));
-												setRepairCustomerSearch("");
-												setIsRepairCustomerMenuOpen(false);
-											}}
-											disabled={!repairForm.customerId}
-											className="rounded border border-[#2a2a35] px-2 py-1 text-[11px] disabled:opacity-50"
-										>
-											{t("common.clear")}
-										</button>
-										<button
-											type="button"
-											onClick={() => {
-												setRepairCustomerSearch("");
-												setIsRepairCustomerMenuOpen(false);
-											}}
-											className="rounded border border-[#2a2a35] px-2 py-1 text-[11px]"
-										>
-											{t("common.close")}
-										</button>
-									</div>
-								</div>
-							) : null}
-						</div>
-						<button
-							type="button"
-							onClick={() => {
-								if (isQuickCustomerOpen) {
-									setIsQuickCustomerOpen(false);
-									setQuickCustomerForm({ ...INITIAL_QUICK_CUSTOMER_FORM });
+								onClick={() => {
+									if (isQuickCustomerOpen) {
+										setIsQuickCustomerOpen(false);
+										setQuickCustomerForm({ ...INITIAL_QUICK_CUSTOMER_FORM });
+										setQuickCustomerErrors({});
+										return;
+									}
+									setIsQuickCustomerOpen(true);
 									setQuickCustomerErrors({});
-									return;
-								}
-								setIsQuickCustomerOpen(true);
-								setQuickCustomerErrors({});
-							}}
-							className="rounded-md border border-[#2a2a35] px-3 py-2 text-xs sm:w-[170px]"
-						>
-							{isQuickCustomerOpen
-								? t("repairModal.cancelNewCustomer")
-								: t("repairModal.addNewCustomer")}
-						</button>
+								}}
+								className={cn(
+									"rounded-md border text-white  px-3 py-2 text-md! sm:w-[170px] flex flex-col justify-center items-center",
+									isQuickCustomerOpen
+										? "bg-red-600 border-red-900"
+										: "bg-green-600 border-green-900",
+								)}
+							>
+								{isQuickCustomerOpen ? (
+									<>
+										<UserX />
+										{t("repairModal.cancelNewCustomer")}
+									</>
+								) : (
+									<>
+										<UserPlus /> {t("repairModal.addNewCustomer")}
+									</>
+								)}
+							</button>
+						</div>
 					</div>
-					{selectedRepairCustomer ? (
-						<p className="text-xs text-[#22c55e]">
-							{t("repairModal.selectedCustomer")} {selectedRepairCustomer.name}{" "}
-							({selectedRepairCustomer.phone})
-						</p>
-					) : (
-						<p className="text-xs text-[#6b7280]">
-							{t("repairModal.selectCustomerOrAddNew")}
-						</p>
-					)}
+
 					{repairErrors.customerId ? (
-						<p className="text-xs text-[#ef4444]">{repairErrors.customerId}</p>
+						<p className="text-lg text-[#ef4444]">{repairErrors.customerId}</p>
 					) : null}
 					{isQuickCustomerOpen ? (
-						<div className="grid grid-cols-1 gap-2 md:grid-cols-2 rounded-md border border-[#2a2a35] bg-[#121218] p-2">
-							<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+						<div className="grid grid-cols-1 gap-2 md:grid-cols-2 rounded-md border border-[#2a2a35] bg-gray-100 dark:bg-black p-2">
+							<label className="flex flex-col gap-1 text-md! text-[#9ca3af]">
 								<span>{t("repairModal.customerName")}</span>
 								<input
 									aria-label={t("repairModal.customerName")}
@@ -1150,10 +1182,15 @@ function AppRepairModal() {
 										}))
 									}
 									placeholder={t("repairModal.customerName")}
-									className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+									className="rounded-md border border-gray-00 dark:border-gray-600 bg-white dark:bg-main-black px-3 py-2 text-sm"
 								/>
+								{quickCustomerErrors.name ? (
+									<p className="text-lg text-[#ef4444]">
+										{quickCustomerErrors.name}
+									</p>
+								) : null}
 							</label>
-							<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+							<label className="flex flex-col gap-1 text-md! text-[#9ca3af]">
 								<span>{t("common.phone")}</span>
 								<input
 									aria-label={t("common.phone")}
@@ -1165,20 +1202,16 @@ function AppRepairModal() {
 										}))
 									}
 									placeholder={t("common.phone")}
-									className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+									className="rounded-md border border-gray-00 dark:border-gray-600 bg-white dark:bg-main-black px-3 py-2 text-sm"
 								/>
+								{quickCustomerErrors.phone ? (
+									<p className="text-lg text-[#ef4444]">
+										{quickCustomerErrors.phone}
+									</p>
+								) : null}
 							</label>
-							{quickCustomerErrors.name ? (
-								<p className="text-xs text-[#ef4444]">
-									{quickCustomerErrors.name}
-								</p>
-							) : null}
-							{quickCustomerErrors.phone ? (
-								<p className="text-xs text-[#ef4444]">
-									{quickCustomerErrors.phone}
-								</p>
-							) : null}
-							<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+
+							<label className="flex flex-col gap-1 text-md! text-[#9ca3af]">
 								<span>{t("repairModal.emailOptional")}</span>
 								<input
 									aria-label={t("repairModal.emailOptional")}
@@ -1190,10 +1223,10 @@ function AppRepairModal() {
 										}))
 									}
 									placeholder={t("repairModal.emailOptional")}
-									className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+									className="rounded-md border border-gray-00 dark:border-gray-600 bg-white dark:bg-main-black px-3 py-2 text-sm"
 								/>
 							</label>
-							<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+							<label className="flex flex-col gap-1 text-md! text-[#9ca3af]">
 								<span>{t("repairModal.addressOptional")}</span>
 								<textarea
 									aria-label={t("repairModal.addressOptional")}
@@ -1205,20 +1238,21 @@ function AppRepairModal() {
 										}))
 									}
 									placeholder={t("repairModal.addressOptional")}
-									className="h-10 rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+									className="h-10 rounded-md border border-gray-00 dark:border-gray-600 bg-white dark:bg-main-black px-3 py-2 text-sm"
 								/>
 							</label>
 							<button
 								type="button"
 								onClick={submitQuickCustomerFromRepair}
-								className="md:col-span-2 rounded-md bg-[#22c55e] px-3 py-2 text-sm font-medium text-black"
+								className="md:col-span-2 mt-5 rounded-md bg-[#22c55e] px-3 py-2 text-xl! font-medium text-white flex flex-row justify-center items-center gap-2"
 							>
+								<Save />
 								{t("repairModal.saveAndUseThisCustomer")}
 							</button>
 						</div>
 					) : null}
 				</div>
-				<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+				<label className="flex flex-col gap-1 text-md! text-black dark:text-white">
 					<span>{t("repairModal.searchBrandOrTypeCustom")}</span>
 					<input
 						aria-label={t("repairModal.searchBrandOrTypeCustom")}
@@ -1239,7 +1273,7 @@ function AppRepairModal() {
 						<option key={brand} value={brand} />
 					))}
 				</datalist>
-				<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+				<label className="flex flex-col gap-1 text-md! text-black dark:text-white">
 					<span>{t("repairModal.deviceModel")}</span>
 					<input
 						aria-label={t("repairModal.deviceModel")}
@@ -1260,7 +1294,7 @@ function AppRepairModal() {
 						))}
 					</datalist>
 				</label>
-				<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+				<label className="flex flex-col gap-1 text-md! text-black dark:text-white">
 					<span>{t("repairModal.deviceColor")}</span>
 					<input
 						aria-label={t("repairModal.deviceColor")}
@@ -1281,7 +1315,7 @@ function AppRepairModal() {
 						))}
 					</datalist>
 				</label>
-				<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+				<label className="flex flex-col gap-1 text-md! text-black dark:text-white">
 					<span>{t("repairModal.serialNumber")}</span>
 					<input
 						aria-label={t("repairModal.serialNumber")}
@@ -1296,19 +1330,39 @@ function AppRepairModal() {
 						className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
 					/>
 				</label>
+				<label className="md:col-span-2 flex flex-col gap-1 text-md! text-black dark:text-white">
+					<span>{t("repairModal.issueDescription")}</span>
+					<textarea
+						aria-label={t("repairModal.issueDescription")}
+						value={repairForm.issueDescription}
+						onChange={(event) =>
+							setRepairForm((prev) => ({
+								...prev,
+								issueDescription: event.target.value,
+							}))
+						}
+						placeholder={t("repairModal.issueDescription")}
+						className="h-24 rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+					/>
+					{repairErrors.issueDescription ? (
+						<p className="text-lg text-[#ef4444]">
+							{repairErrors.issueDescription}
+						</p>
+					) : null}
+				</label>
 				<div className="md:col-span-2 space-y-2 rounded-lg border border-[#2a2a35] p-2">
 					<div className="flex items-center justify-between gap-2">
-						<p className="text-xs text-[#9ca3af]">
+						<p className="text-md! text-black dark:text-white">
 							{t("repairModal.unlockType")}
 						</p>
-						<div className="flex items-center gap-1">
+						<div className="flex items-center gap-0 overflow-hidden rounded-lg border border-gray-200 dark:border-gray-900">
 							<button
 								type="button"
 								onClick={() => setRepairCredentialMode("text")}
-								className={`rounded px-2 py-1 text-[11px] ${
+								className={`rounded-none px-5 py-1 min-w-20 text-[11px] ${
 									repairCredentialMode === "text"
 										? "bg-[#6366f1] text-white"
-										: "border border-[#2a2a35] text-[#9ca3af]"
+										: "dark:text-white text-black bg-gray-100 dark:bg-black"
 								}`}
 							>
 								{t("repairModal.text")}
@@ -1316,10 +1370,10 @@ function AppRepairModal() {
 							<button
 								type="button"
 								onClick={() => setRepairCredentialMode("pattern")}
-								className={`rounded px-2 py-1 text-[11px] ${
+								className={`rounded-none px-5 py-1 min-w-20 text-[11px] ${
 									repairCredentialMode === "pattern"
-										? "bg-[#6366f1] text-white"
-										: "border border-[#2a2a35] text-[#9ca3af]"
+										? "bg-[#6366f1] text-white z"
+										: "text-black dark:text-white bg-gray-100 dark:bg-black"
 								}`}
 							>
 								{t("repairModal.pattern")}
@@ -1327,9 +1381,6 @@ function AppRepairModal() {
 						</div>
 					</div>
 					<div className="space-y-1">
-						<p className="text-[11px] text-[#9ca3af]">
-							{t("repairModal.pinPassword")}
-						</p>
 						{repairCredentialMode === "pattern" ? (
 							<PatternLockInput
 								value={repairForm.passwordPin}
@@ -1355,11 +1406,8 @@ function AppRepairModal() {
 							/>
 						)}
 					</div>
-					<p className="text-[11px] text-[#6b7280]">
-						{t("repairModal.patternSavedHint")}
-					</p>
 				</div>
-				<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+				<label className="flex flex-col gap-1 text-md! text-black dark:text-white">
 					<span>{t("r.priority")}</span>
 					<select
 						aria-label={t("r.priority")}
@@ -1379,7 +1427,7 @@ function AppRepairModal() {
 						))}
 					</select>
 				</label>
-				<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+				<label className="flex flex-col gap-1 text-md! text-black dark:text-white">
 					<span>{t("repairModal.depositPaidNowOptional")}</span>
 					<input
 						aria-label={t("repairModal.depositPaidNowOptional")}
@@ -1396,7 +1444,7 @@ function AppRepairModal() {
 						className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
 					/>
 				</label>
-				<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+				<label className="flex flex-col gap-1 text-md! text-black dark:text-white">
 					<span>{t("repairModal.estimatedTotalRepairCost")}</span>
 					<input
 						aria-label={t("repairModal.estimatedTotalRepairCost")}
@@ -1413,7 +1461,7 @@ function AppRepairModal() {
 						className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
 					/>
 				</label>
-				<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+				<label className="flex flex-col gap-1 text-md! text-black dark:text-white">
 					<span>{t("r.est.completion")}</span>
 					<input
 						aria-label={t("r.est.completion")}
@@ -1428,7 +1476,7 @@ function AppRepairModal() {
 						className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
 					/>
 				</label>
-				<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+				<label className="flex flex-col gap-1 text-md! text-black dark:text-white">
 					<span>{t("repairModal.assignTechnician")}</span>
 					<select
 						aria-label={t("repairModal.assignTechnician")}
@@ -1449,27 +1497,8 @@ function AppRepairModal() {
 						))}
 					</select>
 				</label>
-				<label className="md:col-span-2 flex flex-col gap-1 text-[11px] text-[#9ca3af]">
-					<span>{t("repairModal.issueDescription")}</span>
-					<textarea
-						aria-label={t("repairModal.issueDescription")}
-						value={repairForm.issueDescription}
-						onChange={(event) =>
-							setRepairForm((prev) => ({
-								...prev,
-								issueDescription: event.target.value,
-							}))
-						}
-						placeholder={t("repairModal.issueDescription")}
-						className="h-24 rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
-					/>
-				</label>
-				{repairErrors.issueDescription ? (
-					<p className="text-xs text-[#ef4444]">
-						{repairErrors.issueDescription}
-					</p>
-				) : null}
-				<label className="md:col-span-2 flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+
+				<label className="md:col-span-2 flex flex-col gap-1 text-md! text-black dark:text-white">
 					<span>{t("internal.notes")}</span>
 					<textarea
 						aria-label={t("internal.notes")}

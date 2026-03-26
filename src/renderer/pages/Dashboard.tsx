@@ -521,7 +521,7 @@ function DashboardPage() {
 
 			<div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
 				<div className="space-y-5">
-					<div className="rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-4">
+					<div className="rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-4 min-h-full">
 						<h3 className="mb-2 text-2xl font-semibold text-[#f1f1f3]">
 							{t("dashboard.top5SellingProductsWeek")}
 						</h3>
@@ -543,7 +543,7 @@ function DashboardPage() {
 								</div>
 							))}
 							{(middleRow.topSellingProductsThisWeek || []).length < 1 ? (
-								<p className="text-sm text-[#9ca3af]">
+								<p className="text-lg text-[#9ca3af] mt-4">
 									{t("dashboard.noSalesWeek")}
 								</p>
 							) : null}
@@ -578,7 +578,7 @@ function DashboardPage() {
 			</div>
 
 			<div className="grid grid-cols-3 gap-5">
-				<div className="rounded-xl border border-[#ef4444]/40 bg-[#ef4444]/5 p-4">
+				<div className="rounded-xl border border-[#ef4444]/40 bg-red-400/20 p-4">
 					<p className="text-lg font-semibold text-[#f1f1f3]">
 						<AlertTriangle className="mr-2 inline-block h-5 w-5 text-[#f87171]" />
 						{localText("Action Needed: Refill", "إجراء مطلوب: إعادة تعبئة")}

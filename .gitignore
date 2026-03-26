@@ -5,8 +5,8 @@ node_modules/
 .yarn/install-state.gz
 
 # Environment / secrets
-.env
-.env.*
+!.env
+!.env.*
 !.env.example
 
 # Logs
@@ -51,3 +51,6 @@ license/keys/
 license/activation-codes.json
 license/*.license
 license/*.lic
+.agent/
+.yarn/cache/
+replace.mjs

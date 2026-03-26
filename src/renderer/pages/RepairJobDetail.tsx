@@ -126,6 +126,33 @@ function RepairJobDetailPage() {
 	const [isRepairRefundModalOpen, setIsRepairRefundModalOpen] = useState(false);
 	const [repairRefundAmountDraft, setRepairRefundAmountDraft] = useState("");
 	const [repairRefundReasonDraft, setRepairRefundReasonDraft] = useState("");
+
+	const [isWhatsAppModalOpen, setIsWhatsAppModalOpen] = useState(false);
+	const [whatsAppMessageDraft, setWhatsAppMessageDraft] = useState("");
+
+	const handleOpenWhatsAppModal = () => {
+		setWhatsAppMessageDraft(
+			`Hello ${selectedRepair?.customer?.name || "customer"}, update for ticket ${selectedRepair?.ticketNumber}: your device status is ${selectedRepair?.status}.`,
+		);
+		setIsWhatsAppModalOpen(true);
+	};
+
+	const handleSendWhatsApp = () => {
+		if (!whatsAppMessageDraft || !whatsAppMessageDraft.trim()) {
+			return;
+		}
+		setIsWhatsAppModalOpen(false);
+		void runTask(
+			() =>
+				api.whatsapp.sendCustomerMessage({
+					customerId: selectedRepair?.customerId,
+					repairJobId: selectedRepair?.id,
+					message: whatsAppMessageDraft.trim(),
+				}),
+			"WhatsApp message sent",
+		);
+	};
+
 	const refundPinResolverRef = useRef<
 		((value: string | "cancelled") => void) | null
 	>(null);
@@ -406,24 +433,7 @@ function RepairJobDetailPage() {
 					{whatsAppEnabled ? (
 						<button
 							type="button"
-							onClick={() => {
-								const draftMessage = window.prompt(
-									"WhatsApp message",
-									`Hello ${selectedRepair.customer?.name || "customer"}, update for ticket ${selectedRepair.ticketNumber}: your device status is ${selectedRepair.status}.`,
-								);
-								if (!draftMessage || !draftMessage.trim()) {
-									return;
-								}
-								void runTask(
-									() =>
-										api.whatsapp.sendCustomerMessage({
-											customerId: selectedRepair.customerId,
-											repairJobId: selectedRepair.id,
-											message: draftMessage.trim(),
-										}),
-									"WhatsApp message sent",
-								);
-							}}
+							onClick={handleOpenWhatsAppModal}
 							className="rounded-md border border-[#2a2a35] px-3 py-1 text-xs"
 						>
 							Send WhatsApp
@@ -492,7 +502,7 @@ function RepairJobDetailPage() {
 				</div>
 			</div>
 
-			<div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
+			<div className="grid grid-cols-1 gap-4 xl:grid-cols-4">
 				<div className="rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-4">
 					<p className="text-lg text-[#6b7280]">{t("r.customer")}</p>
 					<p className="mt-1 text-2xl! font-medium text-[#f1f1f3]">
@@ -557,6 +567,14 @@ function RepairJobDetailPage() {
 						<span className={getRepairDurationClass(selectedRepair)}>
 							{getRepairDurationLabel(selectedRepair)}
 						</span>
+					</p>
+				</div>
+				<div className="rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-4">
+					<p className="text-xl text-main font-bold mb-4">
+						{t("repairModal.issueDescription")}
+					</p>
+					<p className="text-lg whitespace-pre-wrap">
+						{selectedRepair.issueDescription}
 					</p>
 				</div>
 				<div className="rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-4">
@@ -1125,6 +1143,40 @@ function RepairJobDetailPage() {
 							className="rounded-md bg-[#f59e0b] px-3 py-1.5 text-xs font-medium text-black"
 						>
 							{t("common.refund")}
+						</button>
+					</div>
+				</div>
+			</Modal>
+			<Modal
+				title="WhatsApp message"
+				open={isWhatsAppModalOpen}
+				onClose={() => setIsWhatsAppModalOpen(false)}
+			>
+				<div className="space-y-3">
+					<label className="space-y-1">
+						<span className="text-[11px] text-[#9ca3af]">Message</span>
+						<textarea
+							value={whatsAppMessageDraft}
+							onChange={(event) => setWhatsAppMessageDraft(event.target.value)}
+							className="h-32 w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+							placeholder="Enter WhatsApp message"
+						/>
+					</label>
+					<div className="flex justify-end gap-2">
+						<button
+							type="button"
+							onClick={() => setIsWhatsAppModalOpen(false)}
+							className="rounded-md border border-[#2a2a35] px-3 py-1.5 text-xs"
+						>
+							{t("common.cancel")}
+						</button>
+						<button
+							type="button"
+							onClick={handleSendWhatsApp}
+							disabled={!whatsAppMessageDraft.trim()}
+							className="rounded-md bg-[#22c55e] px-3 py-1.5 text-xs font-medium text-black disabled:opacity-50"
+						>
+							Send
 						</button>
 					</div>
 				</div>

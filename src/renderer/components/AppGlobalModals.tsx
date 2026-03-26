@@ -127,46 +127,46 @@ const normalizeDigitsToAscii = (value: string) =>
 		.replace(/[۰-۹]/g, (digit) => `${digit.charCodeAt(0) - 0x06f0}`);
 
 const ARABIC_TO_LATIN_MAP: Record<string, string> = {
-	"ء": "a",
-	"آ": "a",
-	"أ": "a",
-	"ؤ": "o",
-	"إ": "e",
-	"ئ": "i",
-	"ا": "a",
-	"ب": "b",
-	"ة": "a",
-	"ت": "t",
-	"ث": "th",
-	"ج": "j",
-	"ح": "h",
-	"خ": "kh",
-	"د": "d",
-	"ذ": "z",
-	"ر": "r",
-	"ز": "z",
-	"س": "s",
-	"ش": "sh",
-	"ص": "s",
-	"ض": "d",
-	"ط": "t",
-	"ظ": "z",
-	"ع": "a",
-	"غ": "gh",
-	"ف": "f",
-	"ق": "q",
-	"ك": "k",
-	"ل": "l",
-	"م": "m",
-	"ن": "n",
-	"ه": "h",
-	"و": "o",
-	"ى": "a",
-	"ي": "i",
-	"پ": "p",
-	"چ": "ch",
-	"ڤ": "v",
-	"گ": "g",
+	ء: "a",
+	آ: "a",
+	أ: "a",
+	ؤ: "o",
+	إ: "e",
+	ئ: "i",
+	ا: "a",
+	ب: "b",
+	ة: "a",
+	ت: "t",
+	ث: "th",
+	ج: "j",
+	ح: "h",
+	خ: "kh",
+	د: "d",
+	ذ: "z",
+	ر: "r",
+	ز: "z",
+	س: "s",
+	ش: "sh",
+	ص: "s",
+	ض: "d",
+	ط: "t",
+	ظ: "z",
+	ع: "a",
+	غ: "gh",
+	ف: "f",
+	ق: "q",
+	ك: "k",
+	ل: "l",
+	م: "m",
+	ن: "n",
+	ه: "h",
+	و: "o",
+	ى: "a",
+	ي: "i",
+	پ: "p",
+	چ: "ch",
+	ڤ: "v",
+	گ: "g",
 };
 
 const transliterateArabicToAscii = (value: string) =>
@@ -559,7 +559,8 @@ function AppGlobalModals() {
 	const hasInventoryPriceChanged =
 		Boolean(editingInventoryId) &&
 		Boolean(inventoryInitialPrices) &&
-		(currentCostPrice !== (inventoryInitialPrices?.costPrice ?? currentCostPrice) ||
+		(currentCostPrice !==
+			(inventoryInitialPrices?.costPrice ?? currentCostPrice) ||
 			currentSellPrice !==
 				(inventoryInitialPrices?.sellPrice ?? currentSellPrice));
 
@@ -2250,7 +2251,7 @@ function AppGlobalModals() {
 						</div>
 					</div>
 					<label className="space-y-1" htmlFor="categories">
-						<span className="text-[11px] text-[#9ca3af]">
+						<span className="text-md! text-[#9ca3af]">
 							{t("common.category")}
 						</span>
 						<Select
@@ -2307,7 +2308,7 @@ function AppGlobalModals() {
 							classNames={{
 								control: (state) =>
 									cn(
-										"min-h-10 w-full rounded-md border px-2 py-1 text-sm transition-colors",
+										"min-h-11! w-full rounded-md border px-2 py-1 text-md! transition-colors",
 										"border-[#2a2a35] bg-[#0f0f10] text-[#f1f1f3]",
 										"light:border-[#d7dce8] light:bg-white light:text-[#141924]",
 										state.isFocused
@@ -2316,7 +2317,7 @@ function AppGlobalModals() {
 									),
 								valueContainer: () => "gap-1",
 								placeholder: () => "text-[#6b7280] light:text-[#74809a]",
-								input: () => "!text-[#f1f1f3] light:!text-[#141924]",
+								input: () => "!text-[#f1f1f3] text-md! light:!text-[#141924]",
 								indicatorsContainer: () => "gap-1",
 								indicatorSeparator: () =>
 									"mx-1 my-1 w-px bg-[#2a2a35] light:bg-[#d7dce8]",
@@ -2332,32 +2333,26 @@ function AppGlobalModals() {
 								menuPortal: () => "z-[20000]",
 								menu: () =>
 									"mt-1 rounded-md border border-[#2a2a35] bg-[#111114] shadow-xl light:border-[#d7dce8] light:bg-white",
-								menuList: () => "max-h-56 overflow-auto py-1",
+								menuList: () => "max-h-56 overflow-auto py-1 text-sm!",
 								option: (state) =>
 									cn(
 										"cursor-pointer px-3 py-2 text-sm text-[#f1f1f3] light:text-[#141924]",
-										state.isFocused
-											? "bg-[#1f2937] light:bg-[#eef3ff]"
-											: "",
-										state.isSelected
-											? "bg-[#374151] light:bg-[#dfe9ff]"
-											: "",
+										state.isFocused ? "bg-[#1f2937] light:bg-[#eef3ff]" : "",
+										state.isSelected ? "bg-[#374151] light:bg-[#dfe9ff]" : "",
 									),
 								noOptionsMessage: () =>
-									"px-3 py-2 text-xs text-[#9ca3af] light:text-[#74809a]",
+									"px-3 py-2 text-sm text-[#9ca3af] light:text-[#74809a]",
 								multiValue: () =>
 									"rounded bg-[#1f2937] px-1 light:bg-[#e8edf9]",
 								multiValueLabel: () =>
-									"text-xs text-[#f1f1f3] light:text-[#141924]",
+									"text-sm text-[#f1f1f3] light:text-[#141924]",
 								multiValueRemove: () =>
 									"cursor-pointer rounded text-[#f1f1f3] hover:bg-[#374151] light:text-[#141924] light:hover:bg-[#d7e2f7]",
 							}}
 						/>
 					</label>
 					<label className="space-y-1">
-						<span className="text-[11px] text-[#9ca3af]">
-							{t("common.type")}
-						</span>
+						<span className="text-md! text-[#9ca3af]">{t("common.type")}</span>
 						<select
 							aria-label={t("common.type")}
 							value={normalizeInventoryType(`${inventoryForm.type ?? ""}`)}
@@ -2367,7 +2362,7 @@ function AppGlobalModals() {
 									type: normalizeInventoryType(event.target.value),
 								}))
 							}
-							className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+							className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm!"
 						>
 							{(bootstrap?.enums.inventoryType || []).map((type) => (
 								<option key={type} value={type}>
@@ -2377,9 +2372,7 @@ function AppGlobalModals() {
 						</select>
 					</label>
 					<label className="space-y-1">
-						<span className="text-[11px] text-[#9ca3af]">
-							{t("common.brand")}
-						</span>
+						<span className="text-md! text-[#9ca3af]">{t("common.brand")}</span>
 						<input
 							aria-label={t("common.brand")}
 							value={inventoryForm.brand}
@@ -2394,7 +2387,7 @@ function AppGlobalModals() {
 						/>
 					</label>
 					<label className="space-y-1">
-						<span className="text-[11px] text-[#9ca3af]">
+						<span className="text-md! text-[#9ca3af]">
 							{t("inventory.model")}
 						</span>
 						<input
@@ -2411,7 +2404,7 @@ function AppGlobalModals() {
 						/>
 					</label>
 					<label className="space-y-1">
-						<span className="text-[11px] text-[#9ca3af]">
+						<span className="text-md! text-[#9ca3af]">
 							{t("inventory.quantity")}
 						</span>
 						<input
@@ -2435,7 +2428,7 @@ function AppGlobalModals() {
 					</label>
 
 					<label className="space-y-1">
-						<span className="text-[11px] text-[#9ca3af]">
+						<span className="text-md! text-[#9ca3af]">
 							{t("inventory.minQuantity")}
 						</span>
 						<input
@@ -2459,7 +2452,7 @@ function AppGlobalModals() {
 					</label>
 
 					<label className="space-y-1">
-						<span className="text-[11px] text-[#9ca3af]">
+						<span className="text-md! text-[#9ca3af]">
 							{t("inventory.costPrice")}
 						</span>
 						<input
@@ -2478,7 +2471,7 @@ function AppGlobalModals() {
 						/>
 					</label>
 					<label className="space-y-1">
-						<span className="text-[11px] text-[#9ca3af]">
+						<span className="text-md! text-[#9ca3af]">
 							{t("inventory.retailPrice")}
 						</span>
 						<input
@@ -2498,7 +2491,7 @@ function AppGlobalModals() {
 					</label>
 					{editingInventoryId && hasInventoryPriceChanged ? (
 						<label className="space-y-1 md:col-span-2">
-							<span className="text-[11px] text-[#9ca3af]">
+							<span className="text-md! text-[#9ca3af]">
 								{t("inventory.priceChangeReason")}
 							</span>
 							<input
@@ -2530,7 +2523,7 @@ function AppGlobalModals() {
 						</label>
 					) : null}
 					<label className="space-y-1">
-						<span className="text-[11px] text-[#9ca3af]">
+						<span className="text-md! text-[#9ca3af]">
 							{t("common.supplier")}
 						</span>
 						<select
@@ -2542,7 +2535,7 @@ function AppGlobalModals() {
 									supplierId: event.target.value,
 								}))
 							}
-							className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+							className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-md!"
 						>
 							<option value="">{t("inventory.supplierOptional")}</option>
 							{suppliers.rows.map((supplier) => (
@@ -2553,9 +2546,9 @@ function AppGlobalModals() {
 						</select>
 					</label>
 					{editingInventoryId ? (
-						<div className="md:col-span-2 space-y-2 rounded-md border border-[#2a2a35] bg-[#0f0f10] p-3">
+						<div className="md:col-span-2 space-y-2 rounded-md border border-[#2a2a35] bg-[#0f0f10] p-3 mt-4">
 							<div className="flex flex-wrap items-center justify-between gap-2">
-								<p className="text-[11px] font-semibold text-[#9ca3af]">
+								<p className="text-md! font-semibold text-[#9ca3af]">
 									{t("inventory.priceHistory")}
 								</p>
 								<div className="flex gap-1">
@@ -2574,7 +2567,7 @@ function AppGlobalModals() {
 											)
 										}
 										disabled={inventoryPriceHistory.length < 1}
-										className="rounded border border-[#2a2a35] px-2 py-0.5 text-[11px] disabled:cursor-not-allowed disabled:opacity-50"
+										className="rounded border border-[#2a2a35] px-2 py-0.5 text-sm! disabled:cursor-not-allowed disabled:opacity-50"
 									>
 										{t("common.exportCsv")}
 									</button>
@@ -2590,18 +2583,18 @@ function AppGlobalModals() {
 											)
 										}
 										disabled={inventoryPriceHistory.length < 1}
-										className="rounded border border-[#2a2a35] px-2 py-0.5 text-[11px] disabled:cursor-not-allowed disabled:opacity-50"
+										className="rounded border border-[#2a2a35] px-2 py-0.5 disabled:cursor-not-allowed text-sm! disabled:opacity-50"
 									>
 										{t("r.print")}
 									</button>
 								</div>
 							</div>
 							{isInventoryPriceHistoryLoading ? (
-								<p className="text-xs text-[#9ca3af]">
+								<p className="text-md! text-[#9ca3af]">
 									{t("inventory.priceHistoryLoading")}
 								</p>
 							) : inventoryPriceHistory.length < 1 ? (
-								<p className="text-xs text-[#9ca3af]">
+								<p className="text-md! text-[#9ca3af]">
 									{t("inventory.priceHistoryEmpty")}
 								</p>
 							) : (
@@ -2609,15 +2602,15 @@ function AppGlobalModals() {
 									{inventoryPriceHistory.map((entry) => (
 										<div
 											key={entry.id}
-											className="rounded border border-[#2a2a35] bg-[#111114] p-2"
+											className="rounded border border-[#2a2a35] bg-white dark:bg-[#111114] p-2"
 										>
-											<p className="text-[11px] text-[#9ca3af]">
+											<p className="text-sm! text-[#9ca3af]">
 												{new Date(entry.timestamp).toLocaleString(
 													uiLanguage === "ar" ? "ar-EG" : "en-US",
 												)}{" "}
 												• {entry.changedByName}
 											</p>
-											<p className="text-xs text-[#f1f1f3]">
+											<p className="text-md text-[#f1f1f3]">
 												{t("inventory.costPrice")}:{" "}
 												{entry.oldCostPrice === null
 													? "—"
@@ -2627,7 +2620,7 @@ function AppGlobalModals() {
 													? "—"
 													: money(entry.newCostPrice)}
 											</p>
-											<p className="text-xs text-[#f1f1f3]">
+											<p className="text-md text-[#f1f1f3]">
 												{t("inventory.retailPrice")}:{" "}
 												{entry.oldSellPrice === null
 													? "—"
@@ -2715,14 +2708,14 @@ function AppGlobalModals() {
 								}))
 							}
 							className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
-							>
-								{(bootstrap?.enums.expenseCategory || []).map((category) => (
-									<option key={category} value={category}>
-										{translateExpenseCategory(category, t)}
-									</option>
-								))}
-							</select>
-						</label>
+						>
+							{(bootstrap?.enums.expenseCategory || []).map((category) => (
+								<option key={category} value={category}>
+									{translateExpenseCategory(category, t)}
+								</option>
+							))}
+						</select>
+					</label>
 					<label className="space-y-1">
 						<span className="text-[11px] text-[#9ca3af]">
 							{t("common.date")}

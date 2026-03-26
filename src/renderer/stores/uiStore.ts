@@ -61,7 +61,7 @@ const resolveInitialTheme = (): UiTheme => {
 	if (typeof window === "undefined") {
 		return "dark";
 	}
-	const storedValue = window.localStorage.getItem("phonefixpro.ui.theme");
+	const storedValue = window.localStorage.getItem("unoliteSystem.ui.theme");
 	if (storedValue === "light" || storedValue === "dark") {
 		return storedValue;
 	}

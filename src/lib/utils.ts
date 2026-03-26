@@ -56,4 +56,4 @@ const cn = (...inputs: ClassValue[]) => {
 	return twMerge(clsx(inputs));
 };
 
-export { RepairStatus, RepairPrio, invoicestatus, cn };
+export { cn, invoicestatus, RepairPrio, RepairStatus };

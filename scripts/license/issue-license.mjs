@@ -97,7 +97,7 @@ if (normalizeText(args["metadata-json"])) {
 
 const activationCode = normalizeText(args["activation-code"]) || challengeActivationCode;
 const metadata = {
-	issuedBy: normalizeText(args["issued-by"]) || "phonefixpro-license-cli",
+	issuedBy: normalizeText(args["issued-by"]) || "unolitesystem-license-cli",
 	issuedAt,
 	...(activationCode
 		? {

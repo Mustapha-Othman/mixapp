@@ -511,7 +511,7 @@ const run = async () => {
 				role: "ADMIN",
 				isActive: true,
 				passwordHash: hashUserPassword(
-					process.env.PHONEFIXPRO_DEFAULT_ADMIN_PIN || "1234",
+					process.env.UNOLITESYSTEM_DEFAULT_ADMIN_PIN || "1234",
 				),
 			},
 			{
@@ -520,7 +520,7 @@ const run = async () => {
 				role: "CASHIER",
 				isActive: true,
 				passwordHash: hashUserPassword(
-					process.env.PHONEFIXPRO_DEFAULT_CASHIER_PIN || "1111",
+					process.env.UNOLITESYSTEM_DEFAULT_CASHIER_PIN || "1111",
 				),
 			},
 		],

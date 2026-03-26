@@ -124,7 +124,7 @@ normalize_expires_at() {
 	printf '%s\n' "$value"
 }
 
-echo "Issue PhoneFixPro License"
+echo "Issue UnoLiteSystem License"
 echo
 
 private_key="$(prompt_required "Private key path" "$DEFAULT_PRIVATE_KEY")"
