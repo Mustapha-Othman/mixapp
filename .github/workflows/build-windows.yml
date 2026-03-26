@@ -40,3 +40,4 @@ jobs:
           path: |
             out/make/**/*
           if-no-files-found: error
+          retention-days: 3
