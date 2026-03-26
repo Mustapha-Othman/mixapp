@@ -14,7 +14,7 @@ type InventoryWorkspacePageProps = {
 const cx = (...classes: Array<string | false | null | undefined>) =>
 	classes.filter(Boolean).join(" ");
 const buttonClass =
-	"rounded-none p-3 text-sm px-10 bg-white dark:bg-gray-300 text-black border-0 min-w-100";
+	"rounded-none p-3 text-sm px-10 bg-white dark:bg-main-black dark:text-white text-black border-0 min-w-100";
 const activeClass = "bg-main dark:bg-indigo-500 dark:text-white text-white";
 function InventoryWorkspacePage({
 	initialTab = "stock",
@@ -32,7 +32,7 @@ function InventoryWorkspacePage({
 
 	return (
 		<div className="space-y-3">
-			<div className="flex flex-wrap gap-0 justify-center pb-10">
+			<div className="flex mx-auto flex-wrap gap-0 justify-center mb-10 mt-8 overflow-hidden rounded-lg w-fit">
 				<button
 					type="button"
 					onClick={() => {

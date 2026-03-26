@@ -1,11 +1,15 @@
 import "dotenv/config";
 import { AsyncLocalStorage } from "node:async_hooks";
+import { exec } from "node:child_process";
 import crypto from "node:crypto";
 import fssync from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+
+const execAsync = promisify(exec);
 import { PrismaBetterSqlite3 } from "@prisma/adapter-better-sqlite3";
 import { PrismaClient } from "@prisma/client";
 import {
@@ -20,16 +24,16 @@ import {
 import { app } from "electron";
 import { getAppConfig } from "./main/configStore.js";
 
-const DEFAULT_PIN_SECRET = "phonefixpro-local-secret";
+const DEFAULT_PIN_SECRET = "unoliteSystem-local-secret";
 const DEFAULT_PAGE_SIZE = 25;
 const INVENTORY_IMAGE_DIRECTORY = "inventory-images";
 const BOOTSTRAP_DATABASE_RELATIVE_PATH = path.join("prisma", "bootstrap.db");
 const USER_ROLES = ["ADMIN", "CASHIER", "TECHNICIAN"];
 const DEFAULT_ADMIN_USERNAME = "admin";
 const DEFAULT_CASHIER_USERNAME = "cashier";
-const DEFAULT_ADMIN_PASSWORD = process.env.PHONEFIXPRO_DEFAULT_ADMIN_PIN || "1234";
+const DEFAULT_ADMIN_PASSWORD = process.env.UNOLITESYSTEM_DEFAULT_ADMIN_PIN || "1234";
 const DEFAULT_CASHIER_PASSWORD =
-	process.env.PHONEFIXPRO_DEFAULT_CASHIER_PIN || "1111";
+	process.env.UNOLITESYSTEM_DEFAULT_CASHIER_PIN || "1111";
 const USER_PASSWORD_HASH_ALGO = "pbkdf2_sha512";
 const USER_PASSWORD_HASH_ITERATIONS = 120000;
 const USER_PASSWORD_HASH_BYTES = 64;
@@ -689,7 +693,7 @@ const getRuntimeDatabasePath = () => {
 
 	const userDataPath = app.getPath("userData");
 	fssync.mkdirSync(userDataPath, { recursive: true });
-	runtimeDatabasePath = path.join(userDataPath, "phonefixpro.db");
+	runtimeDatabasePath = path.join(userDataPath, "unoliteSystem.db");
 	return runtimeDatabasePath;
 };
 
@@ -751,7 +755,7 @@ const restoreRuntimeDatabaseFromBootstrap = async ({ overwrite = false } = {}) =
 };
 
 const getPinKey = () => {
-	const secret = process.env.PHONEFIXPRO_PIN_SECRET || DEFAULT_PIN_SECRET;
+	const secret = process.env.UNOLITESYSTEM_PIN_SECRET || DEFAULT_PIN_SECRET;
 	return crypto.createHash("sha256").update(secret).digest();
 };
 
@@ -1271,7 +1275,7 @@ const ensureDefaultSettings = async (prisma) => {
 		});
 		return;
 	}
-	if (normalizeText(settings.shopName) === "PhoneFixPro") {
+	if (normalizeText(settings.shopName) === "UnoLiteSystem") {
 		await prisma.appSetting.update({
 			where: { id: 1 },
 			data: {
@@ -3505,13 +3509,42 @@ const getExpenseReportInternal = async (prisma, dateRange = {}) => {
 };
 
 const getProfitLossInternal = async (prisma, dateRange = {}) => {
-	const incomeReport = await getIncomeReportInternal(prisma, dateRange);
-	const expenseReport = await getExpenseReportInternal(prisma, dateRange);
 	const { from, to } = toDateRange(dateRange);
 
-	const cogsRows = await prisma.$queryRawUnsafe(
-		`SELECT COALESCE(SUM(rjp.quantity * rjp."unitCost"), 0) as cogs
+	// 1. Total Revenue:
+	// Repair Revenue: SUM of RepairJob.finalCost WHERE status = 'DELIVERED'
+	const repairRevenueRows = await prisma.$queryRawUnsafe(
+		`SELECT COALESCE(SUM("finalCost"), 0) as revenue
+		 FROM "RepairJob"
+		 WHERE status = 'DELIVERED'
+		   AND "deletedAt" IS NULL
+		   ${from ? 'AND "deliveredAt" >= ?' : ""}
+		   ${to ? 'AND "deliveredAt" <= ?' : ""}`,
+		...(from ? [from.toISOString()] : []),
+		...(to ? [to.toISOString()] : []),
+	);
+
+	// Sale Revenue: SUM of Sale.finalAmount
+	const saleRevenueRows = await prisma.$queryRawUnsafe(
+		`SELECT COALESCE(SUM("finalAmount"), 0) as revenue
+		 FROM "Sale"
+		 WHERE status = 'COMPLETED'
+		   ${from ? 'AND "paidAt" >= ?' : ""}
+		   ${to ? 'AND "paidAt" <= ?' : ""}`,
+		...(from ? [from.toISOString()] : []),
+		...(to ? [to.toISOString()] : []),
+	);
+
+	const totalRepairRevenue = toNumber(repairRevenueRows?.[0]?.revenue, 0);
+	const totalSaleRevenue = toNumber(saleRevenueRows?.[0]?.revenue, 0);
+	const totalRevenue = totalRepairRevenue + totalSaleRevenue;
+
+	// 2. Cost of Goods Sold (COGS):
+	// COGS for repairs
+	const repairCogsRows = await prisma.$queryRawUnsafe(
+		`SELECT COALESCE(SUM(rjp.quantity * COALESCE(ii."costPrice", rjp."unitCost")), 0) as cogs
 		 FROM "RepairJobPart" rjp
+		 LEFT JOIN "InventoryItem" ii ON ii.id = rjp."inventoryItemId"
 		 JOIN "RepairJob" rj ON rj.id = rjp."repairJobId"
 		 WHERE rj.status = 'DELIVERED'
 		   AND rj."deletedAt" IS NULL
@@ -3521,20 +3554,130 @@ const getProfitLossInternal = async (prisma, dateRange = {}) => {
 		...(to ? [to.toISOString()] : []),
 	);
 
-	const totalIncome =
-		incomeReport.totalRepairRevenue + incomeReport.totalSaleRevenue;
-	const totalExpenses = expenseReport.totalExpenses;
-	const cogs = toNumber(cogsRows?.[0]?.cogs, 0);
-	const netProfit = totalIncome - (totalExpenses + cogs);
-	const grossMarginPercent =
-		totalIncome > 0 ? ((totalIncome - cogs) / totalIncome) * 100 : 0;
+	// COGS for sales: Use costPrice at time of sale from InventoryItem
+	const saleCogsRows = await prisma.$queryRawUnsafe(
+		`SELECT COALESCE(SUM(si.quantity * ii."costPrice"), 0) as cogs
+		 FROM "SaleItem" si
+		 JOIN "Sale" s ON s.id = si."saleId"
+		 JOIN "InventoryItem" ii ON ii.id = si."inventoryItemId"
+		 WHERE s.status = 'COMPLETED'
+		   ${from ? 'AND s."paidAt" >= ?' : ""}
+		   ${to ? 'AND s."paidAt" <= ?' : ""}`,
+		...(from ? [from.toISOString()] : []),
+		...(to ? [to.toISOString()] : []),
+	);
+
+	const repairCOGS = toNumber(repairCogsRows?.[0]?.cogs, 0);
+	const saleCOGS = toNumber(saleCogsRows?.[0]?.cogs, 0);
+	const totalCOGS = repairCOGS + saleCOGS;
+
+	// 3. Gross Profit & Margin
+	const grossProfit = totalRevenue - totalCOGS;
+	const grossMarginPct = totalRevenue > 0 ? (grossProfit / totalRevenue) * 100 : 0;
+
+	// 4. Total Expenses
+	const expensesRows = await prisma.$queryRawUnsafe(
+		`SELECT COALESCE(SUM("amount"), 0) as expenses
+		 FROM "Expense"
+		 WHERE "deletedAt" IS NULL
+		   ${from ? 'AND "paidAt" >= ?' : ""}
+		   ${to ? 'AND "paidAt" <= ?' : ""}`,
+		...(from ? [from.toISOString()] : []),
+		...(to ? [to.toISOString()] : []),
+	);
+	const totalExpenses = toNumber(expensesRows?.[0]?.expenses, 0);
+
+	// 5. Net Profit & Margin
+	const netProfit = grossProfit - totalExpenses;
+	const netMarginPct = totalRevenue > 0 ? (netProfit / totalRevenue) * 100 : 0;
+
+	// Time series per period (grouped by month 'YYYY-MM')
+	const params = [
+		...(from ? [from.toISOString()] : []),
+		...(to ? [to.toISOString()] : [])
+	];
+	const periodsRows = await prisma.$queryRawUnsafe(
+		`SELECT 
+		    period,
+		    SUM(revenue) as revenue,
+		    SUM(cogs) as cogs,
+		    SUM(expenses) as expenses
+		FROM (
+		    SELECT strftime('%Y-%m', "deliveredAt") as period, "finalCost" as revenue, 0 as cogs, 0 as expenses
+		    FROM "RepairJob" 
+		    WHERE status = 'DELIVERED' AND "deletedAt" IS NULL AND "deliveredAt" IS NOT NULL
+		      ${from ? 'AND "deliveredAt" >= ?' : ""} ${to ? 'AND "deliveredAt" <= ?' : ""}
+		    
+		    UNION ALL
+		    
+		    SELECT strftime('%Y-%m', "paidAt") as period, "finalAmount" as revenue, 0 as cogs, 0 as expenses
+		    FROM "Sale" 
+		    WHERE status = 'COMPLETED' AND "paidAt" IS NOT NULL
+		      ${from ? 'AND "paidAt" >= ?' : ""} ${to ? 'AND "paidAt" <= ?' : ""}
+		    
+		    UNION ALL
+		    
+		    SELECT strftime('%Y-%m', rj."deliveredAt") as period, 0 as revenue, (rjp.quantity * COALESCE(ii."costPrice", rjp."unitCost")) as cogs, 0 as expenses
+		    FROM "RepairJobPart" rjp 
+		    LEFT JOIN "InventoryItem" ii ON ii.id = rjp."inventoryItemId"
+		    JOIN "RepairJob" rj ON rj.id = rjp."repairJobId"
+		    WHERE rj.status = 'DELIVERED' AND rj."deletedAt" IS NULL AND rj."deliveredAt" IS NOT NULL
+		      ${from ? 'AND rj."deliveredAt" >= ?' : ""} ${to ? 'AND rj."deliveredAt" <= ?' : ""}
+		    
+		    UNION ALL
+		    
+		    SELECT strftime('%Y-%m', s."paidAt") as period, 0 as revenue, (si.quantity * ii."costPrice") as cogs, 0 as expenses
+		    FROM "SaleItem" si
+		    JOIN "Sale" s ON s.id = si."saleId"
+		    JOIN "InventoryItem" ii ON ii.id = si."inventoryItemId"
+		    WHERE s.status = 'COMPLETED' AND s."paidAt" IS NOT NULL
+		      ${from ? 'AND s."paidAt" >= ?' : ""} ${to ? 'AND s."paidAt" <= ?' : ""}
+		    
+		    UNION ALL
+		    
+		    SELECT strftime('%Y-%m', "paidAt") as period, 0 as revenue, 0 as cogs, "amount" as expenses
+		    FROM "Expense" 
+		    WHERE "deletedAt" IS NULL AND "paidAt" IS NOT NULL
+		      ${from ? 'AND "paidAt" >= ?' : ""} ${to ? 'AND "paidAt" <= ?' : ""}
+		) 
+		WHERE period IS NOT NULL
+		GROUP BY period
+		ORDER BY period ASC`,
+		...params, // Repair Revenue
+		...params, // Sale Revenue
+		...params, // Repair COGS
+		...params, // Sale COGS
+		...params  // Expense
+	);
+
+	const periods = toPlain(periodsRows).map(row => {
+		const periodRevenue = toNumber(row.revenue, 0);
+		const periodCogs = toNumber(row.cogs, 0);
+		const periodExpenses = toNumber(row.expenses, 0);
+		const periodGrossProfit = periodRevenue - periodCogs;
+		const periodNetProfit = periodGrossProfit - periodExpenses;
+		return {
+			period: row.period,
+			revenue: periodRevenue,
+			cogs: periodCogs,
+			grossProfit: periodGrossProfit,
+			expenses: periodExpenses,
+			netProfit: periodNetProfit
+		};
+	});
 
 	return {
-		totalIncome,
+		totalRevenue,
+		totalIncome: totalRevenue, // retained for backwards compatibility
 		totalExpenses,
-		cogs,
+		totalCOGS,
+		cogs: totalCOGS, // retained for backwards compatibility
+		grossProfit,
+		grossMarginPct,
+		grossMarginPercent: grossMarginPct, // retained for backwards compatibility
 		netProfit,
-		grossMarginPercent,
+		netMarginPct,
+		periods
 	};
 };
 
@@ -3713,8 +3856,54 @@ export const backupDatabaseTo = async (targetPath) => {
 	}
 
 	await closeDatabase();
-	await fs.copyFile(getRuntimeDatabasePath(), outputPath);
-	await initializeDatabase();
+
+	try {
+		const isWindows = process.platform === "win32";
+		const tempStagingDir = path.join(
+			app.getPath("temp"),
+			`uno-backup-${Date.now()}`,
+		);
+		await fs.mkdir(tempStagingDir, { recursive: true });
+
+		const dbSource = getRuntimeDatabasePath();
+		if (fssync.existsSync(dbSource)) {
+			await fs.copyFile(dbSource, path.join(tempStagingDir, "database.sqlite"));
+		}
+
+		const userDataPath = app.getPath("userData");
+		const mediaDirs = [
+			INVENTORY_IMAGE_DIRECTORY,
+			"settings",
+			"repair-photos",
+		];
+		for (const dir of mediaDirs) {
+			const sourceDir = path.join(userDataPath, dir);
+			if (fssync.existsSync(sourceDir)) {
+				await fs.cp(sourceDir, path.join(tempStagingDir, dir), {
+					recursive: true,
+					force: true,
+				});
+			}
+		}
+
+		if (isWindows) {
+			await execAsync(`tar.exe -a -c -f "${outputPath}" *`, {
+				cwd: tempStagingDir,
+			});
+		} else {
+			await execAsync(`zip -rq "${outputPath}" .`, {
+				cwd: tempStagingDir,
+			});
+		}
+
+		await fs.rm(tempStagingDir, { recursive: true, force: true }).catch(() => {});
+	} catch (error) {
+		console.error("Backup failed:", error);
+		throw error;
+	} finally {
+		await initializeDatabase();
+	}
+
 	await logAuditAction({
 		action: "BACKUP_CREATED",
 		module: "Settings",
@@ -3736,8 +3925,55 @@ export const restoreDatabaseFrom = async (sourcePath) => {
 	}
 
 	await closeDatabase();
-	await fs.copyFile(inputPath, getRuntimeDatabasePath());
-	await initializeDatabase();
+
+	try {
+		if (inputPath.toLowerCase().endsWith(".zip")) {
+			const isWindows = process.platform === "win32";
+			const tempExtractDir = path.join(
+				app.getPath("temp"),
+				`uno-restore-${Date.now()}`,
+			);
+			await fs.mkdir(tempExtractDir, { recursive: true });
+
+			if (isWindows) {
+				await execAsync(`tar.exe -xf "${inputPath}" -C "${tempExtractDir}"`);
+			} else {
+				await execAsync(`unzip -q -o "${inputPath}" -d "${tempExtractDir}"`);
+			}
+
+			const extractedDbPath = path.join(tempExtractDir, "database.sqlite");
+			if (fssync.existsSync(extractedDbPath)) {
+				await fs.copyFile(extractedDbPath, getRuntimeDatabasePath());
+			} else {
+				throw new Error("Invalid backup format: database.sqlite not found.");
+			}
+
+			const userDataPath = app.getPath("userData");
+			const mediaDirs = [
+				INVENTORY_IMAGE_DIRECTORY,
+				"settings",
+				"repair-photos",
+			];
+			for (const dir of mediaDirs) {
+				const extractedDir = path.join(tempExtractDir, dir);
+				if (fssync.existsSync(extractedDir)) {
+					await fs.cp(extractedDir, path.join(userDataPath, dir), {
+						recursive: true,
+						force: true,
+					});
+				}
+			}
+			await fs.rm(tempExtractDir, { recursive: true, force: true }).catch(() => {});
+		} else {
+			await fs.copyFile(inputPath, getRuntimeDatabasePath());
+		}
+	} catch (error) {
+		console.error("Restore failed:", error);
+		throw error;
+	} finally {
+		await initializeDatabase();
+	}
+
 	await logAuditAction({
 		action: "BACKUP_RESTORED",
 		module: "Settings",
@@ -7218,7 +7454,7 @@ export const addRepairPart = async (
 				partName: null,
 				quantity: parsedQuantity,
 				unitCost: roundMoney(
-					Math.max(0, toNumber(unitCost, toNumber(item.costPrice, 0))),
+					Math.max(0, toNumber(unitCost, toNumber(item.sellPrice, 0))),
 				),
 			},
 			include: {

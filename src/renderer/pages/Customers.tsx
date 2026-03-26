@@ -1,16 +1,16 @@
 import {
+	DollarSign,
 	Plus,
-	Trash,
 	Trash2,
 	User,
-	User2,
 	UserPen,
 	UserRoundX,
 } from "lucide-react";
-import { memo } from "react";
+import { memo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useShallow } from "zustand/react/shallow";
 import { cn } from "../../lib/utils";
+import Modal from "../components/Modal";
 import Pager from "../components/Pager";
 import { useLang } from "../hooks/useLang";
 import { useAppActionsStore } from "../stores/appActionsStore";
@@ -71,13 +71,14 @@ function CustomersPage() {
 			isAdmin: state.actions.isAdmin,
 		})),
 	);
-	const { bootstrap, setSelectedInvoiceId, setSelectedInvoice } = useOperationsStore(
-		useShallow((state) => ({
-			bootstrap: state.bootstrap,
-			setSelectedInvoiceId: state.setSelectedInvoiceId,
-			setSelectedInvoice: state.setSelectedInvoice,
-		})),
-	);
+	const { bootstrap, setSelectedInvoiceId, setSelectedInvoice } =
+		useOperationsStore(
+			useShallow((state) => ({
+				bootstrap: state.bootstrap,
+				setSelectedInvoiceId: state.setSelectedInvoiceId,
+				setSelectedInvoice: state.setSelectedInvoice,
+			})),
+		);
 	const whatsAppEnabled = Boolean(bootstrap?.settings?.whatsappEnabled);
 	const openInvoiceDetail = (invoiceId: number | null | undefined) => {
 		if (!invoiceId) {
@@ -88,53 +89,83 @@ function CustomersPage() {
 		navigate("/invoices");
 	};
 
+	const [isBroadcastModalOpen, setIsBroadcastModalOpen] = useState(false);
+	const [broadcastMessageDraft, setBroadcastMessageDraft] = useState("");
+	const [broadcastOnlyOptedIn, setBroadcastOnlyOptedIn] = useState(true);
+
+	const handleOpenBroadcastModal = () => {
+		setBroadcastMessageDraft(
+			"Dear customer, this is a service update from our repair center.",
+		);
+		setBroadcastOnlyOptedIn(true);
+		setIsBroadcastModalOpen(true);
+	};
+
+	const handleSendBroadcast = () => {
+		if (!broadcastMessageDraft || !broadcastMessageDraft.trim()) {
+			return;
+		}
+		setIsBroadcastModalOpen(false);
+		void runTask(async () => {
+			const result = await api.whatsapp.sendBroadcast({
+				message: broadcastMessageDraft.trim(),
+				onlyOptedIn: broadcastOnlyOptedIn,
+			});
+			if (!result || result.total < 1) {
+				throw new Error("No customers matched the broadcast filters.");
+			}
+			if (result.sent < 1) {
+				const firstFailure = result.results.find(
+					(row: any) => row.status === "failed" && row.reason,
+				);
+				throw new Error(
+					firstFailure?.reason ||
+						`Broadcast failed for all ${result.total} customers.`,
+				);
+			}
+			if (result.failed > 0) {
+				addToast(
+					"error",
+					`Broadcast partial: ${result.sent} sent, ${result.failed} failed.`,
+				);
+			} else {
+				addToast("success", `Broadcast sent to ${result.sent} customers.`);
+			}
+		});
+	};
+
+	const [isWhatsAppModalOpen, setIsWhatsAppModalOpen] = useState(false);
+	const [whatsAppMessageDraft, setWhatsAppMessageDraft] = useState("");
+
+	const handleOpenWhatsAppModal = () => {
+		setWhatsAppMessageDraft(
+			`Hello ${selectedCustomer?.name || "customer"}, this is an update from our repair center.`,
+		);
+		setIsWhatsAppModalOpen(true);
+	};
+
+	const handleSendWhatsApp = () => {
+		if (!whatsAppMessageDraft || !whatsAppMessageDraft.trim()) {
+			return;
+		}
+		setIsWhatsAppModalOpen(false);
+		void runTask(
+			() =>
+				api.whatsapp.sendCustomerMessage({
+					customerId: selectedCustomer?.id,
+					message: whatsAppMessageDraft.trim(),
+				}),
+			"WhatsApp message sent",
+		);
+	};
+
 	return (
 		<div className="space-y-4 animate-page">
 			<div className="flex justify-end gap-2">
 				{isAdmin && whatsAppEnabled ? (
 					<button
 						type="button"
-						onClick={() => {
-							const draftMessage = window.prompt(
-								"Broadcast WhatsApp message",
-								"Dear customer, this is a service update from our repair center.",
-							);
-							if (!draftMessage || !draftMessage.trim()) {
-								return;
-							}
-							const sendOnlyOptedIn = window.confirm(
-								"Send only to customers who opted in for WhatsApp? Click OK for opted-in only, Cancel for all customers.",
-							);
-							void runTask(async () => {
-								const result = await api.whatsapp.sendBroadcast({
-										message: draftMessage.trim(),
-										onlyOptedIn: sendOnlyOptedIn,
-									});
-								if (!result || result.total < 1) {
-									throw new Error("No customers matched the broadcast filters.");
-								}
-								if (result.sent < 1) {
-									const firstFailure = result.results.find(
-										(row: any) => row.status === "failed" && row.reason,
-									);
-									throw new Error(
-										firstFailure?.reason ||
-											`Broadcast failed for all ${result.total} customers.`,
-									);
-								}
-								if (result.failed > 0) {
-									addToast(
-										"error",
-										`Broadcast partial: ${result.sent} sent, ${result.failed} failed.`,
-									);
-								} else {
-									addToast(
-										"success",
-										`Broadcast sent to ${result.sent} customers.`,
-									);
-								}
-							});
-						}}
+						onClick={handleOpenBroadcastModal}
 						className="rounded-xl border border-[#2a2a35] px-5 py-2 text-xs font-medium text-[#f1f1f3]"
 					>
 						Broadcast WhatsApp
@@ -189,13 +220,20 @@ function CustomersPage() {
 									<tr
 										key={customer.id}
 										onClick={() => setSelectedCustomerId(customer.id)}
-										className="cursor-pointer border-t border-[#2a2a35] hover:bg-[#2a2a35]/40"
+										className={cn(
+											"cursor-pointer border-t border-[#2a2a35] hover:bg-[#2a2a35]/40 dark:hover:bg-gray-600",
+											selectedCustomerId === customer.id
+												? "bg-[#2a2a35]/40 dark:bg-gray-600"
+												: "",
+										)}
 									>
-										<td className="px-3 py-2 text-[#f1f1f3]">
+										<td className="px-3 py-2 text-[#f1f1f3] text-sm whitespace-nowrap">
 											{customer.name}
 										</td>
-										<td className="px-3 py-2 text-[#f1f1f3]">
-											{customer.phone}
+										<td className="px-3 py-2 text-[#f1f1f3] ltr! whitespace-nowrap">
+											<span dir="ltr" className="ltr!">
+												{customer.phone}
+											</span>
 										</td>
 										{whatsAppEnabled ? (
 											<td className="px-3 py-2 text-[#9ca3af]">
@@ -205,13 +243,14 @@ function CustomersPage() {
 										<td className="px-3 py-2 text-[#9ca3af]">
 											{customer.totalRepairs || 0}
 										</td>
-										<td className="px-3 py-2 text-[#9ca3af]">
+										<td className="px-3 py-2 text-[#9ca3af] ">
 											{customer.totalInvoices || 0}
 										</td>
-										<td className="px-3 py-2 text-[#9ca3af]">
+										<td className="px-3 py-2 text-main dark:text-yellow-500 text-lg font-bold flex flex-row justify-start items-center">
+											<DollarSign className="size-5 text-black dark:text-main" />
 											{money(customer.totalSpent || 0)}
 										</td>
-										<td className="px-3 py-2 text-[#9ca3af]">
+										<td className="px-3 py-2 text-[#9ca3af] text-sm">
 											{safeDateLabel(customer.lastVisit)}
 										</td>
 										<td className="px-3 py-2">
@@ -222,7 +261,7 @@ function CustomersPage() {
 														event.stopPropagation();
 														openEditCustomerModal(customer);
 													}}
-													className="rounded border border-[#2a2a35] px-2 py-0.5 text-md!"
+													className="rounded border bg-main text-white px-2 py-1 text-sm!"
 												>
 													{t("common.edit")}
 												</button>
@@ -251,10 +290,10 @@ function CustomersPage() {
 															]);
 														}, t("customers.customerDeleted"));
 													}}
-													className="rounded border border-[#ef4444]/50 px-2 py-0.5 text-[11px] text-[#ef4444]"
+													className="rounded border  px-2 py-1 text-sm! bg-red-400 text-white border-red-700"
 												>
 													{/* {t("common.delete")} */}
-													<Trash2 className="text-red-400 size-5" />
+													<Trash2 className="size-4" />
 												</button>
 											</div>
 										</td>
@@ -277,7 +316,7 @@ function CustomersPage() {
 					</h3>
 					{selectedCustomer ? (
 						<div className="space-y-2 text-xs">
-							<div className="rounded border flex flex-row border-[#2a2a35] bg-[#0f0f10] p-3">
+							<div className="rounded-xl border flex flex-row border-[#2a2a35] bg-[#0f0f10] p-3 items-center">
 								<div className="flex-1 text-md">
 									<p className="text-main dark:text-yellow-400 font-bold text-2xl">
 										{selectedCustomer.name}
@@ -287,7 +326,9 @@ function CustomersPage() {
 									</p>
 									{whatsAppEnabled ? (
 										<p className="text-[#9ca3af]">
-											WA: {selectedCustomer.whatsappNumber || selectedCustomer.phone}
+											WA:{" "}
+											{selectedCustomer.whatsappNumber ||
+												selectedCustomer.phone}
 										</p>
 									) : null}
 									{whatsAppEnabled ? (
@@ -327,23 +368,7 @@ function CustomersPage() {
 										{whatsAppEnabled ? (
 											<button
 												type="button"
-												onClick={() => {
-													const draftMessage = window.prompt(
-														"WhatsApp message",
-														`Hello ${selectedCustomer.name}, this is an update from our repair center.`,
-													);
-													if (!draftMessage || !draftMessage.trim()) {
-														return;
-													}
-													void runTask(
-														() =>
-															api.whatsapp.sendCustomerMessage({
-																customerId: selectedCustomer.id,
-																message: draftMessage.trim(),
-															}),
-														"WhatsApp message sent",
-													);
-												}}
+												onClick={handleOpenWhatsAppModal}
 												className="rounded border flex gap-2 items-center justify-center border-[#2a2a35] px-2 py-1 text-[11px]"
 											>
 												WhatsApp
@@ -378,76 +403,41 @@ function CustomersPage() {
 										</button>
 									</div>
 								</div>
-								<div>
-									<User className="size-38 dark:fill-white fill-gray-500" />
+								<div className="size-40 rounded-full bg-white dark:bg-main-black flex justify-center items-center border-gray-200 border dark:border-gray-800">
+									<User className="size-30 dark:text-black/70 dark:fill-main fill-gray-500" />
 								</div>
 							</div>
-								<div>
-									<p className="mb-1 font-medium text-[#f1f1f3] text-xl">
-										{t("customers.repairHistory")}
-									</p>
-									<div className="max-h-32 space-y-1 overflow-auto">
-										{selectedCustomer.repairs?.map((repair: any) => (
-											<div
-												key={repair.id}
-												className="rounded border border-[#2a2a35] bg-[#0f0f10] p-2"
-											>
-												<div className="flex items-center justify-between gap-2">
-													<p className="text-lg text-[#f1f1f3]">
-														{repair.ticketNumber} • {repair.status}
-														{repair.invoice?.invoiceNumber
-															? ` • ${repair.invoice.invoiceNumber}`
-															: ""}
-													</p>
-													<div className="flex items-center gap-1">
-														<button
-															type="button"
-															onClick={() => openRepairDetail(repair.id)}
-															className="rounded border border-[#2a2a35] px-2 py-1 text-[10px] text-[#f1f1f3]"
-														>
-															{t("customers.openRepairJob")}
-														</button>
-														{repair.invoice?.id ? (
-															<button
-																type="button"
-																onClick={() =>
-																	openInvoiceDetail(repair.invoice.id)
-																}
-																className="rounded border border-[#2a2a35] px-2 py-1 text-[10px] text-[#f1f1f3]"
-															>
-																{t("customers.openInvoice")}
-															</button>
-														) : null}
-													</div>
-												</div>
-											</div>
-										))}
-									</div>
-								</div>
 							<div>
 								<p className="mb-1 font-medium text-[#f1f1f3] text-xl">
-									{t("customers.purchaseHistory")}
+									{t("customers.repairHistory")}
 								</p>
-									<div className="max-h-32 space-y-1 overflow-auto">
-										{selectedCustomer.sales?.map((sale: any) => (
-											<div
-												key={sale.id}
-												className="rounded border border-[#2a2a35] bg-[#0f0f10] p-2"
-											>
-												<div className="flex items-center justify-between gap-2">
-													<p className="text-lg text-[#f1f1f3]">
-														{sale.saleNumber} •{" "}
-														<span className="text-main dark:text-yellow-400">
-															{money(sale.finalAmount)}
-														</span>
-														{sale.invoice?.invoiceNumber
-															? ` • ${sale.invoice.invoiceNumber}`
-															: ""}
-													</p>
-													{sale.invoice?.id ? (
+								<div className="max-h-32 space-y-1 overflow-auto">
+									{selectedCustomer.repairs?.map((repair: any) => (
+										<div
+											key={repair.id}
+											className="rounded border border-[#2a2a35] bg-[#0f0f10] p-2"
+										>
+											<div className="flex items-center justify-between gap-2">
+												<p className="text-lg text-[#f1f1f3]">
+													{repair.ticketNumber} • {repair.status}
+													{repair.invoice?.invoiceNumber
+														? ` • ${repair.invoice.invoiceNumber}`
+														: ""}
+												</p>
+												<div className="flex items-center gap-1">
+													<button
+														type="button"
+														onClick={() => openRepairDetail(repair.id)}
+														className="rounded border border-[#2a2a35] px-2 py-1 text-[10px] text-[#f1f1f3]"
+													>
+														{t("customers.openRepairJob")}
+													</button>
+													{repair.invoice?.id ? (
 														<button
 															type="button"
-															onClick={() => openInvoiceDetail(sale.invoice.id)}
+															onClick={() =>
+																openInvoiceDetail(repair.invoice.id)
+															}
 															className="rounded border border-[#2a2a35] px-2 py-1 text-[10px] text-[#f1f1f3]"
 														>
 															{t("customers.openInvoice")}
@@ -455,9 +445,44 @@ function CustomersPage() {
 													) : null}
 												</div>
 											</div>
-										))}
-									</div>
+										</div>
+									))}
 								</div>
+							</div>
+							<div>
+								<p className="mb-1 font-medium text-[#f1f1f3] text-xl">
+									{t("customers.purchaseHistory")}
+								</p>
+								<div className="max-h-32 space-y-1 overflow-auto">
+									{selectedCustomer.sales?.map((sale: any) => (
+										<div
+											key={sale.id}
+											className="rounded border border-[#2a2a35] bg-[#0f0f10] p-2"
+										>
+											<div className="flex items-center justify-between gap-2">
+												<p className="text-lg text-[#f1f1f3]">
+													{sale.saleNumber} •{" "}
+													<span className="text-main dark:text-yellow-400">
+														{money(sale.finalAmount)}
+													</span>
+													{sale.invoice?.invoiceNumber
+														? ` • ${sale.invoice.invoiceNumber}`
+														: ""}
+												</p>
+												{sale.invoice?.id ? (
+													<button
+														type="button"
+														onClick={() => openInvoiceDetail(sale.invoice.id)}
+														className="rounded border border-[#2a2a35] px-2 py-1 text-[10px] text-[#f1f1f3]"
+													>
+														{t("customers.openInvoice")}
+													</button>
+												) : null}
+											</div>
+										</div>
+									))}
+								</div>
+							</div>
 							<p className="text-[#f1f1f3] text-lg py-3">
 								{t("customers.lifetimeSpend")}:{" "}
 								<span className="text-green-600 font-bold">
@@ -478,6 +503,88 @@ function CustomersPage() {
 					)}
 				</div>
 			</div>
+			<Modal
+				title="Broadcast WhatsApp message"
+				open={isBroadcastModalOpen}
+				onClose={() => setIsBroadcastModalOpen(false)}
+			>
+				<div className="space-y-3">
+					<label className="space-y-1">
+						<span className="text-[11px] text-[#9ca3af]">Message</span>
+						<textarea
+							value={broadcastMessageDraft}
+							onChange={(event) => setBroadcastMessageDraft(event.target.value)}
+							className="h-32 w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+							placeholder="Enter broadcast message"
+						/>
+					</label>
+					<label className="flex items-center gap-2">
+						<input
+							type="checkbox"
+							checked={broadcastOnlyOptedIn}
+							onChange={(event) =>
+								setBroadcastOnlyOptedIn(event.target.checked)
+							}
+							className="rounded border-[#2a2a35] bg-[#0f0f10]"
+						/>
+						<span className="text-sm text-[#9ca3af]">
+							Send only to opted-in customers
+						</span>
+					</label>
+					<div className="flex justify-end gap-2">
+						<button
+							type="button"
+							onClick={() => setIsBroadcastModalOpen(false)}
+							className="rounded-md border border-[#2a2a35] px-3 py-1.5 text-xs"
+						>
+							{t("common.cancel")}
+						</button>
+						<button
+							type="button"
+							onClick={handleSendBroadcast}
+							disabled={!broadcastMessageDraft.trim()}
+							className="rounded-md bg-[#6366f1] px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50"
+						>
+							Send
+						</button>
+					</div>
+				</div>
+			</Modal>
+
+			<Modal
+				title="WhatsApp message"
+				open={isWhatsAppModalOpen}
+				onClose={() => setIsWhatsAppModalOpen(false)}
+			>
+				<div className="space-y-3">
+					<label className="space-y-1">
+						<span className="text-[11px] text-[#9ca3af]">Message</span>
+						<textarea
+							value={whatsAppMessageDraft}
+							onChange={(event) => setWhatsAppMessageDraft(event.target.value)}
+							className="h-32 w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+							placeholder="Enter WhatsApp message"
+						/>
+					</label>
+					<div className="flex justify-end gap-2">
+						<button
+							type="button"
+							onClick={() => setIsWhatsAppModalOpen(false)}
+							className="rounded-md border border-[#2a2a35] px-3 py-1.5 text-xs"
+						>
+							{t("common.cancel")}
+						</button>
+						<button
+							type="button"
+							onClick={handleSendWhatsApp}
+							disabled={!whatsAppMessageDraft.trim()}
+							className="rounded-md bg-[#22c55e] px-3 py-1.5 text-xs font-medium text-black disabled:opacity-50"
+						>
+							Send
+						</button>
+					</div>
+				</div>
+			</Modal>
 		</div>
 	);
 }

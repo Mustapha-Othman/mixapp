@@ -127,7 +127,7 @@ import { createReportService } from "./reportService";
 
 let mainWindow;
 let licenseManager;
-const MEDIA_PROTOCOL = "phonefixpro-media";
+const MEDIA_PROTOCOL = "unolitesystem-media";
 const ALL_ROLES = ["ADMIN", "CASHIER", "TECHNICIAN"];
 const FRONT_OFFICE_ROLES = ["ADMIN", "CASHIER"];
 const ADMIN_TECH_ROLES = ["ADMIN", "TECHNICIAN"];
@@ -2473,7 +2473,7 @@ const registerHandlers = () => {
 				const stamp = buildBackupStamp();
 				backupPath = path.join(
 					targetFolderPath,
-					`phonefixpro-backup-${stamp}.db`,
+					`unoLiteSystem-backup-${stamp}.zip`,
 				);
 			}
 
@@ -2482,9 +2482,10 @@ const registerHandlers = () => {
 					title: tMain("settings.backupDatabase"),
 					defaultPath: path.join(
 						app.getPath("downloads"),
-						"phonefixpro-backup.db",
+						"unoLiteSystem-backup.zip",
 					),
 					filters: [
+						{ name: "Uno Lite System Backup", extensions: ["zip"] },
 						{ name: tMain("main.sqlite"), extensions: ["db", "sqlite"] },
 					],
 				});
@@ -2522,7 +2523,7 @@ const registerHandlers = () => {
 				const openResult = await dialog.showOpenDialog(mainWindow, {
 					title: tMain("settings.restoreDatabase"),
 					filters: [
-						{ name: tMain("main.sqlite"), extensions: ["db", "sqlite"] },
+						{ name: "Uno Lite System Backup", extensions: ["zip", "db", "sqlite"] },
 					],
 					properties: ["openFile"],
 				});
@@ -2755,6 +2756,29 @@ const setupAutoUpdater = () => {
 	});
 };
 
+let iconPath;
+
+if (process.platform === "win32") {
+	iconPath = path.join(__dirname, "public/icons/icon.ico");
+} else if (process.platform === "darwin") {
+	iconPath = path.join(__dirname, "public/icons/icon.icns");
+} else {
+	iconPath = path.join(__dirname, "public/icons/icon.png");
+}
+app.setAboutPanelOptions({
+	applicationName: "Uno Lite System",
+	applicationVersion: "1.0.0",
+	copyright: "© 2026 Uno Lite. All rights reserved.",
+	website: "https://devmustapha.vercel.app",
+	iconPath: iconPath,
+	credits: [
+		"Developer: Mustapha Othman",
+		"Email: falcon.horizon52@gmail.com",
+		"Website: https://devmustapha.vercel.app",
+		"Support: +201272797670",
+	].join("\n"),
+});
+
 app
 	.whenReady()
 	.then(async () => {
@@ -2805,7 +2829,7 @@ app.on("before-quit", (event) => {
 				const runtimePath = getDatabaseFilePath();
 				const backupPath = path.join(
 					backupFolderPath,
-					`phonefixpro-backup-close-${buildBackupStamp()}.db`,
+					`unoliteSystem-backup-close-${buildBackupStamp()}.db`,
 				);
 				await closeDatabase();
 				await fs.copyFile(runtimePath, backupPath);

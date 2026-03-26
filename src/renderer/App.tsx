@@ -39,7 +39,7 @@ import type {
 	InventoryItem,
 	LicenseStatus,
 	Numeric,
-	PhoneFixProApi,
+	UnoLiteSystemApi,
 	RepairJob,
 	UserRole,
 } from "../types/database";
@@ -509,7 +509,7 @@ const getElapsedRepairDays = (
 	return Math.floor(diffMs / DAY_IN_MS);
 };
 
-const getApi = (): PhoneFixProApi => {
+const getApi = (): UnoLiteSystemApi => {
 	if (!window.api) {
 		throw new Error("validation.apiUnavailable");
 	}
@@ -1720,8 +1720,8 @@ export default function App() {
 		root.setAttribute("lang", uiLanguage);
 		root.classList.toggle("dark", uiTheme === "dark");
 		root.classList.toggle("light", uiTheme === "light");
-		window.localStorage.setItem("phonefixpro.ui.theme", uiTheme);
-		window.localStorage.setItem("phonefixpro.ui.language", uiLanguage);
+		window.localStorage.setItem("unoliteSystem.ui.theme", uiTheme);
+		window.localStorage.setItem("unoliteSystem.ui.language", uiLanguage);
 	}, [uiTheme, uiLanguage, isArabic]);
 
 	useEffect(() => {

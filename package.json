@@ -1,12 +1,12 @@
 {
-	"name": "phonefixpro",
+	"name": "unolitesystem",
 	"productName": "Uno Lite System",
 	"version": "1.0.0",
 	"description": "Uno Lite System desktop management system for smartphone repair shops",
 	"main": ".vite/build/main.js",
 	"private": true,
 	"scripts": {
-		"rebuild:native:electron": "electron-rebuild -f -w better-sqlite3 -v 40.4.1",
+		"rebuild:native:electron": "electron-rebuild -f -w better-sqlite3",
 		"dev": "yarn rebuild:native:electron && electron-forge start",
 		"start": "yarn dev",
 		"postinstall": "prisma generate && yarn rebuild:native:electron",
@@ -44,17 +44,17 @@
 		"@electron-forge/plugin-vite": "^7.11.1",
 		"@electron/fuses": "^2.1.0",
 		"@electron/rebuild": "^4.0.3",
-		"@tailwindcss/vite": "^4.2.1",
+		"@tailwindcss/vite": "^4.2.2",
 		"@types/papaparse": "^5.5.2",
 		"@types/react": "^19.2.14",
 		"@types/react-dom": "^19.2.3",
 		"@types/react-is": "^19.2.0",
-		"@vitejs/plugin-react": "^5.1.4",
-		"electron": "40.8.0",
+		"@vitejs/plugin-react": "^6.0.1",
+		"electron": "41.0.4",
 		"prisma": "^7.5.0",
-		"tailwindcss": "^4.2.1",
-		"typescript": "^5.9.3",
-		"vite": "^7.3.1"
+		"tailwindcss": "^4.2.2",
+		"typescript": "^6.0.2",
+		"vite": "^8.0.2"
 	},
 	"dependencies": {
 		"@hookform/resolvers": "^5.2.2",
@@ -62,7 +62,7 @@
 		"@prisma/client": "^7.5.0",
 		"@zxing/browser": "^0.1.5",
 		"@zxing/library": "^0.21.3",
-		"better-sqlite3": "^12.6.2",
+		"better-sqlite3": "^12.8.0",
 		"chart.js": "^4.5.1",
 		"clsx": "^2.1.1",
 		"date-fns": "^4.1.0",
@@ -72,21 +72,24 @@
 		"electron-store": "^11.0.2",
 		"electron-updater": "^6.8.3",
 		"jsbarcode": "^3.12.3",
-		"jspdf": "^4.2.0",
+		"jspdf": "^4.2.1",
 		"jspdf-autotable": "^5.0.7",
-		"lucide-react": "^0.577.0",
+		"lucide-react": "^1.6.0",
 		"papaparse": "^5.5.3",
 		"react": "^19.2.4",
 		"react-chartjs-2": "^5.3.1",
 		"react-dom": "^19.2.4",
-		"react-hook-form": "^7.71.2",
+		"react-hook-form": "^7.72.0",
 		"react-hot-toast": "^2.6.0",
 		"react-is": "^19.2.4",
-		"react-router-dom": "^7.13.1",
+		"react-router-dom": "^7.13.2",
 		"react-select": "^5.10.2",
-		"recharts": "^3.8.0",
+		"recharts": "^3.8.1",
 		"tailwind-merge": "^3.5.0",
 		"zod": "^4.3.6",
-		"zustand": "^5.0.11"
+		"zustand": "^5.0.12"
+	},
+	"resolutions": {
+		"better-sqlite3": "^12.8.0"
 	}
 }

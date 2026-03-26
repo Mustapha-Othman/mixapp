@@ -485,26 +485,29 @@ function PurchaseOrdersPage() {
 									onChange={(event) => {
 										const nextValue = event.target.value;
 										patchDraftItem(row.id, (currentRow) => {
-										const selectedItem = inventoryById.get(
-											parseNumber(nextValue, 0),
-										);
-										const previousItem = inventoryById.get(
-											parseNumber(currentRow.inventoryItemId, 0),
-										);
-										const currentCost = parseNumber(currentRow.unitCost, 0);
-										const previousItemCost = parseNumber(previousItem?.costPrice, 0);
-										const shouldAutoFillCost =
-											!currentRow.unitCost.trim() ||
-											currentCost === 0 ||
-											currentCost === previousItemCost;
-										return {
-											...currentRow,
-											inventoryItemId: nextValue,
-											unitCost: shouldAutoFillCost
-												? `${parseNumber(selectedItem?.costPrice, 0)}`
-												: currentRow.unitCost,
-										};
-									});
+											const selectedItem = inventoryById.get(
+												parseNumber(nextValue, 0),
+											);
+											const previousItem = inventoryById.get(
+												parseNumber(currentRow.inventoryItemId, 0),
+											);
+											const currentCost = parseNumber(currentRow.unitCost, 0);
+											const previousItemCost = parseNumber(
+												previousItem?.costPrice,
+												0,
+											);
+											const shouldAutoFillCost =
+												!currentRow.unitCost.trim() ||
+												currentCost === 0 ||
+												currentCost === previousItemCost;
+											return {
+												...currentRow,
+												inventoryItemId: nextValue,
+												unitCost: shouldAutoFillCost
+													? `${parseNumber(selectedItem?.costPrice, 0)}`
+													: currentRow.unitCost,
+											};
+										});
 									}}
 									className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2"
 								>
@@ -824,7 +827,7 @@ function PurchaseOrdersPage() {
 						</div>
 					))}
 					{purchaseOrders.length < 1 && !isLoadingHistory ? (
-						<p className="rounded border border-dashed border-[#2a2a35] bg-[#11131b] px-3 py-2 text-sm text-[#9ca3af]">
+						<p className="rounded border border-dashed border-[#2a2a35] bg-gray-100 dark:bg-black px-5 py-4 text-lg text-[#9ca3af]">
 							{debouncedSearch.length > 0
 								? localText(
 										"No purchase orders match your search.",

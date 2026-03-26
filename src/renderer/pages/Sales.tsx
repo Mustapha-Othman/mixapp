@@ -66,7 +66,7 @@ const SCANNER_CONSTRAINTS: MediaStreamConstraints = {
 const HID_SCANNER_RESET_MS = 120;
 const HID_SCANNER_MIN_LENGTH = 4;
 const HID_SCANNER_MAX_LENGTH = 64;
-const POS_PRODUCT_VIEW_MODE_KEY = "phonefixpro.pos.productViewMode";
+const POS_PRODUCT_VIEW_MODE_KEY = "unoliteSystem.pos.productViewMode";
 const POS_PRODUCTS_PAGE_SIZE = 32;
 const POS_SHOW_ALL_PAGE_SIZE = 100;
 

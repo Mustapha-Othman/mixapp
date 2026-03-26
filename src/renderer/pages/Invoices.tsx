@@ -1,4 +1,16 @@
-import { Printer, Trash, Trash2, Trash2Icon, TrashIcon } from "lucide-react";
+import {
+	Edit,
+	File,
+	PinIcon,
+	Printer,
+	PrinterIcon,
+	PrinterX,
+	Trash,
+	Trash2,
+	Trash2Icon,
+	TrashIcon,
+	X,
+} from "lucide-react";
 import { memo, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { localizeErrorMessage } from "../../lib/lang";
@@ -72,6 +84,21 @@ function InvoicesPage() {
 		})),
 	);
 
+	const [isRefundPinModalOpen, setIsRefundPinModalOpen] = useState(false);
+	const [refundPinValue, setRefundPinValue] = useState("");
+	const [refundPinError, setRefundPinError] = useState("");
+	const refundPinResolverRef = useRef<
+		((value: string | "cancelled") => void) | null
+	>(null);
+
+	const [isRefundDetailModalOpen, setIsRefundDetailModalOpen] = useState(false);
+	const [refundAmountValue, setRefundAmountValue] = useState("");
+	const [refundReasonValue, setRefundReasonValue] = useState("");
+	const [refundMaxAmount, setRefundMaxAmount] = useState(0);
+	const refundDetailResolverRef = useRef<
+		((value: { amount: number; reason: string } | "cancelled") => void) | null
+	>(null);
+
 	if (!bootstrap) {
 		return null;
 	}
@@ -80,12 +107,7 @@ function InvoicesPage() {
 
 	const fromDateLabel = `${t("common.date")} (From)`;
 	const toDateLabel = `${t("common.date")} (To)`;
-	const [isRefundPinModalOpen, setIsRefundPinModalOpen] = useState(false);
-	const [refundPinValue, setRefundPinValue] = useState("");
-	const [refundPinError, setRefundPinError] = useState("");
-	const refundPinResolverRef = useRef<
-		((value: string | "cancelled") => void) | null
-	>(null);
+
 	const closeRefundPinModal = (value: string | "cancelled") => {
 		setIsRefundPinModalOpen(false);
 		setRefundPinValue("");
@@ -120,24 +142,24 @@ function InvoicesPage() {
 		}
 		return pinInput.trim();
 	};
-	const askRefundAmount = (maxAmount: number) => {
-		const rawValue = window.prompt(
-			t("invoices.refundAmountPrompt"),
-			`${maxAmount.toFixed(2)}`,
-		);
-		if (rawValue === null) {
-			return null;
-		}
-		const parsed = Number.parseFloat(rawValue);
-		if (!Number.isFinite(parsed) || parsed <= 0) {
-			throw new Error("invoices.refundAmountInvalid");
-		}
-		if (parsed > maxAmount + 0.0001) {
-			throw new Error("invoices.refundAmountExceedsPaid");
-		}
-		return parsed;
+	const closeRefundDetailModal = (
+		value: { amount: number; reason: string } | "cancelled",
+	) => {
+		setIsRefundDetailModalOpen(false);
+		const resolver = refundDetailResolverRef.current;
+		refundDetailResolverRef.current = null;
+		resolver?.(value);
 	};
-	const handleRefundInvoice = (invoice: any) => {
+	const requestRefundDetailInput = (maxAmount: number) =>
+		new Promise<{ amount: number; reason: string } | "cancelled">((resolve) => {
+			refundDetailResolverRef.current = resolve;
+			setRefundMaxAmount(maxAmount);
+			setRefundAmountValue(`${maxAmount.toFixed(2)}`);
+			setRefundReasonValue("");
+			setIsRefundDetailModalOpen(true);
+		});
+
+	const handleRefundInvoice = async (invoice: any) => {
 		if (!canIssueRefund) {
 			return;
 		}
@@ -174,29 +196,26 @@ function InvoicesPage() {
 				addToast("error", t("invoices.noPaidAmountToRefund"));
 				return;
 			}
-			let refundAmount: number | null = null;
-			try {
-				refundAmount = askRefundAmount(maxRefundAmount);
-			} catch (error) {
+			const detailInput = await requestRefundDetailInput(maxRefundAmount);
+			if (detailInput === "cancelled") {
+				return;
+			}
+			const parsedAmount = Number.parseFloat(detailInput.amount as any);
+			if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
 				addToast(
 					"error",
-					error instanceof Error
-						? localizeErrorMessage(uiLanguage, error.message)
-						: t("validation.operationFailed"),
+					localizeErrorMessage(uiLanguage, "invoices.refundAmountInvalid"),
 				);
 				return;
 			}
-			if (refundAmount === null) {
+			if (parsedAmount > maxRefundAmount + 0.0001) {
+				addToast(
+					"error",
+					localizeErrorMessage(uiLanguage, "invoices.refundAmountExceedsPaid"),
+				);
 				return;
 			}
-			const refundReasonInput = window.prompt(
-				t("invoices.refundReasonOptional"),
-				"",
-			);
-			if (refundReasonInput === null) {
-				return;
-			}
-			const refundReason = refundReasonInput.trim();
+
 			void runTask(async () => {
 				const pin = await requestRefundPinIfRequired();
 				if (pin === "cancelled") {
@@ -204,8 +223,8 @@ function InvoicesPage() {
 				}
 				await api.repairs.refund(
 					invoice.repairJobId,
-					refundAmount,
-					refundReason || null,
+					parsedAmount,
+					detailInput.reason.trim() || null,
 					pin,
 				);
 				await Promise.all([
@@ -239,7 +258,7 @@ function InvoicesPage() {
 									status: event.target.value,
 								}))
 							}
-							className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-xs"
+							className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-sm!"
 						>
 							<option value="">{t("invoices.allStatuses")}</option>
 							{bootstrap.enums.invoiceStatus.map((status: string) => (
@@ -261,7 +280,7 @@ function InvoicesPage() {
 									type: event.target.value,
 								}))
 							}
-							className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-xs"
+							className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-sm!"
 						>
 							<option value="">{t("invoices.allTypes")}</option>
 							<option value="repair">{t("invoices.repairType")}</option>
@@ -281,7 +300,7 @@ function InvoicesPage() {
 									from: event.target.value,
 								}))
 							}
-							className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-xs"
+							className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-sm!"
 						/>
 					</label>
 					<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
@@ -297,7 +316,7 @@ function InvoicesPage() {
 									to: event.target.value,
 								}))
 							}
-							className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-xs"
+							className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-sm!"
 						/>
 					</label>
 					<button
@@ -329,7 +348,11 @@ function InvoicesPage() {
 										<tr
 											key={invoice.id}
 											onClick={() => setSelectedInvoiceId(invoice.id)}
-											className="cursor-pointer border-t border-[#2a2a35] hover:bg-[#2a2a35]/40"
+											className={`cursor-pointer border-t border-[#2a2a35] hover:bg-[#2a2a35]/40 dark:hover:bg-gray-600 ${
+												selectedInvoiceId === invoice.id
+													? "bg-[#2a2a35]/40 dark:bg-gray-600"
+													: ""
+											}`}
 										>
 											<td className="px-3 py-2 text-[#f1f1f3] text-sm">
 												{invoice.invoiceNumber}
@@ -364,14 +387,32 @@ function InvoicesPage() {
 												className="px-3 py-2"
 												onClick={(event) => event.stopPropagation()}
 											>
-												<div className="flex gap-1">
-													<button
-														type="button"
-														onClick={() => openEditInvoiceModal(invoice)}
-														className="rounded border border-[#2a2a35] px-2 py-1 text-[10px]"
-													>
-														{t("common.edit")}
-													</button>
+												<div className="flex gap-1 justify-end">
+													{invoice.status !== "PAID" &&
+														invoice.status !== "VOID" && (
+															<button
+																type="button"
+																onClick={() => {
+																	void runTask(async () => {
+																		await api.invoices.updateStatus(
+																			invoice.id,
+																			"PAID",
+																		);
+																		await Promise.all([
+																			selectedInvoiceId === invoice.id
+																				? loadInvoiceDetail(invoice.id)
+																				: Promise.resolve(),
+																			loadInvoices(),
+																			refreshBootstrap(),
+																			loadReports(),
+																		]);
+																	}, t("invoices.invoiceStatusUpdated"));
+																}}
+																className="rounded border bg-green-500/80 text-white border-green-700 px-2 py-1 text-sm!"
+															>
+																{t("common.receiptToPaid")}
+															</button>
+														)}
 
 													{canIssueRefund &&
 													(invoice.saleId || invoice.repairJobId) ? (
@@ -381,7 +422,7 @@ function InvoicesPage() {
 																handleRefundInvoice(invoice);
 															}}
 															disabled={invoice.status === "VOID"}
-															className="rounded border border-[#f59e0b]/50 px-2 py-1 text-[10px] text-[#f59e0b] disabled:cursor-not-allowed disabled:opacity-50"
+															className="rounded border bg-yellow-400/50 text-black dark:text-white border-yellow-600 px-2 py-1 text-sm! disabled:cursor-not-allowed disabled:opacity-50"
 														>
 															{t("common.refund")}
 														</button>
@@ -423,7 +464,7 @@ function InvoicesPage() {
 																]);
 															}, t("invoices.invoiceDeleted"));
 														}}
-														className="rounded border border-[#ef4444]/50 px-2 py-1 text-[10px] text-white bg-red-900"
+														className="rounded border border-[#ef4444]/50 px-2 py-1 text-[10px] text-white bg-red-600"
 													>
 														<Trash2 size={18} />
 													</button>
@@ -474,7 +515,7 @@ function InvoicesPage() {
 									{safeDateLabel(selectedInvoice.dueDate)}
 								</p>
 								<label className="flex flex-col gap-1 text-sm text-[#9ca3af]">
-									<span>{t("common.status")}</span>
+									<span className="text-md!">{t("common.status")}</span>
 									<select
 										aria-label={t("common.status")}
 										value={selectedInvoice.status}
@@ -492,7 +533,7 @@ function InvoicesPage() {
 												]);
 											}, t("invoices.invoiceStatusUpdated"))
 										}
-										className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1"
+										className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1 text-lg!"
 									>
 										{bootstrap.enums.invoiceStatus.map((status: string) => (
 											<option key={status} value={status}>
@@ -501,12 +542,13 @@ function InvoicesPage() {
 										))}
 									</select>
 								</label>
-								<div className="flex gap-2 pt-1">
+								<div className="flex gap-2 pt-1 justify-center pt-10">
 									<button
 										type="button"
 										onClick={() => openEditInvoiceModal(selectedInvoice)}
-										className="rounded border border-[#2a2a35] px-2 py-1 text-[11px]"
+										className="rounded bg-main/50 border-main text-white border border-[#2a2a35] px-2 py-1 flex flex-col justify-center items-center text-md!"
 									>
+										<Edit className="size-5" />
 										{t("invoices.editInvoice")}
 									</button>
 									<button
@@ -520,8 +562,9 @@ function InvoicesPage() {
 												t("invoices.invoicePdfGenerated"),
 											)
 										}
-										className="rounded border border-[#2a2a35] px-2 py-1 text-[11px]"
+										className="rounded bg-main/50 border-main text-white border border-[#2a2a35] px-2 py-1 flex flex-col justify-center items-center text-md!"
 									>
+										<File className="size-5" />
 										{t("invoices.generatePdf")}
 									</button>
 									<button
@@ -533,8 +576,9 @@ function InvoicesPage() {
 												t("sales.receiptSentToPrinter"),
 											)
 										}
-										className="rounded border border-[#2a2a35] px-2 py-1 text-[11px]"
+										className="rounded bg-main/50 border-main text-white border border-[#2a2a35] px-2 py-1 flex flex-col justify-center items-center text-md!"
 									>
+										<PrinterIcon />
 										{t("invoices.reprint")}
 									</button>
 									{canIssueRefund &&
@@ -545,8 +589,9 @@ function InvoicesPage() {
 												handleRefundInvoice(selectedInvoice);
 											}}
 											disabled={selectedInvoice.status === "VOID"}
-											className="rounded border border-[#f59e0b]/50 px-2 py-1 text-[11px] text-[#f59e0b] disabled:cursor-not-allowed disabled:opacity-50"
+											className="rounded border bg-yellow-400/40 border-yellow-500 px-5 py-1 disabled:cursor-not-allowed disabled:opacity-50 flex flex-col justify-center items-center text-md!"
 										>
+											<X className="size-6" />
 											{t("common.refund")}
 										</button>
 									) : null}
@@ -571,8 +616,9 @@ function InvoicesPage() {
 												]);
 											}, t("invoices.invoiceDeleted"));
 										}}
-										className="rounded border border-[#ef4444]/50 px-2 py-1 text-[11px] text-[#ef4444]"
+										className="rounded border bg-red-400/80 text-white border-red-800 px-5 py-1 text-[11px] flex flex-col justify-center items-center text-md!"
 									>
+										<Trash2 className="size-5" />
 										{t("common.delete")}
 									</button>
 								</div>
@@ -591,15 +637,14 @@ function InvoicesPage() {
 				onClose={() => closeRefundPinModal("cancelled")}
 			>
 				<div className="space-y-3">
-					<p className="text-sm text-[#9ca3af]">
+					<p className="text-lg text-black dark:text-white">
 						{t("invoices.refundPinPrompt")}
 					</p>
 					<label className="space-y-1">
-						<span className="text-[11px] text-[#9ca3af]">PIN</span>
+						<span className="text-md text-[#9ca3af]">PIN</span>
 						<input
 							type="password"
 							inputMode="numeric"
-							autoFocus
 							value={refundPinValue}
 							onChange={(event) => {
 								setRefundPinValue(event.target.value);
@@ -619,7 +664,7 @@ function InvoicesPage() {
 					{refundPinError ? (
 						<p className="text-xs text-[#ef4444]">{refundPinError}</p>
 					) : null}
-					<div className="flex justify-end gap-2">
+					<div className="flex justify-end gap-2 pt-10">
 						<button
 							type="button"
 							onClick={() => closeRefundPinModal("cancelled")}
@@ -631,6 +676,67 @@ function InvoicesPage() {
 							type="button"
 							onClick={() => {
 								closeRefundPinModal(refundPinValue.trim());
+							}}
+							className="rounded-md bg-[#6366f1] px-3 py-1.5 text-xs font-medium text-white"
+						>
+							{t("common.save")}
+						</button>
+					</div>
+				</div>
+			</Modal>
+			<Modal
+				title={t("common.refund")}
+				open={isRefundDetailModalOpen}
+				onClose={() => closeRefundDetailModal("cancelled")}
+			>
+				<div className="space-y-3">
+					<label className="space-y-1 pb-10">
+						<span className="text-lg text-[#9ca3af]">
+							{t("invoices.refundAmountPrompt")}
+						</span>
+						<input
+							type="number"
+							step="0.01"
+							max={refundMaxAmount}
+							value={refundAmountValue}
+							onChange={(event) => setRefundAmountValue(event.target.value)}
+							className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+						/>
+					</label>
+					<label className="space-y-1">
+						<span className="text-lg text-[#9ca3af]">
+							{t("invoices.refundReasonOptional")}
+						</span>
+						<input
+							type="text"
+							value={refundReasonValue}
+							onChange={(event) => setRefundReasonValue(event.target.value)}
+							onKeyDown={(event) => {
+								if (event.key === "Enter") {
+									closeRefundDetailModal({
+										amount: Number.parseFloat(refundAmountValue),
+										reason: refundReasonValue,
+									});
+								}
+							}}
+							className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+						/>
+					</label>
+					<div className="flex justify-end gap-2 pt-10">
+						<button
+							type="button"
+							onClick={() => closeRefundDetailModal("cancelled")}
+							className="rounded-md border border-[#2a2a35] px-3 py-1.5 text-xs"
+						>
+							{t("common.cancel")}
+						</button>
+						<button
+							type="button"
+							onClick={() => {
+								closeRefundDetailModal({
+									amount: Number.parseFloat(refundAmountValue),
+									reason: refundReasonValue,
+								});
 							}}
 							className="rounded-md bg-[#6366f1] px-3 py-1.5 text-xs font-medium text-white"
 						>

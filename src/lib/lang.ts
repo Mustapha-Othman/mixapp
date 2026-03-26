@@ -101,7 +101,7 @@ export const UI_TRANSLATIONS: TranslationNode = {
 		features: { en: "Features", ar: "الميزات" },
 		latestChallengePreview: {
 			en: "Latest challenge preview",
-			ar: "معاينة آخر ملف تحدي",
+			ar: "معاينة آخر ملف تفعيل بدون انترنت",
 		},
 		statusSummary: { en: "License Status", ar: "حالة الترخيص" },
 		appUsable: { en: "App usable", ar: "التطبيق قابل للاستخدام" },
@@ -210,6 +210,10 @@ export const UI_TRANSLATIONS: TranslationNode = {
 		total: { en: "Total", ar: "المجموع" },
 		type: { en: "Type", ar: "النوع" },
 		upload: { en: "Upload", ar: "رفع" },
+		receiptToPaid: {
+			en: "Make Paid ?",
+			ar: "تم الدفع؟",
+		},
 	},
 
 	// Customers
@@ -553,7 +557,7 @@ export const UI_TRANSLATIONS: TranslationNode = {
 			en: "Unable to open webcam for product image.",
 			ar: "غير قادر على فتح كاميرا الويب لصورة المنتج.",
 		},
-		updateItem: { en: "Update Item", ar: "تحديث العنصر" },
+		updateItem: { en: "Update Item", ar: "تحديث الصنف" },
 		useWebcam: { en: "Use Webcam", ar: "استخدم كاميرا الويب" },
 		webcamCaptureOptionalAdjustCrop: {
 			en: "Webcam capture is optional. Adjust crop, then capture.",
@@ -789,6 +793,7 @@ export const UI_TRANSLATIONS: TranslationNode = {
 			en: "Receipt sent to printer.",
 			ar: "تم إرسال الإيصال إلى الطابعة.",
 		},
+
 		refundReceiptPrinted: {
 			en: "Refund receipt sent to printer.",
 			ar: "تم إرسال إيصال المرتجع إلى الطابعة.",
@@ -866,7 +871,7 @@ export const UI_TRANSLATIONS: TranslationNode = {
 		expenses: { en: "Expenses", ar: "المصروفات" },
 		inventory: { en: "Inventory", ar: "المخزون" },
 		invoices: { en: "Invoices", ar: "الفواتير" },
-		pos: { en: "Point of Sale", ar: "نقطة البيع" },
+		pos: { en: "Point of Sale", ar: "نظام البيع" },
 		purchaseOrders: { en: "Purchase Orders", ar: "أوامر الشراء" },
 		repairs: { en: "Repair Jobs", ar: "طلبات الصيانة" },
 		refunds: { en: "Refunds", ar: "المرتجعات" },
@@ -1059,7 +1064,7 @@ export const UI_TRANSLATIONS: TranslationNode = {
 
 	// Repair Modal
 	repairModal: {
-		addNewCustomer: { en: "Add New Customer", ar: "إضافة عميل جديد" },
+		addNewCustomer: { en: "New Customer", ar: "عميل جديد" },
 		addressOptional: { en: "Address (optional)", ar: "العنوان (اختياري)" },
 		assignTechnician: { en: "Assign technician", ar: "تعيين فني" },
 		cancelNewCustomer: { en: "Cancel New Customer", ar: "إلغاء العميل الجديد" },
@@ -1123,7 +1128,7 @@ export const UI_TRANSLATIONS: TranslationNode = {
 		},
 		searchBrandOrTypeCustom: {
 			en: "Search brand or type custom brand",
-			ar: "ابحث عن العلامة التجارية أو اكتب علامة تجارية مخصصة",
+			ar: "نوع الجهاز (ابل ،سامسونج)",
 		},
 		searchByNameOrPhone: {
 			en: "Search by name or phone",
@@ -1569,7 +1574,7 @@ export const UI_TRANSLATIONS: TranslationNode = {
 		reports: { en: "Reports", ar: "التقارير" },
 		inventory: { en: "Inventory", ar: "المخزون" },
 		repairs: { en: "Repairs", ar: "الصيانة" },
-		pos: { en: "POS", ar: "نقطة البيع" },
+		pos: { en: "POS", ar: "نظام البيع" },
 		settings: { en: "Settings", ar: "الإعدادات" },
 		cash: { en: "Cash", ar: "نقدي" },
 		card: { en: "Card", ar: "بطاقة" },
@@ -1803,7 +1808,7 @@ export const UI_TRANSLATIONS: TranslationNode = {
 		receipt: { en: "Receipt", ar: "إيصال" },
 		settings: { en: "Settings", ar: "إعدادات" },
 		auth: { en: "Auth", ar: "مصادقة" },
-		pos: { en: "POS", ar: "نقطة بيع" },
+		pos: { en: "POS", ar: "نظام بيع" },
 		reports: { en: "Reports", ar: "تقارير" },
 		invoice: { en: "Invoice", ar: "فاتورة" },
 		invoices: { en: "Invoices", ar: "فواتير" },
@@ -3175,7 +3180,7 @@ const formatMessageWithValues = (
 	);
 
 export const resolveInitialLanguage = (): UiLanguage => {
-	const storedValue = window.localStorage.getItem("phonefixpro.ui.language");
+	const storedValue = window.localStorage.getItem("unoliteSystem.ui.language");
 	if (storedValue === "ar" || storedValue === "en") {
 		return storedValue;
 	}

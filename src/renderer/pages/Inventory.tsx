@@ -1,5 +1,5 @@
 import JsBarcode from "jsbarcode";
-import { Barcode, Trash2 } from "lucide-react";
+import { Barcode, Edit, Edit2, Edit3, Trash2 } from "lucide-react";
 import { memo, useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { useShallow } from "zustand/react/shallow";
@@ -233,9 +233,9 @@ function InventoryPage() {
 					type="button"
 					onClick={openCatalogView}
 					className={cn(
-						"rounded-md px-3 py-1 text-sm",
+						"rounded-md px-3 py-1 text-sm bg-white dark:bg-main-black",
 						inventoryView === "catalog"
-							? "bg-[#6366f1] text-white"
+							? "bg-[#6366f1] text-white dark:bg-main"
 							: "border border-[#2a2a35] text-[#9ca3af]",
 					)}
 				>
@@ -245,9 +245,9 @@ function InventoryPage() {
 					type="button"
 					onClick={openRefillQueueView}
 					className={cn(
-						"rounded-md px-3 py-1 text-sm",
+						"rounded-md px-3 py-1 text-sm bg-white dark:bg-main-black",
 						inventoryView === "refill-queue"
-							? "bg-[#f59e0b] text-black"
+							? "bg-[#f59e0b] text-white dark:bg-main"
 							: "border border-[#2a2a35] text-[#9ca3af]",
 					)}
 				>
@@ -255,168 +255,173 @@ function InventoryPage() {
 					{stockTotals.loading ? "..." : refillCountTotal})
 				</button>
 			</div>
-			<div className="flex flex-wrap items-end gap-2">
-				<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
-					{/* <span>{t("common.category")}</span> */}
-					<select
-						aria-label={t("common.category")}
-						value={inventoryQuery.category}
-						onChange={(event) =>
-							setInventoryQuery((prev: any) => ({
-								...prev,
-								page: 1,
-								category: event.target.value,
-							}))
-						}
-						className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-lg!"
+			<div className="flex flex-cols mt-10">
+				<div className="flex-1 flex justify-start items-center">
+					<button
+						type="button"
+						onClick={openCreateInventoryModal}
+						className="rounded-md bg-green-600 px-3 py-1.5 text-xs font-medium text-white"
 					>
-						<option value="">{t("inventory.allCategories")}</option>
-						{bootstrap.enums.inventoryCategory.map((category: string) => (
-							<option key={category} value={category}>
-								{category}
-							</option>
-						))}
-					</select>
-				</label>
-				<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
-					{/* <span>{t("common.type")}</span> */}
-					<select
-						aria-label={t("common.type")}
-						value={inventoryQuery.type}
-						onChange={(event) =>
-							setInventoryQuery((prev: any) => ({
-								...prev,
-								page: 1,
-								type: event.target.value,
-							}))
-						}
-						className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-lg!"
-					>
-						<option value="">{t("inventory.allTypes")}</option>
-						{bootstrap.enums.inventoryType.map((type: string) => (
-							<option key={type} value={type}>
-								{translateInventoryType(type, t)}
-							</option>
-						))}
-					</select>
-				</label>
-				<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
-					{/* <span>{t("common.supplier")}</span> */}
-					<select
-						aria-label={t("common.supplier")}
-						value={inventoryQuery.supplierId}
-						onChange={(event) =>
-							setInventoryQuery((prev: any) => ({
-								...prev,
-								page: 1,
-								supplierId: event.target.value,
-							}))
-						}
-						className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-lg!"
-					>
-						<option value="">{t("inventory.allSuppliers")}</option>
-						{suppliers.rows.map((supplier: any) => (
-							<option key={supplier.id} value={supplier.id}>
-								{supplier.name}
-							</option>
-						))}
-					</select>
-				</label>
-				{inventoryView === "catalog" ? (
-					<div className="flex flex-wrap items-center gap-1 rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1">
-						<span className="text-[11px] text-[#9ca3af]">
-							{localText("Stock view", "عرض المخزون")}
-						</span>
-						<button
-							type="button"
-							onClick={() => setStockFilter("")}
-							className={cn(
-								"rounded px-2 py-0.5 text-xs",
-								activeStockState.length < 1
-									? "bg-[#22c55e]/20 text-[#86efac]"
-									: "border border-[#2a2a35] text-[#9ca3af]",
-							)}
-						>
-							{localText("All", "الكل")}
-						</button>
-						<button
-							type="button"
-							onClick={() => setStockFilter("REFILL")}
-							className={cn(
-								"rounded px-2 py-0.5 text-xs",
-								activeStockState === "REFILL"
-									? "bg-[#f59e0b]/20 text-[#fbbf24]"
-									: "border border-[#2a2a35] text-[#9ca3af]",
-							)}
-						>
-							{localText("Needs refill", "بحاجة إعادة تعبئة")} (
-							{stockTotals.loading ? "..." : refillCountTotal})
-						</button>
-						<button
-							type="button"
-							onClick={() => setStockFilter("OUT")}
-							className={cn(
-								"rounded px-2 py-0.5 text-xs",
-								activeStockState === "OUT"
-									? "bg-[#ef4444]/20 text-[#fca5a5]"
-									: "border border-[#2a2a35] text-[#9ca3af]",
-							)}
-						>
-							{localText("Out of stock", "نافد")} (
-							{stockTotals.loading ? "..." : outOfStockCountTotal})
-						</button>
-					</div>
-				) : (
-					<div className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-xs text-[#9ca3af]">
-						{localText(
-							"Refill queue total items",
-							"إجمالي عناصر إعادة التعبئة",
-						)}
-						: {inventory.total}
-					</div>
-				)}
-				<button
-					type="button"
-					onClick={resetAllFilters}
-					className="rounded-md border border-[#2a2a35] px-3 py-1.5 text-xs text-[#f1f1f3]"
-				>
-					{localText("Reset all filters", "إعادة تعيين كل الفلاتر")}
-				</button>
-				<button
-					type="button"
-					onClick={() =>
-						void runTask(async () => {
-							const result = await api.inventory.importCsv();
-							if (!result || result.cancelled) {
-								return;
+						{t("inventory.addItem")}
+					</button>
+				</div>
+				<div className="col-span-2 flex flex-wrap items-end gap-2">
+					<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+						{/* <span>{t("common.category")}</span> */}
+						<select
+							aria-label={t("common.category")}
+							value={inventoryQuery.category}
+							onChange={(event) =>
+								setInventoryQuery((prev: any) => ({
+									...prev,
+									page: 1,
+									category: event.target.value,
+								}))
 							}
-							await Promise.all([loadInventory(), refreshLowStock()]);
-						}, t("inventory.inventoryCsvImported"))
-					}
-					className="rounded-md border border-[#2a2a35] px-3 py-1.5 text-xs"
-				>
-					{t("common.importCsv")}
-				</button>
-				<button
-					type="button"
-					onClick={() =>
-						void runTask(
-							() => api.inventory.exportCsv().then(() => undefined),
-							t("inventory.inventoryExportedCsv"),
-						)
-					}
-					className="rounded-md border border-[#2a2a35] px-3 py-1.5 text-xs"
-				>
-					{t("common.exportCsv")}
-				</button>
-				<button
-					type="button"
-					onClick={openCreateInventoryModal}
-					className="ml-auto rounded-md bg-[#6366f1] px-3 py-1.5 text-xs font-medium text-white"
-				>
-					{t("inventory.addItem")}
-				</button>
+							className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-lg!"
+						>
+							<option value="">{t("inventory.allCategories")}</option>
+							{bootstrap.enums.inventoryCategory.map((category: string) => (
+								<option key={category} value={category}>
+									{category}
+								</option>
+							))}
+						</select>
+					</label>
+					<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+						{/* <span>{t("common.type")}</span> */}
+						<select
+							aria-label={t("common.type")}
+							value={inventoryQuery.type}
+							onChange={(event) =>
+								setInventoryQuery((prev: any) => ({
+									...prev,
+									page: 1,
+									type: event.target.value,
+								}))
+							}
+							className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-lg!"
+						>
+							<option value="">{t("inventory.allTypes")}</option>
+							{bootstrap.enums.inventoryType.map((type: string) => (
+								<option key={type} value={type}>
+									{translateInventoryType(type, t)}
+								</option>
+							))}
+						</select>
+					</label>
+					<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+						{/* <span>{t("common.supplier")}</span> */}
+						<select
+							aria-label={t("common.supplier")}
+							value={inventoryQuery.supplierId}
+							onChange={(event) =>
+								setInventoryQuery((prev: any) => ({
+									...prev,
+									page: 1,
+									supplierId: event.target.value,
+								}))
+							}
+							className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-lg!"
+						>
+							<option value="">{t("inventory.allSuppliers")}</option>
+							{suppliers.rows.map((supplier: any) => (
+								<option key={supplier.id} value={supplier.id}>
+									{supplier.name}
+								</option>
+							))}
+						</select>
+					</label>
+					{inventoryView === "catalog" ? (
+						<div className="flex flex-wrap items-center gap-1 rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1">
+							<span className="text-sm text-black dark:text-white">
+								{localText("Stock view", "عرض المخزون")}
+							</span>
+							<button
+								type="button"
+								onClick={() => setStockFilter("")}
+								className={cn(
+									"rounded px-2 py-0.5 text-xs bg-green-400/40 border border-green-900",
+									activeStockState.length < 1
+										? "bg-green-400/90 text-green-900"
+										: "border border-green-900 text-green-900",
+								)}
+							>
+								{localText("All", "الكل")}
+							</button>
+							<button
+								type="button"
+								onClick={() => setStockFilter("REFILL")}
+								className={cn(
+									"rounded px-2 py-0.5 text-xs bg-yellow-400/10 border border-yellow-900",
+									activeStockState === "REFILL"
+										? "bg-[#f59e0b]/20 text-yellow-900"
+										: "border border-yellow-400 text-yellow-600",
+								)}
+							>
+								{localText("Needs refill", "بحاجة إعادة تعبئة")} (
+								{stockTotals.loading ? "..." : refillCountTotal})
+							</button>
+							<button
+								type="button"
+								onClick={() => setStockFilter("OUT")}
+								className={cn(
+									"rounded px-2 py-0.5 text-xs border border-red-900 bg-red-400/10",
+									activeStockState === "OUT"
+										? "bg-[#ef4444]/20 text-red-700"
+										: "border border-red-400 text-red-900",
+								)}
+							>
+								{localText("Out of stock", "نافد")} (
+								{stockTotals.loading ? "..." : outOfStockCountTotal})
+							</button>
+						</div>
+					) : (
+						<div className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-xs text-[#9ca3af]">
+							{localText(
+								"Refill queue total items",
+								"إجمالي عناصر إعادة التعبئة",
+							)}
+							: {inventory.total}
+						</div>
+					)}
+					<button
+						type="button"
+						onClick={resetAllFilters}
+						className="rounded-md border border-[#2a2a35] px-3 py-1.5 text-md! text-[#f1f1f3] bg-white dark:bg-main-black"
+					>
+						{localText("Reset all filters", "إعادة تعيين كل الفلاتر")}
+					</button>
+					<button
+						type="button"
+						onClick={() =>
+							void runTask(async () => {
+								const result = await api.inventory.importCsv();
+								if (!result || result.cancelled) {
+									return;
+								}
+								await Promise.all([loadInventory(), refreshLowStock()]);
+							}, t("inventory.inventoryCsvImported"))
+						}
+						className="rounded-md border border-[#2a2a35] px-3 py-1.5 text-md! bg-white dark:bg-main-black"
+					>
+						{t("common.importCsv")}
+					</button>
+					<button
+						type="button"
+						onClick={() =>
+							void runTask(
+								() => api.inventory.exportCsv().then(() => undefined),
+								t("inventory.inventoryExportedCsv"),
+							)
+						}
+						className="rounded-md border border-[#2a2a35] px-3 py-1.5 text-md! bg-white dark:bg-main-black"
+					>
+						{t("common.exportCsv")}
+					</button>
+				</div>
 			</div>
+
 			<p className="text-xs text-[#9ca3af]">
 				{inventoryView === "refill-queue"
 					? localText(
@@ -445,7 +450,7 @@ function InventoryPage() {
 						<table className="w-full text-left text-xs">
 							<thead
 								className={cn(
-									"bg-[#0f0f10] text-md! whitespace-nowrap text-[#9ca3af] sticky top-0",
+									"bg-[#0f0f10] text-sm! text-wrap! text-[#9ca3af] sticky top-0",
 									uiLanguage === "ar" ? "text-right" : "text-left",
 								)}
 							>
@@ -454,13 +459,13 @@ function InventoryPage() {
 									<th className="px-3 py-2">{t("common.name")}</th>
 									<th className="px-3 py-2">{t("common.category")}</th>
 									<th className="px-3 py-2">{t("common.brand")}</th>
-									<th className="px-3 py-2">{t("inventory.stockQty")}</th>
-									<th className="px-3 py-2">{t("inventory.minQty")}</th>
+									<th className="px-3 py-2 w-10">{t("inventory.stockQty")}</th>
+									<th className="px-3 py-2 w-10">{t("inventory.minQty")}</th>
 									<th className="px-3 py-2">{t("inventory.costPrice")}</th>
 									<th className="px-3 py-2">{t("inventory.retailPrice")}</th>
-									<th className="px-3 py-2">
+									{/* <th className="px-3 py-2">
 										{t("inventory.lastPriceChange")}
-									</th>
+									</th> */}
 									<th className="px-3 py-2">{t("common.status")}</th>
 									<th className="px-3 py-2">{t("common.type")}</th>
 									<th className="px-3 py-2">{t("inventory.barcode")}</th>
@@ -518,14 +523,16 @@ function InventoryPage() {
 												<div className="h-10 w-10 rounded-md border border-dashed border-[#2a2a35]" />
 											)}
 										</td>
-										<td className="px-3 py-2">{item.name}</td>
+										<td className="px-3 py-2 text-xl! text-nowrap! font-bold">
+											{item.name}
+										</td>
 										<td className="px-3 py-2 text-sm!">
 											{Array.isArray(item.categories) &&
 											item.categories.length > 0
 												? item.categories.join(" | ")
 												: item.category}
 										</td>
-										<td className="px-3 py-2">{item.brand || "-"}</td>
+										<td className="px-3 py-2 text-sm!">{item.brand || "-"}</td>
 										<td
 											className={cn(
 												"px-3 py-2 font-semibold",
@@ -538,10 +545,12 @@ function InventoryPage() {
 										>
 											{item.quantity}
 										</td>
-										<td className="px-3 py-2">{item.minQuantity}</td>
-										<td className="px-3 py-2">{money(item.costPrice)}</td>
-										<td className="px-3 py-2 ">{money(item.sellPrice)}</td>
-										<td className="px-3 py-2">
+										<td className="px-3 py-2 font-semibold">
+											{item.minQuantity}
+										</td>
+										<td className="px-3 py-2 font-bold">{item.costPrice}</td>
+										<td className="px-3 py-2 font-bold">{item.sellPrice}</td>
+										{/* <td className="px-3 py-2">
 											{item.lastPriceChangedAt ? (
 												<div className="space-y-0.5 whitespace-nowrap">
 													<div>
@@ -556,7 +565,7 @@ function InventoryPage() {
 											) : (
 												"-"
 											)}
-										</td>
+										</td> */}
 										<td className="px-3 py-2">
 											<StatusBadge value={item.stockStatus || "OK"} />
 										</td>
@@ -592,7 +601,7 @@ function InventoryPage() {
 															]);
 														}, t("inventory.stockIncreased"))
 													}
-													className="rounded border border-[#2a2a35] px-2 py-0.5"
+													className="rounded border hover:bg-green-600 hover:text-white text-sm! border-[#2a2a35] px-2 py-0.5"
 												>
 													+1
 												</button>
@@ -612,7 +621,7 @@ function InventoryPage() {
 															]);
 														}, t("inventory.stockDecreased"))
 													}
-													className="rounded border border-[#2a2a35] px-2 py-0.5"
+													className="rounded border text-sm! hover:bg-red-600 hover:text-white border-[#2a2a35] px-2 py-0.5"
 												>
 													-1
 												</button>
@@ -623,8 +632,9 @@ function InventoryPage() {
 												<button
 													type="button"
 													onClick={() => openEditInventoryModal(item)}
-													className="rounded border border-[#2a2a35] px-2 py-0.5 text-md!"
+													className="rounded bg-main text-white border border-[#2a2a35] px-2 py-0.5 text-sm! font-bold! flex gap-1 justify-center items-center"
 												>
+													{/* <Edit3 className="size-4" /> */}
 													{t("common.edit")}
 												</button>
 												<button
@@ -648,9 +658,9 @@ function InventoryPage() {
 															]);
 														}, t("inventory.inventoryItemDeleted"));
 													}}
-													className="rounded border border-[#ef4444]/50 px-2 py-0.5 text-[11px] text-[#ef4444]"
+													className="rounded border border-[#ef4444]/50 px-2 py-0.5 text-[11px] bg-red-600/70"
 												>
-													<Trash2 className="size-4 stroke-red-600 fill-red-600" />
+													<Trash2 className="size-4 stroke-white " />
 												</button>
 											</div>
 										</td>

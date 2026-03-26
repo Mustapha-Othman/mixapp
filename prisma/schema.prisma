@@ -106,7 +106,7 @@ model Technician {
   id         Int         @id @default(autoincrement())
   name       String
   phone      String
-  specialty  String
+  specialty  String      @default("فني صيانة")
   deletedAt  DateTime?
   createdAt  DateTime    @default(now())
   updatedAt  DateTime    @updatedAt

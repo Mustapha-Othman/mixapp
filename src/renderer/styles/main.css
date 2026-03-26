@@ -229,3 +229,20 @@ table {
 	line-height: 30px;
   @apply text-main! dark:text-main!;
 }
+.rtl {
+  direction:  rtl !important;
+}
+.ltr {
+  direction:  ltr !important;
+}
+
+.text-wrap {
+  text-wrap: wrap !important;
+}
+.text-nowrap {
+  text-wrap: nowrap !important;
+}
+.text-balance {
+  text-wrap: balance !important;}
+.text-pretty {
+  text-wrap: pretty !important;}

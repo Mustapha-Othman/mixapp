@@ -3,7 +3,7 @@ import type { InventoryType, PaymentMethod } from "../../types/database";
 
 type StateUpdater<T> = T | ((previous: T) => T);
 
-const POS_CART_STORAGE_KEY = "phonefixpro.pos.cart";
+const POS_CART_STORAGE_KEY = "unoliteSystem.pos.cart";
 
 const withUpdater = <T,>(nextValue: StateUpdater<T>, previous: T): T =>
 	typeof nextValue === "function"

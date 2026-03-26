@@ -5,7 +5,7 @@ export const toFileImageSrc = (value?: string | null) => {
 	}
 
 	const toProtocolUrl = (rawPath: string) =>
-		`phonefixpro-media://local/image?path=${encodeURIComponent(rawPath)}`;
+		`unolitesystem-media://local/image?path=${encodeURIComponent(rawPath)}`;
 
 	if (
 		normalizedValue.startsWith("data:") ||

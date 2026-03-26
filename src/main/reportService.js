@@ -338,8 +338,9 @@ export class ReportService {
 				todayEnd.toISOString(),
 			),
 			prisma.$queryRawUnsafe(
-				`SELECT COALESCE(SUM(rjp.quantity * rjp."unitCost"), 0) as total
+				`SELECT COALESCE(SUM(rjp.quantity * COALESCE(ii."costPrice", rjp."unitCost")), 0) as total
 				 FROM "RepairJobPart" rjp
+				 LEFT JOIN "InventoryItem" ii ON ii.id = rjp."inventoryItemId"
 				 JOIN "RepairJob" rj ON rj.id = rjp."repairJobId"
 				 JOIN "Invoice" inv ON inv."repairJobId" = rj.id
 				 WHERE rj."deletedAt" IS NULL
@@ -3134,8 +3135,9 @@ export class ReportService {
 				),
 				this._fetchSalesOverview(prisma, start, end),
 				prisma.$queryRawUnsafe(
-					`SELECT COALESCE(SUM(rjp.quantity * rjp."unitCost"), 0) as total
+					`SELECT COALESCE(SUM(rjp.quantity * COALESCE(ii."costPrice", rjp."unitCost")), 0) as total
 					 FROM "RepairJobPart" rjp
+					 LEFT JOIN "InventoryItem" ii ON ii.id = rjp."inventoryItemId"
 					 JOIN "RepairJob" rj ON rj.id = rjp."repairJobId"
 					 JOIN "Invoice" inv ON inv."repairJobId" = rj.id
 					 WHERE inv."deletedAt" IS NULL
@@ -3807,8 +3809,9 @@ export class ReportService {
 				   WHERE s.status = 'COMPLETED'
 				     AND s."paidAt" >= ?
 				     AND s."paidAt" <= ?) as saleCogs,
-				  (SELECT COALESCE(SUM(rjp.quantity * rjp."unitCost"), 0)
+				  (SELECT COALESCE(SUM(rjp.quantity * COALESCE(ii."costPrice", rjp."unitCost")), 0)
 				   FROM "RepairJobPart" rjp
+				   LEFT JOIN "InventoryItem" ii ON ii.id = rjp."inventoryItemId"
 				   JOIN "RepairJob" rj ON rj.id = rjp."repairJobId"
 				   WHERE rj."deletedAt" IS NULL
 				     AND rj.status = 'DELIVERED'
