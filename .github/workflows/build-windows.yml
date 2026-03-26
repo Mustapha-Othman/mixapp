@@ -33,11 +33,20 @@ jobs:
       - name: Build Windows Artifacts
         run: corepack yarn build:win
 
+      - name: Delete Old Artifacts
+        uses: geekyeggo/delete-artifact@v5
+        with:
+          name: unolitesystem-win-*
+          failOnError: false
+
       - name: Upload Windows Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: unolitesystem-win-${{ github.run_number }}
           path: |
-            out/make/**/*
+            out/make/**/*.exe
+            out/make/**/*.msi
+            out/make/**/*.nupkg
           if-no-files-found: error
-          retention-days: 3
+          retention-days: 1
+          compression-level: 9
