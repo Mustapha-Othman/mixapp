@@ -660,7 +660,7 @@ function SalesPage() {
 				<div className="flex flex-wrap gap-2">
 					{typeTabs.map((tab) => (
 						<button
-							key={tab.value || "ALL_TYPES"}
+							key={tab.value || "sales.all"}
 							type="button"
 							onClick={() => setPosTypeFilter(tab.value)}
 							className={cn(
@@ -991,9 +991,9 @@ function SalesPage() {
 													)
 												}
 												className="rounded border py-0! h-7 border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-											>
+                      >
+                        <option value="percent">%</option>
 												<option value="fixed">$</option>
-												<option value="percent">%</option>
 											</select>
 											<input
 												aria-label={`${item.name} ${t("sales.discount")} ${t("common.amount")}`}

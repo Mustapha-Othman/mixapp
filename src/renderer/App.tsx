@@ -15,8 +15,12 @@ import {
 	BarChart3,
 	ClipboardList,
 	FileText,
+	Globe,
+	GlobeX,
+	Import,
 	Package,
 	ReceiptText,
+	RefreshCcw,
 	RotateCcw,
 	Settings2,
 	ShoppingCart,
@@ -39,8 +43,8 @@ import type {
 	InventoryItem,
 	LicenseStatus,
 	Numeric,
-	UnoLiteSystemApi,
 	RepairJob,
+	UnoLiteSystemApi,
 	UserRole,
 } from "../types/database";
 import AppDataEffects from "./components/AppDataEffects";
@@ -2008,7 +2012,7 @@ export default function App() {
 					<option value="light">{t("theme.light")}</option>
 				</select>
 			</div>
-			<div className="mx-auto flex min-h-screen w-full max-w-3xl items-center px-6">
+			<div className="mx-auto flex min-h-screen w-full max-w-4xl items-center px-6">
 				<div className="w-full space-y-4 rounded-2xl border border-[#2a2a35] bg-[#1a1a1f] p-6">
 					<div className="flex flex-wrap items-start justify-between gap-3">
 						<div>
@@ -2027,7 +2031,7 @@ export default function App() {
 
 					<div className="grid gap-3 md:grid-cols-2">
 						<div className="rounded-lg border border-[#2a2a35] bg-gray-500/10 dark:bg-[#111116] p-3 text-xs">
-							<p className="text-black font bold text-sm dark:text-[#9ca3af]">
+							<p className="text-black font bold text-md dark:text-[#9ca3af]">
 								{t("license.machineLabel")}
 							</p>
 							<p className="mt-1 text-main">
@@ -2035,7 +2039,7 @@ export default function App() {
 							</p>
 						</div>
 						<div className="rounded-lg border border-[#2a2a35] bg-gray-500/10 dark:bg-[#111116] p-3 text-xs">
-							<p className="text-black font bold text-sm dark:text-[#9ca3af]">
+							<p className="text-black font bold text-md dark:text-[#9ca3af]">
 								{t("license.machineHash")}
 							</p>
 							<p className="mt-1 break-all font-mono text-main">
@@ -2074,23 +2078,26 @@ export default function App() {
 						<button
 							type="button"
 							onClick={activateLicenseOnline}
-							className="rounded-xl bg-yellow-400 border-yellow-900 px-3 py-2 text-xs font-medium text-black"
+							className="rounded-xl bg-yellow-400 border-yellow-900 px-3 py-2 text-xs font-medium text-black flex items-center gap-2"
 						>
-							{t("license.activateOnline")}
+              {t("license.activateOnline")}
+              <Globe />
 						</button>
 						<button
 							type="button"
 							onClick={saveLicenseChallenge}
-							className="rounded-xl border border-black/50 bg-main font-bold px-3 py-2 text-xs text-white"
+							className="rounded-xl border border-black/50 bg-main font-bold px-3 py-2 text-xs text-white flex items-center gap-2"
 						>
-							{t("license.saveOfflineChallenge")}
+              {t("license.saveOfflineChallenge")}
+              <GlobeX />
 						</button>
 						<button
 							type="button"
 							onClick={importLicenseFile}
-							className="rounded-xl border border-green-900 bg-green-600 px-3 py-2 text-xs text-white"
+							className="rounded-xl border border-green-900 bg-green-600 px-3 py-2 text-xs text-white flex items-center gap-2"
 						>
-							{t("license.importLicenseFile")}
+              {t("license.importLicenseFile")}
+              <Import />
 						</button>
 						<button
 							type="button"
@@ -2100,9 +2107,10 @@ export default function App() {
 									t("license.toast.statusRefreshed"),
 								)
 							}
-							className="rounded-full dark:text-white dark:bg-black  text-xs! border border-[#2a2a35] bg-black/10 px-3 py-0 text-xs text-black"
+							className="rounded-full dark:text-white dark:bg-black  text-xs! border border-[#2a2a35] bg-black/10 px-3 py-0 text-xs text-black flex items-center gap-2"
 						>
-							{t("license.refreshStatus")}
+              {t("license.refreshStatus")}
+              <RefreshCcw className="size-4" />
 						</button>
 					</div>
 

@@ -5607,7 +5607,8 @@ export const createInventoryCategory = async (payload) => {
 	const categoryName = normalizeInventoryCategoryName(payload?.name);
 	const categoryKey = normalizeInventoryCategoryKey(payload?.name);
 
-	const existingRows = await prisma.$queryRawUnsafe(
+	// Check if an active (non-deleted) category with the same key already exists.
+	const activeRows = await prisma.$queryRawUnsafe(
 		`SELECT id
 		 FROM "InventoryCategoryOption"
 		 WHERE "nameKey" = ?
@@ -5615,16 +5616,41 @@ export const createInventoryCategory = async (payload) => {
 		 LIMIT 1;`,
 		categoryKey,
 	);
-	if (Array.isArray(existingRows) && existingRows.length > 0) {
+	if (Array.isArray(activeRows) && activeRows.length > 0) {
 		throw new Error("Category already exists.");
 	}
 
-	await prisma.$executeRawUnsafe(
-		`INSERT INTO "InventoryCategoryOption" ("name", "nameKey")
-		 VALUES (?, ?);`,
-		categoryName,
+	// Check if a soft-deleted category with the same nameKey exists. If so,
+	// restore it instead of inserting a new row (the DB has a hard UNIQUE index
+	// on nameKey, so a second INSERT would violate the constraint).
+	const deletedRows = await prisma.$queryRawUnsafe(
+		`SELECT id
+		 FROM "InventoryCategoryOption"
+		 WHERE "nameKey" = ?
+		   AND "deletedAt" IS NOT NULL
+		 LIMIT 1;`,
 		categoryKey,
 	);
+	if (Array.isArray(deletedRows) && deletedRows.length > 0) {
+		const deletedId = deletedRows[0].id;
+		await prisma.$executeRawUnsafe(
+			`UPDATE "InventoryCategoryOption"
+			 SET "name"      = ?,
+			     "deletedAt" = NULL,
+			     "updatedAt" = CURRENT_TIMESTAMP
+			 WHERE id = ?;`,
+			categoryName,
+			deletedId,
+		);
+	} else {
+		await prisma.$executeRawUnsafe(
+			`INSERT INTO "InventoryCategoryOption" ("name", "nameKey")
+			 VALUES (?, ?);`,
+			categoryName,
+			categoryKey,
+		);
+	}
+
 	const rows = await getInventoryCategoryRows(prisma);
 	const created = rows.find((row) => row.nameKey === categoryKey) || null;
 	if (created) {
@@ -5715,6 +5741,16 @@ export const updateInventoryCategory = async (id, payload) => {
 	if (Array.isArray(duplicateRows) && duplicateRows.length > 0) {
 		throw new Error("Another category with this name already exists.");
 	}
+
+	// If a soft-deleted row occupies the same nameKey, hard-delete it first.
+	// The DB has a unique index on nameKey so the UPDATE below would fail
+	// otherwise (SQLITE_CONSTRAINT_UNIQUE).
+	await prisma.$executeRawUnsafe(
+		`DELETE FROM "InventoryCategoryOption"
+		 WHERE "nameKey" = ?
+		   AND "deletedAt" IS NOT NULL;`,
+		nextKey,
+	);
 
 	await prisma.$transaction(async (tx) => {
 		await tx.$executeRawUnsafe(

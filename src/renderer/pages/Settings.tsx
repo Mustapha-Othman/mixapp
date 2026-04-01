@@ -1,6 +1,23 @@
+import {
+	Download,
+	Edit,
+	Edit2,
+	FolderSearch,
+	GlobeIcon,
+	GlobeOff,
+	HardDriveDownload,
+	HardDriveUpload,
+	Import,
+	Plus,
+	RefreshCw,
+	Trash,
+	Trash2,
+	Upload,
+} from "lucide-react";
 import { memo, useEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { useShallow } from "zustand/react/shallow";
+import { cn } from "../../lib/utils";
 import type {
 	AppConfig,
 	InventoryCategoryOption,
@@ -8,6 +25,7 @@ import type {
 	SystemPrinter,
 	WhatsAppDiagnostics,
 } from "../../types/database";
+import Modal from "../components/Modal";
 import { useLang } from "../hooks/useLang";
 import { useAppActionsStore } from "../stores/appActionsStore";
 import { useAuthStore } from "../stores/authStore";
@@ -122,10 +140,21 @@ function SettingsPage() {
 			setIsSupplierModalOpen: state.setIsSupplierModalOpen,
 		})),
 	);
-	const { settingsForm, setSettingsForm } = useFormsStore(
+	const {
+		settingsForm,
+		setSettingsForm,
+		setEditingTechnicianId,
+		setTechnicianForm,
+		setEditingSupplierId,
+		setSupplierForm,
+	} = useFormsStore(
 		useShallow((state) => ({
 			settingsForm: state.settingsForm,
 			setSettingsForm: state.setSettingsForm,
+			setEditingTechnicianId: state.setEditingTechnicianId,
+			setTechnicianForm: state.setTechnicianForm,
+			setEditingSupplierId: state.setEditingSupplierId,
+			setSupplierForm: state.setSupplierForm,
 		})),
 	);
 	const {
@@ -210,6 +239,8 @@ function SettingsPage() {
 	const [editingInventoryCategoryId, setEditingInventoryCategoryId] = useState<
 		number | null
 	>(null);
+	const [isUserModalOpen, setIsUserModalOpen] = useState(false);
+	const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
 	const settingsText = (en: string, ar: string) =>
 		uiLanguage === "ar" ? ar : en;
 	const isArabic = uiLanguage === "ar";
@@ -408,6 +439,7 @@ function SettingsPage() {
 		}
 		setEditingInventoryCategoryId(category.id);
 		setInventoryCategoryDraftName(category.name);
+		setIsCategoryModalOpen(true);
 	};
 
 	const removeInventoryCategory = (category: InventoryCategoryOption) => {
@@ -623,17 +655,31 @@ function SettingsPage() {
 		? peopleCatalogTab
 		: (visiblePeopleCatalogTabs[0]?.key ?? "technicians");
 	const licenseStateLabel =
-		licenseStatus?.state === "ACTIVE"
-			? t("license.state.active")
-			: licenseStatus?.state === "GRACE"
-				? t("license.state.gracePeriod")
-				: licenseStatus?.state === "EXPIRED"
-					? t("license.state.expired")
-					: licenseStatus?.state === "INVALID"
-						? t("license.state.invalid")
-						: licenseStatus?.state === "UNCONFIGURED"
-							? t("license.state.unconfigured")
-							: t("license.state.unlicensed");
+		licenseStatus?.state === "ACTIVE" ? (
+			<span className="bg-green-500 text-sm! px-3 py-0 rounded-lg text-white">
+				{t("license.state.active")}
+			</span>
+		) : licenseStatus?.state === "GRACE" ? (
+			<span className="bg-yellow-500 text-sm! px-2 py-1 rounded-full text-white">
+				{t("license.state.gracePeriod")}
+			</span>
+		) : licenseStatus?.state === "EXPIRED" ? (
+			<span className="bg-red-500 text-sm! px-2 py-1 rounded-full text-white">
+				{t("license.state.expired")}
+			</span>
+		) : licenseStatus?.state === "INVALID" ? (
+			<span className="bg-red-500 text-sm! px-2 py-1 rounded-full text-white">
+				{t("license.state.invalid")}
+			</span>
+		) : licenseStatus?.state === "UNCONFIGURED" ? (
+			<span className="bg-red-500 text-sm! px-2 py-1 rounded-full text-white">
+				{t("license.state.unconfigured")}
+			</span>
+		) : (
+			<span className="bg-red-500 text-sm! px-2 py-1 rounded-full text-white">
+				{t("license.state.unlicensed")}
+			</span>
+		);
 	const translatedLicenseReason = licenseStatus?.reasonKey
 		? t(licenseStatus.reasonKey)
 		: "";
@@ -654,14 +700,14 @@ function SettingsPage() {
 
 	return (
 		<div className="settings-readable animate-page">
-			<div className="grid grid-cols-1 gap-4 md:grid-cols-[460px_minmax(0,1fr)]">
+			<div className="grid grid-cols-1 gap-4 md:grid-cols-[360px_minmax(0,1fr)]">
 				<section className="order-2 space-y-3">
-					<p className="text-sm ">
+					{/* <p className="text-sm ">
 						{settingsText(
 							"Purchase Orders moved to the main menu for faster daily work.",
 							"تم نقل أوامر الشراء إلى القائمة الرئيسية لتسهيل العمل اليومي.",
 						)}
-					</p>
+					</p> */}
 					<div className="rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-4 min-h-105">
 						{activeSettingsTab === "store" ? (
 							<div className="space-y-3">
@@ -1760,12 +1806,12 @@ function SettingsPage() {
 											</label>
 										</div>
 									</div>
-									<div className="flex flex-wrap gap-2 md:col-span-2">
+									<div className="flex flex-wrap gap-2 md:col-span-2 my-6">
 										<button
 											type="button"
 											disabled={!isAdmin}
 											onClick={resetReportSettingsToDefaults}
-											className="rounded border border-[#2a2a35] px-3 py-1 text-white disabled:cursor-not-allowed disabled:opacity-50"
+											className="rounded border border-[#2a2a35] px-3 py-1 text-black dark:text-white disabled:cursor-not-allowed disabled:opacity-50 bg-white dark:bg-main-black"
 										>
 											{settingsText(
 												"Reset report defaults",
@@ -2060,9 +2106,43 @@ function SettingsPage() {
 
 						{activeSettingsTab === "system-data" ? (
 							<div className="space-y-3 text-xs">
-								<h3 className="text-sm font-semibold text-[#f1f1f3]">
+								<h3 className="text-lg font-semibold text-[#f1f1f3]">
 									{t("settings.databaseBackup")}
 								</h3>
+								<div className="flex gap-2 my-10">
+									<button
+										type="button"
+										disabled={!isAdmin}
+										onClick={() =>
+											void runTask(async () => {
+												const result = await api.settings.backupDatabase();
+												if (!result?.cancelled) {
+													const latestAppConfig = await api.appConfig.get();
+													setAppConfig(latestAppConfig);
+												}
+											}, t("settings.backupCompleted"))
+										}
+										className="rounded-md border border-[#2a2a35] px-3 py-1 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-yellow-600 bg-yellow-500/60 text-black dark:text-white flex gap-2 items-center"
+									>
+										{t("settings.backupDatabase")}
+										<Download />
+									</button>
+									<button
+										type="button"
+										disabled={!isAdmin}
+										onClick={() =>
+											void runTask(
+												() =>
+													api.settings.restoreDatabase().then(() => undefined),
+												t("settings.databaseRestored"),
+											)
+										}
+										className="rounded-md border border-[#2a2a35] px-3 py-1 disabled:cursor-not-allowed disabled:opacity-50 bg-green-400 text-white flex gap-2 items-center"
+									>
+										{t("settings.restoreDatabase")}
+										<Upload />
+									</button>
+								</div>
 								{!isAdmin ? (
 									<p className="">{t("settings.onlyAdminCanBackupRestore")}</p>
 								) : null}
@@ -2170,12 +2250,12 @@ function SettingsPage() {
 													}
 												})
 											}
-											className="rounded border border-[#2a2a35] px-3 py-1 disabled:cursor-not-allowed disabled:opacity-50"
+											className="rounded border border-[#2a2a35] px-3 py-1 disabled:cursor-not-allowed disabled:opacity-50 flex gap-2 items-center"
 										>
-											{t("common.browse")}
+											{t("common.browse")} <FolderSearch />
 										</button>
 									</div>
-									<div className="flex flex-wrap gap-2">
+									<div className="flex flex-wrap gap-2 my-5">
 										<button
 											type="button"
 											disabled={!isAdmin}
@@ -2209,12 +2289,13 @@ function SettingsPage() {
 													),
 												)
 											}
-											className="rounded border border-[#2a2a35] px-3 py-1 disabled:cursor-not-allowed disabled:opacity-50"
+											className="rounded border border-[#2a2a35] px-3 py-1 disabled:cursor-not-allowed disabled:opacity-50 bg-main text-white flex gap-2 items-center"
 										>
 											{settingsText(
 												"Save Backup Preferences",
 												"حفظ إعدادات النسخ الاحتياطي",
 											)}
+											<HardDriveDownload />
 										</button>
 										<button
 											type="button"
@@ -2240,46 +2321,15 @@ function SettingsPage() {
 													),
 												)
 											}
-											className="rounded border border-[#2a2a35] px-3 py-1 disabled:cursor-not-allowed disabled:opacity-50"
+											className="rounded border border-[#2a2a35] px-3 py-1 disabled:cursor-not-allowed disabled:opacity-50 bg-green-400 text-white flex gap-2 items-center"
 										>
 											{settingsText(
 												"Backup To Sync Folder",
 												"نسخ احتياطي إلى مجلد المزامنة",
 											)}
+											<HardDriveUpload />
 										</button>
 									</div>
-								</div>
-								<div className="space-y-2">
-									<button
-										type="button"
-										disabled={!isAdmin}
-										onClick={() =>
-											void runTask(async () => {
-												const result = await api.settings.backupDatabase();
-												if (!result?.cancelled) {
-													const latestAppConfig = await api.appConfig.get();
-													setAppConfig(latestAppConfig);
-												}
-											}, t("settings.backupCompleted"))
-										}
-										className="rounded-md border border-[#2a2a35] px-3 py-1 disabled:cursor-not-allowed disabled:opacity-50"
-									>
-										{t("settings.backupDatabase")}
-									</button>
-									<button
-										type="button"
-										disabled={!isAdmin}
-										onClick={() =>
-											void runTask(
-												() =>
-													api.settings.restoreDatabase().then(() => undefined),
-												t("settings.databaseRestored"),
-											)
-										}
-										className="rounded-md border border-[#2a2a35] px-3 py-1 disabled:cursor-not-allowed disabled:opacity-50"
-									>
-										{t("settings.restoreDatabase")}
-									</button>
 								</div>
 							</div>
 						) : null}
@@ -2288,7 +2338,7 @@ function SettingsPage() {
 							<div className="space-y-3 text-xs">
 								<div className="rounded border border-[#2a2a35] bg-[#0f0f10] p-3 space-y-2">
 									<div className="flex items-center justify-between gap-2">
-										<h4 className="text-sm font-semibold text-[#f1f1f3]">
+										<h4 className="text-lg! font-semibold text-[#f1f1f3]">
 											{t("license.statusSummary")}
 										</h4>
 										<button
@@ -2299,15 +2349,18 @@ function SettingsPage() {
 													t("license.toast.statusRefreshed"),
 												)
 											}
-											className="rounded border border-[#2a2a35] px-2 py-1 text-[11px]"
+											className="rounded border border-[#2a2a35] px-2 py-1 text-sm! flex gap-2 items-center bg-yellow-400 text-black"
 										>
+											<RefreshCw className="size-4" />
 											{t("license.refreshStatus")}
 										</button>
 									</div>
 									{licenseStatus ? (
-										<div className="grid grid-cols-1 gap-1 text-[11px] md:grid-cols-2">
-											<label className="space-y-3 md:col-span-2">
-												<p className="">{t("license.activationCode")}</p>
+										<div className="grid grid-cols-1 gap-2 text-[11px] md:grid-cols-2">
+											<label className="space-y-1 mb-2 md:col-span-2">
+												<p className="text-md!">
+													{t("license.activationCode")}
+												</p>
 												<input
 													value={licenseActivationCode}
 													onChange={(event) =>
@@ -2317,8 +2370,10 @@ function SettingsPage() {
 													className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-[11px]"
 												/>
 											</label>
-											<label className="space-y-3 md:col-span-2">
-												<p className="">{t("license.activationEndpoint")}</p>
+											<label className="space-y-1 mb-4 md:col-span-2">
+												<p className="text-md!">
+													{t("license.activationEndpoint")}
+												</p>
 												<input
 													value={licenseActivationEndpoint}
 													onChange={(event) =>
@@ -2330,27 +2385,30 @@ function SettingsPage() {
 													className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-[11px]"
 												/>
 											</label>
-											<div className="flex flex-wrap gap-2 md:col-span-2">
+											<div className="flex flex-wrap gap-2 md:col-span-2 mb-8">
 												<button
 													type="button"
 													onClick={activateLicenseOnline}
-													className="rounded border border-[#2a2a35] px-2 py-1 text-[11px]"
+													className="rounded border border-[#2a2a35] px-2 py-1 text-md! flex items-center gap-2 bg-main text-white"
 												>
 													{t("license.activateOnline")}
+													<GlobeIcon className="size-5" />
 												</button>
 												<button
 													type="button"
 													onClick={saveLicenseChallenge}
-													className="rounded border border-[#2a2a35] px-2 py-1 text-[11px]"
+													className="rounded border border-[#2a2a35] px-2 py-1 text-md! flex items-center gap-2 bg-red-500 text-white"
 												>
 													{t("license.saveOfflineChallenge")}
+													<GlobeOff className="size-5" />
 												</button>
 												<button
 													type="button"
 													onClick={importLicenseFile}
-													className="rounded border border-[#2a2a35] px-2 py-1 text-[11px]"
+													className="rounded border border-[#2a2a35] px-2 py-1 text-md! flex items-center gap-2 bg-green-500 text-white"
 												>
 													{t("license.importLicenseFile")}
+													<Import className="size-5" />
 												</button>
 											</div>
 											<p className="">
@@ -2385,20 +2443,27 @@ function SettingsPage() {
 											</p>
 											<p className="">
 												{t("license.expires")}:{" "}
-												<span className="text-[#f1f1f3]">
+												<span className="text-red-700 font-bold">
 													{formatLicenseDate(licenseStatus.license?.expiresAt)}
 												</span>
 											</p>
 											<p className="">
 												{t("license.graceEnds")}:{" "}
-												<span className="text-[#f1f1f3]">
+												<span className="text-red-700 font-bold">
 													{formatLicenseDate(licenseStatus.graceEndsAt)}
 												</span>
 											</p>
 											<p className="">
 												{t("license.daysRemaining")}:{" "}
 												<span className="text-[#f1f1f3]">
-													{licenseStatus.daysRemaining ?? "-"}
+													{licenseStatus.daysRemaining &&
+													licenseStatus.daysRemaining > 0 ? (
+														<span className="text-green-600 font-bold">
+															{licenseStatus.daysRemaining}
+														</span>
+													) : (
+														"-"
+													)}
 												</span>
 											</p>
 											<p className=" md:col-span-2">
@@ -2441,17 +2506,22 @@ function SettingsPage() {
 						) : null}
 
 						{activeSettingsTab === "system-data" ? (
-							<div className="space-y-3">
-								<h3 className="text-sm font-semibold text-[#f1f1f3]">
+							<div className="space-y-3 my-10">
+								<h3 className="text-lg font-semibold text-[#f1f1f3]">
 									{t("settings.changePin")}
 								</h3>
-								<p className="text-xs ">
-									{t("settings.signedInAs")} {currentUser?.username || "-"} (
-									{currentUser?.role || t("settings.userRoleFallback")})
+								<p className="text-sm!">
+									{t("settings.signedInAs")}{" "}
+									<span className="text-main text-lg font-bold">
+										{currentUser?.username || "-"} (
+										{currentUser?.role || t("settings.userRoleFallback")})
+									</span>
 								</p>
-								<div className="space-y-2 text-xs">
-									<label className="settingLabel">
-										<p className="">{t("settings.currentPinOptional")}</p>
+								<div className="flex gap-4">
+									<label className="settingLabel space-y-2">
+										<p className="text-md!">
+											{t("settings.currentPinOptional")}
+										</p>
 										<input
 											type="password"
 											value={passwordChangeForm.currentPassword}
@@ -2465,8 +2535,10 @@ function SettingsPage() {
 											className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1"
 										/>
 									</label>
-									<label className="settingLabel">
-										<p className="">{t("settings.newPinOptionalWithDigits")}</p>
+									<label className="settingLabel space-y-2">
+										<p className="text-md!">
+											{t("settings.newPinOptionalWithDigits")}
+										</p>
 										<input
 											type="password"
 											value={passwordChangeForm.nextPassword}
@@ -2480,28 +2552,28 @@ function SettingsPage() {
 											className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1"
 										/>
 									</label>
-									<button
-										type="button"
-										onClick={changeMyPassword}
-										className="rounded-md bg-[#6366f1] px-3 py-1 text-xs text-white"
-									>
-										{t("settings.updatePin")}
-									</button>
 								</div>
+								<button
+									type="button"
+									onClick={changeMyPassword}
+									className="rounded-md bg-[#6366f1] px-3 py-1 text-xs text-white"
+								>
+									{t("settings.updatePin")}
+								</button>
 							</div>
 						) : null}
 
 						{activeSettingsTab === "people-catalog" ? (
-							<div className="mb-4 flex flex-wrap gap-2">
+							<div className="mb-4 grid grid-cols-4 gap-0 mb-10 overflow-hidden rounded-lg">
 								{visiblePeopleCatalogTabs.map((tab) => (
 									<button
 										key={tab.key}
 										type="button"
 										onClick={() => setPeopleCatalogTab(tab.key)}
-										className={cx(
-											"rounded-md px-3 py-1 text-sm",
+										className={cn(
+											"rounded-none px-3 py-4 text-sm bg-gray-200 dark:bg-black whitespace-nowrap font-bold!",
 											activePeopleCatalogTab === tab.key
-												? "bg-[#6366f1] text-white"
+												? "bg-main dark:bg-main text-white"
 												: "border border-[#2a2a35]",
 										)}
 									>
@@ -2515,147 +2587,73 @@ function SettingsPage() {
 						isAdmin &&
 						activePeopleCatalogTab === "users" ? (
 							<div className="space-y-3">
-								<h3 className="text-sm font-semibold text-[#f1f1f3]">
-									{t("users.accounts")}
-								</h3>
-								<div className="grid max-w-xl grid-cols-1 gap-2 rounded border border-[#2a2a35] bg-[#0f0f10] p-3 text-xs">
-									<label className="settingLabel">
-										<p className="">{t("auth.username")}</p>
-										<input
-											value={authUserForm.username}
-											onChange={(event) =>
-												setAuthUserForm((prev: any) => ({
-													...prev,
-													username: event.target.value,
-												}))
-											}
-											placeholder={t("auth.username")}
-											className="w-full rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-										/>
-									</label>
-									<label className="settingLabel">
-										<p className="">{t("settings.displayName")}</p>
-										<input
-											value={authUserForm.displayName}
-											onChange={(event) =>
-												setAuthUserForm((prev: any) => ({
-													...prev,
-													displayName: event.target.value,
-												}))
-											}
-											placeholder={t("settings.displayName")}
-											className="w-full rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-										/>
-									</label>
-									<label className="settingLabel">
-										<p className="">
-											{t("settings.pinOptionalWithDigits")}
-											{editingAuthUserId
-												? ` - ${t("settings.leaveBlankToKeepCurrentPin")}`
-												: ""}
-										</p>
-										<input
-											type="password"
-											value={authUserForm.password}
-											onChange={(event) =>
-												setAuthUserForm((prev: any) => ({
-													...prev,
-													password: event.target.value,
-												}))
-											}
-											placeholder={t("settings.pinOptional")}
-											disabled={clearAuthUserPinOnSave}
-											className="w-full rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-										/>
-									</label>
-									{editingAuthUserId ? (
-										<label className="inline-flex items-center gap-2 ">
-											<input
-												type="checkbox"
-												checked={clearAuthUserPinOnSave}
-												onChange={(event) =>
-													setClearAuthUserPinOnSave(event.target.checked)
-												}
-												className="h-3.5 w-3.5 rounded border border-[#2a2a35] bg-[#1a1a1f]"
-											/>
-											<span>{t("settings.clearCurrentPinSetEmpty")}</span>
-										</label>
-									) : null}
-									<label className="settingLabel">
-										<p className="">{t("settings.role")}</p>
-										<select
-											value={authUserForm.role}
-											onChange={(event) =>
-												setAuthUserForm((prev: any) => ({
-													...prev,
-													role: event.target.value,
-												}))
-											}
-											className="w-full rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-										>
-											<option value="ADMIN">{t("settings.adminRole")}</option>
-											<option value="CASHIER">
-												{t("settings.cashierRole")}
-											</option>
-											<option value="TECHNICIAN">
-												{t("settings.technicianRole")}
-											</option>
-										</select>
-									</label>
-									<div className="flex items-center gap-2">
-										<button
-											type="button"
-											onClick={submitAuthUser}
-											className="rounded-md bg-[#22c55e] px-3 py-1 text-xs text-black"
-										>
-											{editingAuthUserId
-												? t("settings.updateUser")
-												: t("settings.createUser")}
-										</button>
-										{editingAuthUserId ? (
-											<button
-												type="button"
-												onClick={resetAuthUserDraft}
-												className="rounded-md border border-[#2a2a35] px-3 py-1 text-xs"
-											>
-												{t("common.cancelEdit")}
-											</button>
-										) : null}
-									</div>
+								<div className="flex items-center justify-between">
+									<h3 className="text-lg! font-semibold text-[#f1f1f3]">
+										{t("users.accounts")}
+									</h3>
+									<button
+										type="button"
+										onClick={() => {
+											resetAuthUserDraft();
+											setIsUserModalOpen(true);
+										}}
+										className="flex items-center gap-1 rounded-md bg-[#6366f1] px-3 py-1.5 text-xs font-medium text-white"
+									>
+										<Plus className="size-3.5" />
+										{t("settings.createUser")}
+									</button>
 								</div>
-								<div className="space-y-3 text-xs">
+								<div className="grid grid-cols-4 text-xs gap-4">
 									{authUsers.map((user: any) => (
 										<div
 											key={user.id}
-											className="flex items-center justify-between rounded border border-[#2a2a35] bg-[#0f0f10] px-3 py-2"
+											className="flex flex-col gap-4 items-center justify-between rounded border border-[#2a2a35] bg-[#0f0f10] px-4 py-6 relative"
 										>
+											<div className="absolute top-3 left-3 ">
+												{user.isActive ? (
+													<span className="bg-green-600 text-white text-xs! px-2 py-0 rounded">
+														{t("settings.active")}
+													</span>
+												) : (
+													<span className="bg-red-600 text-white text-xs! px-2 py-0 rounded">
+														{t("settings.inactive")}
+													</span>
+												)}
+											</div>
 											<div>
-												<p className="text-[#f1f1f3]">
+												<p className="text-[#f1f1f3] font-bold text-center">
 													{user.displayName || user.username}
 												</p>
-												<p className="">
-													{user.username} • {user.role} •{" "}
-													{user.isActive
-														? t("settings.active")
-														: t("settings.inactive")}
+												<p className="text-sm! text-gray-400">
+													{user.username} &bull; {user.role}
 												</p>
 											</div>
 											<div className="flex gap-2">
 												<button
 													type="button"
-													onClick={() => beginEditAuthUser(user)}
-													className="rounded border border-[#2a2a35] px-2 py-1 text-[11px]"
+													onClick={() => {
+														beginEditAuthUser(user);
+														setIsUserModalOpen(true);
+													}}
+													className="rounded bg-main border border-[#2a2a35] px-2 py-1 text-[11px] text-white"
 												>
-													{t("common.edit")}
+													<Edit className="size-5" />
+													{/* {t("common.edit")} */}
 												</button>
 												<button
 													type="button"
 													onClick={() => toggleUserActivation(user)}
-													className="rounded border border-[#2a2a35] px-2 py-1 text-[11px]"
+													className="rounded border border-[#2a2a35] px-2 py-1 text-sm!"
 												>
-													{user.isActive
-														? t("settings.disable")
-														: t("settings.enable")}
+													{user.isActive ? (
+														<span className="text-sm! text-red-600">
+															{t("settings.disable")}
+														</span>
+													) : (
+														<span className="text-sm! text-green-600">
+															{t("settings.enable")}
+														</span>
+													)}
 												</button>
 												<button
 													type="button"
@@ -2664,19 +2662,136 @@ function SettingsPage() {
 															!window.confirm(
 																`${t("settings.deleteUserConfirm")} "${user.username}"?`,
 															)
-														) {
+														)
 															return;
-														}
 														deleteUserAccount(user);
 													}}
-													className="rounded border border-[#ef4444]/50 px-2 py-1 text-[11px] text-[#ef4444]"
+													className="rounded border border-[#ef4444]/50 px-2 py-1 text-[11px] dark:bg-red-900 bg-red-700 text-white"
 												>
-													{t("common.delete")}
+													<Trash2 className="size-5" />
+													{/* {t("common.delete")} */}
 												</button>
 											</div>
 										</div>
 									))}
 								</div>
+
+								<Modal
+									title={
+										editingAuthUserId
+											? t("settings.updateUser")
+											: t("settings.createUser")
+									}
+									open={isUserModalOpen}
+									onClose={() => {
+										setIsUserModalOpen(false);
+										resetAuthUserDraft();
+									}}
+								>
+									<div className="grid grid-cols-1 gap-3">
+										<label className="space-y-1">
+											<span className="text-[11px] text-[#9ca3af]">
+												{t("auth.username")}
+											</span>
+											<input
+												value={authUserForm.username}
+												onChange={(e) =>
+													setAuthUserForm((p: any) => ({
+														...p,
+														username: e.target.value,
+													}))
+												}
+												placeholder={t("auth.username")}
+												className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+											/>
+										</label>
+										<label className="space-y-1">
+											<span className="text-[11px] text-[#9ca3af]">
+												{t("settings.displayName")}
+											</span>
+											<input
+												value={authUserForm.displayName}
+												onChange={(e) =>
+													setAuthUserForm((p: any) => ({
+														...p,
+														displayName: e.target.value,
+													}))
+												}
+												placeholder={t("settings.displayName")}
+												className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+											/>
+										</label>
+										<label className="space-y-1">
+											<span className="text-[11px] text-[#9ca3af]">
+												{t("settings.pinOptionalWithDigits")}
+												{editingAuthUserId
+													? ` - ${t("settings.leaveBlankToKeepCurrentPin")}`
+													: ""}
+											</span>
+											<input
+												type="password"
+												value={authUserForm.password}
+												onChange={(e) =>
+													setAuthUserForm((p: any) => ({
+														...p,
+														password: e.target.value,
+													}))
+												}
+												placeholder={t("settings.pinOptional")}
+												disabled={clearAuthUserPinOnSave}
+												className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+											/>
+										</label>
+										{editingAuthUserId ? (
+											<label className="inline-flex items-center gap-2 text-sm">
+												<input
+													type="checkbox"
+													checked={clearAuthUserPinOnSave}
+													onChange={(e) =>
+														setClearAuthUserPinOnSave(e.target.checked)
+													}
+													className="h-3.5 w-3.5"
+												/>
+												<span>{t("settings.clearCurrentPinSetEmpty")}</span>
+											</label>
+										) : null}
+										<label className="space-y-1">
+											<span className="text-[11px] text-[#9ca3af]">
+												{t("settings.role")}
+											</span>
+											<select
+												value={authUserForm.role}
+												onChange={(e) =>
+													setAuthUserForm((p: any) => ({
+														...p,
+														role: e.target.value,
+													}))
+												}
+												className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+											>
+												<option value="ADMIN">{t("settings.adminRole")}</option>
+												<option value="CASHIER">
+													{t("settings.cashierRole")}
+												</option>
+												<option value="TECHNICIAN">
+													{t("settings.technicianRole")}
+												</option>
+											</select>
+										</label>
+										<button
+											type="button"
+											onClick={() => {
+												submitAuthUser();
+												setIsUserModalOpen(false);
+											}}
+											className="rounded-md bg-[#6366f1] px-3 py-2 text-sm font-medium text-white"
+										>
+											{editingAuthUserId
+												? t("settings.updateUser")
+												: t("settings.createUser")}
+										</button>
+									</div>
+								</Modal>
 							</div>
 						) : null}
 
@@ -2684,71 +2799,97 @@ function SettingsPage() {
 						isAdmin &&
 						activePeopleCatalogTab === "categories" ? (
 							<div className="space-y-3">
-								<h3 className="text-sm font-semibold text-[#f1f1f3]">
-									{t("settings.inventoryCategories")}
-								</h3>
-								<div className="grid max-w-xl grid-cols-1 gap-2 rounded border border-[#2a2a35] bg-[#0f0f10] p-3 text-xs">
-									<label className="settingLabel">
-										<p className="">{t("settings.categoryName")}</p>
-										<input
-											value={inventoryCategoryDraftName}
-											onChange={(event) =>
-												setInventoryCategoryDraftName(event.target.value)
-											}
-											placeholder={t("settings.categoryNameExample")}
-											className="w-full rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-										/>
-									</label>
-									<div className="flex items-center gap-2">
+								<div className="flex items-center justify-between">
+									<h3 className="text-lg font-semibold text-[#f1f1f3]">
+										{t("settings.inventoryCategories")}
+									</h3>
+									<button
+										type="button"
+										onClick={() => {
+											resetInventoryCategoryDraft();
+											setIsCategoryModalOpen(true);
+										}}
+										className="flex items-center gap-1 rounded-md bg-[#6366f1] px-3 py-1.5 text-xs font-medium text-white"
+									>
+										<Plus className="size-3.5" />
+										{t("settings.addCategory")}
+									</button>
+								</div>
+
+								<Modal
+									title={
+										editingInventoryCategoryId
+											? t("settings.updateCategory")
+											: t("settings.addCategory")
+									}
+									open={isCategoryModalOpen}
+									onClose={() => {
+										setIsCategoryModalOpen(false);
+										resetInventoryCategoryDraft();
+									}}
+								>
+									<div className="grid grid-cols-1 gap-3">
+										<label className="space-y-1">
+											<span className="text-[11px] text-[#9ca3af]">
+												{t("settings.categoryName")}
+											</span>
+											<input
+												value={inventoryCategoryDraftName}
+												onChange={(e) =>
+													setInventoryCategoryDraftName(e.target.value)
+												}
+												placeholder={t("settings.categoryNameExample")}
+												className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+											/>
+										</label>
 										<button
 											type="button"
-											onClick={submitInventoryCategory}
-											className="rounded-md bg-[#22c55e] px-3 py-1 text-xs text-black"
+											onClick={() => {
+												submitInventoryCategory();
+												setIsCategoryModalOpen(false);
+											}}
+											className="rounded-md bg-[#6366f1] px-3 py-2 text-sm font-medium text-white"
 										>
 											{editingInventoryCategoryId
 												? t("settings.updateCategory")
 												: t("settings.addCategory")}
 										</button>
-										{editingInventoryCategoryId ? (
-											<button
-												type="button"
-												onClick={resetInventoryCategoryDraft}
-												className="rounded-md border border-[#2a2a35] px-3 py-1 text-xs"
-											>
-												{t("common.cancelEdit")}
-											</button>
-										) : null}
 									</div>
-								</div>
-								<div className="space-y-3 text-xs">
+								</Modal>
+								<div className="text-xs grid xl:grid-cols-4 md:grid-cols-2 sm:grid-cols-2 grid-cols-1 gap-4 my-10">
 									{inventoryCategories.map((category) => (
 										<div
 											key={category.id}
-											className="flex items-center justify-between rounded border border-[#2a2a35] bg-[#0f0f10] px-3 py-2"
+											className="flex flex-col gap-4 text-center items-center justify-between rounded-lg border border-[#2a2a35] bg-[#0f0f10] px-3 py-6"
 										>
 											<div>
-												<p className="text-[#f1f1f3]">{category.name}</p>
-												<p className="">
-													{category.itemCount} {t("settings.item")}
-													{category.itemCount === 1
-														? ""
-														: t("settings.itemsSuffix")}
+												<p className="text-[#f1f1f3] font-bold">
+													{category.name}
+												</p>
+												<p className="font-bold">
+													{category.itemCount}{" "}
+													<span className="text-gray-400 text-md!">
+														{category.itemCount < 1
+															? t("settings.item")
+															: t("settings.itemsSuffix")}
+													</span>
 												</p>
 											</div>
 											<div className="flex gap-2">
 												<button
 													type="button"
 													onClick={() => beginEditInventoryCategory(category)}
-													className="rounded border border-[#2a2a35] px-2 py-1 text-[11px]"
+													className="rounded text-white border border-[#2a2a35] px-2 py-1 text-md! bg-main"
 												>
-													{t("common.edit")}
+													{/* {t("common.edit")} */}
+													<Edit className="size-5" />
 												</button>
 												<button
 													type="button"
 													onClick={() => removeInventoryCategory(category)}
-													className="rounded border border-[#ef4444]/50 px-2 py-1 text-[11px] text-[#ef4444]"
+													className="rounded border dark:bg-red-900 bg-red-700 text-white border-[#ef4444]/50 px-2 py-1 text-md!"
 												>
-													{t("common.delete")}
+													<Trash2 className="size-5" />
 												</button>
 											</div>
 										</div>
@@ -2764,48 +2905,73 @@ function SettingsPage() {
 						activePeopleCatalogTab === "technicians" ? (
 							<div className="space-y-3">
 								<div className="flex items-center justify-between">
-									<h3 className="text-sm font-semibold text-[#f1f1f3]">
+									<h3 className="text-lg font-semibold text-[#f1f1f3]">
 										{t("r.technician")}
 									</h3>
 									<button
 										type="button"
 										disabled={!isAdmin}
 										onClick={() => setIsTechnicianModalOpen(true)}
-										className="rounded border border-[#2a2a35] px-2 py-1 text-xs disabled:cursor-not-allowed disabled:opacity-50"
+										className="rounded border border-[#2a2a35] px-2 py-1 text-xs disabled:cursor-not-allowed flex items-center disabled:opacity-50 bg-main text-white"
 									>
+										<Plus />
 										{t("common.add")}
 									</button>
 								</div>
-								<div className="space-y-3 text-xs">
+								<div className="space-y-0 text-xs grid xl:grid-cols-4 md:grid-cols-2 sm:grid-cols-2 grid-cols-1 gap-4 my-10">
 									{technicians.rows.map((technician: any) => (
 										<div
 											key={technician.id}
-											className="flex items-center justify-between rounded border border-[#2a2a35] bg-[#0f0f10] px-3 py-2"
+											className="flex flex-col gap-4 text-center items-center justify-between rounded-lg border border-[#2a2a35] bg-[#0f0f10] px-3 py-4"
 										>
 											<div>
-												<p className="text-[#f1f1f3]">{technician.name}</p>
-												<p className="">{technician.specialty}</p>
+												<p className="text-[#f1f1f3] font-bold">
+													{technician.name}
+												</p>
+												<p className="text-gray-400 text-sm!">
+													{technician.specialty} {" - "} {technician.phone}
+												</p>
 											</div>
-											<button
-												type="button"
-												disabled={!isAdmin}
-												onClick={() => {
-													if (
-														!window.confirm(
-															t("settings.deleteThisTechnicianConfirm"),
-														)
-													) {
-														return;
-													}
-													void runTask(async () => {
-														await api.technicians.delete(technician.id);
-														await loadSettingsLists();
-													}, t("settings.technicianDeleted"));
-												}}
-												className="text-[#ef4444] disabled:cursor-not-allowed disabled:opacity-40"
-											>
-												{t("common.delete")}
-											</button>
+											<div className="flex items-center gap-2">
+												<button
+													type="button"
+													disabled={!isAdmin}
+													onClick={() => {
+														setTechnicianForm({
+															name: technician.name ?? "",
+															phone: technician.phone ?? "",
+															specialty: technician.specialty ?? "",
+														});
+														setEditingTechnicianId(technician.id);
+														setIsTechnicianModalOpen(true);
+													}}
+													className="bg-main text-white px-2 py-1 text-sm! disabled:cursor-not-allowed rounded disabled:opacity-40"
+												>
+													{/* {t("common.edit")} */}
+													<Edit className="size-5" />
+												</button>
+												<button
+													type="button"
+													disabled={!isAdmin}
+													onClick={() => {
+														if (
+															!window.confirm(
+																t("settings.deleteThisTechnicianConfirm"),
+															)
+														) {
+															return;
+														}
+														void runTask(async () => {
+															await api.technicians.delete(technician.id);
+															await loadSettingsLists();
+														}, t("settings.technicianDeleted"));
+													}}
+													className="dark:bg-red-900 bg-red-700 text-white px-2 py-1 text-sm! disabled:cursor-not-allowed rounded disabled:opacity-40"
+												>
+													<Trash2 className="size-5" />
+													{/* {t("common.delete")} */}
+												</button>
+											</div>
 										</div>
 									))}
 								</div>
@@ -2816,48 +2982,76 @@ function SettingsPage() {
 						activePeopleCatalogTab === "suppliers" ? (
 							<div className="space-y-3">
 								<div className="flex items-center justify-between">
-									<h3 className="text-sm font-semibold text-[#f1f1f3]">
+									<h3 className="text-lg font-semibold text-[#f1f1f3]">
 										{t("all.suppliers")}
 									</h3>
 									<button
 										type="button"
 										disabled={!isAdmin}
 										onClick={() => setIsSupplierModalOpen(true)}
-										className="rounded border border-[#2a2a35] px-2 py-1 text-xs disabled:cursor-not-allowed disabled:opacity-50"
+										className="rounded border border-[#2a2a35] px-2 py-1 text-xs disabled:cursor-not-allowed disabled:opacity-50 flex items-center bg-main text-white"
 									>
+										<Plus />
 										{t("common.add")}
 									</button>
 								</div>
-								<div className="space-y-3 text-xs">
+								<div className="space-y-0 text-xs grid xl:grid-cols-4 md:grid-cols-2 sm:grid-cols-2 grid-cols-1 gap-4 my-10">
 									{suppliers.rows.map((supplier: any) => (
 										<div
 											key={supplier.id}
-											className="flex items-center justify-between rounded border border-[#2a2a35] bg-[#0f0f10] px-3 py-2"
+											className="flex flex-col gap-4 text-center items-center justify-between rounded-lg border border-[#2a2a35] bg-[#0f0f10] px-3 py-4"
 										>
 											<div>
-												<p className="text-[#f1f1f3]">{supplier.name}</p>
-												<p className="">{supplier.phone}</p>
+												<p className="text-[#f1f1f3] font-bold">
+													{supplier.name}
+												</p>
+												<p className="text-gray-400 text-sm!">
+													{supplier.contactPerson} {" ° "}
+													{supplier.phone}
+												</p>
 											</div>
-											<button
-												type="button"
-												disabled={!isAdmin}
-												onClick={() => {
-													if (
-														!window.confirm(
-															t("settings.deleteThisSupplierConfirm"),
-														)
-													) {
-														return;
-													}
-													void runTask(async () => {
-														await api.suppliers.delete(supplier.id);
-														await loadSettingsLists();
-													}, t("settings.supplierDeleted"));
-												}}
-												className="text-[#ef4444] disabled:cursor-not-allowed disabled:opacity-40"
-											>
-												{t("common.delete")}
-											</button>
+											<div className="flex items-center gap-2">
+												<button
+													type="button"
+													disabled={!isAdmin}
+													onClick={() => {
+														setSupplierForm({
+															name: supplier.name ?? "",
+															phone: supplier.phone ?? "",
+															contactPerson: supplier.contactPerson ?? "",
+															email: supplier.email ?? "",
+															address: supplier.address ?? "",
+														});
+														setEditingSupplierId(supplier.id);
+														setIsSupplierModalOpen(true);
+													}}
+													className="bg-main text-white disabled:cursor-not-allowed disabled:opacity-40 px-2 py-1 rounded"
+												>
+													<Edit className="size-5" />
+													{/* {t("common.edit")} */}
+												</button>
+												<button
+													type="button"
+													disabled={!isAdmin}
+													onClick={() => {
+														if (
+															!window.confirm(
+																t("settings.deleteThisSupplierConfirm"),
+															)
+														) {
+															return;
+														}
+														void runTask(async () => {
+															await api.suppliers.delete(supplier.id);
+															await loadSettingsLists();
+														}, t("settings.supplierDeleted"));
+													}}
+													className="dark:bg-red-900 bg-red-700 text-white px-2 py-1 text-sm! disabled:cursor-not-allowed rounded disabled:opacity-40"
+												>
+													{/* {t("common.delete")} */}
+													<Trash2 className="size-5" />
+												</button>
+											</div>
 										</div>
 									))}
 								</div>

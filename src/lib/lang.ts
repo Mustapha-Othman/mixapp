@@ -2192,7 +2192,7 @@ export const UI_TRANSLATIONS: TranslationNode = {
 		},
 		invoicePrefix: { en: "Invoice Prefix", ar: "بادئة الفاتورة" },
 		item: { en: "item", ar: "صنف" },
-		itemsSuffix: { en: "s", ar: "" },
+		itemsSuffix: { en: "item's", ar: "اصناف" },
 		language: { en: "Language", ar: "لغة" },
 		leaveBlankToKeepCurrentPin: {
 			en: "leave blank to keep current PIN",
@@ -2336,6 +2336,8 @@ export const UI_TRANSLATIONS: TranslationNode = {
 		standardPrinter: { en: "Standard printer", ar: "الطابعة القياسية" },
 		supplierCreated: { en: "Supplier created.", ar: "تم إنشاء المورد." },
 		supplierDeleted: { en: "Supplier deleted.", ar: "تم حذف المورد." },
+		supplierUpdated: { en: "Supplier updated.", ar: "تم تحديث المورد." },
+		editSupplier: { en: "Edit Supplier", ar: "تعديل المورد" },
 		suspiciousDiscountThreshold: {
 			en: "Suspicious discount threshold",
 			ar: "عتبة الخصم المشبوهة",
@@ -2343,6 +2345,8 @@ export const UI_TRANSLATIONS: TranslationNode = {
 		taxDefault: { en: "Tax Default", ar: "الضريبة الافتراضية" },
 		technicianCreated: { en: "Technician created.", ar: "تم إنشاء فني." },
 		technicianDeleted: { en: "Technician deleted.", ar: "تم حذف الفني." },
+		technicianUpdated: { en: "Technician updated.", ar: "تم تحديث الفني." },
+		editTechnician: { en: "Edit Technician", ar: "تعديل الفني" },
 		technicianRole: { en: "TECHNICIAN", ar: "فني" },
 		theme: { en: "Theme", ar: "المظهر" },
 		thermalPaper58mm: { en: "58mm", ar: "58 ملم" },

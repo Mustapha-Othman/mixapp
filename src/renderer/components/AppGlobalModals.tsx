@@ -3,7 +3,7 @@ import {
 	type IScannerControls,
 } from "@zxing/browser";
 import { BarcodeFormat, DecodeHintType } from "@zxing/library";
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Select, { type MultiValue } from "react-select";
 import { useShallow } from "zustand/react/shallow";
 import { cn } from "../../lib/utils";
@@ -336,8 +336,12 @@ function AppGlobalModals() {
 		setEditingInvoiceId,
 		supplierForm,
 		setSupplierForm,
+		editingSupplierId,
+		setEditingSupplierId,
 		technicianForm,
 		setTechnicianForm,
+		editingTechnicianId,
+		setEditingTechnicianId,
 		settingsForm,
 		setSettingsForm,
 	} = useFormsStore(
@@ -364,8 +368,12 @@ function AppGlobalModals() {
 			setEditingInvoiceId: state.setEditingInvoiceId,
 			supplierForm: state.supplierForm,
 			setSupplierForm: state.setSupplierForm,
+			editingSupplierId: state.editingSupplierId,
+			setEditingSupplierId: state.setEditingSupplierId,
 			technicianForm: state.technicianForm,
 			setTechnicianForm: state.setTechnicianForm,
+			editingTechnicianId: state.editingTechnicianId,
+			setEditingTechnicianId: state.setEditingTechnicianId,
 			settingsForm: state.settingsForm,
 			setSettingsForm: state.setSettingsForm,
 		})),
@@ -563,6 +571,14 @@ function AppGlobalModals() {
 			(inventoryInitialPrices?.costPrice ?? currentCostPrice) ||
 			currentSellPrice !==
 				(inventoryInitialPrices?.sellPrice ?? currentSellPrice));
+
+	const selectedPosCustomer = useMemo(
+		() =>
+			customers?.rows?.find(
+				(customer: any) => `${customer.id}` === posCustomerId,
+			) || null,
+		[customers?.rows, posCustomerId],
+	);
 
 	useEffect(() => {
 		if (hasInventoryPriceChanged) {
@@ -1385,36 +1401,60 @@ function AppGlobalModals() {
 		closeInvoiceModal,
 	]);
 
-	const createTechnician = useCallback(() => {
-		void runTask(async () => {
-			await api.technicians.create(technicianForm);
-			setTechnicianForm({ ...INITIAL_TECHNICIAN_FORM });
-			setIsTechnicianModalOpen(false);
-			await loadSettingsLists();
-		}, t("settings.technicianCreated"));
+	const saveTechnician = useCallback(() => {
+		if (editingTechnicianId) {
+			void runTask(async () => {
+				await api.technicians.update(editingTechnicianId, technicianForm);
+				setTechnicianForm({ ...INITIAL_TECHNICIAN_FORM });
+				setEditingTechnicianId(null);
+				setIsTechnicianModalOpen(false);
+				await loadSettingsLists();
+			}, t("settings.technicianUpdated"));
+		} else {
+			void runTask(async () => {
+				await api.technicians.create(technicianForm);
+				setTechnicianForm({ ...INITIAL_TECHNICIAN_FORM });
+				setIsTechnicianModalOpen(false);
+				await loadSettingsLists();
+			}, t("settings.technicianCreated"));
+		}
 	}, [
 		runTask,
 		api,
 		technicianForm,
+		editingTechnicianId,
 		t,
 		setTechnicianForm,
+		setEditingTechnicianId,
 		setIsTechnicianModalOpen,
 		loadSettingsLists,
 	]);
 
-	const createSupplier = useCallback(() => {
-		void runTask(async () => {
-			await api.suppliers.create(supplierForm);
-			setSupplierForm({ ...INITIAL_SUPPLIER_FORM });
-			setIsSupplierModalOpen(false);
-			await loadSettingsLists();
-		}, t("settings.supplierCreated"));
+	const saveSupplier = useCallback(() => {
+		if (editingSupplierId) {
+			void runTask(async () => {
+				await api.suppliers.update(editingSupplierId, supplierForm);
+				setSupplierForm({ ...INITIAL_SUPPLIER_FORM });
+				setEditingSupplierId(null);
+				setIsSupplierModalOpen(false);
+				await loadSettingsLists();
+			}, t("settings.supplierUpdated"));
+		} else {
+			void runTask(async () => {
+				await api.suppliers.create(supplierForm);
+				setSupplierForm({ ...INITIAL_SUPPLIER_FORM });
+				setIsSupplierModalOpen(false);
+				await loadSettingsLists();
+			}, t("settings.supplierCreated"));
+		}
 	}, [
 		runTask,
 		api,
 		supplierForm,
+		editingSupplierId,
 		t,
 		setSupplierForm,
+		setEditingSupplierId,
 		setIsSupplierModalOpen,
 		loadSettingsLists,
 	]);
@@ -1621,13 +1661,15 @@ function AppGlobalModals() {
 			<Modal
 				title={t("sales.finalizeSale")}
 				open={isPosFinalizeModalOpen}
-				onClose={() => setIsPosFinalizeModalOpen(false)}
+        onClose={() => setIsPosFinalizeModalOpen(false)}
+        size="max-w-5xl"
 			>
-				<div className="space-y-3 text-sm">
+				<div className="space-y-3 text-lg!">
 					<p className="text-[#9ca3af]">
 						{t("sales.reviewOrderBeforeFinalizing")}
-					</p>
-					<div className="max-h-48 space-y-1 overflow-auto rounded border border-[#2a2a35] bg-[#0f0f10] p-3 text-xs">
+          </p>
+          <div className="grid grid-cols-3 gap-4">
+					<div className="max-h-48 col-span-2 space-y-2 overflow-auto rounded border border-[#2a2a35] bg-[#0f0f10] p-3 text-xs">
 						{cart.map((item) => (
 							<div
 								key={item.inventoryItemId}
@@ -1642,32 +1684,36 @@ function AppGlobalModals() {
 								) : (
 									<div className="h-7 w-7 rounded border border-dashed border-[#2a2a35]" />
 								)}
-								<span>
-									{item.name} ({item.sku}) • {item.quantity} ×{" "}
-									{money(item.unitPrice)}
-								</span>
+								<div className="text-md text-right! flex gap-1">
+                  {item.name} ({item.sku}) {" • "} <span className="text-main">{money(item.unitPrice)}</span> {" × "}<span className="text-green-700 font-extrabold">{item.quantity}</span>
+
+								</div>
 							</div>
 						))}
 					</div>
-					<div className="rounded border border-[#2a2a35] bg-[#0f0f10] p-3 text-xs">
+					<div className="rounded border border-[#2a2a35] bg-[#0f0f10] p-3 text-md">
 						<p className="text-[#9ca3af]">
 							{t("sales.payment")}: {posPaymentMethod}
 						</p>
 						<p className="text-[#9ca3af]">
-							{t("common.customer")}:{" "}
-							{posCustomerId || t("sales.walkInCustomer")}
+                {t("common.customer")}:{" "}
+                <span className="text-black dark:text-white font-bold">
+							{selectedPosCustomer
+								? `#${posCustomerId} - ${selectedPosCustomer.name} `
+                    : t("sales.walkInCustomer")}
+                  </span>
 						</p>
 						<p className="text-[#9ca3af]">
-							{t("sales.subtotal")}: {money(cartSubtotal)}
+							{t("sales.subtotal")}: <span className="text-black dark:text-white">{money(cartSubtotal)}</span>
 						</p>
 						<p className="text-[#9ca3af]">
-							{t("sales.discount")}: {money(computedDiscount)}
+							{t("sales.discount")}: <span className="text-red-600">{money(computedDiscount)}</span>
 						</p>
 						<p className="text-[#9ca3af]">
-							{t("sales.tax")}: {money(computedTax)}
+							{t("sales.tax")}: <span className="text-yellow-700">{money(computedTax)}</span>
 						</p>
-						<p className="mt-1 font-semibold text-[#f1f1f3]">
-							{t("sales.total")}: {money(cartFinal)}
+						<p className="mt-3 font-semibold text-[#f1f1f3]">
+							{t("sales.total")}: <span className="text-main text-xl! font-bold">{money(cartFinal)}</span>
 						</p>
 						{posPaymentMethod === "CASH" && Number(cashTendered || 0) > 0 ? (
 							<p className="text-[#9ca3af]">
@@ -1685,7 +1731,8 @@ function AppGlobalModals() {
 								))}
 							</div>
 						) : null}
-					</div>
+          </div>
+          </div>
 					{posCustomerId ? (
 						<div className="rounded border border-[#2a2a35] bg-[#0f0f10] p-3 text-xs">
 							<p className="text-[#9ca3af]">
@@ -3002,9 +3049,13 @@ function AppGlobalModals() {
 			</Modal>
 
 			<Modal
-				title={t("settings.addTechnician")}
+				title={editingTechnicianId ? t("settings.editTechnician") : t("settings.addTechnician")}
 				open={isTechnicianModalOpen}
-				onClose={() => setIsTechnicianModalOpen(false)}
+				onClose={() => {
+					setIsTechnicianModalOpen(false);
+					setEditingTechnicianId(null);
+					setTechnicianForm({ ...INITIAL_TECHNICIAN_FORM });
+				}}
 			>
 				<div className="grid grid-cols-1 gap-2">
 					<label className="space-y-1">
@@ -3060,18 +3111,22 @@ function AppGlobalModals() {
 					</label>
 					<button
 						type="button"
-						onClick={createTechnician}
+						onClick={saveTechnician}
 						className="rounded-md bg-[#6366f1] px-3 py-2 text-sm font-medium text-white"
 					>
-						{t("common.create")}
+						{editingTechnicianId ? t("common.save") : t("common.create")}
 					</button>
 				</div>
 			</Modal>
 
 			<Modal
-				title={t("add.supplier")}
+				title={editingSupplierId ? t("settings.editSupplier") : t("add.supplier")}
 				open={isSupplierModalOpen}
-				onClose={() => setIsSupplierModalOpen(false)}
+				onClose={() => {
+					setIsSupplierModalOpen(false);
+					setEditingSupplierId(null);
+					setSupplierForm({ ...INITIAL_SUPPLIER_FORM });
+				}}
 				t={t}
 			>
 				<div className="grid grid-cols-1 gap-2">
@@ -3162,10 +3217,10 @@ function AppGlobalModals() {
 					</label>
 					<button
 						type="button"
-						onClick={createSupplier}
+						onClick={saveSupplier}
 						className="rounded-md bg-[#6366f1] px-3 py-2 text-sm font-medium text-white"
 					>
-						{t("common.create")}
+						{editingSupplierId ? t("common.save") : t("common.create")}
 					</button>
 				</div>
 			</Modal>

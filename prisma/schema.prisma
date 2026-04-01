@@ -349,7 +349,7 @@ model AppSetting {
   phone                         String?
   email                         String?
   logoPath                      String?
-  defaultTaxRate                Decimal  @default(0)
+  defaultTaxRate                Decimal  @default(14)
   invoicePrefix                 String   @default("INV")
   invoiceNotesTemplate          String?
   whatsappEnabled               Boolean  @default(false)

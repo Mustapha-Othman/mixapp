@@ -56,3 +56,7 @@ license/*.lic
 .agent/
 .yarn/cache/
 replace.mjs
+
+#random files
+scripts/seed.mjs
+agent

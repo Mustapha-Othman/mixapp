@@ -258,6 +258,8 @@ export type FormsStoreState = {
 	editingRepairId: number | null;
 	editingInventoryId: number | null;
 	editingInvoiceId: number | null;
+	editingTechnicianId: number | null;
+	editingSupplierId: number | null;
 	setCustomerForm: (nextValue: StateUpdater<CustomerForm>) => void;
 	setCustomerErrors: (nextValue: StateUpdater<Record<string, string>>) => void;
 	setIsQuickCustomerOpen: (nextValue: StateUpdater<boolean>) => void;
@@ -288,6 +290,8 @@ export type FormsStoreState = {
 	setEditingRepairId: (nextValue: StateUpdater<number | null>) => void;
 	setEditingInventoryId: (nextValue: StateUpdater<number | null>) => void;
 	setEditingInvoiceId: (nextValue: StateUpdater<number | null>) => void;
+	setEditingTechnicianId: (nextValue: StateUpdater<number | null>) => void;
+	setEditingSupplierId: (nextValue: StateUpdater<number | null>) => void;
 	resetFormsStore: () => void;
 };
 
@@ -320,6 +324,8 @@ export const useFormsStore = create<FormsStoreState>((set) => ({
 	editingRepairId: null,
 	editingInventoryId: null,
 	editingInvoiceId: null,
+	editingTechnicianId: null,
+	editingSupplierId: null,
 	setCustomerForm: (nextValue) =>
 		set((state) => ({ customerForm: withUpdater(nextValue, state.customerForm) })),
 	setCustomerErrors: (nextValue) =>
@@ -419,6 +425,14 @@ export const useFormsStore = create<FormsStoreState>((set) => ({
 		set((state) => ({
 			editingInvoiceId: withUpdater(nextValue, state.editingInvoiceId),
 		})),
+	setEditingTechnicianId: (nextValue) =>
+		set((state) => ({
+			editingTechnicianId: withUpdater(nextValue, state.editingTechnicianId),
+		})),
+	setEditingSupplierId: (nextValue) =>
+		set((state) => ({
+			editingSupplierId: withUpdater(nextValue, state.editingSupplierId),
+		})),
 	resetFormsStore: () =>
 		set({
 			customerForm: INITIAL_CUSTOMER_FORM,
@@ -449,5 +463,7 @@ export const useFormsStore = create<FormsStoreState>((set) => ({
 			editingRepairId: null,
 			editingInventoryId: null,
 			editingInvoiceId: null,
+			editingTechnicianId: null,
+			editingSupplierId: null,
 		}),
 }));

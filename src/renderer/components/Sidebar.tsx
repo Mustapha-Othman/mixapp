@@ -227,19 +227,19 @@ function Sidebar({
 				</button>
 			</div>
 
-			<div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-10">
+			<div className="grid grid-cols-2 gap-3 sm:grid-cols-3 pb-4 lg:grid-cols-5 xl:grid-cols-10">
 				{items.map((item) => {
 					const buttonColor = getNavColor(item.key);
 					const textColor = getReadableTextColor(buttonColor);
 					const activeBorderColor =
-						textColor === "#020617" ? "#00000066" : "#ffffff66";
+						textColor === "#020617" ? "#ffffff" : "#d0d0d0";
 					return (
 						<button
 							key={item.key}
 							type="button"
 							onClick={() => onSelect(item.key)}
 							className={cx(
-								"flex w-full justify-center items-center gap-2 rounded-2xl border px-3 py-2 sm:py-2 md:py-2 lg:py-2 xl:py-2 2xl:py-6 text-center font-medium transition-all duration-150",
+								"relative flex flex-col w-full justify-center items-center gap-2 rounded-xl border px-3 shadow-sm shadow-black/70 text-center font-medium transition-all duration-150 py-4",
 								activePage === item.key
 									? "bg-black! dark:bg-black/90! "
 									: "hover:brightness-110 bg-main",
@@ -252,13 +252,13 @@ function Sidebar({
 							}}
 						>
 							{item.icon}
-							<span className="text-sm xl:text-md 2xl:text-md">
+							<span className="text-md! font-bold xl:text-md 2xl:text-md">
 								{t(item.labelKey)}
 							</span>
 							{item.key === "inventory" && lowStockCount > 0 ? (
 								<span
 									className={cx(
-										"rounded-full bg-red-700 px-1.5 py-1 text-xs! text-white",
+										"absolute top-2 left-2 rounded-full bg-red-700/80 px-1.5 py-1 text-xs! text-white font-bold!",
 										isArabic ? "mr-auto" : "ml-auto",
 									)}
 								>
