@@ -707,7 +707,12 @@ const getDatabaseUrl = () => {
 const getBootstrapDatabasePath = () => {
 	const candidatePaths = new Set();
 	const resourcesPath = process.resourcesPath || "";
-	const moduleDirectory = path.dirname(fileURLToPath(import.meta.url));
+	let moduleDirectory = process.cwd();
+	if (typeof __dirname !== "undefined") {
+		moduleDirectory = __dirname;
+	} else if ((import.meta || {}).url) {
+		moduleDirectory = path.dirname(fileURLToPath(import.meta.url));
+	}
 
 	candidatePaths.add(path.resolve(process.cwd(), BOOTSTRAP_DATABASE_RELATIVE_PATH));
 	candidatePaths.add(path.resolve(moduleDirectory, "..", BOOTSTRAP_DATABASE_RELATIVE_PATH));

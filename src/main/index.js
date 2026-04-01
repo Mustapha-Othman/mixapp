@@ -2523,7 +2523,10 @@ const registerHandlers = () => {
 				const openResult = await dialog.showOpenDialog(mainWindow, {
 					title: tMain("settings.restoreDatabase"),
 					filters: [
-						{ name: "Uno Lite System Backup", extensions: ["zip", "db", "sqlite"] },
+						{
+							name: "Uno Lite System Backup",
+							extensions: ["zip", "db", "sqlite"],
+						},
 					],
 					properties: ["openFile"],
 				});
@@ -2767,7 +2770,7 @@ if (process.platform === "win32") {
 }
 app.setAboutPanelOptions({
 	applicationName: "Uno Lite System",
-	applicationVersion: "1.0.0",
+	applicationVersion: "1.0.1",
 	copyright: "© 2026 Uno Lite. All rights reserved.",
 	website: "https://devmustapha.vercel.app",
 	iconPath: iconPath,

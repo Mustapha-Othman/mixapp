@@ -23,6 +23,10 @@ const shouldIgnoreFile = (filePath) => {
 		return false;
 	}
 
+	if (filePath === "/prisma" || filePath.startsWith("/prisma/")) {
+		return false;
+	}
+
 	if (filePath.startsWith("/license/")) {
 		return !LICENSE_RUNTIME_FILES.has(filePath);
 	}

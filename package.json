@@ -33,7 +33,7 @@
 		"name": "Mustapha Othman",
 		"email": "falcon.horizon52@gmail.com"
 	},
-	"packageManager": "yarn@4.12.0",
+	"packageManager": "yarn@4.13.0",
 	"license": "MIT",
 	"devDependencies": {
 		"@electron-forge/cli": "^7.11.1",
@@ -50,7 +50,7 @@
 		"@types/react-dom": "^19.2.3",
 		"@types/react-is": "^19.2.0",
 		"@vitejs/plugin-react": "^6.0.1",
-		"electron": "41.1.0",
+		"electron": "41.1.1",
 		"prisma": "^7.6.0",
 		"tailwindcss": "^4.2.2",
 		"typescript": "^6.0.2",
