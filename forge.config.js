@@ -23,7 +23,7 @@ const shouldIgnoreFile = (filePath) => {
 		return false;
 	}
 
-	if (filePath === "/prisma" || filePath.startsWith("/prisma/")) {
+	if (filePath === "/prisma" || filePath === "/prisma/bootstrap.db" || filePath === "/prisma/schema.prisma") {
 		return false;
 	}
 
@@ -65,15 +65,20 @@ const isWindowsHost = process.platform === "win32";
 
 const winMaker = isWindowsHost
 	? {
-			name: "@electron-forge/maker-squirrel",
+			name: "@electron-forge/maker-wix",
 			platforms: ["win32"],
 			config: {
-				name: "uno-lite-system",
-				setupExe: "uno-lite-system-Setup.exe",
+				name: "Uno Lite System",
+				manufacturer: "Mustapha Othman",
+				exe: "uno-lite-system.exe",
+				shortName: "UnoLiteSystem",
+				ui: {
+					chooseDirectory: true,
+				},
 			},
 		}
 	: {
-			// Squirrel requires Mono + Wine on non-Windows hosts.
+			// Wix requires WiX Toolset on non-Windows hosts, which usually isn't present
 			// Use a portable ZIP for cross-platform Windows builds.
 			name: "@electron-forge/maker-zip",
 			platforms: ["win32"],
@@ -97,8 +102,11 @@ module.exports = {
 	makers: [
 		winMaker,
 		{
-			name: "@electron-forge/maker-zip",
+			name: "@electron-forge/maker-dmg",
 			platforms: ["darwin"],
+			config: {
+				format: "ULFO",
+			},
 		},
 	],
 	plugins: [

@@ -12,7 +12,7 @@ import {
 	net,
 	protocol,
 } from "electron";
-import started from "electron-squirrel-startup";
+
 import { autoUpdater } from "electron-updater";
 import Papa from "papaparse";
 import {
@@ -213,9 +213,7 @@ protocol.registerSchemesAsPrivileged([
 	},
 ]);
 
-if (started) {
-	app.quit();
-}
+
 
 const registerMediaProtocol = () => {
 	protocol.handle(MEDIA_PROTOCOL, async (request) => {
