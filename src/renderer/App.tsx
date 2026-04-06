@@ -2080,24 +2080,24 @@ export default function App() {
 							onClick={activateLicenseOnline}
 							className="rounded-xl bg-yellow-400 border-yellow-900 px-3 py-2 text-xs font-medium text-black flex items-center gap-2"
 						>
-              {t("license.activateOnline")}
-              <Globe />
+							{t("license.activateOnline")}
+							<Globe />
 						</button>
 						<button
 							type="button"
 							onClick={saveLicenseChallenge}
 							className="rounded-xl border border-black/50 bg-main font-bold px-3 py-2 text-xs text-white flex items-center gap-2"
 						>
-              {t("license.saveOfflineChallenge")}
-              <GlobeX />
+							{t("license.saveOfflineChallenge")}
+							<GlobeX />
 						</button>
 						<button
 							type="button"
 							onClick={importLicenseFile}
 							className="rounded-xl border border-green-900 bg-green-600 px-3 py-2 text-xs text-white flex items-center gap-2"
 						>
-              {t("license.importLicenseFile")}
-              <Import />
+							{t("license.importLicenseFile")}
+							<Import />
 						</button>
 						<button
 							type="button"
@@ -2109,8 +2109,8 @@ export default function App() {
 							}
 							className="rounded-full dark:text-white dark:bg-black  text-xs! border border-[#2a2a35] bg-black/10 px-3 py-0 text-xs text-black flex items-center gap-2"
 						>
-              {t("license.refreshStatus")}
-              <RefreshCcw className="size-4" />
+							{t("license.refreshStatus")}
+							<RefreshCcw className="size-4" />
 						</button>
 					</div>
 
@@ -2767,7 +2767,13 @@ export default function App() {
 		void runTask(
 			async () => {
 				const { reportTab, reportRange } = useOperationsStore.getState();
-				await api.reports.exportReport(reportTab, reportRange, formatType);
+				const lang = useUiStore.getState().uiLanguage || "en";
+				await api.reports.exportReport(
+					reportTab,
+					reportRange,
+					formatType,
+					lang,
+				);
 			},
 			t(
 				formatType === "pdf"
@@ -3150,7 +3156,7 @@ export default function App() {
 				loadInvoiceDetail={loadInvoiceDetail}
 			/>
 
-			<Sidebar
+			{/* <Sidebar
 				items={visibleNavItems}
 				activePage={page}
 				isArabic={isArabic}
@@ -3159,10 +3165,17 @@ export default function App() {
 				onSelect={handleSidebarSelect}
 				onLock={handleLockScreen}
 				onLogout={handleLogout}
-			/>
+			/> */}
 
 			<div>
 				<TopBar
+					items={visibleNavItems}
+					activePage={page}
+					lowStockCount={lowStockCount}
+					authUser={authenticatedUser}
+					onSelect={handleSidebarSelect}
+					onLock={handleLockScreen}
+					onLogout={handleLogout}
 					title={activePageTitle}
 					searchPlaceholder={topSearchPlaceholder}
 					isArabic={isArabic}

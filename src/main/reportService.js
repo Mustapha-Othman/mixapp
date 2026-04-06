@@ -15,47 +15,11 @@ import {
 	subMonths,
 	subYears,
 } from "date-fns";
-import { app } from "electron";
-import { jsPDF } from "jspdf";
-import autoTable from "jspdf-autotable";
+import { app, BrowserWindow } from "electron";
 import { getPrismaClient } from "../database.js";
 import { formatHumanDateTime } from "../lib/dateTime";
+import { translate } from "../lib/lang";
 import { getAppConfig } from "./configStore.js";
-
-const REPORT_TITLE_TEXT = {
-	"reportTitles.financialDashboard": "Financial Dashboard",
-	"reportTitles.dailySalesSummary": "Daily Sales Summary",
-	"reportTitles.weeklyFinancialReport": "Weekly Financial Report",
-	"reportTitles.monthlyProfitAndLossStatement": "Monthly Profit & Loss Statement",
-	"reportTitles.incomeStatement": "Income Statement",
-	"reportTitles.cashFlowReport": "Cash Flow Report",
-	"reportTitles.salesDetailReport": "Sales Detail Report",
-	"reportTitles.productPerformanceReport": "Product Performance Report",
-	"reportTitles.repairJobsFinancialReport": "Repair Jobs Financial Report",
-	"reportTitles.taxReport": "Tax Report",
-	"reportTitles.inventoryValuationReport": "Inventory Valuation Report",
-	"reportTitles.expenseReport": "Expense Report",
-	"reportTitles.supplierAndPurchasingReport": "Supplier & Purchasing Report",
-	"reportTitles.customerRevenueReport": "Customer Revenue Report",
-	"reportTitles.cashierShiftReport": "Cashier / Shift Report",
-	"reportTitles.yearToDateAndAnnualSummary": "Year-to-Date & Annual Summary",
-};
-const REPORT_STATIC_TEXT = {
-	"app.title": "Uno Lite System",
-	"main.csv": "CSV",
-	"main.pdf": "PDF",
-	"main.report": "Report",
-	"main.generatedAt": "Generated At",
-	"main.summaryField": "Summary Field",
-	"main.field": "Field",
-	"main.value": "Value",
-	"main.system": "System",
-	"main.exportNamedReport": "Export {reportTitle}",
-	"main.generatedWithValue": "Generated: {value}",
-	"main.currencyWithValue": "Currency: {value}",
-	"main.pageOfTotal": "Page {page} of {total}",
-	"main.tableWithName": "Table: {name}",
-};
 
 const REPORT_TITLE_KEYS = {
 	"financial-dashboard": "reportTitles.financialDashboard",
@@ -76,16 +40,18 @@ const REPORT_TITLE_KEYS = {
 	"cashier-shift": "reportTitles.cashierShiftReport",
 	"yearly-summary": "reportTitles.yearToDateAndAnnualSummary",
 };
-const tReport = (key) => REPORT_TITLE_TEXT[key] || REPORT_STATIC_TEXT[key] || key;
-const formatReportText = (key, values = {}) => {
-	let text = tReport(key);
+
+const normalizeUiLanguage = (language) => (language === "ar" ? "ar" : "en");
+const tReport = (key, language = "en") => translate(normalizeUiLanguage(language), key);
+const formatReportText = (key, values = {}, language = "en") => {
+	let text = tReport(key, language);
 	for (const [name, value] of Object.entries(values)) {
 		text = text.replaceAll(`{${name}}`, `${value ?? ""}`);
 	}
 	return text;
 };
-const getReportTitle = (reportType) =>
-	tReport(REPORT_TITLE_KEYS[reportType] || "main.report");
+const getReportTitle = (reportType, language = "en") =>
+	tReport(REPORT_TITLE_KEYS[reportType] || "main.report", language);
 
 const CATEGORY_BUCKETS = ["Accessories", "Repair Parts", "Repair Services"];
 
@@ -2777,44 +2743,46 @@ export class ReportService {
 		}
 
 	async exportReport(type, params = {}, formatType = "pdf", context = {}) {
+		const language = normalizeUiLanguage(context?.language || "en");
 		const reportPayload = await this.getReportByType(type, params, context);
 		const normalizedFormat = normalizeText(formatType).toLowerCase() === "csv" ? "csv" : "pdf";
 		const extension = normalizedFormat === "csv" ? "csv" : "pdf";
 		const defaultFileName = `${type}-${format(new Date(), "yyyyMMdd-HHmmss")}.${extension}`;
 		const saveResult = await this.dialog.showSaveDialog(this.getMainWindow(), {
 			title: formatReportText("main.exportNamedReport", {
-				reportTitle: getReportTitle(type),
-			}),
+				reportTitle: getReportTitle(type, language),
+			}, language),
 			defaultPath: path.join(app.getPath("downloads"), defaultFileName),
 			filters:
 				normalizedFormat === "csv"
-					? [{ name: tReport("main.csv"), extensions: ["csv"] }]
-					: [{ name: tReport("main.pdf"), extensions: ["pdf"] }],
+					? [{ name: tReport("main.csv", language), extensions: ["csv"] }]
+					: [{ name: tReport("main.pdf", language), extensions: ["pdf"] }],
 		});
 		if (saveResult.canceled || !saveResult.filePath) {
 			return { cancelled: true };
 		}
 
 		if (normalizedFormat === "csv") {
-			const csvText = this.generateCSV(type, reportPayload);
+			const csvText = this.generateCSV(type, reportPayload, language);
 			await fs.writeFile(saveResult.filePath, csvText, "utf8");
 			return { cancelled: false, path: saveResult.filePath };
 		}
 
-		const pdfBuffer = await this.generatePDF(type, reportPayload);
+		const pdfBuffer = await this.generatePDF(type, reportPayload, language);
 		await fs.writeFile(saveResult.filePath, pdfBuffer);
 		return { cancelled: false, path: saveResult.filePath };
 	}
 
-	generateCSV(type, reportPayload) {
+	generateCSV(type, reportPayload, language = "en") {
+		const lang = normalizeUiLanguage(language);
 		const rows = [];
-		rows.push([tReport("main.report"), getReportTitle(type)]);
-		rows.push([tReport("main.generatedAt"), formatHumanDateTime(new Date(), "en")]);
+		rows.push([tReport("main.report", lang), getReportTitle(type, lang)]);
+		rows.push([tReport("main.generatedAt", lang), formatHumanDateTime(new Date(), lang)]);
 		rows.push([]);
 
 		const summaryRows = flattenScalars(reportPayload);
 		if (summaryRows.length > 0) {
-			rows.push([tReport("main.summaryField"), tReport("main.value")]);
+			rows.push([tReport("main.summaryField", lang), tReport("main.value", lang)]);
 			rows.push(...summaryRows);
 			rows.push([]);
 		}
@@ -2832,7 +2800,7 @@ export class ReportService {
 			rows.push([
 				formatReportText("main.tableWithName", {
 					name: table.key,
-				}),
+				}, lang),
 			]);
 			rows.push(columns);
 			for (const row of tableRows) {
@@ -2844,69 +2812,44 @@ export class ReportService {
 		return rowsToCsv(rows);
 	}
 
-	async generatePDF(type, reportPayload) {
+	async generatePDF(type, reportPayload, language = "en") {
+		const lang = normalizeUiLanguage(language);
+		const isArabic = lang === "ar";
+		const dir = isArabic ? "rtl" : "ltr";
+		const textAlign = isArabic ? "right" : "left";
+
 		const prisma = await getPrismaClient();
 		const settings = await prisma.appSetting.findUnique({ where: { id: 1 } });
 		const appConfig = getAppConfig();
 		const currencyCode = normalizeText(appConfig?.currencyCode || "EGP") || "EGP";
 
-		const title = getReportTitle(type);
-		const doc = new jsPDF({
-			unit: "pt",
-			format: "a4",
-			compress: true,
-		});
-		const pageWidth = doc.internal.pageSize.getWidth();
-		let cursorY = 40;
+		const title = getReportTitle(type, lang);
+		const shopName = normalizeText(settings?.shopName) || tReport("app.title", lang);
+		const generatedLabel = formatReportText("main.generatedWithValue", {
+			value: formatHumanDateTime(new Date(), lang),
+		}, lang);
+		const currencyLabel = formatReportText("main.currencyWithValue", {
+			value: currencyCode,
+		}, lang);
 
-		doc.setFont("helvetica", "bold");
-		doc.setFontSize(16);
-		doc.text(normalizeText(settings?.shopName) || tReport("app.title"), 40, cursorY);
-		cursorY += 22;
-		doc.setFontSize(13);
-		doc.text(title, 40, cursorY);
-		cursorY += 18;
-		doc.setFont("helvetica", "normal");
-		doc.setFontSize(10);
-		doc.text(
-			formatReportText("main.generatedWithValue", {
-				value: formatHumanDateTime(new Date(), "en"),
-			}),
-			40,
-			cursorY,
-		);
-		cursorY += 14;
-		doc.text(
-			formatReportText("main.currencyWithValue", {
-				value: currencyCode,
-			}),
-			40,
-			cursorY,
-		);
-		cursorY += 12;
+		const escHtml = (text) => `${text ?? ""}`.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
+		let tablesHtml = "";
+
+		// Summary table
 		const summaryRows = flattenScalars(reportPayload)
 			.filter(([key]) => !key.includes("rows") && !key.includes("table") && !key.includes("chart"))
-			.slice(0, 120)
-			.map(([field, value]) => [field, value]);
+			.slice(0, 120);
 		if (summaryRows.length > 0) {
-			autoTable(doc, {
-				startY: cursorY + 8,
-				theme: "grid",
-				head: [[tReport("main.field"), tReport("main.value")]],
-				body: summaryRows,
-				styles: {
-					fontSize: 8,
-					cellPadding: 4,
-				},
-				headStyles: {
-					fillColor: [32, 37, 43],
-					textColor: [255, 255, 255],
-				},
-			});
-			cursorY = doc.lastAutoTable.finalY + 14;
+			tablesHtml += `<h3>${escHtml(tReport("main.summaryField", lang))}</h3>`;
+			tablesHtml += `<table><thead><tr><th>${escHtml(tReport("main.field", lang))}</th><th>${escHtml(tReport("main.value", lang))}</th></tr></thead><tbody>`;
+			for (const [field, value] of summaryRows) {
+				tablesHtml += `<tr><td>${escHtml(field)}</td><td>${escHtml(value)}</td></tr>`;
+			}
+			tablesHtml += "</tbody></table>";
 		}
 
+		// Data tables
 		const tables = collectObjectTables(reportPayload);
 		for (const table of tables) {
 			const rows = sanitizeTableRows(table.rows, 250);
@@ -2917,47 +2860,114 @@ export class ReportService {
 			if (columns.length < 1) {
 				continue;
 			}
-			if (cursorY > doc.internal.pageSize.getHeight() - 120) {
-				doc.addPage();
-				cursorY = 40;
+			tablesHtml += `<h3>${escHtml(table.key)}</h3>`;
+			tablesHtml += "<table><thead><tr>";
+			for (const col of columns) {
+				tablesHtml += `<th>${escHtml(col)}</th>`;
 			}
-			doc.setFont("helvetica", "bold");
-			doc.setFontSize(11);
-			doc.text(table.key, 40, cursorY);
-			cursorY += 8;
-			autoTable(doc, {
-				startY: cursorY,
-				theme: "grid",
-				head: [columns],
-				body: rows.map((row) => columns.map((column) => `${row?.[column] ?? ""}`)),
-				styles: {
-					fontSize: 7,
-					cellPadding: 3,
-				},
-				headStyles: {
-					fillColor: [44, 62, 80],
-					textColor: [255, 255, 255],
-				},
-			});
-			cursorY = doc.lastAutoTable.finalY + 14;
+			tablesHtml += "</tr></thead><tbody>";
+			for (const row of rows) {
+				tablesHtml += "<tr>";
+				for (const col of columns) {
+					tablesHtml += `<td>${escHtml(row?.[col])}</td>`;
+				}
+				tablesHtml += "</tr>";
+			}
+			tablesHtml += "</tbody></table>";
 		}
 
-		const pageCount = doc.getNumberOfPages();
-		for (let page = 1; page <= pageCount; page += 1) {
-			doc.setPage(page);
-			doc.setFont("helvetica", "normal");
-			doc.setFontSize(8);
-			doc.text(
-				formatReportText("main.pageOfTotal", {
-					page,
-					total: pageCount,
-				}),
-				pageWidth - 95,
-				doc.internal.pageSize.getHeight() - 16,
+		const html = `<!doctype html>
+<html lang="${lang}" dir="${dir}">
+<head>
+<meta charset="utf-8" />
+<title>${escHtml(title)}</title>
+<style>
+	body {
+		font-family: Tahoma, Arial, sans-serif;
+		margin: 28px;
+		color: #111827;
+		direction: ${dir};
+		text-align: ${textAlign};
+		font-size: 11px;
+	}
+	h1 {
+		margin: 0 0 4px;
+		font-size: 18px;
+		color: #111827;
+	}
+	h2 {
+		margin: 0 0 6px;
+		font-size: 14px;
+		color: #374151;
+	}
+	h3 {
+		margin: 18px 0 6px;
+		font-size: 12px;
+		color: #1f2937;
+	}
+	.meta {
+		color: #6b7280;
+		font-size: 10px;
+		margin: 2px 0;
+	}
+	table {
+		width: 100%;
+		border-collapse: collapse;
+		margin-top: 6px;
+		margin-bottom: 14px;
+		page-break-inside: auto;
+	}
+	tr {
+		page-break-inside: avoid;
+	}
+	th, td {
+		border: 1px solid #d1d5db;
+		padding: 5px 8px;
+		text-align: ${textAlign};
+		font-size: 9px;
+		word-break: break-word;
+	}
+	th {
+		background: #1f2937;
+		color: #ffffff;
+		font-weight: 600;
+	}
+	tr:nth-child(even) {
+		background: #f9fafb;
+	}
+</style>
+</head>
+<body>
+	<h1>${escHtml(shopName)}</h1>
+	<h2>${escHtml(title)}</h2>
+	<p class="meta">${escHtml(generatedLabel)}</p>
+	<p class="meta">${escHtml(currencyLabel)}</p>
+	${tablesHtml}
+</body>
+</html>`;
+
+		// Use Chromium printToPDF for full Unicode/RTL support
+		const printWindow = new BrowserWindow({
+			show: false,
+			webPreferences: {
+				contextIsolation: true,
+				sandbox: true,
+			},
+		});
+		try {
+			await printWindow.loadURL(
+				`data:text/html;charset=utf-8,${encodeURIComponent(html)}`,
 			);
+			const pdfBuffer = await printWindow.webContents.printToPDF({
+				printBackground: true,
+				pageSize: "A4",
+			});
+			return Buffer.from(pdfBuffer);
+		} finally {
+			if (!printWindow.isDestroyed()) {
+				printWindow.close();
+			}
 		}
-
-		return Buffer.from(doc.output("arraybuffer"));
 	}
 
 	async _buildHeader(prisma, reportTitle, context = {}) {
@@ -3813,10 +3823,13 @@ export class ReportService {
 				   FROM "RepairJobPart" rjp
 				   LEFT JOIN "InventoryItem" ii ON ii.id = rjp."inventoryItemId"
 				   JOIN "RepairJob" rj ON rj.id = rjp."repairJobId"
+				   JOIN "Invoice" inv ON inv."repairJobId" = rj.id
 				   WHERE rj."deletedAt" IS NULL
-				     AND rj.status = 'DELIVERED'
-				     AND COALESCE(rj."deliveredAt", rj."completedAt") >= ?
-				     AND COALESCE(rj."deliveredAt", rj."completedAt") <= ?) as repairCogs`,
+				     AND inv."deletedAt" IS NULL
+				     AND inv.status IN ('PAID', 'PARTIAL')
+				     AND COALESCE(inv."amountPaid", 0) > 0
+				     AND COALESCE(inv."paidAt", inv."createdAt") >= ?
+				     AND COALESCE(inv."paidAt", inv."createdAt") <= ?) as repairCogs`,
 				start.toISOString(),
 				end.toISOString(),
 				start.toISOString(),

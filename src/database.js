@@ -2761,9 +2761,11 @@ const markRepairDeliveredInvoice = async (
 		toNumber(repairJob.estimatedCost, 0),
 	);
 	const subtotal = computedSubtotal > 0 ? computedSubtotal : fallbackSubtotal;
-	const taxRate = toNumber(settings?.defaultTaxRate, 0);
-	const taxAmount = subtotal * (taxRate / 100);
-	const total = subtotal + taxAmount;
+	const appConfig = getAppConfig();
+	const taxEnabled = Boolean(appConfig?.taxEnabled ?? true);
+	const taxRate = taxEnabled ? Math.max(0, toNumber(settings?.defaultTaxRate, 0)) : 0;
+	const taxAmount = roundMoney(subtotal * (taxRate / 100));
+	const total = roundMoney(subtotal + taxAmount);
 	const amountPaid = Math.max(0, toNumber(repairJob.deposit, 0));
 	const amountDue = Math.max(total - amountPaid, 0);
 
@@ -7905,6 +7907,7 @@ export const createSale = async (payload) => {
 				discountAmount: totalDiscountAmount,
 				finalAmount,
 				paymentMethod: headerPaymentMethod,
+				cashierName: asNullableText(payload.cashierName),
 				paidAt,
 				notes: asNullableText(payload.notes),
 				items: {

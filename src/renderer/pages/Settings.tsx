@@ -2132,8 +2132,12 @@ function SettingsPage() {
 										disabled={!isAdmin}
 										onClick={() =>
 											void runTask(
-												() =>
-													api.settings.restoreDatabase().then(() => undefined),
+												async () => {
+													const result = await api.settings.restoreDatabase();
+													if (result && !result.cancelled) {
+														window.location.reload();
+													}
+												},
 												t("settings.databaseRestored"),
 											)
 										}

@@ -4,6 +4,7 @@ import {
 	startOfMonth,
 	startOfWeek,
 } from "date-fns";
+import { Calendar, Calendar1, CalendarDays } from "lucide-react";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import {
 	Bar,
@@ -3175,8 +3176,10 @@ function ReportsPage() {
 		<div className="space-y-4 animate-page">
 			<div className="flex flex-wrap items-end gap-2">
 				<div className="flex flex-wrap items-center gap-2">
-					<span className="text-[11px] text-[#9ca3af]">
+					<span className="text-md flex justify-center gap-2 px-10 pl-4 font-bold text-black dark:text-white">
+						<CalendarDays />
 						{uiText("Period", "الفترة")}
+						{" :"}
 					</span>
 					{[
 						{ key: "today", label: t("reports.today") },
@@ -3214,6 +3217,20 @@ function ReportsPage() {
 							</button>
 						);
 					})}
+					<button
+						type="button"
+						onClick={() => setIsAdvancedReportsOpen((current) => !current)}
+						className={cn(
+							"rounded-md border px-3 py-1 text-xs",
+							isAdvancedReportsOpen
+								? "border-main bg-main/15 text-main"
+								: "border-[#22c55e] bg-green-400/15 dark:text-green-300 text-green-900",
+						)}
+					>
+						{isAdvancedReportsOpen
+							? uiText("Simple Overview", "عرض مبسط")
+							: uiText("Advanced Reports", "تقارير متقدمة")}
+					</button>
 				</div>
 				{isAdvancedReportsOpen && !isAuditLogTab ? (
 					<>
@@ -3250,22 +3267,6 @@ function ReportsPage() {
 					</>
 				) : null}
 				<div className="ml-auto flex flex-wrap gap-2">
-					{!isAuditLogTab && !isCashierActivityTab ? (
-						<button
-							type="button"
-							onClick={() => setIsAdvancedReportsOpen((current) => !current)}
-							className={cn(
-								"rounded-md border px-3 py-1 text-xs",
-								isAdvancedReportsOpen
-									? "border-[#22c55e] bg-[#22c55e]/15 text-[#86efac]"
-									: "border-[#2a2a35] bg-white dark:bg-main-black",
-							)}
-						>
-							{isAdvancedReportsOpen
-								? uiText("Simple Overview", "عرض مبسط")
-								: uiText("Advanced Reports", "تقارير متقدمة")}
-						</button>
-					) : null}
 					{isAuditLogTab ? (
 						<button
 							type="button"
@@ -3296,22 +3297,24 @@ function ReportsPage() {
 			</div>
 
 			{isAdvancedReportsOpen ? (
-				<div className="flex flex-wrap gap-2">
-					{advancedTabList.map((tab) => (
-						<button
-							key={tab.key}
-							type="button"
-							onClick={() => setReportTab(tab.key as any)}
-							className={cn(
-								"rounded-md px-3 py-1 text-xs bg-white dark:bg-main-black",
-								reportTab === tab.key
-									? "bg-main text-white dark:bg-yellow-400 dark:text-black"
-									: "border border-[#2a2a35]",
-							)}
-						>
-							{tab.label}
-						</button>
-					))}
+				<div className="w-fit rounded-xl overflow-hidden my-14">
+					<div className="flex flex-wrap w-fit! gap-0 justify-center items-center">
+						{advancedTabList.map((tab) => (
+							<button
+								key={tab.key}
+								type="button"
+								onClick={() => setReportTab(tab.key as any)}
+								className={cn(
+									"rounded-none border-1! border-main/30 dark:border-yellow-400/10 min-w-55 px-3 py-3 text-xs bg-white dark:bg-main-black",
+									reportTab === tab.key
+										? "bg-main text-white dark:bg-yellow-400 dark:text-black"
+										: " ",
+								)}
+							>
+								{tab.label}
+							</button>
+						))}
+					</div>
 				</div>
 			) : null}
 

@@ -176,7 +176,7 @@ function Sidebar({
 		})),
 	);
 	return (
-		<aside className="border-b border-[#2a2a35] bg-[#1a1a1f] px-4 py-3">
+		<aside className="sticky top-0 z-40 border-b border-[#2a2a35] bg-[#1a1a1f]/95 backdrop-blur-md px-4 py-3">
 			<div className="mb-3 flex items-center gap-2 px-2 pb-4">
 				<Cog className="h-5 w-5 text-[#6366f1]" />
 				<div className="flex-1">

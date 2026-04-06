@@ -504,7 +504,7 @@ function RepairJobDetailPage() {
 
 			<div className="grid grid-cols-1 gap-4 xl:grid-cols-4">
 				<div className="rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-4">
-					<p className="text-lg text-[#6b7280]">{t("r.customer")}</p>
+					<p className="text-lg text-[#6b7280] font-bold">{t("r.customer")}</p>
 					<p className="mt-1 text-2xl! font-medium text-[#f1f1f3]">
 						{selectedRepair.customer?.name}
 					</p>
@@ -524,7 +524,7 @@ function RepairJobDetailPage() {
 					</button>
 				</div>
 				<div className="rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-4">
-					<p className="text-lg text-[#6b7280]">{t("r.device")}</p>
+					<p className="text-lg text-[#6b7280] font-bold">{t("r.device")}</p>
 					<p className="mt-1 text-2xl font-medium text-[#f1f1f3]">
 						{selectedRepair.deviceBrand} {selectedRepair.deviceModel}
 					</p>
@@ -569,8 +569,8 @@ function RepairJobDetailPage() {
 						</span>
 					</p>
 				</div>
-				<div className="rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-4">
-					<p className="text-xl text-main font-bold mb-4">
+				<div className="rounded-xl border border-[#2a2a35] bg-main/20 dark:bg-main/80 p-4">
+					<p className="text-xl text-main dark:text-white font-bold mb-4">
 						{t("repairModal.issueDescription")}
 					</p>
 					<p className="text-lg whitespace-pre-wrap">
@@ -599,7 +599,7 @@ function RepairJobDetailPage() {
 
 			<div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
 				<div className="rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-4">
-					<h3 className="mb-2 text-sm font-semibold text-[#f1f1f3]">
+					<h3 className="mb-2 text-sm font-bold text-[#f1f1f3]">
 						{t("diagnosis.repair")}
 					</h3>
 					<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">

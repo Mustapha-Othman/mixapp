@@ -244,6 +244,7 @@ model Sale {
   id               Int                  @id @default(autoincrement())
   saleNumber       String               @unique
   customerId       Int?
+  cashierName      String?
   status           SaleStatus           @default(COMPLETED)
   totalAmount      Decimal              @default(0)
   discountAmount   Decimal              @default(0)

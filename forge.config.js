@@ -61,28 +61,15 @@ const shouldIgnoreFile = (filePath) => {
 	return true;
 };
 
-const isWindowsHost = process.platform === "win32";
-
-const winMaker = isWindowsHost
-	? {
-			name: "@electron-forge/maker-wix",
-			platforms: ["win32"],
-			config: {
-				name: "Uno Lite System",
-				manufacturer: "Mustapha Othman",
-				exe: "uno-lite-system.exe",
-				shortName: "UnoLiteSystem",
-				ui: {
-					chooseDirectory: true,
-				},
-			},
-		}
-	: {
-			// Wix requires WiX Toolset on non-Windows hosts, which usually isn't present
-			// Use a portable ZIP for cross-platform Windows builds.
-			name: "@electron-forge/maker-zip",
-			platforms: ["win32"],
-		};
+const winMaker = {
+	name: "@electron-forge/maker-squirrel",
+	platforms: ["win32"],
+	config: {
+		name: "UnoLiteSystem",
+		setupExe: "uno-lite-system-Setup.exe",
+		setupIcon: "./public/icons/win/icon.ico",
+	},
+};
 
 module.exports = {
 	packagerConfig: {

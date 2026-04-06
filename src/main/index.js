@@ -2375,6 +2375,7 @@ const registerHandlers = () => {
 				payload?.format || "pdf",
 				{
 					user: context?.user || null,
+					language: payload?.language || "en",
 				},
 			);
 			if (!result?.cancelled) {

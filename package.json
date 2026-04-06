@@ -56,7 +56,7 @@
 		"prisma": "^7.6.0",
 		"tailwindcss": "^4.2.2",
 		"typescript": "^6.0.2",
-		"vite": "^8.0.3"
+		"vite": "^8.0.5"
 	},
 	"dependencies": {
 		"@hookform/resolvers": "^5.2.2",
@@ -68,7 +68,7 @@
 		"chart.js": "^4.5.1",
 		"clsx": "^2.1.1",
 		"date-fns": "^4.1.0",
-		"dotenv": "^17.3.1",
+		"dotenv": "^17.4.1",
 		"electron-icon-builder": "^2.0.1",
 		"electron-store": "^11.0.2",
 		"electron-updater": "^6.8.3",
@@ -80,10 +80,10 @@
 		"react": "^19.2.4",
 		"react-chartjs-2": "^5.3.1",
 		"react-dom": "^19.2.4",
-		"react-hook-form": "^7.72.0",
+		"react-hook-form": "^7.72.1",
 		"react-hot-toast": "^2.6.0",
 		"react-is": "^19.2.4",
-		"react-router-dom": "^7.13.2",
+		"react-router-dom": "^7.14.0",
 		"react-select": "^5.10.2",
 		"recharts": "^3.8.1",
 		"tailwind-merge": "^3.5.0",

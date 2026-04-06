@@ -194,8 +194,8 @@ contextBridge.exposeInMainWorld("api", {
 		getInventoryReport: () => invoke("api:reports:getInventoryReport"),
 		getRepairPerformance: (dateRange = {}) =>
 			invoke("api:reports:getRepairPerformance", { dateRange }),
-		exportReport: (type, dateRange = {}, format = "pdf") =>
-			invoke("api:reports:exportReport", { type, dateRange, format }),
+		exportReport: (type, dateRange = {}, format = "pdf", language = "en") =>
+			invoke("api:reports:exportReport", { type, dateRange, format, language }),
 	},
 	audit: {
 		getLogs: (filters = {}) => invoke("api:audit:getLogs", filters),
