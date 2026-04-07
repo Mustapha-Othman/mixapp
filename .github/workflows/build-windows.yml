@@ -34,11 +34,11 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: windows-installer
-          path: "**/*-Setup.exe"
+          path: out/**/*-Setup.exe
           retention-days: 14
 
       - name: Attach to GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: "**/*-Setup.exe"
+          files: out/**/*-Setup.exe
