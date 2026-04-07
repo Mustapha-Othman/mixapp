@@ -61,15 +61,20 @@ const shouldIgnoreFile = (filePath) => {
 	return true;
 };
 
-const winMaker = {
-	name: "@electron-forge/maker-squirrel",
-	platforms: ["win32"],
-	config: {
-		name: "UnoLiteSystem",
-		setupExe: "uno-lite-system-Setup.exe",
-		setupIcon: "./public/icons/win/icon.ico",
+const MakerNSIS = require("./scripts/maker-nsis.js");
+
+const winMaker = new MakerNSIS({
+	name: "UnoLiteSystem",
+	nsis: {
+		oneClick: false,
+		allowElevation: true,
+		allowToChangeInstallationDirectory: true,
+		perMachine: true,
+		installerIcon: "./public/icons/win/icon.ico",
+		uninstallerIcon: "./public/icons/win/icon.ico",
+		artifactName: "uno-lite-system-Setup.exe",
 	},
-};
+});
 
 module.exports = {
 	packagerConfig: {
