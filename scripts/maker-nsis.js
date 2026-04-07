@@ -1,7 +1,7 @@
 const { MakerBase } = require('@electron-forge/maker-base');
 const { build } = require('app-builder-lib');
 const fs = require('fs');
-const path = require('path');
+
 
 class MakerNSIS extends MakerBase {
   name = 'nsis';
@@ -13,10 +13,13 @@ class MakerNSIS extends MakerBase {
 
   async make(opts) {
     const { dir, makeDir, targetArch } = opts;
-    
     const { name, ...builderConfig } = this.config;
     
-    await build({
+    if (!fs.existsSync(makeDir)) {
+      fs.mkdirSync(makeDir, { recursive: true });
+    }
+
+    const artifacts = await build({
       prepackaged: dir,
       config: {
         productName: name || undefined,
@@ -31,8 +34,7 @@ class MakerNSIS extends MakerBase {
       }
     });
 
-    const files = fs.readdirSync(makeDir).filter(f => f.endsWith('.exe'));
-    return files.map(f => path.join(makeDir, f));
+    return artifacts.filter(f => f.endsWith('.exe'));
   }
 }
 
