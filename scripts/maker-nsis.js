@@ -27,6 +27,7 @@ class MakerNSIS extends MakerBase {
 
     const artifacts = await build({
       prepackaged: dir,
+      win: ['nsis'],
       config: {
         productName: name || undefined,
         artifactName: finalArtifactName ? finalArtifactName : undefined,

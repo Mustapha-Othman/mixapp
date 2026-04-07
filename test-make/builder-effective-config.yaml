@@ -1,0 +1,6 @@
+directories:
+  output: test-make
+  buildResources: build
+productName: Mocker
+files: []
+electronVersion: 41.1.1
