@@ -14,9 +14,12 @@ class MakerNSIS extends MakerBase {
   async make(opts) {
     const { dir, makeDir, targetArch } = opts;
     
+    const { name, ...builderConfig } = this.config;
+    
     await build({
       prepackaged: dir,
       config: {
+        productName: name || undefined,
         directories: {
           output: makeDir,
           buildResources: makeDir
@@ -24,7 +27,7 @@ class MakerNSIS extends MakerBase {
         win: {
           target: `nsis:${targetArch === 'ia32' ? 'ia32' : 'x64'}`
         },
-        ...this.config
+        ...builderConfig
       }
     });
 
