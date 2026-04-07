@@ -13,8 +13,14 @@ class MakerNSIS extends MakerBase {
 
   async make(opts) {
     const { dir, makeDir, targetArch } = opts;
-    const { name, ...builderConfig } = this.config;
+    const { name, artifactName, ...builderConfig } = this.config;
     
+    // Support artifactName inside the nsis block (where it was originally placed)
+    const finalArtifactName = artifactName || (builderConfig.nsis && builderConfig.nsis.artifactName);
+    if (builderConfig.nsis && builderConfig.nsis.artifactName) {
+      delete builderConfig.nsis.artifactName;
+    }
+
     if (!fs.existsSync(makeDir)) {
       fs.mkdirSync(makeDir, { recursive: true });
     }
@@ -23,6 +29,7 @@ class MakerNSIS extends MakerBase {
       prepackaged: dir,
       config: {
         productName: name || undefined,
+        artifactName: finalArtifactName ? finalArtifactName : undefined,
         directories: {
           output: makeDir,
           buildResources: makeDir
