@@ -20,7 +20,8 @@ export type PageKey =
 	| "refunds"
 	| "expenses"
 	| "reports"
-	| "settings";
+	| "settings"
+	| "about";
 
 export type ToastType = "success" | "error" | "info";
 
@@ -46,6 +47,7 @@ const PAGE_KEYS: PageKey[] = [
 	"expenses",
 	"reports",
 	"settings",
+	"about",
 ];
 
 const createEmptyTopSearchByPage = (): Record<PageKey, string> =>

@@ -1661,78 +1661,90 @@ function AppGlobalModals() {
 			<Modal
 				title={t("sales.finalizeSale")}
 				open={isPosFinalizeModalOpen}
-        onClose={() => setIsPosFinalizeModalOpen(false)}
-        size="max-w-5xl"
+				onClose={() => setIsPosFinalizeModalOpen(false)}
+				size="max-w-5xl"
 			>
 				<div className="space-y-3 text-lg!">
 					<p className="text-[#9ca3af]">
 						{t("sales.reviewOrderBeforeFinalizing")}
-          </p>
-          <div className="grid grid-cols-3 gap-4">
-					<div className="max-h-48 col-span-2 space-y-2 overflow-auto rounded border border-[#2a2a35] bg-[#0f0f10] p-3 text-xs">
-						{cart.map((item) => (
-							<div
-								key={item.inventoryItemId}
-								className="flex items-center gap-2 text-[#f1f1f3]"
-							>
-								{item.imagePath ? (
-									<img
-										src={toFileImageSrc(item.imagePath) || undefined}
-										alt={item.name}
-										className="h-7 w-7 rounded border border-[#2a2a35] object-cover"
-									/>
-								) : (
-									<div className="h-7 w-7 rounded border border-dashed border-[#2a2a35]" />
-								)}
-								<div className="text-md text-right! flex gap-1">
-                  {item.name} ({item.sku}) {" • "} <span className="text-main">{money(item.unitPrice)}</span> {" × "}<span className="text-green-700 font-extrabold">{item.quantity}</span>
-
+					</p>
+					<div className="grid grid-cols-3 gap-4">
+						<div className="max-h-48 col-span-2 space-y-2 overflow-auto rounded border border-[#2a2a35] bg-[#0f0f10] p-3 text-xs">
+							{cart.map((item) => (
+								<div
+									key={item.inventoryItemId}
+									className="flex items-center gap-2 text-[#f1f1f3]"
+								>
+									{item.imagePath ? (
+										<img
+											src={toFileImageSrc(item.imagePath) || undefined}
+											alt={item.name}
+											className="h-7 w-7 rounded border border-[#2a2a35] object-cover"
+										/>
+									) : (
+										<div className="h-7 w-7 rounded border border-dashed border-[#2a2a35]" />
+									)}
+									<div className="text-md text-right! flex gap-1">
+										{item.name} ({item.sku}) {" • "}{" "}
+										<span className="text-main">{money(item.unitPrice)}</span>{" "}
+										{" × "}
+										<span className="text-green-700 font-extrabold">
+											{item.quantity}
+										</span>
+									</div>
 								</div>
-							</div>
-						))}
-					</div>
-					<div className="rounded border border-[#2a2a35] bg-[#0f0f10] p-3 text-md">
-						<p className="text-[#9ca3af]">
-							{t("sales.payment")}: {posPaymentMethod}
-						</p>
-						<p className="text-[#9ca3af]">
-                {t("common.customer")}:{" "}
-                <span className="text-black dark:text-white font-bold">
-							{selectedPosCustomer
-								? `#${posCustomerId} - ${selectedPosCustomer.name} `
-                    : t("sales.walkInCustomer")}
-                  </span>
-						</p>
-						<p className="text-[#9ca3af]">
-							{t("sales.subtotal")}: <span className="text-black dark:text-white">{money(cartSubtotal)}</span>
-						</p>
-						<p className="text-[#9ca3af]">
-							{t("sales.discount")}: <span className="text-red-600">{money(computedDiscount)}</span>
-						</p>
-						<p className="text-[#9ca3af]">
-							{t("sales.tax")}: <span className="text-yellow-700">{money(computedTax)}</span>
-						</p>
-						<p className="mt-3 font-semibold text-[#f1f1f3]">
-							{t("sales.total")}: <span className="text-main text-xl! font-bold">{money(cartFinal)}</span>
-						</p>
-						{posPaymentMethod === "CASH" && Number(cashTendered || 0) > 0 ? (
+							))}
+						</div>
+						<div className="rounded border border-[#2a2a35] bg-[#0f0f10] p-3 text-md">
 							<p className="text-[#9ca3af]">
-								{t("sales.change")}:{" "}
-								{money(Math.max(0, Number(cashTendered) - cartFinal))}
+								{t("sales.payment")}: {posPaymentMethod}
 							</p>
-						) : null}
-						{posPaymentMethod === "OTHER" ? (
-							<div className="mt-2 rounded border border-[#2a2a35] bg-[#1a1a1f] p-2">
-								<p className="text-[#9ca3af]">{t("sales.splitPayments")}</p>
-								{splitPayments.map((payment, index) => (
-									<p key={`payment-${index}`} className="text-[#9ca3af]">
-										{payment.method}: {money(payment.amount)}
-									</p>
-								))}
-							</div>
-						) : null}
-          </div>
-          </div>
+							<p className="text-[#9ca3af]">
+								{t("common.customer")}:{" "}
+								<span className="text-black dark:text-white font-bold">
+									{selectedPosCustomer
+										? `#${posCustomerId} - ${selectedPosCustomer.name} `
+										: t("sales.walkInCustomer")}
+								</span>
+							</p>
+							<p className="text-[#9ca3af]">
+								{t("sales.subtotal")}:{" "}
+								<span className="text-black dark:text-white">
+									{money(cartSubtotal)}
+								</span>
+							</p>
+							<p className="text-[#9ca3af]">
+								{t("sales.discount")}:{" "}
+								<span className="text-red-600">{money(computedDiscount)}</span>
+							</p>
+							<p className="text-[#9ca3af]">
+								{t("sales.tax")}:{" "}
+								<span className="text-yellow-700">{money(computedTax)}</span>
+							</p>
+							<p className="mt-3 font-semibold text-[#f1f1f3]">
+								{t("sales.total")}:{" "}
+								<span className="text-main text-xl! font-bold">
+									{money(cartFinal)}
+								</span>
+							</p>
+							{posPaymentMethod === "CASH" && Number(cashTendered || 0) > 0 ? (
+								<p className="text-[#9ca3af]">
+									{t("sales.change")}:{" "}
+									{money(Math.max(0, Number(cashTendered) - cartFinal))}
+								</p>
+							) : null}
+							{posPaymentMethod === "OTHER" ? (
+								<div className="mt-2 rounded border border-[#2a2a35] bg-[#1a1a1f] p-2">
+									<p className="text-[#9ca3af]">{t("sales.splitPayments")}</p>
+									{splitPayments.map((payment, index) => (
+										<p key={`payment-${index}`} className="text-[#9ca3af]">
+											{payment.method}: {money(payment.amount)}
+										</p>
+									))}
+								</div>
+							) : null}
+						</div>
+					</div>
 					{posCustomerId ? (
 						<div className="rounded border border-[#2a2a35] bg-[#0f0f10] p-3 text-xs">
 							<p className="text-[#9ca3af]">
@@ -3049,7 +3061,11 @@ function AppGlobalModals() {
 			</Modal>
 
 			<Modal
-				title={editingTechnicianId ? t("settings.editTechnician") : t("settings.addTechnician")}
+				title={
+					editingTechnicianId
+						? t("settings.editTechnician")
+						: t("settings.addTechnician")
+				}
 				open={isTechnicianModalOpen}
 				onClose={() => {
 					setIsTechnicianModalOpen(false);
@@ -3120,7 +3136,9 @@ function AppGlobalModals() {
 			</Modal>
 
 			<Modal
-				title={editingSupplierId ? t("settings.editSupplier") : t("add.supplier")}
+				title={
+					editingSupplierId ? t("settings.editSupplier") : t("add.supplier")
+				}
 				open={isSupplierModalOpen}
 				onClose={() => {
 					setIsSupplierModalOpen(false);
@@ -3229,35 +3247,42 @@ function AppGlobalModals() {
 				title={t("settings.firstLaunchSetup")}
 				open={isSetupWizardOpen}
 				onClose={() => {}}
+				noClose={false}
 			>
 				<div className="space-y-2 text-sm">
-					<div className="flex justify-end gap-2 rounded-lg border border-[#2a2a35] bg-[#0f0f10] p-2">
-						<select
-							value={uiLanguage}
-							onChange={(event) =>
-								setUiLanguage(event.target.value as "en" | "ar")
-							}
-							className="rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-sm"
-						>
-							<option value="en">{t("lang.en")}</option>
-							<option value="ar">{t("lang.ar")}</option>
-						</select>
-						<select
-							value={uiTheme}
-							onChange={(event) =>
-								setUiTheme(event.target.value as "dark" | "light")
-							}
-							className="rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-sm"
-						>
-							<option value="dark">{t("theme.dark")}</option>
-							<option value="light">{t("theme.light")}</option>
-						</select>
+					<div className="flex justify-start px-4 rounded-lg border border-[#2a2a35] p-2 gap-8">
+						<label className="flex flex-row gap-4 justify-center items-center">
+							<p> {t("settings.language")}</p>
+							<select
+								value={uiLanguage}
+								onChange={(event) =>
+									setUiLanguage(event.target.value as "en" | "ar")
+								}
+								className="rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-sm!"
+							>
+								<option value="en">{t("lang.en")}</option>
+								<option value="ar">{t("lang.ar")}</option>
+							</select>
+						</label>
+						<label className="flex flex-row gap-4 justify-center items-center">
+							<p>{t("settings.theme")}</p>
+							<select
+								value={uiTheme}
+								onChange={(event) =>
+									setUiTheme(event.target.value as "dark" | "light")
+								}
+								className="rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-sm"
+							>
+								<option value="dark">{t("theme.dark")}</option>
+								<option value="light">{t("theme.light")}</option>
+							</select>
+						</label>
 					</div>
-					<p className="text-[#9ca3af]">
+					<p className="text-[#9ca3af] text-center text-md! mt-4">
 						{t("settings.setShopInfoFinishSetup")}
 					</p>
-					<label className="block space-y-1">
-						<span className="text-[11px] text-[#9ca3af]">
+					<label className="block mb-4">
+						<span className="text-md mb-1 text-[#9ca3af]">
 							{t("settings.shopName")}
 						</span>
 						<input
@@ -3270,11 +3295,11 @@ function AppGlobalModals() {
 								}))
 							}
 							placeholder={t("settings.shopName")}
-							className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2"
+							className="w-full rounded-md text-md! mt-1 border border-[#2a2a35] bg-[#0f0f10] px-3 py-2"
 						/>
 					</label>
-					<label className="block space-y-1">
-						<span className="text-[11px] text-[#9ca3af]">
+					<label className="block mb-4">
+						<span className="text-md mb-1 text-[#9ca3af]">
 							{t("common.phone")}
 						</span>
 						<input
@@ -3287,11 +3312,11 @@ function AppGlobalModals() {
 								}))
 							}
 							placeholder={t("common.phone")}
-							className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2"
+							className="w-full rounded-md border mt-1 text-md! border-[#2a2a35] bg-[#0f0f10] px-3 py-2"
 						/>
 					</label>
-					<label className="block space-y-1">
-						<span className="text-[11px] text-[#9ca3af]">
+					<label className="block mb-4">
+						<span className="text-md mb-1 text-[#9ca3af]">
 							{t("customers.address")}
 						</span>
 						<input
@@ -3304,11 +3329,11 @@ function AppGlobalModals() {
 								}))
 							}
 							placeholder={t("customers.address")}
-							className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2"
+							className="w-full rounded-md border mt-1 text-md! border-[#2a2a35] bg-[#0f0f10] px-3 py-2"
 						/>
 					</label>
-					<label className="block space-y-1">
-						<span className="text-[11px] text-[#9ca3af]">
+					<label className="block mb-4">
+						<span className="text-md mb-1 text-[#9ca3af]">
 							{t("common.email")}
 						</span>
 						<input
@@ -3321,11 +3346,11 @@ function AppGlobalModals() {
 								}))
 							}
 							placeholder={t("common.email")}
-							className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2"
+							className="w-full rounded-md border mt-1 text-md! border-[#2a2a35] bg-[#0f0f10] px-3 py-2"
 						/>
 					</label>
-					<label className="block space-y-1">
-						<span className="text-[11px] text-[#9ca3af]">
+					<label className="block mb-4!">
+						<span className="text-md mb-1 text-[#9ca3af]">
 							{t("settings.defaultTaxRatePercent")}
 						</span>
 						<input
@@ -3339,13 +3364,13 @@ function AppGlobalModals() {
 								}))
 							}
 							placeholder={t("settings.defaultTaxRatePercent")}
-							className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2"
+							className="w-full rounded-md border mt-1 text-md! border-[#2a2a35] bg-[#0f0f10] px-3 py-2"
 						/>
 					</label>
 					<button
 						type="button"
 						onClick={completeSetupWizard}
-						className="rounded-md bg-[#6366f1] px-3 py-2 text-white"
+						className="rounded-md text-md! mt-4 bg-[#6366f1] px-3 py-2 text-white"
 					>
 						{t("settings.finishSetup")}
 					</button>

@@ -12,12 +12,15 @@ import {
 } from "chart.js";
 import { format } from "date-fns";
 import {
+	ArrowLeftCircle,
+	ArrowLeftToLine,
 	BarChart3,
 	ClipboardList,
 	FileText,
 	Globe,
 	GlobeX,
 	Import,
+	Info,
 	Package,
 	ReceiptText,
 	RefreshCcw,
@@ -26,6 +29,7 @@ import {
 	ShoppingCart,
 	Users,
 	Wrench,
+	X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
@@ -55,6 +59,7 @@ import Sidebar from "./components/Sidebar";
 import TopBar from "./components/TopBar";
 import WorkingIndicator from "./components/WorkingIndicator";
 import useModalActions from "./hooks/useModalActions";
+import AboutPage from "./pages/About";
 import CustomersPage from "./pages/Customers";
 import DashboardPage from "./pages/Dashboard";
 import ExpensesPage from "./pages/Expenses";
@@ -99,7 +104,20 @@ type PageKey =
 	| "refunds"
 	| "expenses"
 	| "reports"
-	| "settings";
+	| "settings"
+	| "about";
+
+export type TopLevelPageKey =
+	| "dashboard"
+	| "repairs"
+	| "inventory"
+	| "customers"
+	| "pos"
+	| "invoices"
+	| "expenses"
+	| "reports"
+	| "settings"
+	| "about";
 
 type ToastType = "success" | "error" | "info";
 
@@ -242,6 +260,7 @@ const PAGE_PATHS: Record<PageKey, string> = {
 	expenses: "/expenses",
 	reports: "/reports",
 	settings: "/settings",
+	about: "/about",
 };
 
 const PATH_PAGES = Object.fromEntries(
@@ -303,6 +322,11 @@ const NAV_ITEMS: Array<{
 		labelKey: "nav.settings",
 		icon: <Settings2 className="h-6 w-6" />,
 	},
+	{
+		key: "about",
+		labelKey: "nav.about",
+		icon: <Info className="h-6 w-6" />,
+	},
 ];
 
 const ROLE_PAGE_ACCESS: Record<UserRole, PageKey[]> = {
@@ -319,6 +343,7 @@ const ROLE_PAGE_ACCESS: Record<UserRole, PageKey[]> = {
 		"expenses",
 		"reports",
 		"settings",
+		"about",
 	],
 	CASHIER: [
 		"dashboard",
@@ -328,6 +353,7 @@ const ROLE_PAGE_ACCESS: Record<UserRole, PageKey[]> = {
 		"invoices",
 		"refunds",
 		"reports",
+		"about",
 	],
 	TECHNICIAN: [
 		"dashboard",
@@ -336,6 +362,7 @@ const ROLE_PAGE_ACCESS: Record<UserRole, PageKey[]> = {
 		"customers",
 		"inventory",
 		"reports",
+		"about",
 	],
 };
 
@@ -531,6 +558,7 @@ export default function App() {
 	const autoLockInProgressRef = useRef(false);
 	const isSessionLockedRef = useRef(false);
 	const pageRef = useRef<PageKey>("dashboard");
+	const sidebarHandlerRef = useRef<(p: PageKey) => void>(() => undefined);
 	const finalizeSaleRef = useRef<() => void>(() => undefined);
 	const clearCartRef = useRef<(requireConfirmation?: boolean) => void>(
 		() => undefined,
@@ -816,7 +844,10 @@ export default function App() {
 		[currentUserRole, hasReportsFeature],
 	);
 	const visibleNavItems = useMemo(
-		() => NAV_ITEMS.filter((item) => allowedPages.includes(item.key)),
+		() =>
+			NAV_ITEMS.filter(
+				(item) => allowedPages.includes(item.key) && item.key !== "about",
+			),
 		[allowedPages],
 	);
 
@@ -1108,6 +1139,12 @@ export default function App() {
 
 	const mapTopSearchToQuery = useCallback(
 		(value: string) => {
+			const normalized = value.trim().toLowerCase();
+			if (normalized === "about") {
+				handleSidebarSelect("about");
+				return;
+			}
+
 			switch (page) {
 				case "repairs":
 					useRepairStore
@@ -1164,6 +1201,8 @@ export default function App() {
 		},
 		[location.pathname, navigate, setPage, setSelectedRepairId],
 	);
+
+	sidebarHandlerRef.current = handleSidebarSelect;
 
 	const openBackupSettings = useCallback(() => {
 		const settingsPath = `${PAGE_PATHS.settings}?tab=system-data`;
@@ -1768,9 +1807,13 @@ export default function App() {
 		};
 		void boot();
 
-		const unsubscribe = api.onMenuAction((menuEvent) => {
+		const unsubscribe = api.onMenuAction((menuEvent, ...args) => {
 			if (menuEvent === "new-record") {
 				openNewRecordForPage(pageRef.current);
+				return;
+			}
+			if (menuEvent === "navigate") {
+				sidebarHandlerRef.current(args[0] as PageKey);
 				return;
 			}
 			searchInputRef.current?.focus();
@@ -2012,7 +2055,15 @@ export default function App() {
 					<option value="light">{t("theme.light")}</option>
 				</select>
 			</div>
-			<div className="mx-auto flex min-h-screen w-full max-w-4xl items-center px-6">
+			<div className="mx-auto flex flex-col justify-center items-center min-h-screen w-full max-w-4xl px-6 gap-6">
+				<button
+					type="button"
+					onClick={() => handleSidebarSelect("about")}
+					className="text-xl! text-main hover:text-[#6366f1]! transition flex items-center justify-center gap-1"
+				>
+					<span>{t("nav.about")}</span>
+					<Info size={20} />
+				</button>
 				<div className="w-full space-y-4 rounded-2xl border border-[#2a2a35] bg-[#1a1a1f] p-6">
 					<div className="flex flex-wrap items-start justify-between gap-3">
 						<div>
@@ -2251,6 +2302,16 @@ export default function App() {
 					<p className="text-sm text-[#6b7280]">
 						{t("auth.defaultAccountsHint")}
 					</p>
+					<div className="pt-2 flex justify-center">
+						<button
+							type="button"
+							onClick={() => handleSidebarSelect("about")}
+							className="text-xs text-[#9ca3af] hover:text-[#6366f1] transition flex items-center gap-1.5"
+						>
+							<Info size={14} />
+							<span>{t("nav.about")}</span>
+						</button>
+					</div>
 				</form>
 			</div>
 			<Toaster position="top-right" />
@@ -2367,7 +2428,7 @@ export default function App() {
 	};
 
 	const toggleSelectedRepairPinVisibility = () => {
-		if (!selectedRepair || !selectedRepair.hasPasswordPin) {
+		if (!selectedRepair?.hasPasswordPin) {
 			return;
 		}
 		if (selectedRepair.passwordPin) {
@@ -3115,15 +3176,41 @@ export default function App() {
 		if (activePage === "reports") {
 			return <ReportsPage />;
 		}
+		if (activePage === "about") {
+			return <AboutPage />;
+		}
 		return <SettingsPage />;
 	};
 
 	if (showBootLoading) {
 		return <BootLoading message={t("app.loading")} />;
 	}
+
+	if (page === "about" && !authSession.user) {
+		return (
+			<div
+				dir={isArabic ? "rtl" : "ltr"}
+				className="min-h-screen appbg overflow-y-auto px-6 py-12"
+			>
+				<div className="max-w-4xl mx-auto flex justify-end mb-8">
+					<button
+						onClick={() => handleSidebarSelect("dashboard")}
+						className="px-4 py-2 bg-[#1a1a1f] border border-[#2a2a35] text-[#f1f1f3] rounded-lg hover:bg-red-600/70! hover:text-white! transition text-sm font-semibold flex items-center gap-2 "
+						type="button"
+					>
+						<span>{t("common.backToApp")}</span>
+						<ArrowLeftToLine size={24} />
+					</button>
+				</div>
+				<AboutPage />
+			</div>
+		);
+	}
+
 	if (showLicenseGate) {
 		return licenseView;
 	}
+
 	if (showLogin || !authSession.user) {
 		return loginView;
 	}

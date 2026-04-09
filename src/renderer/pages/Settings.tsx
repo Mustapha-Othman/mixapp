@@ -7,6 +7,8 @@ import {
 	GlobeOff,
 	HardDriveDownload,
 	HardDriveUpload,
+	Image,
+	ImageUp,
 	Import,
 	Plus,
 	RefreshCw,
@@ -241,6 +243,10 @@ function SettingsPage() {
 	>(null);
 	const [isUserModalOpen, setIsUserModalOpen] = useState(false);
 	const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
+	const [isResetDbModalOpen, setIsResetDbModalOpen] = useState(false);
+	const [resetDbPin, setResetDbPin] = useState("");
+	const [isClearLicenseModalOpen, setIsClearLicenseModalOpen] = useState(false);
+	const [clearLicensePin, setClearLicensePin] = useState("");
 	const settingsText = (en: string, ar: string) =>
 		uiLanguage === "ar" ? ar : en;
 	const isArabic = uiLanguage === "ar";
@@ -708,99 +714,28 @@ function SettingsPage() {
 							"تم نقل أوامر الشراء إلى القائمة الرئيسية لتسهيل العمل اليومي.",
 						)}
 					</p> */}
-					<div className="rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-4 min-h-105">
+
+					<div className="rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-4 min-h-105 ">
 						{activeSettingsTab === "store" ? (
-							<div className="space-y-3">
-								<h3 className="font-semibold">
-									{t("settings.shopAndInvoiceSettings")}
-								</h3>
-								<div className="grid grid-cols-1 gap-2 rounded border border-[#2a2a35] bg-[#0f0f10] p-3 text-xs md:grid-cols-2">
-									<label className="settingLabel">
-										<p className=" text-2xl">{t("settings.language")}</p>
-										<select
-											value={uiLanguage}
-											onChange={(event) =>
-												setUiLanguage(event.target.value as "en" | "ar")
-											}
-											className="w-full rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-										>
-											<option value="en">{t("lang.en")}</option>
-											<option value="ar">{t("lang.ar")}</option>
-										</select>
-									</label>
-									<label className="settingLabel">
-										<p className=" text-2xl">{t("settings.theme")}</p>
-										<select
-											value={uiTheme}
-											onChange={(event) =>
-												setUiTheme(event.target.value as "dark" | "light")
-											}
-											className="w-full rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-										>
-											<option value="dark">{t("theme.dark")}</option>
-											<option value="light">{t("theme.light")}</option>
-										</select>
-									</label>
-								</div>
-								<div className="space-y-2 text-xs">
-									<label className="settingLabel">
-										<p className=" text-2xl">{t("settings.shopName")}</p>
-										<input
-											value={settingsForm.shopName}
-											onChange={(event) =>
-												setSettingsForm((prev: any) => ({
-													...prev,
-													shopName: event.target.value,
-												}))
-											}
-											placeholder={t("settings.shopName")}
-											className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1"
-										/>
-									</label>
-									<label className="settingLabel">
-										<p className="">{t("settings.shopAddress")}</p>
-										<input
-											value={settingsForm.address}
-											onChange={(event) =>
-												setSettingsForm((prev: any) => ({
-													...prev,
-													address: event.target.value,
-												}))
-											}
-											placeholder={t("customers.address")}
-											className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1"
-										/>
-									</label>
-									<label className="settingLabel">
-										<p className="">{t("settings.shopPhone")}</p>
-										<input
-											value={settingsForm.phone}
-											onChange={(event) =>
-												setSettingsForm((prev: any) => ({
-													...prev,
-													phone: event.target.value,
-												}))
-											}
-											placeholder={t("common.phone")}
-											className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1"
-										/>
-									</label>
-									<label className="settingLabel">
-										<p className="">{t("settings.shopEmail")}</p>
-										<input
-											value={settingsForm.email}
-											onChange={(event) =>
-												setSettingsForm((prev: any) => ({
-													...prev,
-													email: event.target.value,
-												}))
-											}
-											placeholder={t("common.email")}
-											className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1"
-										/>
-									</label>
-									<div className="space-y-3">
-										<p className="">{t("settings.shopLogo")}</p>
+							<div className="grid grid-cols-2 gap-4">
+								<div className="space-y-3 order-2">
+									<p className="text-main font-bold text-center">
+										{t("settings.shopLogo")}
+									</p>
+									<div className="flex gap-8 pt-10 flex-col justify-center items-center">
+										<div className="size-80 max-h-80 border border-[#2a2a35] bg-[#0f0f10] p-2 rounded-xl ">
+											{settingsForm.logoPath ? (
+												<img
+													src={
+														toFileImageSrc(settingsForm.logoPath) || undefined
+													}
+													alt={t("settings.shopLogo")}
+													className="rounded-xl max-h-80!"
+												/>
+											) : (
+												<Image className="size-75 text-gray-400 stroke-1" />
+											)}
+										</div>
 										<div className="flex items-center gap-2">
 											<button
 												type="button"
@@ -816,9 +751,12 @@ function SettingsPage() {
 														}
 													})
 												}
-												className="rounded border border-[#2a2a35] px-3 py-1 disabled:cursor-not-allowed disabled:opacity-50"
+												className="rounded border border-[#2a2a35] px-3 py-1 disabled:cursor-not-allowed disabled:opacity-50 flex gap-1 items-center"
 											>
-												{t("common.browse")}
+												{settingsForm.logoPath
+													? t("common.change")
+													: t("common.browse")}
+												<ImageUp />
 											</button>
 											<button
 												type="button"
@@ -829,9 +767,10 @@ function SettingsPage() {
 														logoPath: "",
 													}))
 												}
-												className="rounded border border-[#2a2a35] px-3 py-1 disabled:cursor-not-allowed disabled:opacity-50"
+												className="rounded border border-[#2a2a35] px-3 py-1 disabled:cursor-not-allowed disabled:opacity-50 flex gap-1 items-center"
 											>
 												{t("common.remove")}
+												<Trash />
 											</button>
 										</div>
 										<input
@@ -844,57 +783,143 @@ function SettingsPage() {
 											}
 											placeholder={t("settings.shopLogo")}
 											className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1"
+											hidden
 										/>
-										{settingsForm.logoPath ? (
-											<img
-												src={toFileImageSrc(settingsForm.logoPath) || undefined}
-												alt={t("settings.shopLogo")}
-												className="max-h-20 rounded border border-[#2a2a35] bg-[#0f0f10] p-1"
-											/>
-										) : null}
 									</div>
-									<label className="settingLabel">
-										<p className="">{t("settings.invoicePrefix")}</p>
-										<input
-											value={settingsForm.invoicePrefix}
-											onChange={(event) =>
-												setSettingsForm((prev: any) => ({
-													...prev,
-													invoicePrefix: event.target.value,
-												}))
-											}
-											placeholder={t("settings.invoicePrefix")}
-											className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1"
-										/>
-									</label>
-									<p className="text-[11px] text-[#6b7280]">
-										{settingsText(
-											"Tax rate is managed from Operations > POS Tax Rate (%).",
-											"يتم ضبط نسبة الضريبة من العمليات > معدل ضريبة نقطة البيع (%).",
-										)}
-									</p>
-									<label className="settingLabel">
-										<p className="">{t("settings.invoiceNotesTemplate")}</p>
-										<textarea
-											value={settingsForm.invoiceNotesTemplate}
-											onChange={(event) =>
-												setSettingsForm((prev: any) => ({
-													...prev,
-													invoiceNotesTemplate: event.target.value,
-												}))
-											}
-											placeholder={t("settings.invoiceNotesTemplate")}
-											className="h-16 w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1"
-										/>
-									</label>
-									<button
-										type="button"
-										onClick={saveSettings}
-										disabled={!isAdmin}
-										className="rounded-md bg-[#6366f1] px-3 py-1 text-xs text-white disabled:cursor-not-allowed disabled:opacity-50"
-									>
-										{t("settings.saveSettings")}
-									</button>
+								</div>
+								<div className="space-y-3">
+									<h3 className="font-semibold">
+										{t("settings.shopAndInvoiceSettings")}
+									</h3>
+									<div className="grid grid-cols-1 gap-2 rounded border border-[#2a2a35] bg-[#0f0f10] p-3 text-xs md:grid-cols-2">
+										<label className="settingLabel">
+											<p className="text-2xl">{t("settings.language")}</p>
+											<select
+												value={uiLanguage}
+												onChange={(event) =>
+													setUiLanguage(event.target.value as "en" | "ar")
+												}
+												className="w-full rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+											>
+												<option value="en">{t("lang.en")}</option>
+												<option value="ar">{t("lang.ar")}</option>
+											</select>
+										</label>
+										<label className="settingLabel">
+											<p className=" text-2xl">{t("settings.theme")}</p>
+											<select
+												value={uiTheme}
+												onChange={(event) =>
+													setUiTheme(event.target.value as "dark" | "light")
+												}
+												className="w-full rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+											>
+												<option value="dark">{t("theme.dark")}</option>
+												<option value="light">{t("theme.light")}</option>
+											</select>
+										</label>
+									</div>
+									<div className="space-y-2 text-xs">
+										<label className="settingLabel">
+											<p className=" text-2xl">{t("settings.shopName")}</p>
+											<input
+												value={settingsForm.shopName}
+												onChange={(event) =>
+													setSettingsForm((prev: any) => ({
+														...prev,
+														shopName: event.target.value,
+													}))
+												}
+												placeholder={t("settings.shopName")}
+												className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1"
+											/>
+										</label>
+										<label className="settingLabel">
+											<p className="">{t("settings.shopAddress")}</p>
+											<input
+												value={settingsForm.address}
+												onChange={(event) =>
+													setSettingsForm((prev: any) => ({
+														...prev,
+														address: event.target.value,
+													}))
+												}
+												placeholder={t("customers.address")}
+												className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1"
+											/>
+										</label>
+										<label className="settingLabel">
+											<p className="">{t("settings.shopPhone")}</p>
+											<input
+												value={settingsForm.phone}
+												onChange={(event) =>
+													setSettingsForm((prev: any) => ({
+														...prev,
+														phone: event.target.value,
+													}))
+												}
+												placeholder={t("common.phone")}
+												className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1"
+											/>
+										</label>
+										<label className="settingLabel">
+											<p className="">{t("settings.shopEmail")}</p>
+											<input
+												value={settingsForm.email}
+												onChange={(event) =>
+													setSettingsForm((prev: any) => ({
+														...prev,
+														email: event.target.value,
+													}))
+												}
+												placeholder={t("common.email")}
+												className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1"
+											/>
+										</label>
+
+										<label className="settingLabel">
+											<p className="">{t("settings.invoicePrefix")}</p>
+											<input
+												value={settingsForm.invoicePrefix}
+												onChange={(event) =>
+													setSettingsForm((prev: any) => ({
+														...prev,
+														invoicePrefix: event.target.value,
+													}))
+												}
+												placeholder={t("settings.invoicePrefix")}
+												className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1"
+											/>
+										</label>
+										<p className="text-[11px] text-[#6b7280]">
+											{settingsText(
+												"Tax rate is managed from Operations > POS Tax Rate (%).",
+												"يتم ضبط نسبة الضريبة من العمليات > معدل ضريبة نقطة البيع (%).",
+											)}
+										</p>
+										<label className="settingLabel">
+											<p className="">{t("settings.invoiceNotesTemplate")}</p>
+											<textarea
+												value={settingsForm.invoiceNotesTemplate}
+												onChange={(event) =>
+													setSettingsForm((prev: any) => ({
+														...prev,
+														invoiceNotesTemplate: event.target.value,
+													}))
+												}
+												placeholder={t("settings.invoiceNotesTemplate")}
+												className="h-16 w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1"
+											/>
+										</label>
+										<button
+											type="button"
+											onClick={saveSettings}
+											disabled={!isAdmin}
+											className="rounded-md bg-[#6366f1] px-3 py-1 text-xs text-white disabled:cursor-not-allowed disabled:opacity-50"
+										>
+											{t("settings.saveSettings")}
+										</button>
+									</div>
 								</div>
 							</div>
 						) : null}
@@ -2131,15 +2156,12 @@ function SettingsPage() {
 										type="button"
 										disabled={!isAdmin}
 										onClick={() =>
-											void runTask(
-												async () => {
-													const result = await api.settings.restoreDatabase();
-													if (result && !result.cancelled) {
-														window.location.reload();
-													}
-												},
-												t("settings.databaseRestored"),
-											)
+											void runTask(async () => {
+												const result = await api.settings.restoreDatabase();
+												if (result && !result.cancelled) {
+													window.location.reload();
+												}
+											}, t("settings.databaseRestored"))
 										}
 										className="rounded-md border border-[#2a2a35] px-3 py-1 disabled:cursor-not-allowed disabled:opacity-50 bg-green-400 text-white flex gap-2 items-center"
 									>
@@ -2147,6 +2169,61 @@ function SettingsPage() {
 										<Upload />
 									</button>
 								</div>
+								{/* <div className="space-y-3 my-10">
+									<h3 className="text-lg font-semibold text-[#f1f1f3]">
+										{t("settings.changePin")}
+									</h3>
+									<p className="text-sm!">
+										{t("settings.signedInAs")}{" "}
+										<span className="text-main text-lg font-bold">
+											{currentUser?.username || "-"} (
+											{currentUser?.role || t("settings.userRoleFallback")})
+										</span>
+									</p>
+									<div className="flex gap-4">
+										<label className="settingLabel space-y-2">
+											<p className="text-md!">
+												{t("settings.currentPinOptional")}
+											</p>
+											<input
+												type="password"
+												value={passwordChangeForm.currentPassword}
+												onChange={(event) =>
+													setPasswordChangeForm((prev: any) => ({
+														...prev,
+														currentPassword: event.target.value,
+													}))
+												}
+												placeholder={t("settings.currentPinOptional")}
+												className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1"
+											/>
+										</label>
+										<label className="settingLabel space-y-2">
+											<p className="text-md!">
+												{t("settings.newPinOptionalWithDigits")}
+											</p>
+											<input
+												type="password"
+												value={passwordChangeForm.nextPassword}
+												onChange={(event) =>
+													setPasswordChangeForm((prev: any) => ({
+														...prev,
+														nextPassword: event.target.value,
+													}))
+												}
+												placeholder={t("settings.newPinOptional")}
+												className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1"
+											/>
+										</label>
+									</div>
+									<button
+										type="button"
+										onClick={changeMyPassword}
+										className="rounded-md bg-[#6366f1] px-3 py-1 text-xs text-white"
+									>
+										{t("settings.updatePin")}
+									</button>
+								</div> */}
 								{!isAdmin ? (
 									<p className="">{t("settings.onlyAdminCanBackupRestore")}</p>
 								) : null}
@@ -2335,8 +2412,194 @@ function SettingsPage() {
 										</button>
 									</div>
 								</div>
+
+								{/* ── Reset Database (danger zone) ── */}
+								<div className="rounded border border-red-800/60 bg-[#0f0f10] p-3 space-y-3 mt-6">
+									<div className="flex items-center gap-2">
+										<span className="text-red-500 font-semibold text-sm">
+											{settingsText(
+												"⚠ Reset Database",
+												"⚠ إعادة ضبط قاعدة البيانات",
+											)}
+										</span>
+									</div>
+									<p className="text-[11px] text-[#9ca3af]">
+										{settingsText(
+											"This will permanently erase ALL data and restore the database to factory defaults. This action cannot be undone.",
+											"سيؤدي هذا إلى محو جميع البيانات نهائيًا واستعادة قاعدة البيانات إلى الإعدادات الافتراضية. لا يمكن التراجع عن هذا الإجراء.",
+										)}
+									</p>
+									{!isAdmin ? (
+										<p className="text-[11px] text-[#9ca3af]">
+											{t("settings.onlyAdminCanBackupRestore")}
+										</p>
+									) : (
+										<button
+											type="button"
+											onClick={() => {
+												setResetDbPin("");
+												setIsResetDbModalOpen(true);
+											}}
+											className="rounded-md border border-red-700 bg-red-700/20 px-3 py-1 text-xs text-red-400 hover:bg-red-700/40 transition-colors flex gap-2 items-center"
+										>
+											{settingsText(
+												"Reset to Factory Defaults",
+												"إعادة الضبط إلى الإعدادات الافتراضية",
+											)}
+										</button>
+									)}
+								</div>
 							</div>
 						) : null}
+
+						{/* Reset Database PIN Confirmation Modal */}
+						<Modal
+							title={settingsText(
+								"Confirm Database Reset",
+								"تأكيد إعادة ضبط قاعدة البيانات",
+							)}
+							open={isResetDbModalOpen}
+							onClose={() => {
+								setIsResetDbModalOpen(false);
+								setResetDbPin("");
+							}}
+						>
+							<div className="space-y-4">
+								<p className="text-sm text-red-400 font-semibold">
+									{settingsText(
+										"⚠ You are about to permanently erase all data. This cannot be undone.",
+										"⚠ أنت على وشك محو جميع البيانات بشكل دائم. لا يمكن التراجع عن هذا.",
+									)}
+								</p>
+								<p className="text-xs text-[#9ca3af]">
+									{settingsText(
+										`Enter your PIN to confirm the reset (signed in as: ${currentUser?.username ?? ""}).`,
+										`أدخل رمز PIN للتأكيد (تسجيل الدخول بواسطة: ${currentUser?.username ?? ""}).`,
+									)}
+								</p>
+								<label className="space-y-1 block">
+									<span className="text-[11px] text-[#9ca3af]">
+										{t("settings.currentPinOptional")}
+									</span>
+									<input
+										id="reset-db-pin-input"
+										type="password"
+										inputMode="numeric"
+										maxLength={6}
+										value={resetDbPin}
+										onChange={(e) => setResetDbPin(e.target.value)}
+										placeholder="••••"
+										className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+									/>
+								</label>
+								<div className="flex gap-2 justify-end">
+									<button
+										type="button"
+										onClick={() => {
+											setIsResetDbModalOpen(false);
+											setResetDbPin("");
+										}}
+										className="rounded-md border border-[#2a2a35] px-3 py-1.5 text-xs"
+									>
+										{settingsText("Cancel", "إلغاء")}
+									</button>
+									<button
+										type="button"
+										disabled={!resetDbPin.trim()}
+										onClick={() =>
+											void runTask(
+												async () => {
+													await api.settings.resetDatabase(resetDbPin.trim());
+													setIsResetDbModalOpen(false);
+													setResetDbPin("");
+													window.location.reload();
+												},
+												settingsText(
+													"Database reset successfully.",
+													"تمت إعادة ضبط قاعدة البيانات بنجاح.",
+												),
+											)
+										}
+										className="rounded-md bg-red-600 px-3 py-1.5 text-xs text-white disabled:opacity-50 disabled:cursor-not-allowed hover:bg-red-700 transition-colors"
+									>
+										{settingsText("Reset Database", "إعادة ضبط قاعدة البيانات")}
+									</button>
+								</div>
+							</div>
+						</Modal>
+						{/* Clear License PIN Confirmation Modal */}
+						<Modal
+							title={settingsText(
+								"Confirm: Clear License",
+								"تأكيد: مسح الترخيص",
+							)}
+							open={isClearLicenseModalOpen}
+							onClose={() => {
+								setIsClearLicenseModalOpen(false);
+								setClearLicensePin("");
+							}}
+						>
+							<div className="space-y-4">
+								<p className="text-sm text-red-400 font-semibold">
+									{settingsText(
+										"⚠ The license will be removed from this device and the app will close.",
+										"⚠ سيتم إزالة الترخيص من هذا الجهاز وسيُغلق التطبيق.",
+									)}
+								</p>
+								<p className="text-xs text-[#9ca3af]">
+									{settingsText(
+										`Enter your PIN to confirm (signed in as: ${currentUser?.username ?? ""}).`,
+										`أدخل رمز PIN للتأكيد (تسجيل الدخول بواسطة: ${currentUser?.username ?? ""}).`,
+									)}
+								</p>
+								<label className="space-y-1 block">
+									<span className="text-[11px] text-[#9ca3af]">
+										{t("settings.currentPinOptional")}
+									</span>
+									<input
+										id="clear-license-pin-input"
+										type="password"
+										inputMode="numeric"
+										maxLength={6}
+										value={clearLicensePin}
+										onChange={(e) => setClearLicensePin(e.target.value)}
+										placeholder="••••"
+										className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+									/>
+								</label>
+								<div className="flex gap-2 justify-end">
+									<button
+										type="button"
+										onClick={() => {
+											setIsClearLicenseModalOpen(false);
+											setClearLicensePin("");
+										}}
+										className="rounded-md border border-[#2a2a35] px-3 py-1.5 text-xs"
+									>
+										{settingsText("Cancel", "إلغاء")}
+									</button>
+									<button
+										type="button"
+										disabled={!clearLicensePin.trim()}
+										onClick={() =>
+											void runTask(
+												async () => {
+													await api.license.clear(clearLicensePin.trim());
+													// App will quit automatically (triggered in main process)
+												},
+												settingsText(
+													"License cleared. App is closing…",
+													"تم مسح الترخيص. يتم إغلاق التطبيق…",
+												),
+											)
+										}
+										className="rounded-md bg-red-600 px-3 py-1.5 text-xs text-white disabled:opacity-50 disabled:cursor-not-allowed hover:bg-red-700 transition-colors"
+									>
+										{settingsText("Clear & Close App", "مسح وإغلاق التطبيق")}
+									</button>
+								</div>
+							</div>
+						</Modal>
 
 						{activeSettingsTab === "license" ? (
 							<div className="space-y-3 text-xs">
@@ -2506,64 +2769,30 @@ function SettingsPage() {
 										<p className="">{t("license.notAvailable")}</p>
 									)}
 								</div>
-							</div>
-						) : null}
-
-						{activeSettingsTab === "system-data" ? (
-							<div className="space-y-3 my-10">
-								<h3 className="text-lg font-semibold text-[#f1f1f3]">
-									{t("settings.changePin")}
-								</h3>
-								<p className="text-sm!">
-									{t("settings.signedInAs")}{" "}
-									<span className="text-main text-lg font-bold">
-										{currentUser?.username || "-"} (
-										{currentUser?.role || t("settings.userRoleFallback")})
-									</span>
-								</p>
-								<div className="flex gap-4">
-									<label className="settingLabel space-y-2">
-										<p className="text-md!">
-											{t("settings.currentPinOptional")}
+								{/* ── Clear License (danger zone) ── */}
+								{isAdmin ? (
+									<div className="rounded border border-red-800/60 bg-[#0f0f10] p-3 space-y-3 mt-4">
+										<span className="text-red-500 font-semibold text-sm">
+											{settingsText("⚠ Clear License", "⚠ مسح الترخيص")}
+										</span>
+										<p className="text-[11px] text-[#9ca3af]">
+											{settingsText(
+												"Remove the installed license from this device. The app will require re-activation. Use this before transferring the license to a new machine.",
+												"إزالة الترخيص المثبت من هذا الجهاز. سيطلب التطبيق إعادة التفعيل. استخدم هذا قبل نقل الترخيص إلى جهاز جديد.",
+											)}
 										</p>
-										<input
-											type="password"
-											value={passwordChangeForm.currentPassword}
-											onChange={(event) =>
-												setPasswordChangeForm((prev: any) => ({
-													...prev,
-													currentPassword: event.target.value,
-												}))
-											}
-											placeholder={t("settings.currentPinOptional")}
-											className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1"
-										/>
-									</label>
-									<label className="settingLabel space-y-2">
-										<p className="text-md!">
-											{t("settings.newPinOptionalWithDigits")}
-										</p>
-										<input
-											type="password"
-											value={passwordChangeForm.nextPassword}
-											onChange={(event) =>
-												setPasswordChangeForm((prev: any) => ({
-													...prev,
-													nextPassword: event.target.value,
-												}))
-											}
-											placeholder={t("settings.newPinOptional")}
-											className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1"
-										/>
-									</label>
-								</div>
-								<button
-									type="button"
-									onClick={changeMyPassword}
-									className="rounded-md bg-[#6366f1] px-3 py-1 text-xs text-white"
-								>
-									{t("settings.updatePin")}
-								</button>
+										<button
+											type="button"
+											onClick={() => {
+												setClearLicensePin("");
+												setIsClearLicenseModalOpen(true);
+											}}
+											className="rounded-md border border-red-700 bg-red-700/20 px-3 py-1 text-xs text-red-400 hover:bg-red-700/40 transition-colors"
+										>
+											{settingsText("Delete License", "حذف الترخيص")}
+										</button>
+									</div>
+								) : null}
 							</div>
 						) : null}
 

@@ -1049,6 +1049,7 @@ export type UnoLiteSystemApi = {
 			type: string,
 			dateRange?: DateRange,
 			format?: "pdf" | "csv",
+			language?: string,
 		) => Promise<{ cancelled: boolean; path?: string }>;
 	};
 	audit: {
@@ -1096,5 +1097,7 @@ export type UnoLiteSystemApi = {
 		getDatabasePath: () => Promise<{ path: string }>;
 		getPrinters: () => Promise<SystemPrinter[]>;
 	};
-	onMenuAction: (callback: (event: "new-record" | "focus-search") => void) => () => void;
+	onMenuAction: (
+		callback: (event: "new-record" | "focus-search" | "navigate", ...args: any[]) => void,
+	) => () => void;
 };

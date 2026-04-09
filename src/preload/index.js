@@ -13,6 +13,10 @@ contextBridge.exposeInMainWorld("api", {
 		saveChallenge: (activationCode = "") =>
 			invoke("api:license:saveChallenge", { activationCode }),
 		importLicense: (filePath) => invoke("api:license:import", { filePath }),
+		clear: (pin) => invoke("api:license:clear", { pin }),
+	},
+	app: {
+		quit: () => invoke("api:app:quit"),
 	},
 	auth: {
 		status: () => invoke("api:auth:status"),
@@ -212,6 +216,7 @@ contextBridge.exposeInMainWorld("api", {
 		pickShopLogo: () => invoke("api:settings:pickShopLogo"),
 		pickReportFolder: () => invoke("api:settings:pickReportFolder"),
 		restoreDatabase: (filePath) => invoke("api:settings:restoreDatabase", { filePath }),
+		resetDatabase: (pin) => invoke("api:settings:resetDatabase", { pin }),
 	},
 	appConfig: {
 		get: () => invoke("api:appConfig:get"),
@@ -240,13 +245,16 @@ contextBridge.exposeInMainWorld("api", {
 
 		const newRecordListener = () => callback("new-record");
 		const focusSearchListener = () => callback("focus-search");
+		const navigateListener = (_event, page) => callback("navigate", page);
 
 		ipcRenderer.on("menu:new-record", newRecordListener);
 		ipcRenderer.on("menu:focus-search", focusSearchListener);
+		ipcRenderer.on("menu:navigate", navigateListener);
 
 		return () => {
 			ipcRenderer.removeListener("menu:new-record", newRecordListener);
 			ipcRenderer.removeListener("menu:focus-search", focusSearchListener);
+			ipcRenderer.removeListener("menu:navigate", navigateListener);
 		};
 	},
 });

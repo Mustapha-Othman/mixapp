@@ -1,3 +1,4 @@
+import "dotenv/config";
 import crypto from "node:crypto";
 import fssync from "node:fs";
 import fs from "node:fs/promises";
@@ -99,6 +100,7 @@ import {
 	payPurchaseOrder,
 	receivePurchaseOrder,
 	refundRepairPayment,
+	resetDatabase,
 	restoreDatabaseFrom,
 	resumeParkedSale,
 	revealRepairPin,
@@ -212,8 +214,6 @@ protocol.registerSchemesAsPrivileged([
 		},
 	},
 ]);
-
-
 
 const registerMediaProtocol = () => {
 	protocol.handle(MEDIA_PROTOCOL, async (request) => {
@@ -1253,6 +1253,49 @@ const registerHandlers = () => {
 		{
 			authRequired: false,
 			licenseRequired: false,
+		},
+	);
+	register(
+		"api:license:clear",
+		async (payload, { user }) => {
+			if (!licenseManager) {
+				throw new Error("validation.licenseActivationRequired");
+			}
+			const pin = `${payload?.pin ?? ""}`.trim();
+			if (!pin) {
+				throw new Error("PIN is required to clear the license.");
+			}
+			// Verify the admin's PIN before proceeding
+			await authenticateAppUser({ username: user.username, pin });
+			await licenseManager.clearInstalledLicense();
+			await logAuditAction({
+				action: "LICENSE_CLEARED",
+				module: "Settings",
+				entityType: "license",
+				entityLabel: "device",
+				details: "License cleared from this device.",
+				isSuspicious: true,
+			});
+			// Quit the app after a short delay so the IPC response can return
+			setTimeout(() => app.quit(), 500);
+			return { ok: true };
+		},
+		{
+			authRequired: true,
+			licenseRequired: false,
+			roles: ADMIN_ONLY,
+		},
+	);
+	register(
+		"api:app:quit",
+		() => {
+			setTimeout(() => app.quit(), 300);
+			return { ok: true };
+		},
+		{
+			authRequired: true,
+			licenseRequired: false,
+			roles: ADMIN_ONLY,
 		},
 	);
 
@@ -2540,6 +2583,21 @@ const registerHandlers = () => {
 		},
 		{ roles: ADMIN_ONLY },
 	);
+	register(
+		"api:settings:resetDatabase",
+		async (payload, { user }) => {
+			const pin = `${payload?.pin ?? ""}`.trim();
+			if (!pin) {
+				throw new Error("PIN is required to reset the database.");
+			}
+			// Verify the current admin's PIN before proceeding
+			await authenticateAppUser({ username: user.username, pin });
+			await resetDatabase();
+			resetCurrentSession();
+			return { ok: true };
+		},
+		{ roles: ADMIN_ONLY },
+	);
 
 	register(
 		"api:audit:getLogs",
@@ -2681,6 +2739,10 @@ const createMenu = () => {
 					accelerator: "CmdOrCtrl+F",
 					click: () => mainWindow?.webContents.send("menu:focus-search"),
 				},
+				{
+					label: "About",
+					click: () => mainWindow?.webContents.send("menu:navigate", "about"),
+				},
 				{ type: "separator" },
 				{
 					label: tMain("main.menuQuit"),
@@ -2769,7 +2831,7 @@ if (process.platform === "win32") {
 }
 app.setAboutPanelOptions({
 	applicationName: "Uno Lite System",
-	applicationVersion: "1.0.3",
+	applicationVersion: process.env.APP_VERSION || "1.0.4",
 	copyright: "© 2026 Uno Lite. All rights reserved.",
 	website: "https://devmustapha.vercel.app",
 	iconPath: iconPath,

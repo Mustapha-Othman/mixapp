@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 const execAsync = promisify(exec);
+
 import { PrismaBetterSqlite3 } from "@prisma/adapter-better-sqlite3";
 import { PrismaClient } from "@prisma/client";
 import {
@@ -31,7 +32,8 @@ const BOOTSTRAP_DATABASE_RELATIVE_PATH = path.join("prisma", "bootstrap.db");
 const USER_ROLES = ["ADMIN", "CASHIER", "TECHNICIAN"];
 const DEFAULT_ADMIN_USERNAME = "admin";
 const DEFAULT_CASHIER_USERNAME = "cashier";
-const DEFAULT_ADMIN_PASSWORD = process.env.UNOLITESYSTEM_DEFAULT_ADMIN_PIN || "1234";
+const DEFAULT_ADMIN_PASSWORD =
+	process.env.UNOLITESYSTEM_DEFAULT_ADMIN_PIN || "1234";
 const DEFAULT_CASHIER_PASSWORD =
 	process.env.UNOLITESYSTEM_DEFAULT_CASHIER_PIN || "1111";
 const USER_PASSWORD_HASH_ALGO = "pbkdf2_sha512";
@@ -41,10 +43,10 @@ const LOYALTY_EARN_SPEND_UNIT = 10;
 const LOYALTY_EARN_POINTS = 1;
 const LOYALTY_REDEEM_VALUE = 0.1;
 const DEFAULT_INVENTORY_CATEGORIES = [
-	"ACCESSORY",
-	"SPARE_PART",
-	"SUPPLY",
-	"DEVICE",
+	"اكسيسوري",
+	"قطع غيار",
+	"مستلزمات",
+	"أجهزة",
 ];
 
 const APP_ENUMS = {
@@ -306,46 +308,46 @@ const normalizeInventoryType = (value, fallback = "") => {
 };
 
 const ARABIC_TO_LATIN_MAP = {
-	"ء": "a",
-	"آ": "a",
-	"أ": "a",
-	"ؤ": "o",
-	"إ": "e",
-	"ئ": "i",
-	"ا": "a",
-	"ب": "b",
-	"ة": "a",
-	"ت": "t",
-	"ث": "th",
-	"ج": "j",
-	"ح": "h",
-	"خ": "kh",
-	"د": "d",
-	"ذ": "z",
-	"ر": "r",
-	"ز": "z",
-	"س": "s",
-	"ش": "sh",
-	"ص": "s",
-	"ض": "d",
-	"ط": "t",
-	"ظ": "z",
-	"ع": "a",
-	"غ": "gh",
-	"ف": "f",
-	"ق": "q",
-	"ك": "k",
-	"ل": "l",
-	"م": "m",
-	"ن": "n",
-	"ه": "h",
-	"و": "o",
-	"ى": "a",
-	"ي": "i",
-	"پ": "p",
-	"چ": "ch",
-	"ڤ": "v",
-	"گ": "g",
+	ء: "a",
+	آ: "a",
+	أ: "a",
+	ؤ: "o",
+	إ: "e",
+	ئ: "i",
+	ا: "a",
+	ب: "b",
+	ة: "a",
+	ت: "t",
+	ث: "th",
+	ج: "j",
+	ح: "h",
+	خ: "kh",
+	د: "d",
+	ذ: "z",
+	ر: "r",
+	ز: "z",
+	س: "s",
+	ش: "sh",
+	ص: "s",
+	ض: "d",
+	ط: "t",
+	ظ: "z",
+	ع: "a",
+	غ: "gh",
+	ف: "f",
+	ق: "q",
+	ك: "k",
+	ل: "l",
+	م: "m",
+	ن: "n",
+	ه: "h",
+	و: "o",
+	ى: "a",
+	ي: "i",
+	پ: "p",
+	چ: "ch",
+	ڤ: "v",
+	گ: "g",
 };
 
 const transliterateArabicToAscii = (value) =>
@@ -392,13 +394,17 @@ const buildSkuWithSuffix = (baseSku, suffix) => {
 };
 
 const resolveUniqueInventorySku = async (prisma, preferredSku) => {
-	const baseSku = normalizeText(preferredSku).slice(0, INVENTORY_SKU_MAX_LENGTH);
+	const baseSku = normalizeText(preferredSku).slice(
+		0,
+		INVENTORY_SKU_MAX_LENGTH,
+	);
 	if (!baseSku) {
 		return "";
 	}
 	let attempt = 0;
 	while (attempt < 1000) {
-		const candidateSku = attempt === 0 ? baseSku : buildSkuWithSuffix(baseSku, attempt + 1);
+		const candidateSku =
+			attempt === 0 ? baseSku : buildSkuWithSuffix(baseSku, attempt + 1);
 		const existing = await prisma.inventoryItem.findUnique({
 			where: { sku: candidateSku },
 			select: { id: true },
@@ -411,15 +417,14 @@ const resolveUniqueInventorySku = async (prisma, preferredSku) => {
 	throw new Error("Unable to generate a unique inventory SKU.");
 };
 
-const normalizePinText = (value) => normalizeDigitsToAscii(normalizeText(value));
+const normalizePinText = (value) =>
+	normalizeDigitsToAscii(normalizeText(value));
 
 const normalizeCountryCodeDigits = (value) =>
 	normalizeDigitsToAscii(value).replace(/\D+/g, "");
 
 const statusToReadableText = (status) =>
-	normalizeText(status)
-		.replace(/_/g, " ")
-		.toLowerCase();
+	normalizeText(status).replace(/_/g, " ").toLowerCase();
 
 const applyMessageTemplate = (template, variables = {}) =>
 	`${template ?? ""}`.replace(/\{([a-zA-Z0-9_]+)\}/g, (_match, key) => {
@@ -444,7 +449,10 @@ const toPositiveIntegerArray = (value, fieldName) => {
 
 const sleep = (durationMs) =>
 	new Promise((resolve) => {
-		setTimeout(resolve, Math.max(0, Number.parseInt(`${durationMs ?? 0}`, 10) || 0));
+		setTimeout(
+			resolve,
+			Math.max(0, Number.parseInt(`${durationMs ?? 0}`, 10) || 0),
+		);
 	});
 
 const normalizePhoneForWhatsApp = (rawPhone, defaultCountryCode = "") => {
@@ -465,7 +473,11 @@ const normalizePhoneForWhatsApp = (rawPhone, defaultCountryCode = "") => {
 		digitsOnly = digitsOnly.replace(/^00/, "");
 	}
 
-	if (!startsWithPlus && !startsWithInternationalPrefix && defaultCountryDigits) {
+	if (
+		!startsWithPlus &&
+		!startsWithInternationalPrefix &&
+		defaultCountryDigits
+	) {
 		const localDigits = digitsOnly.replace(/^0+/, "");
 		const alreadyInternational =
 			localDigits.startsWith(defaultCountryDigits) &&
@@ -714,13 +726,23 @@ const getBootstrapDatabasePath = () => {
 		moduleDirectory = path.dirname(fileURLToPath(import.meta.url));
 	}
 
-	candidatePaths.add(path.resolve(process.cwd(), BOOTSTRAP_DATABASE_RELATIVE_PATH));
-	candidatePaths.add(path.resolve(moduleDirectory, "..", BOOTSTRAP_DATABASE_RELATIVE_PATH));
+	candidatePaths.add(
+		path.resolve(process.cwd(), BOOTSTRAP_DATABASE_RELATIVE_PATH),
+	);
+	candidatePaths.add(
+		path.resolve(moduleDirectory, "..", BOOTSTRAP_DATABASE_RELATIVE_PATH),
+	);
 	if (resourcesPath) {
 		candidatePaths.add(
-			path.join(resourcesPath, "app.asar.unpacked", BOOTSTRAP_DATABASE_RELATIVE_PATH),
+			path.join(
+				resourcesPath,
+				"app.asar.unpacked",
+				BOOTSTRAP_DATABASE_RELATIVE_PATH,
+			),
 		);
-		candidatePaths.add(path.join(resourcesPath, BOOTSTRAP_DATABASE_RELATIVE_PATH));
+		candidatePaths.add(
+			path.join(resourcesPath, BOOTSTRAP_DATABASE_RELATIVE_PATH),
+		);
 		candidatePaths.add(
 			path.join(resourcesPath, "app.asar", BOOTSTRAP_DATABASE_RELATIVE_PATH),
 		);
@@ -739,7 +761,9 @@ const getBootstrapDatabasePath = () => {
 	return null;
 };
 
-const restoreRuntimeDatabaseFromBootstrap = async ({ overwrite = false } = {}) => {
+const restoreRuntimeDatabaseFromBootstrap = async ({
+	overwrite = false,
+} = {}) => {
 	const runtimePath = getRuntimeDatabasePath();
 	if (runtimePath === ":memory:") {
 		return false;
@@ -1049,7 +1073,10 @@ export const runWithAuditContext = (context = {}, callback) =>
 const getAuditContext = () => auditContextStore.getStore() || {};
 
 const toSqliteLocalTimestamp = (value = new Date()) =>
-	format(value instanceof Date ? value : new Date(value), "yyyy-MM-dd HH:mm:ss");
+	format(
+		value instanceof Date ? value : new Date(value),
+		"yyyy-MM-dd HH:mm:ss",
+	);
 
 const toAuditJsonText = (value) => {
 	if (value === undefined) {
@@ -1133,7 +1160,10 @@ const normalizePaymentMethod = (method) => {
 		: "OTHER";
 };
 
-const resolveSaleHeaderPaymentMethod = (payments = [], fallbackMethod = "CASH") => {
+const resolveSaleHeaderPaymentMethod = (
+	payments = [],
+	fallbackMethod = "CASH",
+) => {
 	if (!Array.isArray(payments) || payments.length < 1) {
 		return normalizePaymentMethod(fallbackMethod);
 	}
@@ -1322,7 +1352,9 @@ const ensureAuthSchema = async (prisma) => {
 };
 
 const hasColumn = async (prisma, tableName, columnName) => {
-	const columns = await prisma.$queryRawUnsafe(`PRAGMA table_info("${tableName}");`);
+	const columns = await prisma.$queryRawUnsafe(
+		`PRAGMA table_info("${tableName}");`,
+	);
 	return (
 		Array.isArray(columns) &&
 		columns.some((column) => `${column?.name ?? ""}` === `${columnName}`)
@@ -1330,7 +1362,9 @@ const hasColumn = async (prisma, tableName, columnName) => {
 };
 
 const getColumnInfo = async (prisma, tableName, columnName) => {
-	const columns = await prisma.$queryRawUnsafe(`PRAGMA table_info("${tableName}");`);
+	const columns = await prisma.$queryRawUnsafe(
+		`PRAGMA table_info("${tableName}");`,
+	);
 	if (!Array.isArray(columns)) {
 		return null;
 	}
@@ -1546,7 +1580,8 @@ const mapAuditLogRow = (row) => {
 const mapRefundRecordRow = (row = {}) => ({
 	id: toNumber(row.id, 0),
 	refundNumber: row.refundNumber || row.refund_number || "",
-	sourceType: normalizeText(row.sourceType || row.source_type).toUpperCase() || "SALE",
+	sourceType:
+		normalizeText(row.sourceType || row.source_type).toUpperCase() || "SALE",
 	saleId:
 		row.saleId === null || row.sale_id === null
 			? null
@@ -1841,7 +1876,9 @@ const ensurePosEnhancementSchema = async (prisma) => {
 	);
 
 	if (!(await hasColumn(prisma, "Sale", "cashierName"))) {
-		await prisma.$executeRawUnsafe(`ALTER TABLE "Sale" ADD COLUMN "cashierName" TEXT;`);
+		await prisma.$executeRawUnsafe(
+			`ALTER TABLE "Sale" ADD COLUMN "cashierName" TEXT;`,
+		);
 	}
 };
 
@@ -1941,7 +1978,7 @@ const ensureFinancialReportingSchema = async (prisma) => {
 	await prisma.$executeRawUnsafe(
 		`CREATE INDEX IF NOT EXISTS "PurchaseOrder_paid_at_idx" ON "PurchaseOrder"("paid_at");`,
 	);
-	
+
 	if (!(await hasColumn(prisma, "PurchaseOrder", "amountPaid"))) {
 		await prisma.$executeRawUnsafe(
 			`ALTER TABLE "PurchaseOrder" ADD COLUMN "amountPaid" REAL NOT NULL DEFAULT 0;`,
@@ -2138,7 +2175,9 @@ const ensureWhatsAppSchema = async (prisma) => {
 			`ALTER TABLE "AppSetting" ADD COLUMN "whatsappEnabled" BOOLEAN NOT NULL DEFAULT false;`,
 		);
 	}
-	if (!(await hasColumn(prisma, "AppSetting", "whatsappAutoSendStatusUpdates"))) {
+	if (
+		!(await hasColumn(prisma, "AppSetting", "whatsappAutoSendStatusUpdates"))
+	) {
 		await prisma.$executeRawUnsafe(
 			`ALTER TABLE "AppSetting" ADD COLUMN "whatsappAutoSendStatusUpdates" BOOLEAN NOT NULL DEFAULT true;`,
 		);
@@ -2526,7 +2565,12 @@ const createRefundRecord = async (prisma, payload = {}) => {
 	const auditUser = resolveAuditUser(payload.auditUser || {});
 	const refundNumber =
 		normalizeText(payload.refundNumber) ||
-		(await nextRawDocumentNumber(prisma, "RefundRecord", "refundNumber", "RFD"));
+		(await nextRawDocumentNumber(
+			prisma,
+			"RefundRecord",
+			"refundNumber",
+			"RFD",
+		));
 	const sourceType =
 		normalizeText(payload.sourceType).toUpperCase() === "REPAIR"
 			? "REPAIR"
@@ -2564,7 +2608,9 @@ const createRefundRecord = async (prisma, payload = {}) => {
 		payload.repairJobId
 			? toPositiveInteger(payload.repairJobId, "Repair job id")
 			: null,
-		payload.invoiceId ? toPositiveInteger(payload.invoiceId, "Invoice id") : null,
+		payload.invoiceId
+			? toPositiveInteger(payload.invoiceId, "Invoice id")
+			: null,
 		payload.customerId
 			? toPositiveInteger(payload.customerId, "Customer id")
 			: null,
@@ -2668,10 +2714,7 @@ const logDomainAction = async (prisma, payload) =>
 	safeWriteAuditLog(prisma, payload);
 
 const getDiscountOverrideThresholdPercent = () =>
-	Math.max(
-		0,
-		toNumber(getAppConfig()?.discountAlertThresholdPercent, 20),
-	);
+	Math.max(0, toNumber(getAppConfig()?.discountAlertThresholdPercent, 20));
 
 const auditActionCountForEntityToday = async (
 	prisma,
@@ -2712,7 +2755,9 @@ const maybeLogLowStockAlert = async (
 			entityLabel: item?.name || null,
 			oldValue: { quantity: previous, minQuantity: minimum },
 			newValue: { quantity: next, minQuantity: minimum },
-			details: details || `Item "${item?.name || "Unknown"}" crossed low-stock threshold.`,
+			details:
+				details ||
+				`Item "${item?.name || "Unknown"}" crossed low-stock threshold.`,
 			isSuspicious: true,
 		});
 	}
@@ -2751,11 +2796,12 @@ const markRepairDeliveredInvoice = async (
 		invoicePrefix,
 	);
 	const settings = await prisma.appSetting.findUnique({ where: { id: 1 } });
-	const computedSubtotal = (repairJob.parts || []).reduce(
-		(sum, part) =>
-			sum + toNumber(part.unitCost, 0) * toNumber(part.quantity, 0),
-		0,
-	) + toNumber(repairJob.laborCost, 0);
+	const computedSubtotal =
+		(repairJob.parts || []).reduce(
+			(sum, part) =>
+				sum + toNumber(part.unitCost, 0) * toNumber(part.quantity, 0),
+			0,
+		) + toNumber(repairJob.laborCost, 0);
 	const fallbackSubtotal = toNumber(
 		repairJob.finalCost,
 		toNumber(repairJob.estimatedCost, 0),
@@ -2763,7 +2809,9 @@ const markRepairDeliveredInvoice = async (
 	const subtotal = computedSubtotal > 0 ? computedSubtotal : fallbackSubtotal;
 	const appConfig = getAppConfig();
 	const taxEnabled = Boolean(appConfig?.taxEnabled ?? true);
-	const taxRate = taxEnabled ? Math.max(0, toNumber(settings?.defaultTaxRate, 0)) : 0;
+	const taxRate = taxEnabled
+		? Math.max(0, toNumber(settings?.defaultTaxRate, 0))
+		: 0;
 	const taxAmount = roundMoney(subtotal * (taxRate / 100));
 	const total = roundMoney(subtotal + taxAmount);
 	const amountPaid = Math.max(0, toNumber(repairJob.deposit, 0));
@@ -3293,7 +3341,9 @@ const buildDashboardOverview = async (prisma) => {
 
 	return {
 		kpis: {
-			todayRevenue: toNumber(todayRevenueAggregate?._sum?.finalAmount, 0) + toNumber(todayRepairAggregate?._sum?.amountPaid, 0),
+			todayRevenue:
+				toNumber(todayRevenueAggregate?._sum?.finalAmount, 0) +
+				toNumber(todayRepairAggregate?._sum?.amountPaid, 0),
 			openRepairs,
 			readyForPickup: readyRepairs,
 			lowStockItems: toNumber(lowStockRows?.[0]?.count, 0),
@@ -3580,7 +3630,8 @@ const getProfitLossInternal = async (prisma, dateRange = {}) => {
 
 	// 3. Gross Profit & Margin
 	const grossProfit = totalRevenue - totalCOGS;
-	const grossMarginPct = totalRevenue > 0 ? (grossProfit / totalRevenue) * 100 : 0;
+	const grossMarginPct =
+		totalRevenue > 0 ? (grossProfit / totalRevenue) * 100 : 0;
 
 	// 4. Total Expenses
 	const expensesRows = await prisma.$queryRawUnsafe(
@@ -3601,52 +3652,52 @@ const getProfitLossInternal = async (prisma, dateRange = {}) => {
 	// Time series per period (grouped by month 'YYYY-MM')
 	const params = [
 		...(from ? [from.toISOString()] : []),
-		...(to ? [to.toISOString()] : [])
+		...(to ? [to.toISOString()] : []),
 	];
 	const periodsRows = await prisma.$queryRawUnsafe(
-		`SELECT 
+		`SELECT
 		    period,
 		    SUM(revenue) as revenue,
 		    SUM(cogs) as cogs,
 		    SUM(expenses) as expenses
 		FROM (
 		    SELECT strftime('%Y-%m', "deliveredAt") as period, "finalCost" as revenue, 0 as cogs, 0 as expenses
-		    FROM "RepairJob" 
+		    FROM "RepairJob"
 		    WHERE status = 'DELIVERED' AND "deletedAt" IS NULL AND "deliveredAt" IS NOT NULL
 		      ${from ? 'AND "deliveredAt" >= ?' : ""} ${to ? 'AND "deliveredAt" <= ?' : ""}
-		    
+
 		    UNION ALL
-		    
+
 		    SELECT strftime('%Y-%m', "paidAt") as period, "finalAmount" as revenue, 0 as cogs, 0 as expenses
-		    FROM "Sale" 
+		    FROM "Sale"
 		    WHERE status = 'COMPLETED' AND "paidAt" IS NOT NULL
 		      ${from ? 'AND "paidAt" >= ?' : ""} ${to ? 'AND "paidAt" <= ?' : ""}
-		    
+
 		    UNION ALL
-		    
+
 		    SELECT strftime('%Y-%m', rj."deliveredAt") as period, 0 as revenue, (rjp.quantity * COALESCE(ii."costPrice", rjp."unitCost")) as cogs, 0 as expenses
-		    FROM "RepairJobPart" rjp 
+		    FROM "RepairJobPart" rjp
 		    LEFT JOIN "InventoryItem" ii ON ii.id = rjp."inventoryItemId"
 		    JOIN "RepairJob" rj ON rj.id = rjp."repairJobId"
 		    WHERE rj.status = 'DELIVERED' AND rj."deletedAt" IS NULL AND rj."deliveredAt" IS NOT NULL
 		      ${from ? 'AND rj."deliveredAt" >= ?' : ""} ${to ? 'AND rj."deliveredAt" <= ?' : ""}
-		    
+
 		    UNION ALL
-		    
+
 		    SELECT strftime('%Y-%m', s."paidAt") as period, 0 as revenue, (si.quantity * ii."costPrice") as cogs, 0 as expenses
 		    FROM "SaleItem" si
 		    JOIN "Sale" s ON s.id = si."saleId"
 		    JOIN "InventoryItem" ii ON ii.id = si."inventoryItemId"
 		    WHERE s.status = 'COMPLETED' AND s."paidAt" IS NOT NULL
 		      ${from ? 'AND s."paidAt" >= ?' : ""} ${to ? 'AND s."paidAt" <= ?' : ""}
-		    
+
 		    UNION ALL
-		    
+
 		    SELECT strftime('%Y-%m', "paidAt") as period, 0 as revenue, 0 as cogs, "amount" as expenses
-		    FROM "Expense" 
+		    FROM "Expense"
 		    WHERE "deletedAt" IS NULL AND "paidAt" IS NOT NULL
 		      ${from ? 'AND "paidAt" >= ?' : ""} ${to ? 'AND "paidAt" <= ?' : ""}
-		) 
+		)
 		WHERE period IS NOT NULL
 		GROUP BY period
 		ORDER BY period ASC`,
@@ -3654,10 +3705,10 @@ const getProfitLossInternal = async (prisma, dateRange = {}) => {
 		...params, // Sale Revenue
 		...params, // Repair COGS
 		...params, // Sale COGS
-		...params  // Expense
+		...params, // Expense
 	);
 
-	const periods = toPlain(periodsRows).map(row => {
+	const periods = toPlain(periodsRows).map((row) => {
 		const periodRevenue = toNumber(row.revenue, 0);
 		const periodCogs = toNumber(row.cogs, 0);
 		const periodExpenses = toNumber(row.expenses, 0);
@@ -3669,7 +3720,7 @@ const getProfitLossInternal = async (prisma, dateRange = {}) => {
 			cogs: periodCogs,
 			grossProfit: periodGrossProfit,
 			expenses: periodExpenses,
-			netProfit: periodNetProfit
+			netProfit: periodNetProfit,
 		};
 	});
 
@@ -3684,7 +3735,7 @@ const getProfitLossInternal = async (prisma, dateRange = {}) => {
 		grossMarginPercent: grossMarginPct, // retained for backwards compatibility
 		netProfit,
 		netMarginPct,
-		periods
+		periods,
 	};
 };
 
@@ -3825,11 +3876,15 @@ export const initializeDatabase = async () => {
 	try {
 		await verifySchema(prisma);
 	} catch (error) {
-		const restored = await restoreRuntimeDatabaseFromBootstrap({ overwrite: true });
+		const restored = await restoreRuntimeDatabaseFromBootstrap({
+			overwrite: true,
+		});
 		if (!restored) {
 			throw error;
 		}
-		console.warn("Database schema missing. Restored runtime database from bootstrap.");
+		console.warn(
+			"Database schema missing. Restored runtime database from bootstrap.",
+		);
 		prisma = await getPrismaClient();
 		await verifySchema(prisma);
 	}
@@ -3878,11 +3933,7 @@ export const backupDatabaseTo = async (targetPath) => {
 		}
 
 		const userDataPath = app.getPath("userData");
-		const mediaDirs = [
-			INVENTORY_IMAGE_DIRECTORY,
-			"settings",
-			"repair-photos",
-		];
+		const mediaDirs = [INVENTORY_IMAGE_DIRECTORY, "settings", "repair-photos"];
 		for (const dir of mediaDirs) {
 			const sourceDir = path.join(userDataPath, dir);
 			if (fssync.existsSync(sourceDir)) {
@@ -3903,7 +3954,9 @@ export const backupDatabaseTo = async (targetPath) => {
 			});
 		}
 
-		await fs.rm(tempStagingDir, { recursive: true, force: true }).catch(() => {});
+		await fs
+			.rm(tempStagingDir, { recursive: true, force: true })
+			.catch(() => {});
 	} catch (error) {
 		console.error("Backup failed:", error);
 		throw error;
@@ -3970,7 +4023,9 @@ export const restoreDatabaseFrom = async (sourcePath) => {
 					});
 				}
 			}
-			await fs.rm(tempExtractDir, { recursive: true, force: true }).catch(() => {});
+			await fs
+				.rm(tempExtractDir, { recursive: true, force: true })
+				.catch(() => {});
 		} else {
 			await fs.copyFile(inputPath, getRuntimeDatabasePath());
 		}
@@ -3991,6 +4046,33 @@ export const restoreDatabaseFrom = async (sourcePath) => {
 		isSuspicious: true,
 	});
 	return { restoredFrom: inputPath };
+};
+
+export const resetDatabase = async () => {
+	await closeDatabase();
+	try {
+		const restored = await restoreRuntimeDatabaseFromBootstrap({
+			overwrite: true,
+		});
+		if (!restored) {
+			throw new Error("Could not reset database: bootstrap file not found.");
+		}
+	} catch (error) {
+		console.error("Database reset failed:", error);
+		throw error;
+	} finally {
+		await initializeDatabase();
+	}
+	await logAuditAction({
+		action: "DATABASE_RESET",
+		module: "Settings",
+		entityType: "database",
+		entityLabel: "runtime",
+		newValue: { resetAt: new Date().toISOString() },
+		details: "Database reset to factory defaults.",
+		isSuspicious: true,
+	});
+	return { ok: true };
 };
 
 const ensureAnotherActiveAdminExists = async (prisma, excludedUserId) => {
@@ -4112,7 +4194,9 @@ export const authenticateAppUser = async (payload) => {
 				entityLabel: user.username,
 				oldValue: {
 					failedLoginAttempts: toNumber(user.failedLoginAttempts, 0),
-					lockedUntil: user.lockedUntil ? new Date(user.lockedUntil).toISOString() : null,
+					lockedUntil: user.lockedUntil
+						? new Date(user.lockedUntil).toISOString()
+						: null,
 				},
 				newValue: {
 					failedLoginAttempts,
@@ -4143,7 +4227,9 @@ export const authenticateAppUser = async (payload) => {
 		entityId: nextUser.id,
 		entityLabel: nextUser.username,
 		oldValue: {
-			lastLoginAt: user.lastLoginAt ? new Date(user.lastLoginAt).toISOString() : null,
+			lastLoginAt: user.lastLoginAt
+				? new Date(user.lastLoginAt).toISOString()
+				: null,
 		},
 		newValue: {
 			lastLoginAt: nextUser.lastLoginAt
@@ -4158,7 +4244,7 @@ export const authenticateAppUser = async (payload) => {
 export const createAuthUser = async (payload) => {
 	const prisma = await getPrismaClient();
 	const username = assertValidUsername(payload?.username);
-	const hasPinField = Object.prototype.hasOwnProperty.call(payload || {}, "pin");
+	const hasPinField = Object.hasOwn(payload || {}, "pin");
 	const credentialSource = hasPinField ? payload?.pin : payload?.password;
 	const password = assertValidAuthPin(credentialSource, "PIN");
 	const role = toUserRole(payload?.role, "CASHIER");
@@ -4202,11 +4288,8 @@ export const updateAuthUser = async (id, payload) => {
 		throw new Error("User not found.");
 	}
 
-	const hasPasswordField = Object.prototype.hasOwnProperty.call(
-		payload || {},
-		"password",
-	);
-	const hasPinField = Object.prototype.hasOwnProperty.call(payload || {}, "pin");
+	const hasPasswordField = Object.hasOwn(payload || {}, "password");
+	const hasPinField = Object.hasOwn(payload || {}, "pin");
 	const hasCredentialUpdate = hasPasswordField || hasPinField;
 	const nextRole =
 		payload?.role !== undefined
@@ -4326,7 +4409,9 @@ export const changeAuthPassword = async (
 	const updated = await prisma.appUser.update({
 		where: { id: user.id },
 		data: {
-			passwordHash: hashUserPassword(assertValidAuthPin(nextPassword, "New PIN")),
+			passwordHash: hashUserPassword(
+				assertValidAuthPin(nextPassword, "New PIN"),
+			),
 			failedLoginAttempts: 0,
 			lockedUntil: null,
 		},
@@ -4377,10 +4462,15 @@ const createWhatsAppLog = async (prisma, payload = {}) => {
 				providerMessageId: asNullableText(payload.providerMessageId),
 				providerResponseJson: asNullableText(
 					payload.providerResponseJson ||
-						(payload.providerResponse ? toJsonText(payload.providerResponse) : null),
+						(payload.providerResponse
+							? toJsonText(payload.providerResponse)
+							: null),
 				),
 				errorMessage: asNullableText(payload.errorMessage),
-				attemptedAt: payload.attemptedAt instanceof Date ? payload.attemptedAt : new Date(),
+				attemptedAt:
+					payload.attemptedAt instanceof Date
+						? payload.attemptedAt
+						: new Date(),
 			},
 		});
 	} catch (error) {
@@ -4501,7 +4591,9 @@ const sendWhatsAppMessageCore = async (
 				reason: "missing_credentials",
 			};
 		}
-		throw new Error("WhatsApp credentials are required (phone number id and access token).");
+		throw new Error(
+			"WhatsApp credentials are required (phone number id and access token).",
+		);
 	}
 
 	let customer = null;
@@ -4598,7 +4690,8 @@ const sendWhatsAppMessageCore = async (
 			providerMessageId: providerResult.providerMessageId,
 		};
 	} catch (error) {
-		const message = error instanceof Error ? error.message : "WhatsApp send failed.";
+		const message =
+			error instanceof Error ? error.message : "WhatsApp send failed.";
 		const providerResponse =
 			error && typeof error === "object" && "providerResponse" in error
 				? error.providerResponse
@@ -4762,7 +4855,10 @@ export const sendWhatsAppBroadcast = async (payload = {}) => {
 
 	const onlyOptedIn =
 		payload.onlyOptedIn === undefined ? true : Boolean(payload.onlyOptedIn);
-	const customerIds = toPositiveIntegerArray(payload.customerIds, "Customer ids");
+	const customerIds = toPositiveIntegerArray(
+		payload.customerIds,
+		"Customer ids",
+	);
 	const where = withNotDeletedWhere({
 		...(customerIds.length > 0 ? { id: { in: customerIds } } : {}),
 		...(onlyOptedIn ? { whatsappOptIn: true } : {}),
@@ -4817,7 +4913,8 @@ export const sendWhatsAppBroadcast = async (payload = {}) => {
 			results.push({
 				customerId: customer.id,
 				status: "failed",
-				reason: error instanceof Error ? error.message : "WhatsApp send failed.",
+				reason:
+					error instanceof Error ? error.message : "WhatsApp send failed.",
 				phoneE164: null,
 			});
 		}
@@ -4901,7 +4998,9 @@ export const getWhatsAppDiagnostics = async (payload = {}) => {
 	};
 	const recent = toPlain(recentRows || []);
 	const hasAllowedListError = recent.some((row) =>
-		normalizeText(row?.errorMessage).toLowerCase().includes("not in allowed list"),
+		normalizeText(row?.errorMessage)
+			.toLowerCase()
+			.includes("not in allowed list"),
 	);
 
 	const recommendations = [];
@@ -5258,7 +5357,9 @@ export const updateCustomer = async (id, payload) => {
 		if (!phone) {
 			throw new Error("Customer phone cannot be empty.");
 		}
-		const existingPhoneNormalized = normalizePhoneComparisonValue(existing.phone);
+		const existingPhoneNormalized = normalizePhoneComparisonValue(
+			existing.phone,
+		);
 		const nextPhoneNormalized = normalizePhoneComparisonValue(phone);
 		if (nextPhoneNormalized !== existingPhoneNormalized) {
 			await assertUniqueCustomerPhone(prisma, phone, {
@@ -5952,7 +6053,8 @@ const buildInventoryFilterSql = (
 	}
 
 	return {
-		whereSql: whereClauses.length > 0 ? `WHERE ${whereClauses.join(" AND ")}` : "",
+		whereSql:
+			whereClauses.length > 0 ? `WHERE ${whereClauses.join(" AND ")}` : "",
 		params,
 	};
 };
@@ -6291,7 +6393,9 @@ export const getInventoryById = async (id) => {
 	if (!inventoryItem) {
 		throw new Error("Inventory item not found.");
 	}
-	const withCategories = await attachInventoryCategories(prisma, [inventoryItem]);
+	const withCategories = await attachInventoryCategories(prisma, [
+		inventoryItem,
+	]);
 	return withCategories[0] || toPlain(inventoryItem);
 };
 
@@ -6424,7 +6528,9 @@ export const updateInventoryItem = async (id, payload) => {
 			? toNonNegativeInteger(payload.quantity, "Quantity")
 			: undefined;
 	const inventoryType =
-		payload.type !== undefined ? normalizeInventoryType(payload.type, "") : undefined;
+		payload.type !== undefined
+			? normalizeInventoryType(payload.type, "")
+			: undefined;
 	if (payload.type !== undefined && !inventoryType) {
 		throw new Error("Invalid inventory type.");
 	}
@@ -6461,7 +6567,8 @@ export const updateInventoryItem = async (id, payload) => {
 				? toNumber(payload.sellPrice, 0)
 				: existingSellPrice;
 		const hasPriceChanged =
-			existingCostPrice !== nextCostPrice || existingSellPrice !== nextSellPrice;
+			existingCostPrice !== nextCostPrice ||
+			existingSellPrice !== nextSellPrice;
 		const priceChangeReason = hasPriceChanged
 			? normalizeText(payload.priceChangeReason)
 			: "";
@@ -6484,7 +6591,7 @@ export const updateInventoryItem = async (id, payload) => {
 				);
 			}
 		}
-		let nextSupplierId = undefined;
+		let nextSupplierId;
 		if (payload.supplierId === null) {
 			nextSupplierId = null;
 		} else if (payload.supplierId) {
@@ -6520,14 +6627,8 @@ export const updateInventoryItem = async (id, payload) => {
 					payload.model !== undefined
 						? asNullableText(payload.model)
 						: undefined,
-				costPrice:
-					payload.costPrice !== undefined
-						? nextCostPrice
-						: undefined,
-				sellPrice:
-					payload.sellPrice !== undefined
-						? nextSellPrice
-						: undefined,
+				costPrice: payload.costPrice !== undefined ? nextCostPrice : undefined,
+				sellPrice: payload.sellPrice !== undefined ? nextSellPrice : undefined,
 				quantity,
 				minQuantity:
 					payload.minQuantity !== undefined
@@ -6832,10 +6933,16 @@ const extractPriceChangeReason = (parsedLog) => {
 	return match ? asNullableText(match[1]) : null;
 };
 
-export const getInventoryPriceHistory = async (inventoryItemId, filters = {}) => {
+export const getInventoryPriceHistory = async (
+	inventoryItemId,
+	filters = {},
+) => {
 	const prisma = await getPrismaClient();
 	const itemId = toPositiveInteger(inventoryItemId, "Inventory item id");
-	const limit = Math.max(1, Math.min(1000, Math.round(toNumber(filters.limit, 25))));
+	const limit = Math.max(
+		1,
+		Math.min(1000, Math.round(toNumber(filters.limit, 25))),
+	);
 	const rows = await prisma.$queryRawUnsafe(
 		`SELECT id,
 		        "timestamp" as timestamp,
@@ -6859,10 +6966,22 @@ export const getInventoryPriceHistory = async (inventoryItemId, filters = {}) =>
 	const history = [];
 	for (const row of rows || []) {
 		const parsedLog = mapAuditLogRow(row);
-		const oldCostPrice = extractPriceFromAuditValue(parsedLog.oldValue, "costPrice");
-		const newCostPrice = extractPriceFromAuditValue(parsedLog.newValue, "costPrice");
-		const oldSellPrice = extractPriceFromAuditValue(parsedLog.oldValue, "sellPrice");
-		const newSellPrice = extractPriceFromAuditValue(parsedLog.newValue, "sellPrice");
+		const oldCostPrice = extractPriceFromAuditValue(
+			parsedLog.oldValue,
+			"costPrice",
+		);
+		const newCostPrice = extractPriceFromAuditValue(
+			parsedLog.newValue,
+			"costPrice",
+		);
+		const oldSellPrice = extractPriceFromAuditValue(
+			parsedLog.oldValue,
+			"sellPrice",
+		);
+		const newSellPrice = extractPriceFromAuditValue(
+			parsedLog.newValue,
+			"sellPrice",
+		);
 		const changedCostPrice = oldCostPrice !== newCostPrice;
 		const changedSellPrice = oldSellPrice !== newSellPrice;
 		if (
@@ -7371,7 +7490,9 @@ export const deleteRepair = async (id) => {
 			data: {
 				status: "CANCELLED",
 				deletedAt,
-				internalNotes: [repair.internalNotes, "Soft deleted"].filter(Boolean).join("\n"),
+				internalNotes: [repair.internalNotes, "Soft deleted"]
+					.filter(Boolean)
+					.join("\n"),
 			},
 		});
 		deletedRepairSnapshot = {
@@ -7568,7 +7689,10 @@ export const deleteRepairPart = async (repairPartId) => {
 		}
 
 		const partInventoryItemId = toNumber(repairPart.inventoryItemId, 0);
-		const partQuantity = toPositiveInteger(repairPart.quantity, "Part quantity");
+		const partQuantity = toPositiveInteger(
+			repairPart.quantity,
+			"Part quantity",
+		);
 		if (partInventoryItemId > 0) {
 			const inventoryItem = await tx.inventoryItem.findUnique({
 				where: {
@@ -7818,7 +7942,9 @@ export const createSale = async (payload) => {
 			});
 		}
 
-		const discountAmount = roundMoney(Math.max(0, toNumber(payload.discountAmount, 0)));
+		const discountAmount = roundMoney(
+			Math.max(0, toNumber(payload.discountAmount, 0)),
+		);
 		const requestedRedeemedPoints = Math.max(
 			0,
 			Math.floor(toNumber(payload.loyaltyRedeemedPoints, 0)),
@@ -7833,8 +7959,13 @@ export const createSale = async (payload) => {
 			0,
 			Math.floor(toNumber(loyaltyRows?.[0]?.points, 0)),
 		);
-		const redeemedPoints = Math.min(requestedRedeemedPoints, availableLoyaltyPoints);
-		const loyaltyDiscountAmount = roundMoney(redeemedPoints * LOYALTY_REDEEM_VALUE);
+		const redeemedPoints = Math.min(
+			requestedRedeemedPoints,
+			availableLoyaltyPoints,
+		);
+		const loyaltyDiscountAmount = roundMoney(
+			redeemedPoints * LOYALTY_REDEEM_VALUE,
+		);
 
 		const taxableAmount = Math.max(
 			totalAmount - discountAmount - loyaltyDiscountAmount,
@@ -7856,7 +7987,9 @@ export const createSale = async (payload) => {
 			: 0;
 		const taxAmount = roundMoney(taxableAmount * (taxRate / 100));
 		const finalAmount = roundMoney(Math.max(taxableAmount + taxAmount, 0));
-		const totalDiscountAmount = roundMoney(discountAmount + loyaltyDiscountAmount);
+		const totalDiscountAmount = roundMoney(
+			discountAmount + loyaltyDiscountAmount,
+		);
 		const discountPercent =
 			totalAmount > 0 ? (totalDiscountAmount / totalAmount) * 100 : 0;
 		const discountOverrideThreshold = getDiscountOverrideThresholdPercent();
@@ -7894,9 +8027,8 @@ export const createSale = async (payload) => {
 			payload.paymentMethod || "CASH",
 		);
 		const paidAt = asNullableDate(payload.paidAt) || new Date();
-		const loyaltyEarnedPoints = Math.floor(
-			finalAmount / LOYALTY_EARN_SPEND_UNIT,
-		) * LOYALTY_EARN_POINTS;
+		const loyaltyEarnedPoints =
+			Math.floor(finalAmount / LOYALTY_EARN_SPEND_UNIT) * LOYALTY_EARN_POINTS;
 
 		const createdSale = await tx.sale.create({
 			data: {
@@ -8353,7 +8485,9 @@ export const getParkedSales = async (filters = {}) => {
 		discountValue: roundMoney(row.discountValue),
 		discountAmount: roundMoney(row.discountAmount),
 		notes: row.notes || null,
-		createdByUserId: row.createdByUserId ? toNumber(row.createdByUserId, 0) : null,
+		createdByUserId: row.createdByUserId
+			? toNumber(row.createdByUserId, 0)
+			: null,
 		createdByUsername: row.createdByUsername || null,
 		createdAt: row.createdAt,
 		updatedAt: row.updatedAt,
@@ -8412,7 +8546,11 @@ export const parkSale = async (payload) => {
 		reference,
 	);
 	const parkedId = toPositiveInteger(parked?.[0]?.id, "Parked sale id");
-	const result = await getParkedSales({ page: 1, pageSize: 1, search: reference });
+	const result = await getParkedSales({
+		page: 1,
+		pageSize: 1,
+		search: reference,
+	});
 	const row = result.rows.find((item) => item.id === parkedId);
 	if (!row) {
 		throw new Error("Failed to hold sale.");
@@ -8441,7 +8579,9 @@ export const deleteParkedSale = async (id) => {
 		throw new Error("Held sale not found.");
 	}
 	const paymentDraft = parseJsonOr(parked.paymentDraftJson, null);
-	const splitPayments = Array.isArray(paymentDraft?.split) ? paymentDraft.split : [];
+	const splitPayments = Array.isArray(paymentDraft?.split)
+		? paymentDraft.split
+		: [];
 	const hasPaymentInput =
 		toNumber(paymentDraft?.cashTendered, 0) > 0 ||
 		splitPayments.some((payment) => toNumber(payment?.amount, 0) > 0);
@@ -8532,10 +8672,13 @@ export const getPurchaseOrders = async (filters = {}) => {
 		params.push(toPositiveInteger(filters.supplierId, "Supplier id"));
 	}
 	if (search) {
-		whereParts.push(`(LOWER(po.poNumber) LIKE ? OR LOWER(COALESCE(s.name, '')) LIKE ?)`);
+		whereParts.push(
+			`(LOWER(po.poNumber) LIKE ? OR LOWER(COALESCE(s.name, '')) LIKE ?)`,
+		);
 		params.push(`%${search}%`, `%${search}%`);
 	}
-	const whereSql = whereParts.length > 0 ? `WHERE ${whereParts.join(" AND ")}` : "";
+	const whereSql =
+		whereParts.length > 0 ? `WHERE ${whereParts.join(" AND ")}` : "";
 
 	const [countRows, rows] = await Promise.all([
 		prisma.$queryRawUnsafe(
@@ -8637,7 +8780,10 @@ export const createPurchaseOrder = async (payload) => {
 		throw new Error("Purchase order must contain at least one item.");
 	}
 	const parsedItems = items.map((item) => ({
-		inventoryItemId: toPositiveInteger(item.inventoryItemId, "Inventory item id"),
+		inventoryItemId: toPositiveInteger(
+			item.inventoryItemId,
+			"Inventory item id",
+		),
 		quantity: toPositiveInteger(item.quantity, "Quantity"),
 		unitCost: roundMoney(Math.max(0, toNumber(item.unitCost, 0))),
 	}));
@@ -8685,7 +8831,10 @@ export const createPurchaseOrder = async (payload) => {
 			`SELECT id FROM "PurchaseOrder" WHERE poNumber = ? LIMIT 1`,
 			poNumber,
 		);
-		const purchaseOrderId = toPositiveInteger(poRow?.[0]?.id, "Purchase order id");
+		const purchaseOrderId = toPositiveInteger(
+			poRow?.[0]?.id,
+			"Purchase order id",
+		);
 		for (const item of parsedItems) {
 			const inventoryItem = await tx.inventoryItem.findFirst({
 				where: {
@@ -8843,12 +8992,15 @@ export const payPurchaseOrder = async (id, amount) => {
 			purchaseOrderId,
 		);
 		const totalCost = toPlain(items || []).reduce(
-			(sum, item) => sum + toNumber(item.quantity, 0) * toNumber(item.unitCost, 0),
+			(sum, item) =>
+				sum + toNumber(item.quantity, 0) * toNumber(item.unitCost, 0),
 			0,
 		);
 
 		const currentAmountPaid = toNumber(purchaseOrder.amountPaid, 0);
-		const nextAmountPaid = roundMoney(Math.min(currentAmountPaid + paymentAmount, totalCost));
+		const nextAmountPaid = roundMoney(
+			Math.min(currentAmountPaid + paymentAmount, totalCost),
+		);
 		const paymentStatus =
 			nextAmountPaid >= totalCost
 				? "PAID"
@@ -8967,7 +9119,8 @@ export const deletePurchaseOrder = async (id) => {
 				if (!inventoryBefore) {
 					throw new Error(`Inventory item ${inventoryItemId} not found.`);
 				}
-				const nextQuantity = toNumber(inventoryBefore.quantity, 0) - quantityToRollback;
+				const nextQuantity =
+					toNumber(inventoryBefore.quantity, 0) - quantityToRollback;
 				if (nextQuantity < 0) {
 					throw new Error(
 						`Cannot delete delivered purchase order. Item "${inventoryBefore.name}" has insufficient stock to rollback.`,
@@ -9071,10 +9224,18 @@ export const importInventoryCsvRecords = async (records = [], options = {}) => {
 			type: normalizeText(record.type || record.Type || "BOTH").toUpperCase(),
 			brand: asNullableText(record.brand || record.Brand),
 			model: asNullableText(record.model || record.Model),
-			quantity: Math.max(0, Math.floor(toNumber(record.quantity || record.Qty, 0))),
+			quantity: Math.max(
+				0,
+				Math.floor(toNumber(record.quantity || record.Qty, 0)),
+			),
 			minQuantity: Math.max(
 				1,
-				Math.floor(toNumber(record.minQuantity || record.MinQty, options.defaultMinQuantity || 1)),
+				Math.floor(
+					toNumber(
+						record.minQuantity || record.MinQty,
+						options.defaultMinQuantity || 1,
+					),
+				),
 			),
 			costPrice: roundMoney(record.costPrice || record.CostPrice || 0),
 			sellPrice: roundMoney(record.sellPrice || record.SellPrice || 0),
@@ -9082,7 +9243,9 @@ export const importInventoryCsvRecords = async (records = [], options = {}) => {
 		};
 
 		try {
-			const existing = await prisma.inventoryItem.findUnique({ where: { sku } });
+			const existing = await prisma.inventoryItem.findUnique({
+				where: { sku },
+			});
 			if (existing && !existing.deletedAt) {
 				await updateInventoryItem(existing.id, nextPayload);
 				updated += 1;
@@ -9143,7 +9306,9 @@ export const exportInventoryCsvRecords = async () => {
 export const getCustomerLoyaltyBalance = async (customerId) => {
 	const prisma = await getPrismaClient();
 	const parsedCustomerId = toPositiveInteger(customerId, "Customer id");
-	const balance = await getLoyaltyBalancesByCustomerIds(prisma, [parsedCustomerId]);
+	const balance = await getLoyaltyBalancesByCustomerIds(prisma, [
+		parsedCustomerId,
+	]);
 	return {
 		customerId: parsedCustomerId,
 		points: balance.get(parsedCustomerId) || 0,
@@ -9157,7 +9322,9 @@ export const getRefunds = async (filters = {}, options = {}) => {
 	const { from, to } = toDateRange(filters);
 	const sourceTypeRaw = normalizeText(filters.sourceType).toUpperCase();
 	const sourceType =
-		sourceTypeRaw === "SALE" || sourceTypeRaw === "REPAIR" ? sourceTypeRaw : null;
+		sourceTypeRaw === "SALE" || sourceTypeRaw === "REPAIR"
+			? sourceTypeRaw
+			: null;
 	const sortByRaw = normalizeText(filters.sortBy);
 	const sortOrder =
 		normalizeText(filters.sortOrder).toLowerCase() === "asc" ? "ASC" : "DESC";
@@ -9547,7 +9714,9 @@ export const updateInvoice = async (id, payload, options = {}) => {
 				? paidAtInput || existingInvoice.paidAt || new Date()
 				: status === "PARTIAL" && amountPaid > 0
 					? paidAtInput ||
-						(hasNewPayment ? new Date() : existingInvoice.paidAt || existingInvoice.createdAt)
+						(hasNewPayment
+							? new Date()
+							: existingInvoice.paidAt || existingInvoice.createdAt)
 					: null;
 
 		return tx.invoice.update({
@@ -10048,12 +10217,7 @@ const buildAuditWhereClause = (filters = {}) => {
 				OR LOWER(COALESCE("action", '')) LIKE ?
 			)`,
 		);
-		params.push(
-			`%${search}%`,
-			`%${search}%`,
-			`%${search}%`,
-			`%${search}%`,
-		);
+		params.push(`%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`);
 	}
 
 	return {
@@ -10128,19 +10292,20 @@ export const getAuditLogFilters = async () => {
 
 export const getAuditLogSummary = async () => {
 	const prisma = await getPrismaClient();
-	const [todayRows, weekRows, mostActiveRows, lastLoginRows] = await Promise.all([
-		prisma.$queryRawUnsafe(
-			`SELECT COUNT(*) AS total
+	const [todayRows, weekRows, mostActiveRows, lastLoginRows] =
+		await Promise.all([
+			prisma.$queryRawUnsafe(
+				`SELECT COUNT(*) AS total
 			 FROM "audit_logs"
 			 WHERE DATE("timestamp") = DATE('now', 'localtime');`,
-		),
-		prisma.$queryRawUnsafe(
-			`SELECT COUNT(*) AS total
+			),
+			prisma.$queryRawUnsafe(
+				`SELECT COUNT(*) AS total
 			 FROM "audit_logs"
 			 WHERE datetime("timestamp") >= datetime('now', 'localtime', '-6 days');`,
-		),
-		prisma.$queryRawUnsafe(
-			`SELECT "user_id" as userId,
+			),
+			prisma.$queryRawUnsafe(
+				`SELECT "user_id" as userId,
 			        "user_name" as userName,
 			        COUNT(*) as total
 			 FROM "audit_logs"
@@ -10148,17 +10313,17 @@ export const getAuditLogSummary = async () => {
 			 GROUP BY "user_id", "user_name"
 			 ORDER BY total DESC
 			 LIMIT 1;`,
-		),
-		prisma.$queryRawUnsafe(
-			`SELECT "user_id" as userId,
+			),
+			prisma.$queryRawUnsafe(
+				`SELECT "user_id" as userId,
 			        "user_name" as userName,
 			        MAX("timestamp") as lastLoginAt
 			 FROM "audit_logs"
 			 WHERE "action" = 'USER_LOGIN'
 			 GROUP BY "user_id", "user_name"
 			 ORDER BY userName ASC;`,
-		),
-	]);
+			),
+		]);
 
 	return {
 		totalActionsToday: toNumber(todayRows?.[0]?.total, 0),
@@ -10347,12 +10512,13 @@ export const getReportExportPayload = async (type, dateRange) => {
 
 export const getBootstrapData = async () => {
 	const prisma = await getPrismaClient();
-	const [settings, dashboard, lowStockItems, inventoryCategories] = await Promise.all([
-		getSettings(),
-		buildDashboardOverview(prisma),
-		getLowStockItems(),
-		getInventoryCategoryNames(prisma),
-	]);
+	const [settings, dashboard, lowStockItems, inventoryCategories] =
+		await Promise.all([
+			getSettings(),
+			buildDashboardOverview(prisma),
+			getLowStockItems(),
+			getInventoryCategoryNames(prisma),
+		]);
 
 	return {
 		settings,

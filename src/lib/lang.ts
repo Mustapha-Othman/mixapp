@@ -170,11 +170,14 @@ export const UI_TRANSLATIONS: TranslationNode = {
 
 	// Common
 	common: {
+		backToApp: { en: "backToApp", ar: "رجوع للبرنامج" },
+    version: {en: "Version", ar: "إصدار"},
 		actions: { en: "Actions", ar: "الإجراءات" },
 		add: { en: "Add", ar: "إضافة" },
 		amount: { en: "Amount", ar: "المبلغ" },
 		brand: { en: "Brand", ar: "الماركة" },
 		browse: { en: "Browse", ar: "تصفح" },
+		change: { en: "change logo", ar: "تغيير الشعار" },
 		cancel: { en: "Cancel", ar: "إلغاء" },
 		cancelEdit: { en: "Cancel Edit", ar: "إلغاء التحرير" },
 		category: { en: "Category", ar: "فئة" },
@@ -877,6 +880,40 @@ export const UI_TRANSLATIONS: TranslationNode = {
 		refunds: { en: "Refunds", ar: "المرتجعات" },
 		reports: { en: "Reports", ar: "التقارير" },
 		settings: { en: "Settings", ar: "الإعدادات" },
+		about: { en: "About", ar: "عن التطبيق" },
+	},
+
+	// About Page
+	aboutPage: {
+		title: { en: "Uno Lite System", ar: "نظام Uno Lite System" },
+		subtitle: {
+			en: "Professional Repair & Inventory Management Solution",
+			ar: "حل احترافي لإدارة الصيانة والمخزون",
+		},
+		version: { en: "Version {v}", ar: "الإصدار {v}" },
+		missionTitle: { en: "Our Mission", ar: "مهمتنا" },
+		missionText: {
+			en: "Uno Lite System is designed to empower small to medium-sized repair businesses with cutting-edge tools for tracking repairs, managing inventory, and handling sales seamlessly. We believe in simplicity without sacrificing power.",
+			ar: "تم تصميم نظام أونو لايت لتمكين شركات الصيانة الصغيرة والمتوسطة بأدوات متطورة لتتبع الإصلاحات وإدارة المخزون والتعامل مع المبيعات بسلاسة. نحن نؤمن بالبساطة دون التضحية بالقوة.",
+		},
+		supportTitle: { en: "Support & Community", ar: "الدعم والمجتمع" },
+		supportText: {
+			en: "We are committed to your success. If you encounter any issues or have suggestions for future features, our team is ready to listen and help.",
+			ar: "نحن ملتزمون بنجاحك. إذا واجهت أي مشاكل أو كان لديك اقتراحات لميزات مستقبلية، فإن فريقنا مستعد للاستماع والمساعدة.",
+		},
+		craftedBy: {
+			en: "Crafted by Mustapha Othman",
+			ar: "تم التطوير بواسطة مصطفى عثمان",
+		},
+		devQuote: {
+			en: '"Building the future of retail management, one line of code at a time."',
+			ar: '"بناء مستقبل إدارة التجزئة، سطر برمجى تلو الآخر."',
+		},
+		portfolio: { en: "Portfolio", ar: "معرض الأعمال" },
+		rights: {
+			en: "© 2026 Uno Lite. All rights reserved.",
+			ar: "© 2026 أونو لايت. جميع الحقوق محفوظة.",
+		},
 	},
 
 	// New
@@ -2164,7 +2201,7 @@ export const UI_TRANSLATIONS: TranslationNode = {
 			ar: "تفعيل الضريبة بشكل افتراضي",
 		},
 		finishSetup: { en: "Finish Setup", ar: "إنهاء الإعداد" },
-		firstLaunchSetup: { en: "First Launch Setup", ar: "إعداد الإطلاق الأول" },
+		firstLaunchSetup: { en: "First Launch Setup", ar: "الإعداد لأول مرة" },
 		folderPathForGeneratedReports: {
 			en: "Folder path for generated report files",
 			ar: "مسار المجلد لملفات التقرير التي تم إنشاؤها",
@@ -2315,7 +2352,7 @@ export const UI_TRANSLATIONS: TranslationNode = {
 		},
 		setShopInfoFinishSetup: {
 			en: "Set your shop information to finish first-time setup.",
-			ar: "قم بتعيين معلومات متجرك لإنهاء الإعداد لأول مرة.",
+			ar: "قم بتعيين معلومات محلك لإنهاء الإعداد لأول مرة.",
 		},
 		settingsUpdated: { en: "Settings updated.", ar: "تم تحديث الإعدادات." },
 		setupComplete: { en: "Setup complete.", ar: "تم تجهيز الإعدادات." },
