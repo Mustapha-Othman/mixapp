@@ -1010,6 +1010,23 @@ const createWindow = () => {
 			path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`),
 		);
 	}
+
+	// Disable DevTools shortcuts in production
+	if (app.isPackaged) {
+		mainWindow.webContents.on("before-input-event", (event, input) => {
+			if (
+				(input.control || input.meta) &&
+				input.shift &&
+				input.key.toLowerCase() === "i"
+			) {
+				event.preventDefault();
+			}
+			if (input.key === "F12") {
+				event.preventDefault();
+			}
+		});
+	}
+
 	mainWindow.maximize();
 	return mainWindow;
 };
@@ -2768,7 +2785,7 @@ const createMenu = () => {
 			submenu: [
 				{ role: "reload" },
 				{ role: "forceReload" },
-				{ role: "toggleDevTools" },
+				...(app.isPackaged ? [] : [{ role: "toggleDevTools" }]),
 				{ type: "separator" },
 				{ role: "togglefullscreen" },
 			],

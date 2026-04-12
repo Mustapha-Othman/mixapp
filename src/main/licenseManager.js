@@ -374,6 +374,9 @@ class LicenseManager {
 		this.machine = null;
 		this.storePath = "";
 		this.currentEnvelope = null;
+		this.lastSeenAt = null;
+		this.networkTimeOffset = 0; // ms difference: network - local
+		this.isSynced = false;
 	}
 
 	async initialize() {
@@ -381,7 +384,47 @@ class LicenseManager {
 		this.storePath = path.join(app.getPath("userData"), "security", LICENSE_FILE_NAME);
 		this.publicKeyPem = await resolvePublicKeyPem();
 		await this.loadInstalledLicense();
+
+		// Baseline: If this is the first run and we have a license, establish the clock baseline
+		if (!this.lastSeenAt && this.currentEnvelope) {
+			this.lastSeenAt = new Date().toISOString();
+			await this.persistState();
+		}
+
+		// Initial sync
+		this.syncNetworkTime().catch(() => {});
+
+		// Perform initial status refresh
 		this.refreshStatus();
+
+		// Schedule periodic sync (every 30 minutes)
+		setInterval(() => this.syncNetworkTime().catch(() => {}), 30 * 60 * 1000);
+	}
+
+	async syncNetworkTime() {
+		const controller = new AbortController();
+		const timeout = setTimeout(() => controller.abort(), 3500);
+		try {
+			// HEAD request to a trusted server to get Date header
+			// google.com and cloudflare.com are reliable cross-region sources
+			const response = await fetch("https://google.com", {
+				method: "HEAD",
+				signal: controller.signal,
+			});
+			const dateStr = response.headers.get("date");
+			if (dateStr) {
+				const networkTime = new Date(dateStr).getTime();
+				const localTime = Date.now();
+				this.networkTimeOffset = networkTime - localTime;
+				this.isSynced = true;
+				// After sync, refresh status to apply the corrected time
+				this.refreshStatus();
+			}
+		} catch {
+			// Sync failed (offline), we fall back to local system clock
+		} finally {
+			clearTimeout(timeout);
+		}
 	}
 
 	isAppUsable() {
@@ -395,6 +438,7 @@ class LicenseManager {
 			...this.status,
 			enabledFeatures,
 			activationEndpoint: this.activationEndpoint,
+			isTimeSynced: this.isSynced,
 		};
 	}
 
@@ -446,7 +490,26 @@ class LicenseManager {
 	refreshStatus() {
 		const machineHash = this.machine?.deviceHash || "";
 		const machineLabel = this.machine?.deviceLabel || "unknown-device";
-		const checkedAt = new Date().toISOString();
+		const checkedAt = new Date(Date.now() + this.networkTimeOffset).toISOString();
+		const nowTime = new Date(checkedAt).getTime();
+
+		// Clock Rollback Detection
+		const lastSeenTime = this.lastSeenAt ? new Date(this.lastSeenAt).getTime() : 0;
+		if (lastSeenTime > 0 && nowTime < lastSeenTime - 60 * 60 * 1000) {
+			this.status = {
+				state: "INVALID",
+				appUsable: false,
+				machineHash,
+				machineLabel,
+				license: this.currentEnvelope ? toPublicLicenseSummary(this.currentEnvelope.payload) : null,
+				reasonKey: "validation.licenseClockRollback",
+				daysRemaining: null,
+				graceEndsAt: null,
+				checkedAt,
+				activationEndpoint: this.activationEndpoint,
+			};
+			return this.status;
+		}
 
 		if (!this.publicKeyPem) {
 			if (!app.isPackaged) {
@@ -536,7 +599,6 @@ class LicenseManager {
 		}
 
 		const nowIso = checkedAt;
-		const nowTime = new Date(nowIso).getTime();
 		const notBeforeTime = new Date(payload.notBefore).getTime();
 		const expiresTime = new Date(payload.expiresAt).getTime();
 		const gracePeriodDays = Math.max(0, asPositiveInteger(payload.gracePeriodDays, 0));
@@ -619,6 +681,14 @@ class LicenseManager {
 			checkedAt,
 			activationEndpoint: this.activationEndpoint,
 		};
+
+		// Update lastSeenAt if app is usable or was recently usable
+		if (this.status.appUsable || this.status.state === "EXPIRED" || this.status.state === "GRACE") {
+			if (nowTime > lastSeenTime) {
+				this.maybePersistLastSeen(nowIso);
+			}
+		}
+
 		return this.status;
 	}
 
@@ -684,20 +754,43 @@ class LicenseManager {
 		}
 		try {
 			this.currentEnvelope = normalizeLicenseEnvelope(decryptedEnvelope);
+			this.lastSeenAt = asIsoDate(parsedStore.lastSeenAt);
 		} catch {
 			this.currentEnvelope = null;
 		}
 	}
 
-	async persistLicenseEnvelope(envelope) {
+	async persistState() {
+		if (!this.currentEnvelope) {
+			return;
+		}
 		await fs.mkdir(path.dirname(this.storePath), { recursive: true });
-		const encrypted = this.encryptForStore(JSON.stringify(envelope));
+		const encrypted = this.encryptForStore(JSON.stringify(this.currentEnvelope));
 		const data = {
 			version: LICENSE_STORE_VERSION,
 			envelope: encrypted,
 			updatedAt: new Date().toISOString(),
+			lastSeenAt: this.lastSeenAt || new Date().toISOString(),
 		};
 		await fs.writeFile(this.storePath, JSON.stringify(data, null, 2), "utf8");
+	}
+
+	maybePersistLastSeen(nowIso) {
+		const nowTime = new Date(nowIso).getTime();
+		const lastSeenTime = this.lastSeenAt ? new Date(this.lastSeenAt).getTime() : 0;
+
+		// Persist every 5 minutes at most to avoid excessive disk I/O
+		if (nowTime > lastSeenTime + 5 * 60 * 1000) {
+			this.lastSeenAt = nowIso;
+			this.persistState().catch(() => {
+				// Fire and forget persistence
+			});
+		}
+	}
+
+	async persistLicenseEnvelope(envelope) {
+		this.currentEnvelope = envelope;
+		await this.persistState();
 	}
 
 	validateEnvelopeForCurrentMachine(envelope) {

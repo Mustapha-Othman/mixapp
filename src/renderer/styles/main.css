@@ -79,6 +79,10 @@ html[data-lang="ar"] body {
 		sans-serif;
 }
 
+html {
+	overflow-y: scroll;
+}
+
 * {
 	box-sizing: border-box;
 }

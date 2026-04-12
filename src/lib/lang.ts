@@ -148,6 +148,10 @@ export const UI_TRANSLATIONS: TranslationNode = {
 				en: "License validation failed.",
 				ar: "فشل التحقق من الترخيص.",
 			},
+			clockRollback: {
+				en: "System clock rollback detected. Synchronization required.",
+				ar: "تم اكتشاف تلاعب في وقت النظام. يلزم المزامنة.",
+			},
 		},
 		toast: {
 			activated: { en: "License activated.", ar: "تم تفعيل الترخيص." },
