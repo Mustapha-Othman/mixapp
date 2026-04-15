@@ -1,5 +1,5 @@
 import { Save, UserPlus, UserX } from "lucide-react";
-import { memo, useCallback, useMemo } from "react";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { cn } from "../../lib/utils";
 import type { RepairPriority } from "../../types/database";
@@ -10,6 +10,7 @@ import { useFormsStore } from "../stores/formsStore";
 import { useOperationsStore } from "../stores/operationsStore";
 import { useRepairStore } from "../stores/repairStore";
 import { useUiStore } from "../stores/uiStore";
+import ComboBox from "./ComboBox";
 import Modal from "./Modal";
 import PatternLockInput from "./PatternLockInput";
 
@@ -37,6 +38,33 @@ const INITIAL_REPAIR_FORM = {
 	assignedTechnicianId: "",
 	internalNotes: "",
 };
+const DEVICE_REGEX =
+	/(iphone|ايفون|samsung|سامسونج|galaxy|شاومي|xiaomi|redmi|ريدمي|poco|بوكو|pixel)\s*(note|s|a|x)?\s*\d{1,3}\s*(pro|max|plus|ultra)?/i;
+const XIAOMI_REGEX =
+	/(xiaomi|شاومي|redmi|ريدمي|poco|بوكو)\s*(note|mix|c|f|x)?\s*\d{1,3}\s*(pro|plus|ultra|lite|max)?/i;
+
+const SAMSUNG_REGEX =
+	/(samsung|سامسونج)\s*(galaxy)?\s*[asmfz]?\s*\d{1,3}\s*(ultra|plus|fe)?/i;
+
+const IPHONE_REGEX = /(iphone|ايفون)\s*(\d{1,2}|se)\s*(pro|max|plus)?/i;
+export function detectDeviceName(input: string): string[] {
+	if (!input) return KNOWN_DEVICE_NAMES;
+
+	const normalized = input.toLowerCase().trim();
+
+	const regexMatch = DEVICE_REGEX.test(normalized);
+
+	const results = KNOWN_DEVICE_NAMES.filter((device) =>
+		device.toLowerCase().includes(normalized),
+	);
+
+	// fallback regex suggestion
+	if (results.length === 0 && regexMatch) {
+		return KNOWN_DEVICE_NAMES.slice(0, 20);
+	}
+
+	return results.slice(0, 20);
+}
 
 const KNOWN_DEVICE_NAMES = [
 	// Apple iPhone
@@ -998,7 +1026,10 @@ function AppRepairModal() {
 		},
 		[t],
 	);
-
+	const deviceOptions = useMemo(
+		() => detectDeviceName(repairForm.deviceModel),
+		[repairForm.deviceModel],
+	);
 	return (
 		<Modal
 			title={
@@ -1256,69 +1287,48 @@ function AppRepairModal() {
 						</div>
 					) : null}
 				</div>
-				<label className="flex flex-col gap-1 text-md! text-black dark:text-white">
-					<span>{t("repairModal.searchBrandOrTypeCustom")}</span>
-					<input
-						aria-label={t("repairModal.searchBrandOrTypeCustom")}
-						value={repairForm.deviceBrand}
-						onChange={(event) =>
-							setRepairForm((prev) => ({
-								...prev,
-								deviceBrand: event.target.value,
-							}))
-						}
-						list="repair-device-brand-options"
-						placeholder={t("repairModal.searchBrandOrTypeCustom")}
-						className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
-					/>
-				</label>
-				<datalist id="repair-device-brand-options">
-					{KNOWN_DEVICE_BRANDS.map((brand) => (
-						<option key={brand} value={brand} />
-					))}
-				</datalist>
-				<label className="flex flex-col gap-1 text-md! text-black dark:text-white">
-					<span>{t("repairModal.deviceModel")}</span>
-					<input
-						aria-label={t("repairModal.deviceModel")}
-						value={repairForm.deviceModel}
-						onChange={(event) =>
-							setRepairForm((prev) => ({
-								...prev,
-								deviceModel: event.target.value,
-							}))
-						}
-						list="repair-device-model-options"
-						placeholder={t("repairModal.deviceModel")}
-						className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
-					/>
-					<datalist id="repair-device-model-options">
-						{KNOWN_DEVICE_NAMES.map((brand) => (
-							<option key={brand} value={brand} />
-						))}
-					</datalist>
-				</label>
-				<label className="flex flex-col gap-1 text-md! text-black dark:text-white">
-					<span>{t("repairModal.deviceColor")}</span>
-					<input
-						aria-label={t("repairModal.deviceColor")}
-						value={repairForm.deviceColor}
-						onChange={(event) =>
-							setRepairForm((prev) => ({
-								...prev,
-								deviceColor: event.target.value,
-							}))
-						}
-						list="repair-device-color-options"
-						placeholder={t("repairModal.deviceColor")}
-						className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
-					/>
-					<datalist id="repair-device-color-options">
-						{KNOWN_DEVICE_COLORS.map((color) => (
-							<option key={color} value={color} />
-						))}
-					</datalist>
-				</label>
+				<ComboBox
+					label={t("repairModal.searchBrandOrTypeCustom")}
+					value={repairForm.deviceBrand}
+					onChange={(value) =>
+						setRepairForm((prev) => ({
+							...prev,
+							deviceBrand: value,
+						}))
+					}
+					options={KNOWN_DEVICE_BRANDS}
+					placeholder={t("repairModal.searchBrandOrTypeCustom")}
+					ariaLabel={t("repairModal.searchBrandOrTypeCustom")}
+					error={repairErrors.deviceBrand}
+				/>
+				<ComboBox
+					label={t("repairModal.deviceModel")}
+					value={repairForm.deviceModel}
+					onChange={(value) =>
+						setRepairForm((prev) => ({
+							...prev,
+							deviceModel: value,
+						}))
+					}
+					options={deviceOptions}
+					placeholder={t("repairModal.deviceModel")}
+					ariaLabel={t("repairModal.deviceModel")}
+					error={repairErrors.deviceModel}
+				/>
+				<ComboBox
+					label={t("repairModal.deviceColor")}
+					value={repairForm.deviceColor}
+					onChange={(value) =>
+						setRepairForm((prev) => ({
+							...prev,
+							deviceColor: value,
+						}))
+					}
+					options={KNOWN_DEVICE_COLORS}
+					placeholder={t("repairModal.deviceColor")}
+					ariaLabel={t("repairModal.deviceColor")}
+					error={repairErrors.deviceColor}
+				/>
 				<label className="flex flex-col gap-1 text-md! text-black dark:text-white">
 					<span>{t("repairModal.serialNumber")}</span>
 					<input

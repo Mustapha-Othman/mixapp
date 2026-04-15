@@ -42,7 +42,8 @@ const REPORT_TITLE_KEYS = {
 };
 
 const normalizeUiLanguage = (language) => (language === "ar" ? "ar" : "en");
-const tReport = (key, language = "en") => translate(normalizeUiLanguage(language), key);
+const tReport = (key, language = "en") =>
+	translate(normalizeUiLanguage(language), key);
 const formatReportText = (key, values = {}, language = "en") => {
 	let text = tReport(key, language);
 	for (const [name, value] of Object.entries(values)) {
@@ -178,7 +179,8 @@ const serializeCsvValue = (value) => {
 	return text;
 };
 
-const rowsToCsv = (rows) => rows.map((row) => row.map(serializeCsvValue).join(",")).join("\n");
+const rowsToCsv = (rows) =>
+	rows.map((row) => row.map(serializeCsvValue).join(",")).join("\n");
 
 const sanitizeTableRows = (rows = [], limit = 2000) => {
 	const sanitized = Array.isArray(rows) ? rows.filter(Boolean) : [];
@@ -270,19 +272,29 @@ export class ReportService {
 		const yesterdayStart = startOfDay(subDays(now, 1));
 		const yesterdayEnd = endOfDay(subDays(now, 1));
 
-		const [
-			todayOverview,
-			yesterdayOverview,
-			todayRepairCollections,
-			yesterdayRepairCollections,
-		] = await Promise.all([
-			this._fetchSalesOverview(prisma, todayStart, todayEnd),
-			this._fetchSalesOverview(prisma, yesterdayStart, yesterdayEnd),
-			this._fetchRepairCollectionsOverview(prisma, todayStart, todayEnd),
-			this._fetchRepairCollectionsOverview(prisma, yesterdayStart, yesterdayEnd),
-		]);
+		const [todayOverview, yesterdayOverview, todayRepairs, yesterdayRepairs] =
+			await Promise.all([
+				this._fetchSalesOverview(prisma, todayStart, todayEnd, {
+					cashierScope: this._resolveCashierScope(context?.user),
+				}),
+				this._fetchSalesOverview(prisma, yesterdayStart, yesterdayEnd, {
+					cashierScope: this._resolveCashierScope(context?.user),
+				}),
+				this._fetchRepairAccrualOverview(prisma, todayStart, todayEnd, {
+					cashierScope: this._resolveCashierScope(context?.user),
+				}),
+				this._fetchRepairAccrualOverview(prisma, yesterdayStart, yesterdayEnd, {
+					cashierScope: this._resolveCashierScope(context?.user),
+				}),
+			]);
 
-		const [todayExpenseRows, todaySalesCogsRows, todayRepairCogsRows] = await Promise.all([
+		const [
+			todayExpenseRows,
+			todaySalesCogsRows,
+			todayRepairCogsRows,
+			returnedCogsRows,
+			commissionRows,
+		] = await Promise.all([
 			prisma.$queryRawUnsafe(
 				`SELECT COALESCE(SUM("amount"), 0) as total
 				 FROM "Expense"
@@ -293,7 +305,7 @@ export class ReportService {
 				todayEnd.toISOString(),
 			),
 			prisma.$queryRawUnsafe(
-				`SELECT COALESCE(SUM(si.quantity * ii."costPrice"), 0) as total
+				`SELECT COALESCE(SUM(si.quantity * COALESCE(si."unitCost", ii."costPrice")), 0) as total
 				 FROM "SaleItem" si
 				 JOIN "Sale" s ON s.id = si."saleId"
 				 JOIN "InventoryItem" ii ON ii.id = si."inventoryItemId"
@@ -304,54 +316,91 @@ export class ReportService {
 				todayEnd.toISOString(),
 			),
 			prisma.$queryRawUnsafe(
-				`SELECT COALESCE(SUM(rjp.quantity * COALESCE(ii."costPrice", rjp."unitCost")), 0) as total
+				`SELECT COALESCE(SUM(rjp.quantity * COALESCE(ii."costPrice", 0)), 0) as total
 				 FROM "RepairJobPart" rjp
 				 LEFT JOIN "InventoryItem" ii ON ii.id = rjp."inventoryItemId"
 				 JOIN "RepairJob" rj ON rj.id = rjp."repairJobId"
-				 JOIN "Invoice" inv ON inv."repairJobId" = rj.id
 				 WHERE rj."deletedAt" IS NULL
-				   AND inv."deletedAt" IS NULL
-				   AND inv.status IN ('PAID', 'PARTIAL')
-				   AND COALESCE(inv."amountPaid", 0) > 0
-				   AND COALESCE(inv."paidAt", inv."createdAt") >= ?
-				   AND COALESCE(inv."paidAt", inv."createdAt") <= ?`,
+				   AND rj.status IN ('DELIVERED', 'COMPLETED')
+				   AND COALESCE(rj."deliveredAt", rj."completedAt", rj."createdAt") >= ?
+				   AND COALESCE(rj."deliveredAt", rj."completedAt", rj."createdAt") <= ?`,
+				todayStart.toISOString(),
+				todayEnd.toISOString(),
+			),
+			prisma.$queryRawUnsafe(
+				`SELECT COALESCE(SUM(ri.quantity * COALESCE(si."unitCost", ii."costPrice")), 0) as returnedCost
+				 FROM "ReturnItem" ri
+				 JOIN "Return" r ON r.id = ri."returnId"
+				 JOIN "SaleItem" si ON si.id = ri."saleItemId"
+				 JOIN "InventoryItem" ii ON ii.id = si."inventoryItemId"
+				 WHERE r."createdAt" >= ?
+				   AND r."createdAt" <= ?`,
+				todayStart.toISOString(),
+				todayEnd.toISOString(),
+			),
+			prisma.$queryRawUnsafe(
+				`SELECT COALESCE(SUM(CASE WHEN type = 'EARN' THEN amount WHEN type = 'CLAWBACK' THEN -amount ELSE 0 END), 0) as amount
+				 FROM "EmployeeLedger"
+				 WHERE type IN ('EARN', 'CLAWBACK')
+				   AND "createdAt" >= ?
+				   AND "createdAt" <= ?`,
 				todayStart.toISOString(),
 				todayEnd.toISOString(),
 			),
 		]);
 
-		const todayRevenue = roundMoney(todayOverview.netRevenue + todayRepairCollections.revenue);
+		const todayRevenue = roundMoney(
+			todayOverview.netRevenueAfterRefunds + todayRepairs.revenue,
+		);
+		const netSalesCogs =
+			toNumber(todaySalesCogsRows?.[0]?.total, 0) -
+			toNumber(returnedCogsRows?.[0]?.returnedCost, 0);
 		const todayProfit = roundMoney(
 			todayRevenue -
 				toNumber(todayExpenseRows?.[0]?.total, 0) -
-				toNumber(todaySalesCogsRows?.[0]?.total, 0) -
+				toNumber(commissionRows?.[0]?.amount, 0) -
+				netSalesCogs -
 				toNumber(todayRepairCogsRows?.[0]?.total, 0),
 		);
-		const todayMargin = todayRevenue > 0 ? roundMoney((todayProfit / todayRevenue) * 100) : 0;
+
+		const yesterdayRevenue = roundMoney(
+			yesterdayOverview.netRevenueAfterRefunds + yesterdayRepairs.revenue,
+		);
+		const todayMargin =
+			todayRevenue > 0 ? roundMoney((todayProfit / todayRevenue) * 100) : 0;
 		const todayTransactions =
 			toNumber(todayOverview.transactionsCount, 0) +
-			toNumber(todayRepairCollections.transactions, 0);
+			toNumber(todayRepairs.transactions, 0);
 		const averageTicket =
 			todayTransactions > 0 ? roundMoney(todayRevenue / todayTransactions) : 0;
 
-		const [activeRepairsRows, readyRepairsRows, monthRevenueRows, monthExpenseRows, topWeekProductsRows, cashPositionRows, outstandingRows, lowStockRows, recentSalesRows] =
-			await Promise.all([
-				prisma.$queryRawUnsafe(
-					`SELECT COUNT(*) as total
+		const [
+			activeRepairsRows,
+			readyRepairsRows,
+			monthRevenueRows,
+			monthExpenseRows,
+			topWeekProductsRows,
+			cashPositionRows,
+			outstandingRows,
+			lowStockRows,
+			recentSalesRows,
+		] = await Promise.all([
+			prisma.$queryRawUnsafe(
+				`SELECT COUNT(*) as total
 					 FROM "RepairJob"
 					 WHERE "deletedAt" IS NULL
 					   AND status NOT IN ('DELIVERED', 'CANCELLED')`,
-				),
-				prisma.$queryRawUnsafe(
-					`SELECT COUNT(*) as total
+			),
+			prisma.$queryRawUnsafe(
+				`SELECT COUNT(*) as total
 					 FROM "RepairJob"
 					 WHERE "deletedAt" IS NULL
 					   AND status = 'READY'`,
-				),
-				this._fetchRevenueComparisonByDay(prisma, now),
-				this._fetchExpenseComparisonByDay(prisma, now),
-				prisma.$queryRawUnsafe(
-					`SELECT ii.name as productName,
+			),
+			this._fetchRevenueComparisonByDay(prisma, now),
+			this._fetchExpenseComparisonByDay(prisma, now),
+			prisma.$queryRawUnsafe(
+				`SELECT ii.name as productName,
 					        ii.sku as sku,
 					        SUM(si.quantity) as unitsSold,
 					        SUM(si.subtotal) as revenue
@@ -364,11 +413,11 @@ export class ReportService {
 					 GROUP BY ii.id, ii.name, ii.sku
 					 ORDER BY unitsSold DESC
 					 LIMIT 5`,
-					startOfDay(subDays(now, 6)).toISOString(),
-					endOfDay(now).toISOString(),
-				),
-				prisma.$queryRawUnsafe(
-					`SELECT
+				startOfDay(subDays(now, 6)).toISOString(),
+				endOfDay(now).toISOString(),
+			),
+			prisma.$queryRawUnsafe(
+				`SELECT
 					   CASE
 					     WHEN EXISTS(SELECT 1 FROM "cash_register_sessions" WHERE status = 'open')
 					       THEN (
@@ -388,9 +437,9 @@ export class ReportService {
 					         LIMIT 1
 					       )
 					   END as cashPosition`,
-				),
-				prisma.$queryRawUnsafe(
-					`SELECT COALESCE(
+			),
+			prisma.$queryRawUnsafe(
+				`SELECT COALESCE(
 					        SUM(
 					        	CASE
 					        		WHEN inv.id IS NOT NULL THEN COALESCE(inv."amountDue", 0)
@@ -406,16 +455,16 @@ export class ReportService {
 					  AND inv.status != 'VOID'
 					 WHERE rj."deletedAt" IS NULL
 					   AND rj.status NOT IN ('DELIVERED', 'CANCELLED')`,
-				),
-				prisma.$queryRawUnsafe(
-					`SELECT
+			),
+			prisma.$queryRawUnsafe(
+				`SELECT
 					        COALESCE(SUM(CASE WHEN quantity <= "minQuantity" THEN 1 ELSE 0 END), 0) as count,
 					        COALESCE(SUM(CASE WHEN quantity <= "minQuantity" THEN quantity * "sellPrice" ELSE 0 END), 0) as valueAtRisk
 					 FROM "InventoryItem"
 					 WHERE "deletedAt" IS NULL`,
-				),
-				prisma.$queryRawUnsafe(
-					`SELECT s.id as saleId,
+			),
+			prisma.$queryRawUnsafe(
+				`SELECT s.id as saleId,
 					        s."saleNumber" as saleNumber,
 					        s."paidAt" as paidAt,
 					        s."finalAmount" as finalAmount,
@@ -426,23 +475,30 @@ export class ReportService {
 					 WHERE s.status = 'COMPLETED'
 					 ORDER BY s."paidAt" DESC
 					 LIMIT 5`,
-				),
-			]);
+			),
+		]);
 
-		const revenueVsYesterday = percentChange(
-			todayOverview.netRevenue + todayRepairCollections.revenue,
-			yesterdayOverview.netRevenue + yesterdayRepairCollections.revenue,
+		const revenueVsYesterday = percentChange(todayRevenue, yesterdayRevenue);
+		const cashPositionNow = roundMoney(
+			cashPositionRows?.[0]?.cashPosition || 0,
 		);
-		const cashPositionNow = roundMoney(cashPositionRows?.[0]?.cashPosition || 0);
-		const outstandingRepairValueNow = roundMoney(outstandingRows?.[0]?.total || 0);
+		const outstandingRepairValueNow = roundMoney(
+			outstandingRows?.[0]?.total || 0,
+		);
 		const lowStockCountNow = toNumber(lowStockRows?.[0]?.count, 0);
-		const lowStockValueAtRiskNow = roundMoney(lowStockRows?.[0]?.valueAtRisk || 0);
-		const statusTrend7Days = await this._buildDashboardStatusTrend7Days(prisma, now, {
-			cashPosition: cashPositionNow,
-			outstandingRepairValue: outstandingRepairValueNow,
-			lowStockCount: lowStockCountNow,
-			lowStockValueAtRisk: lowStockValueAtRiskNow,
-		});
+		const lowStockValueAtRiskNow = roundMoney(
+			lowStockRows?.[0]?.valueAtRisk || 0,
+		);
+		const statusTrend7Days = await this._buildDashboardStatusTrend7Days(
+			prisma,
+			now,
+			{
+				cashPosition: cashPositionNow,
+				outstandingRepairValue: outstandingRepairValueNow,
+				lowStockCount: lowStockCountNow,
+				lowStockValueAtRisk: lowStockValueAtRiskNow,
+			},
+		);
 
 		return {
 			reportType: "financial-dashboard",
@@ -498,10 +554,15 @@ export class ReportService {
 		});
 		const cashierScope = this._resolveCashierScope(context?.user);
 		const cashierUserId = toNumber(context?.user?.id, 0);
-		const overview = await this._fetchSalesOverview(prisma, range.start, range.end, {
-			cashierScope,
-		});
-		const repairCollections = await this._fetchRepairCollectionsOverview(
+		const overview = await this._fetchSalesOverview(
+			prisma,
+			range.start,
+			range.end,
+			{
+				cashierScope,
+			},
+		);
+		const repairCollections = await this._fetchRepairAccrualOverview(
 			prisma,
 			range.start,
 			range.end,
@@ -526,7 +587,8 @@ export class ReportService {
 						.join(", ")})`
 				: "";
 		const sessionFilterSql =
-			normalizeText(context?.user?.role).toUpperCase() === "CASHIER" && cashierUserId > 0
+			normalizeText(context?.user?.role).toUpperCase() === "CASHIER" &&
+			cashierUserId > 0
 				? ` AND opened_by = ?`
 				: "";
 		const [
@@ -540,7 +602,9 @@ export class ReportService {
 			cashRefundRows,
 			sessionRows,
 		] = await Promise.all([
-			this._fetchSalesCategoryBreakdown(prisma, range.start, range.end, { cashierScope }),
+			this._fetchSalesCategoryBreakdown(prisma, range.start, range.end, {
+				cashierScope,
+			}),
 			prisma.$queryRawUnsafe(
 				`SELECT ii.name as productName,
 				        ii.sku as sku,
@@ -574,7 +638,7 @@ export class ReportService {
 				     FROM "RepairJob" rj
 				     LEFT JOIN "Invoice" inv ON inv."repairJobId" = rj.id AND inv."deletedAt" IS NULL AND inv.status != 'VOID'
 				    WHERE rj."deletedAt" IS NULL
-				      AND rj.status = 'DELIVERED'
+				      AND rj.status IN ('DELIVERED', 'COMPLETED')
 				      AND COALESCE(rj."deliveredAt", rj."completedAt") >= ?
 				      AND COALESCE(rj."deliveredAt", rj."completedAt") <= ?
 				      ${repairCashierFilterSql}) as completed,
@@ -585,14 +649,13 @@ export class ReportService {
 				      AND rj.status NOT IN ('DELIVERED', 'CANCELLED')
 				      AND rj."receivedAt" < ?
 				      ${repairCashierFilterSql}) as inProgress,
-				  (SELECT COALESCE(SUM(inv."amountPaid"), 0)
-				     FROM "Invoice" inv
-				    WHERE inv."repairJobId" IS NOT NULL
-				      AND inv."deletedAt" IS NULL
-				      AND inv.status IN ('PAID', 'PARTIAL')
-				      AND COALESCE(inv."amountPaid", 0) > 0
-				      AND COALESCE(inv."paidAt", inv."createdAt") >= ?
-				      AND COALESCE(inv."paidAt", inv."createdAt") <= ?
+				  (SELECT COALESCE(SUM(rj."finalCost"), 0)
+				     FROM "RepairJob" rj
+				     LEFT JOIN "Invoice" inv ON inv."repairJobId" = rj.id
+				    WHERE rj."deletedAt" IS NULL
+				      AND rj.status IN ('DELIVERED', 'COMPLETED')
+				      AND COALESCE(rj."deliveredAt", rj."completedAt", rj."createdAt") >= ?
+				      AND COALESCE(rj."deliveredAt", rj."completedAt", rj."createdAt") <= ?
 				      ${repairCashierFilterSql}) as repairRevenue`,
 				range.start.toISOString(),
 				range.end.toISOString(),
@@ -707,17 +770,25 @@ export class ReportService {
 				unitsSold: previous.unitsSold + toNumber(row.unitsSold, 0),
 				gross: roundMoney(previous.gross + toNumber(row.gross, 0)),
 				discounts: roundMoney(previous.discounts + toNumber(row.discounts, 0)),
-				netRevenue: roundMoney(previous.netRevenue + toNumber(row.netRevenue, 0)),
+				netRevenue: roundMoney(
+					previous.netRevenue + toNumber(row.netRevenue, 0),
+				),
 			};
 			categoryIndex.set(bucket, next);
 		}
-		const categoryTable = CATEGORY_BUCKETS.map((bucket) => categoryIndex.get(bucket));
+		const categoryTable = CATEGORY_BUCKETS.map((bucket) =>
+			categoryIndex.get(bucket),
+		);
 		const categoryTotals = categoryTable.reduce(
 			(accumulator, row) => ({
 				unitsSold: accumulator.unitsSold + toNumber(row.unitsSold, 0),
 				gross: roundMoney(accumulator.gross + toNumber(row.gross, 0)),
-				discounts: roundMoney(accumulator.discounts + toNumber(row.discounts, 0)),
-				netRevenue: roundMoney(accumulator.netRevenue + toNumber(row.netRevenue, 0)),
+				discounts: roundMoney(
+					accumulator.discounts + toNumber(row.discounts, 0),
+				),
+				netRevenue: roundMoney(
+					accumulator.netRevenue + toNumber(row.netRevenue, 0),
+				),
 			}),
 			{ unitsSold: 0, gross: 0, discounts: 0, netRevenue: 0 },
 		);
@@ -734,10 +805,14 @@ export class ReportService {
 			const amount = roundMoney(row.amount);
 			paymentBreakdown.totalsByMethod.push({ method, amount });
 			if (method === "CASH") {
-				paymentBreakdown.cashCollected = roundMoney(paymentBreakdown.cashCollected + amount);
+				paymentBreakdown.cashCollected = roundMoney(
+					paymentBreakdown.cashCollected + amount,
+				);
 			}
 			if (method === "CARD") {
-				paymentBreakdown.cardCollected = roundMoney(paymentBreakdown.cardCollected + amount);
+				paymentBreakdown.cardCollected = roundMoney(
+					paymentBreakdown.cardCollected + amount,
+				);
 			}
 			if (method === "TRANSFER" || method === "MOBILE") {
 				paymentBreakdown.mobileCollected = roundMoney(
@@ -768,12 +843,14 @@ export class ReportService {
 				revenue: roundMoney(row.revenue),
 			});
 		}
-		const hourlyBreakdown = Array.from({ length: 24 }, (_, hour) =>
-			hourlyMap.get(hour) || {
-				hour: toHourLabel(hour),
-				transactions: 0,
-				revenue: 0,
-			},
+		const hourlyBreakdown = Array.from(
+			{ length: 24 },
+			(_, hour) =>
+				hourlyMap.get(hour) || {
+					hour: toHourLabel(hour),
+					transactions: 0,
+					revenue: 0,
+				},
 		);
 
 		return {
@@ -812,7 +889,8 @@ export class ReportService {
 				expectedCashInDrawer,
 				actualCashCounted,
 				cashDifference,
-				isBalanced: cashDifference === null ? null : Math.abs(cashDifference) < 0.009,
+				isBalanced:
+					cashDifference === null ? null : Math.abs(cashDifference) < 0.009,
 			},
 			salesByCategory: {
 				rows: categoryTable,
@@ -833,7 +911,9 @@ export class ReportService {
 				jobsOpened: toNumber(repairsRows?.[0]?.opened, 0),
 				jobsCompleted: toNumber(repairsRows?.[0]?.completed, 0),
 				jobsInProgress: toNumber(repairsRows?.[0]?.inProgress, 0),
-				revenueFromCompletedRepairs: roundMoney(repairsRows?.[0]?.repairRevenue || 0),
+				revenueFromCompletedRepairs: roundMoney(
+					repairsRows?.[0]?.repairRevenue || 0,
+				),
 			},
 			hourlySalesBreakdown: hourlyBreakdown,
 			staffPerformance: (staffRows || []).map((row) => ({
@@ -861,9 +941,10 @@ export class ReportService {
 		);
 		const prisma = await getPrismaClient();
 
-		const [dailyRevenueRows, newCustomersRows, repairRatioRows] = await Promise.all([
-			prisma.$queryRawUnsafe(
-				`SELECT day,
+		const [dailyRevenueRows, newCustomersRows, repairRatioRows] =
+			await Promise.all([
+				prisma.$queryRawUnsafe(
+					`SELECT day,
 				        COALESCE(SUM(transactions), 0) as transactions,
 				        COALESCE(SUM(revenue), 0) as revenue
 				 FROM (
@@ -876,50 +957,55 @@ export class ReportService {
 				     AND "paidAt" <= ?
 				   GROUP BY DATE("paidAt")
 				   UNION ALL
-				   SELECT DATE(COALESCE("paidAt", "createdAt")) as day,
+				   SELECT DATE(COALESCE(rj."deliveredAt", rj."completedAt", rj."createdAt")) as day,
 				          COUNT(*) as transactions,
-				          COALESCE(SUM("amountPaid"), 0) as revenue
-				   FROM "Invoice"
-				   WHERE "saleId" IS NULL
-				     AND "deletedAt" IS NULL
-				     AND status IN ('PAID', 'PARTIAL')
-				     AND COALESCE("amountPaid", 0) > 0
-				     AND COALESCE("paidAt", "createdAt") >= ?
-				     AND COALESCE("paidAt", "createdAt") <= ?
-				   GROUP BY DATE(COALESCE("paidAt", "createdAt"))
+				          COALESCE(SUM(rj."finalCost"), 0) as revenue
+				   FROM "RepairJob" rj
+				   WHERE rj.status IN ('DELIVERED', 'COMPLETED')
+				     AND rj."deletedAt" IS NULL
+				     AND COALESCE(rj."deliveredAt", rj."completedAt", rj."createdAt") >= ?
+				     AND COALESCE(rj."deliveredAt", rj."completedAt", rj."createdAt") <= ?
+				   GROUP BY day
 				 ) totals
 				 GROUP BY day
 				 ORDER BY day ASC`,
-				range.start.toISOString(),
-				range.end.toISOString(),
-				range.start.toISOString(),
-				range.end.toISOString(),
-			),
-			prisma.$queryRawUnsafe(
-				`SELECT COUNT(*) as total
+					range.start.toISOString(),
+					range.end.toISOString(),
+					range.start.toISOString(),
+					range.end.toISOString(),
+				),
+				prisma.$queryRawUnsafe(
+					`SELECT COUNT(*) as total
 				 FROM "Customer"
 				 WHERE "deletedAt" IS NULL
 				   AND "createdAt" >= ?
 				   AND "createdAt" <= ?`,
-				range.start.toISOString(),
-				range.end.toISOString(),
-			),
-			prisma.$queryRawUnsafe(
-				`SELECT
+					range.start.toISOString(),
+					range.end.toISOString(),
+				),
+				prisma.$queryRawUnsafe(
+					`SELECT
 				  (SELECT COUNT(*) FROM "RepairJob" WHERE "deletedAt" IS NULL AND "receivedAt" >= ? AND "receivedAt" <= ?) as opened,
 				  (SELECT COUNT(*) FROM "RepairJob" WHERE "deletedAt" IS NULL AND status = 'DELIVERED' AND COALESCE("deliveredAt", "completedAt") >= ? AND COALESCE("deliveredAt", "completedAt") <= ?) as completed`,
-				range.start.toISOString(),
-				range.end.toISOString(),
-				range.start.toISOString(),
-				range.end.toISOString(),
-			),
-		]);
+					range.start.toISOString(),
+					range.end.toISOString(),
+					range.start.toISOString(),
+					range.end.toISOString(),
+				),
+			]);
 
-		const totalDays = Math.max(1, differenceInCalendarDays(range.end, range.start) + 1);
+		const totalDays = Math.max(
+			1,
+			differenceInCalendarDays(range.end, range.start) + 1,
+		);
 		const previousEnd = endOfDay(subDays(range.start, 1));
 		const previousStart = startOfDay(subDays(previousEnd, totalDays - 1));
-		const previous = await this._fetchSalesOverview(prisma, previousStart, previousEnd);
-		const previousRepairCollections = await this._fetchRepairCollectionsOverview(
+		const previous = await this._fetchSalesOverview(
+			prisma,
+			previousStart,
+			previousEnd,
+		);
+		const previousRepairCollections = await this._fetchRepairAccrualOverview(
 			prisma,
 			previousStart,
 			previousEnd,
@@ -933,7 +1019,10 @@ export class ReportService {
 				transactions: toNumber(row.transactions, 0),
 			});
 		}
-		const dayByDayRevenue = eachDayOfInterval({ start: range.start, end: range.end }).map((dayDate) => {
+		const dayByDayRevenue = eachDayOfInterval({
+			start: range.start,
+			end: range.end,
+		}).map((dayDate) => {
 			const label = toDateLabel(dayDate);
 			const existing = dailyRevenueMap.get(label);
 			return (
@@ -945,7 +1034,9 @@ export class ReportService {
 			);
 		});
 
-		const sortedByRevenue = [...dayByDayRevenue].sort((a, b) => b.revenue - a.revenue);
+		const sortedByRevenue = [...dayByDayRevenue].sort(
+			(a, b) => b.revenue - a.revenue,
+		);
 		const bestDay = sortedByRevenue[0] || null;
 		const worstDay = sortedByRevenue[sortedByRevenue.length - 1] || null;
 		const currentTotalRevenue = roundMoney(
@@ -989,10 +1080,7 @@ export class ReportService {
 			bestDay,
 			worstDay,
 			weekOverWeekComparison: {
-				revenueChange: percentChange(
-					currentTotalRevenue,
-					previousTotalRevenue,
-				),
+				revenueChange: percentChange(currentTotalRevenue, previousTotalRevenue),
 				transactionsChange: percentChange(
 					currentTotalTransactions,
 					previousTotalTransactions,
@@ -1011,7 +1099,7 @@ export class ReportService {
 						? roundMoney(
 								toNumber(repairRatioRows?.[0]?.completed, 0) /
 									toNumber(repairRatioRows?.[0]?.opened, 0),
-						  )
+							)
 						: 0,
 			},
 		};
@@ -1024,7 +1112,11 @@ export class ReportService {
 			endDate: endOfMonth(now),
 		});
 		const prisma = await getPrismaClient();
-		const statement = await this._buildProfitLossStatement(prisma, range.start, range.end);
+		const statement = await this._buildProfitLossStatement(
+			prisma,
+			range.start,
+			range.end,
+		);
 
 		const lastMonthDate = subMonths(range.start, 1);
 		const sameMonthLastYearDate = subYears(range.start, 1);
@@ -1068,7 +1160,11 @@ export class ReportService {
 			endDate: endOfDay(now),
 		});
 		const prisma = await getPrismaClient();
-		const statement = await this._buildProfitLossStatement(prisma, range.start, range.end);
+		const statement = await this._buildProfitLossStatement(
+			prisma,
+			range.start,
+			range.end,
+		);
 		return {
 			reportType: "income-statement",
 			period: {
@@ -1094,7 +1190,15 @@ export class ReportService {
 		const startIso = range.start.toISOString();
 		const endIso = range.end.toISOString();
 
-		const [cashSalesRows, repairInflowsRows, refundRows, expenseRows, purchaseRows, paymentFlowRows, openingBalanceRows] = await Promise.all([
+		const [
+			cashSalesRows,
+			repairInflowsRows,
+			refundRows,
+			expenseRows,
+			purchaseRows,
+			paymentFlowRows,
+			openingBalanceRows,
+		] = await Promise.all([
 			prisma.$queryRawUnsafe(
 				`SELECT DATE(s."paidAt") as day,
 				        COALESCE(SUM(sp.amount), 0) as amount
@@ -1108,8 +1212,8 @@ export class ReportService {
 				startIso,
 				endIso,
 			),
-				prisma.$queryRawUnsafe(
-					`SELECT DATE(COALESCE("paidAt", "createdAt")) as day,
+			prisma.$queryRawUnsafe(
+				`SELECT DATE(COALESCE("paidAt", "createdAt")) as day,
 					        COALESCE(SUM("amountPaid"), 0) as amount
 					 FROM "Invoice"
 					 WHERE "saleId" IS NULL
@@ -1199,7 +1303,10 @@ export class ReportService {
 
 		let runningBalance = roundMoney(openingBalanceRows?.[0]?.balance || 0);
 		const dailyNetRows = [];
-		for (const dayDate of eachDayOfInterval({ start: range.start, end: range.end })) {
+		for (const dayDate of eachDayOfInterval({
+			start: range.start,
+			end: range.end,
+		})) {
 			const day = toDateLabel(dayDate);
 			const cashFromSales = cashSalesMap.get(day) || 0;
 			const cashFromRepairs = repairInflowsMap.get(day) || 0;
@@ -1207,8 +1314,12 @@ export class ReportService {
 			const cashRefunds = refundMap.get(day) || 0;
 			const expensesPaid = expenseMap.get(day) || 0;
 			const stockPurchasesPaid = purchaseMap.get(day) || 0;
-			const inflow = roundMoney(cashFromSales + cashFromRepairs + otherCashReceived);
-			const outflow = roundMoney(cashRefunds + expensesPaid + stockPurchasesPaid);
+			const inflow = roundMoney(
+				cashFromSales + cashFromRepairs + otherCashReceived,
+			);
+			const outflow = roundMoney(
+				cashRefunds + expensesPaid + stockPurchasesPaid,
+			);
 			const net = roundMoney(inflow - outflow);
 			runningBalance = roundMoney(runningBalance + net);
 			dailyNetRows.push({
@@ -1245,10 +1356,18 @@ export class ReportService {
 		}
 
 		const totalInflows = roundMoney(
-			dailyNetRows.reduce((sum, row) => sum + row.cashFromSales + row.cashFromRepairs + row.otherCashReceived, 0),
+			dailyNetRows.reduce(
+				(sum, row) =>
+					sum + row.cashFromSales + row.cashFromRepairs + row.otherCashReceived,
+				0,
+			),
 		);
 		const totalOutflows = roundMoney(
-			dailyNetRows.reduce((sum, row) => sum + row.cashRefunds + row.expensesPaid + row.stockPurchasesPaid, 0),
+			dailyNetRows.reduce(
+				(sum, row) =>
+					sum + row.cashRefunds + row.expensesPaid + row.stockPurchasesPaid,
+				0,
+			),
 		);
 
 		return {
@@ -1296,7 +1415,9 @@ export class ReportService {
 		}
 
 		if (filters.cashier) {
-			clauses.push(`LOWER(COALESCE(NULLIF(TRIM(s."cashierName"), ''), 'unknown')) = ?`);
+			clauses.push(
+				`LOWER(COALESCE(NULLIF(TRIM(s."cashierName"), ''), 'unknown')) = ?`,
+			);
 			queryParams.push(normalizeText(filters.cashier).toLowerCase());
 		}
 
@@ -1349,7 +1470,9 @@ export class ReportService {
 			...queryParams,
 		);
 
-		const saleIds = (rows || []).map((row) => toNumber(row.saleId, 0)).filter(Boolean);
+		const saleIds = (rows || [])
+			.map((row) => toNumber(row.saleId, 0))
+			.filter(Boolean);
 		let itemsBySaleId = new Map();
 		let paymentMethodsBySaleId = new Map();
 		if (saleIds.length > 0) {
@@ -1481,8 +1604,11 @@ export class ReportService {
 			const revenue = roundMoney(row.revenue);
 			const cost = roundMoney(unitsSold * costPerUnit);
 			const grossProfit = roundMoney(revenue - cost);
-			const marginPercent = revenue > 0 ? roundMoney((grossProfit / revenue) * 100) : 0;
-			const stockValue = roundMoney(toNumber(row.stockRemaining, 0) * costPerUnit);
+			const marginPercent =
+				revenue > 0 ? roundMoney((grossProfit / revenue) * 100) : 0;
+			const stockValue = roundMoney(
+				toNumber(row.stockRemaining, 0) * costPerUnit,
+			);
 			return {
 				productId: toNumber(row.productId, 0),
 				product: row.productName,
@@ -1553,7 +1679,8 @@ export class ReportService {
 			categorySummary: [...categorySummaryMap.values()],
 			highlights: {
 				deadStockCount: sortedRows.filter((row) => row.deadStock).length,
-				negativeMarginCount: sortedRows.filter((row) => row.negativeMargin).length,
+				negativeMarginCount: sortedRows.filter((row) => row.negativeMargin)
+					.length,
 			},
 		};
 	}
@@ -1565,7 +1692,11 @@ export class ReportService {
 			endDate: endOfDay(now),
 		});
 		const prisma = await getPrismaClient();
-		const clauses = [`rj."deletedAt" IS NULL`, `rj."receivedAt" >= ?`, `rj."receivedAt" <= ?`];
+		const clauses = [
+			`rj."deletedAt" IS NULL`,
+			`COALESCE(rj."deliveredAt", rj."completedAt", rj."createdAt") >= ?`,
+			`COALESCE(rj."deliveredAt", rj."completedAt", rj."createdAt") <= ?`,
+		];
 		const queryParams = [range.start.toISOString(), range.end.toISOString()];
 
 		const userRole = normalizeText(context?.user?.role).toUpperCase();
@@ -1589,33 +1720,44 @@ export class ReportService {
 			        COALESCE(rj."deliveredAt", rj."completedAt") as completedAt,
 			        rj.status as status,
 			        COALESCE(parts.partsCost, 0) as partsCost,
+			        COALESCE(commissions.commissionCost, 0) as commissionCost,
 			        COALESCE(rj."laborCost", 0) as laborCharge,
-			        COALESCE(inv."total", 0) as totalCharged
+			        COALESCE(rj."finalCost", 0) as totalCharged
 			 FROM "RepairJob" rj
 			 LEFT JOIN "Customer" c ON c.id = rj."customerId"
 			 LEFT JOIN "Technician" t ON t.id = rj."assignedTechnicianId"
-			 LEFT JOIN "Invoice" inv ON inv."repairJobId" = rj.id AND inv."deletedAt" IS NULL AND inv.status != 'VOID'
 			 LEFT JOIN (
-			   SELECT "repairJobId", COALESCE(SUM(quantity * "unitCost"), 0) as partsCost
-			   FROM "RepairJobPart"
-			   GROUP BY "repairJobId"
+			   SELECT rjp."repairJobId", COALESCE(SUM(rjp.quantity * COALESCE(ii."costPrice", 0)), 0) as partsCost
+			   FROM "RepairJobPart" rjp
+			   LEFT JOIN "InventoryItem" ii ON ii.id = rjp."inventoryItemId"
+			   GROUP BY rjp."repairJobId"
 			 ) parts ON parts."repairJobId" = rj.id
+			 LEFT JOIN (
+			   SELECT "repairJobId", COALESCE(SUM(CASE WHEN type = 'EARN' THEN amount WHEN type = 'CLAWBACK' THEN -amount ELSE 0 END), 0) as commissionCost
+			   FROM "EmployeeLedger"
+			   GROUP BY "repairJobId"
+			 ) commissions ON commissions."repairJobId" = rj.id
 			 WHERE ${clauses.join(" AND ")}
-			 ORDER BY rj."receivedAt" DESC`,
+			 ORDER BY COALESCE(rj."deliveredAt", rj."completedAt", rj."createdAt") DESC`,
 			...queryParams,
 		);
 
 		const tableRows = (rows || []).map((row) => {
 			const partsCost = roundMoney(row.partsCost);
+			const commissionCost = roundMoney(row.commissionCost);
 			const laborCharge = roundMoney(row.laborCharge);
 			const totalCharged = roundMoney(row.totalCharged);
-			// Labor charge is customer-facing revenue, not an expense line.
-			const profit = roundMoney(totalCharged - partsCost);
+			// Gross Profit from Job = Revenue - Direct Costs (Parts + Tech Commission)
+			const profit = roundMoney(totalCharged - partsCost - commissionCost);
 			const openedAt = row.openedAt;
 			const completedAt = row.completedAt;
-			const completionHours = openedAt && completedAt
-				? roundMoney((new Date(completedAt).getTime() - new Date(openedAt).getTime()) / (1000 * 60 * 60))
-				: null;
+			const completionHours =
+				openedAt && completedAt
+					? roundMoney(
+							(new Date(completedAt).getTime() - new Date(openedAt).getTime()) /
+								(1000 * 60 * 60),
+						)
+					: null;
 			return {
 				repairId: toNumber(row.repairId, 0),
 				ticketNumber: row.ticketNumber,
@@ -1625,6 +1767,7 @@ export class ReportService {
 				openedAt,
 				completedAt,
 				partsCost,
+				commissionCost,
 				laborCharge,
 				totalCharged,
 				profit,
@@ -1634,22 +1777,34 @@ export class ReportService {
 		});
 
 		const totalJobs = tableRows.length;
-		const completedJobs = tableRows.filter((row) => row.status === "DELIVERED").length;
+		const completedJobs = tableRows.filter(
+			(row) => row.status === "DELIVERED",
+		).length;
 		const totalRepairRevenue = roundMoney(
 			tableRows.reduce((sum, row) => sum + row.totalCharged, 0),
 		);
 		const totalPartsCost = roundMoney(
 			tableRows.reduce((sum, row) => sum + row.partsCost, 0),
 		);
-		const totalProfit = roundMoney(tableRows.reduce((sum, row) => sum + row.profit, 0));
-		const averageProfitPerJob = totalJobs > 0 ? roundMoney(totalProfit / totalJobs) : 0;
-		const completionRows = tableRows.filter((row) => row.completionHours !== null);
+		const totalCommissionCost = roundMoney(
+			tableRows.reduce((sum, row) => sum + row.commissionCost, 0),
+		);
+		const totalProfit = roundMoney(
+			tableRows.reduce((sum, row) => sum + row.profit, 0),
+		);
+		const averageProfitPerJob =
+			totalJobs > 0 ? roundMoney(totalProfit / totalJobs) : 0;
+		const completionRows = tableRows.filter(
+			(row) => row.completionHours !== null,
+		);
 		const averageCompletionTimeHours =
 			completionRows.length > 0
 				? roundMoney(
-						completionRows.reduce((sum, row) => sum + toNumber(row.completionHours, 0), 0) /
-							completionRows.length,
-				  )
+						completionRows.reduce(
+							(sum, row) => sum + toNumber(row.completionHours, 0),
+							0,
+						) / completionRows.length,
+					)
 				: 0;
 
 		const technicianBreakdownMap = new Map();
@@ -1660,14 +1815,20 @@ export class ReportService {
 				jobsCompleted: 0,
 				revenueGenerated: 0,
 				partsUsedCost: 0,
+				commissionPaid: 0,
 				profit: 0,
 			};
 			technicianBreakdownMap.set(key, {
 				technician: key,
 				jobsCompleted:
 					previous.jobsCompleted + (row.status === "DELIVERED" ? 1 : 0),
-				revenueGenerated: roundMoney(previous.revenueGenerated + row.totalCharged),
+				revenueGenerated: roundMoney(
+					previous.revenueGenerated + row.totalCharged,
+				),
 				partsUsedCost: roundMoney(previous.partsUsedCost + row.partsCost),
+				commissionPaid: roundMoney(
+					previous.commissionPaid + row.commissionCost,
+				),
 				profit: roundMoney(previous.profit + row.profit),
 			});
 		}
@@ -1689,6 +1850,7 @@ export class ReportService {
 				totalJobsCompleted: completedJobs,
 				totalRepairRevenue,
 				totalPartsCostUsed: totalPartsCost,
+				totalCommissionCost,
 				grossProfitFromRepairs: totalProfit,
 				averageProfitPerJob,
 				averageJobCompletionTimeHours: averageCompletionTimeHours,
@@ -1725,7 +1887,12 @@ export class ReportService {
 		);
 
 		const detailRows = (rows || []).map((row) => {
-			const taxableAmount = roundMoney(Math.max(toNumber(row.subtotal, 0) - toNumber(row.discountAmount, 0), 0));
+			const taxableAmount = roundMoney(
+				Math.max(
+					toNumber(row.subtotal, 0) - toNumber(row.discountAmount, 0),
+					0,
+				),
+			);
 			return {
 				date: row.date,
 				invoiceNumber: row.invoiceNumber,
@@ -1820,7 +1987,9 @@ export class ReportService {
 			const stockValueCost = roundMoney(quantity * costPrice);
 			const stockValueRetail = roundMoney(quantity * retailPrice);
 			const potentialProfit = roundMoney(stockValueRetail - stockValueCost);
-			const lastSoldAt = row.lastSoldAt ? new Date(row.lastSoldAt).getTime() : null;
+			const lastSoldAt = row.lastSoldAt
+				? new Date(row.lastSoldAt).getTime()
+				: null;
 			const deadStock = !lastSoldAt || lastSoldAt < ninetyDaysAgo;
 			const lowStock = quantity <= toNumber(row.minQuantity, 0);
 			return {
@@ -1841,7 +2010,10 @@ export class ReportService {
 
 		const summary = {
 			totalSkus: tableRows.length,
-			totalUnitsInStock: tableRows.reduce((sum, row) => sum + row.qtyInStock, 0),
+			totalUnitsInStock: tableRows.reduce(
+				(sum, row) => sum + row.qtyInStock,
+				0,
+			),
 			totalInventoryValueCost: roundMoney(
 				tableRows.reduce((sum, row) => sum + row.stockValueCost, 0),
 			),
@@ -1925,25 +2097,36 @@ export class ReportService {
 		const categoryTotalsMap = new Map();
 		for (const row of rows) {
 			const key = normalizeText(row.category) || "OTHER";
-			categoryTotalsMap.set(key, roundMoney((categoryTotalsMap.get(key) || 0) + row.amount));
+			categoryTotalsMap.set(
+				key,
+				roundMoney((categoryTotalsMap.get(key) || 0) + row.amount),
+			);
 		}
-		const categoryTotals = [...categoryTotalsMap.entries()].map(([category, amount]) => ({
-			category,
-			amount,
-		}));
+		const categoryTotals = [...categoryTotalsMap.entries()].map(
+			([category, amount]) => ({
+				category,
+				amount,
+			}),
+		);
 
 		const monthlyTrendMap = new Map();
 		for (const row of rows) {
 			const month = toMonthLabel(new Date(row.date));
-			monthlyTrendMap.set(month, roundMoney((monthlyTrendMap.get(month) || 0) + row.amount));
+			monthlyTrendMap.set(
+				month,
+				roundMoney((monthlyTrendMap.get(month) || 0) + row.amount),
+			);
 		}
 		const monthlyTrend = [...monthlyTrendMap.entries()]
 			.sort(([a], [b]) => a.localeCompare(b))
 			.map(([month, amount]) => ({ month, amount }));
 
-		const totalExpenses = roundMoney(rows.reduce((sum, row) => sum + row.amount, 0));
+		const totalExpenses = roundMoney(
+			rows.reduce((sum, row) => sum + row.amount, 0),
+		);
 		const totalRevenue = roundMoney(
-			toNumber(revenueRows?.[0]?.salesRevenue, 0) + toNumber(revenueRows?.[0]?.repairRevenue, 0),
+			toNumber(revenueRows?.[0]?.salesRevenue, 0) +
+				toNumber(revenueRows?.[0]?.repairRevenue, 0),
 		);
 
 		return {
@@ -1960,12 +2143,16 @@ export class ReportService {
 			rows,
 			categoryTotals,
 			monthOverMonthTrend: monthlyTrend,
-			biggestExpenseCategories: [...categoryTotals].sort((a, b) => b.amount - a.amount),
+			biggestExpenseCategories: [...categoryTotals].sort(
+				(a, b) => b.amount - a.amount,
+			),
 			summary: {
 				totalExpenses,
 				totalRevenue,
 				expensesToRevenueRatioPercent:
-					totalRevenue > 0 ? roundMoney((totalExpenses / totalRevenue) * 100) : 0,
+					totalRevenue > 0
+						? roundMoney((totalExpenses / totalRevenue) * 100)
+						: 0,
 			},
 		};
 	}
@@ -1977,9 +2164,10 @@ export class ReportService {
 			endDate: endOfDay(now),
 		});
 		const prisma = await getPrismaClient();
-		const [poRows, supplierSpendRows, productsRows, leadTimeRows] = await Promise.all([
-			prisma.$queryRawUnsafe(
-				`SELECT po.id as purchaseOrderId,
+		const [poRows, supplierSpendRows, productsRows, leadTimeRows] =
+			await Promise.all([
+				prisma.$queryRawUnsafe(
+					`SELECT po.id as purchaseOrderId,
 				        po."createdAt" as poDate,
 				        po."receivedAt" as receivedDate,
 				        po.status as status,
@@ -1999,11 +2187,11 @@ export class ReportService {
 				 WHERE po."createdAt" >= ?
 				   AND po."createdAt" <= ?
 				 ORDER BY po."createdAt" DESC`,
-				range.start.toISOString(),
-				range.end.toISOString(),
-			),
-			prisma.$queryRawUnsafe(
-				`SELECT COALESCE(s.name, 'Unknown') as supplier,
+					range.start.toISOString(),
+					range.end.toISOString(),
+				),
+				prisma.$queryRawUnsafe(
+					`SELECT COALESCE(s.name, 'Unknown') as supplier,
 				        COALESCE(SUM(poi.quantity * poi."unitCost"), 0) as totalSpent
 				 FROM "PurchaseOrder" po
 				 JOIN "PurchaseOrderItem" poi ON poi."purchaseOrderId" = po.id
@@ -2012,11 +2200,11 @@ export class ReportService {
 				   AND po."createdAt" <= ?
 				 GROUP BY supplier
 				 ORDER BY totalSpent DESC`,
-				range.start.toISOString(),
-				range.end.toISOString(),
-			),
-			prisma.$queryRawUnsafe(
-				`SELECT ii.name as product,
+					range.start.toISOString(),
+					range.end.toISOString(),
+				),
+				prisma.$queryRawUnsafe(
+					`SELECT ii.name as product,
 				        ii.sku as sku,
 				        SUM(poi.quantity) as quantity,
 				        COALESCE(SUM(poi.quantity * poi."unitCost"), 0) as totalCost
@@ -2028,11 +2216,11 @@ export class ReportService {
 				 GROUP BY ii.id, ii.name, ii.sku
 				 ORDER BY quantity DESC
 				 LIMIT 15`,
-				range.start.toISOString(),
-				range.end.toISOString(),
-			),
-			prisma.$queryRawUnsafe(
-				`SELECT COALESCE(s.name, 'Unknown') as supplier,
+					range.start.toISOString(),
+					range.end.toISOString(),
+				),
+				prisma.$queryRawUnsafe(
+					`SELECT COALESCE(s.name, 'Unknown') as supplier,
 				        AVG(julianday(po."receivedAt") - julianday(po."createdAt")) as avgLeadDays
 				 FROM "PurchaseOrder" po
 				 LEFT JOIN "Supplier" s ON s.id = po."supplierId"
@@ -2041,13 +2229,15 @@ export class ReportService {
 				   AND po."createdAt" <= ?
 				 GROUP BY supplier
 				 ORDER BY supplier ASC`,
-				range.start.toISOString(),
-				range.end.toISOString(),
-			),
-		]);
+					range.start.toISOString(),
+					range.end.toISOString(),
+				),
+			]);
 
 		const appConfig = getAppConfig();
-		const purchasingBudget = roundMoney(appConfig?.purchasingMonthlyBudget || 0);
+		const purchasingBudget = roundMoney(
+			appConfig?.purchasingMonthlyBudget || 0,
+		);
 		const totalSpend = roundMoney(
 			(poRows || []).reduce((sum, row) => sum + toNumber(row.totalCost, 0), 0),
 		);
@@ -2143,38 +2333,40 @@ export class ReportService {
 		const supplierDebitsMap = new Map();
 		let totalSystemDebits = 0;
 
-		const unpaidPOs = (poRows || []).map((row) => {
-			const cost = toNumber(row.totalCost, 0);
-			const paid = toNumber(row.amountPaid, 0);
-			const owed = Math.max(0, cost - paid);
-			totalSystemDebits += owed;
+		const unpaidPOs = (poRows || [])
+			.map((row) => {
+				const cost = toNumber(row.totalCost, 0);
+				const paid = toNumber(row.amountPaid, 0);
+				const owed = Math.max(0, cost - paid);
+				totalSystemDebits += owed;
 
-			if (!supplierDebitsMap.has(row.supplierId)) {
-				supplierDebitsMap.set(row.supplierId, {
+				if (!supplierDebitsMap.has(row.supplierId)) {
+					supplierDebitsMap.set(row.supplierId, {
+						supplier: row.supplier,
+						totalOwed: 0,
+						poCount: 0,
+					});
+				}
+				const sStats = supplierDebitsMap.get(row.supplierId);
+				sStats.totalOwed += owed;
+				sStats.poCount += 1;
+
+				return {
+					purchaseOrderId: toNumber(row.purchaseOrderId, 0),
+					poDate: row.poDate,
 					supplier: row.supplier,
-					totalOwed: 0,
-					poCount: 0,
-				});
-			}
-			const sStats = supplierDebitsMap.get(row.supplierId);
-			sStats.totalOwed += owed;
-			sStats.poCount += 1;
-
-			return {
-				purchaseOrderId: toNumber(row.purchaseOrderId, 0),
-				poDate: row.poDate,
-				supplier: row.supplier,
-				poNumber: row.poNumber,
-				status: row.status,
-				totalCost: roundMoney(cost),
-				amountPaid: roundMoney(paid),
-				owedBalance: roundMoney(owed),
-				paymentStatus: row.paymentStatus || "UNPAID",
-			};
-		}).filter((po) => po.owedBalance > 0);
+					poNumber: row.poNumber,
+					status: row.status,
+					totalCost: roundMoney(cost),
+					amountPaid: roundMoney(paid),
+					owedBalance: roundMoney(owed),
+					paymentStatus: row.paymentStatus || "UNPAID",
+				};
+			})
+			.filter((po) => po.owedBalance > 0);
 
 		const debitsPerSupplier = Array.from(supplierDebitsMap.values())
-			.map(s => ({
+			.map((s) => ({
 				supplier: s.supplier,
 				totalOwed: roundMoney(s.totalOwed),
 				unpaidPoCount: s.poCount,
@@ -2209,9 +2401,10 @@ export class ReportService {
 			endDate: endOfDay(now),
 		});
 		const prisma = await getPrismaClient();
-		const [salesRows, repairRows, loyaltyRows, firstVisitRows, lifetimeRows] = await Promise.all([
-			prisma.$queryRawUnsafe(
-				`SELECT s."customerId" as customerId,
+		const [salesRows, repairRows, loyaltyRows, firstVisitRows, lifetimeRows] =
+			await Promise.all([
+				prisma.$queryRawUnsafe(
+					`SELECT s."customerId" as customerId,
 				        COUNT(*) as transactions,
 				        COALESCE(SUM(s."finalAmount"), 0) as totalSpent,
 				        MAX(s."paidAt") as lastVisit
@@ -2221,11 +2414,11 @@ export class ReportService {
 				   AND s."paidAt" >= ?
 				   AND s."paidAt" <= ?
 				 GROUP BY s."customerId"`,
-				range.start.toISOString(),
-				range.end.toISOString(),
-			),
-			prisma.$queryRawUnsafe(
-				`SELECT i."customerId" as customerId,
+					range.start.toISOString(),
+					range.end.toISOString(),
+				),
+				prisma.$queryRawUnsafe(
+					`SELECT i."customerId" as customerId,
 				        COUNT(*) as repairs,
 				        COALESCE(SUM(i."amountPaid"), 0) as repairRevenue,
 				        MAX(COALESCE(i."paidAt", i."createdAt")) as lastRepairVisit
@@ -2237,17 +2430,17 @@ export class ReportService {
 				   AND COALESCE(i."paidAt", i."createdAt") >= ?
 				   AND COALESCE(i."paidAt", i."createdAt") <= ?
 				 GROUP BY i."customerId"`,
-				range.start.toISOString(),
-				range.end.toISOString(),
-			),
-			prisma.$queryRawUnsafe(
-				`SELECT "customerId" as customerId,
+					range.start.toISOString(),
+					range.end.toISOString(),
+				),
+				prisma.$queryRawUnsafe(
+					`SELECT "customerId" as customerId,
 				        COALESCE(SUM(points), 0) as loyaltyPoints
 				 FROM "LoyaltyLedger"
 				 GROUP BY "customerId"`,
-			),
-			prisma.$queryRawUnsafe(
-				`SELECT customerId,
+				),
+				prisma.$queryRawUnsafe(
+					`SELECT customerId,
 				        MIN(eventAt) as firstVisit
 				 FROM (
 				   SELECT "customerId" as customerId, "paidAt" as eventAt
@@ -2264,9 +2457,9 @@ export class ReportService {
 				 ) allEvents
 				 WHERE customerId IS NOT NULL
 				 GROUP BY customerId`,
-			),
-			prisma.$queryRawUnsafe(
-				`SELECT customerId,
+				),
+				prisma.$queryRawUnsafe(
+					`SELECT customerId,
 				        COUNT(*) as lifetimeTransactions,
 				        COALESCE(SUM(amount), 0) as lifetimeRevenue
 				 FROM (
@@ -2282,8 +2475,8 @@ export class ReportService {
 				     AND COALESCE("amountPaid", 0) > 0
 				 ) revenues
 				 GROUP BY customerId`,
-			),
-		]);
+				),
+			]);
 
 		const customerIds = new Set();
 		for (const row of salesRows || []) {
@@ -2303,33 +2496,53 @@ export class ReportService {
 				...validCustomerIds,
 			);
 			customersById = new Map(
-				(customerRows || []).map((row) => [
-					toNumber(row.id, 0),
-					row.name,
-				]),
+				(customerRows || []).map((row) => [toNumber(row.id, 0), row.name]),
 			);
 		}
 
-		const salesById = new Map((salesRows || []).map((row) => [toNumber(row.customerId, 0), row]));
-		const repairsById = new Map((repairRows || []).map((row) => [toNumber(row.customerId, 0), row]));
-		const loyaltyById = new Map((loyaltyRows || []).map((row) => [toNumber(row.customerId, 0), toNumber(row.loyaltyPoints, 0)]));
-		const firstVisitById = new Map((firstVisitRows || []).map((row) => [toNumber(row.customerId, 0), row.firstVisit]));
-		const lifetimeById = new Map((lifetimeRows || []).map((row) => [toNumber(row.customerId, 0), row]));
+		const salesById = new Map(
+			(salesRows || []).map((row) => [toNumber(row.customerId, 0), row]),
+		);
+		const repairsById = new Map(
+			(repairRows || []).map((row) => [toNumber(row.customerId, 0), row]),
+		);
+		const loyaltyById = new Map(
+			(loyaltyRows || []).map((row) => [
+				toNumber(row.customerId, 0),
+				toNumber(row.loyaltyPoints, 0),
+			]),
+		);
+		const firstVisitById = new Map(
+			(firstVisitRows || []).map((row) => [
+				toNumber(row.customerId, 0),
+				row.firstVisit,
+			]),
+		);
+		const lifetimeById = new Map(
+			(lifetimeRows || []).map((row) => [toNumber(row.customerId, 0), row]),
+		);
 
 		const rows = validCustomerIds
 			.map((customerId) => {
 				const sales = salesById.get(customerId);
 				const repairs = repairsById.get(customerId);
-				const transactionCount = toNumber(sales?.transactions, 0) + toNumber(repairs?.repairs, 0);
+				const transactionCount =
+					toNumber(sales?.transactions, 0) + toNumber(repairs?.repairs, 0);
 				const totalSpent = roundMoney(
 					toNumber(sales?.totalSpent, 0) + toNumber(repairs?.repairRevenue, 0),
 				);
 				const averageTransaction =
 					transactionCount > 0 ? roundMoney(totalSpent / transactionCount) : 0;
-				const lastVisitCandidates = [sales?.lastVisit, repairs?.lastRepairVisit].filter(Boolean);
-				const lastVisit = lastVisitCandidates.length > 0
-					? lastVisitCandidates.sort((a, b) => new Date(b).getTime() - new Date(a).getTime())[0]
-					: null;
+				const lastVisitCandidates = [
+					sales?.lastVisit,
+					repairs?.lastRepairVisit,
+				].filter(Boolean);
+				const lastVisit =
+					lastVisitCandidates.length > 0
+						? lastVisitCandidates.sort(
+								(a, b) => new Date(b).getTime() - new Date(a).getTime(),
+							)[0]
+						: null;
 				const lifetime = lifetimeById.get(customerId);
 				return {
 					customerId,
@@ -2340,7 +2553,9 @@ export class ReportService {
 					lastVisit,
 					repairs: toNumber(repairs?.repairs, 0),
 					loyaltyPoints: toNumber(loyaltyById.get(customerId), 0),
-					customerLifetimeValue: roundMoney(lifetime?.lifetimeRevenue || totalSpent),
+					customerLifetimeValue: roundMoney(
+						lifetime?.lifetimeRevenue || totalSpent,
+					),
 				};
 			})
 			.sort((a, b) => b.totalSpent - a.totalSpent);
@@ -2380,7 +2595,9 @@ export class ReportService {
 				totalCustomersInPeriod: rows.length,
 				newCustomers,
 				returningCustomers,
-				totalRevenue: roundMoney(rows.reduce((sum, row) => sum + row.totalSpent, 0)),
+				totalRevenue: roundMoney(
+					rows.reduce((sum, row) => sum + row.totalSpent, 0),
+				),
 			},
 		};
 	}
@@ -2440,12 +2657,13 @@ export class ReportService {
 				const durationMinutes =
 					openedAt && closedAt
 						? Math.max(
-							0,
-							Math.round(
-								(new Date(closedAt).getTime() - new Date(openedAt).getTime()) /
-									(1000 * 60),
-							),
-						  )
+								0,
+								Math.round(
+									(new Date(closedAt).getTime() -
+										new Date(openedAt).getTime()) /
+										(1000 * 60),
+								),
+							)
 						: null;
 				return {
 					sessionId: toNumber(row.sessionId, 0),
@@ -2464,8 +2682,10 @@ export class ReportService {
 					refundsProcessed: roundMoney(row.totalRefunds),
 					repairsUpdated: 0,
 					openingFloat: roundMoney(row.openingFloat),
-					expectedClose: row.expectedCash == null ? null : roundMoney(row.expectedCash),
-					actualClose: row.actualCash == null ? null : roundMoney(row.actualCash),
+					expectedClose:
+						row.expectedCash == null ? null : roundMoney(row.expectedCash),
+					actualClose:
+						row.actualCash == null ? null : roundMoney(row.actualCash),
 					difference:
 						row.cashDifference == null ? null : roundMoney(row.cashDifference),
 					status: row.status,
@@ -2503,15 +2723,14 @@ export class ReportService {
 				cashier: row.cashier,
 				shiftOpenTime: row.shiftOpenTime,
 				shiftCloseTime: row.shiftCloseTime,
-				durationMinutes:
-					Math.max(
-						0,
-						Math.round(
-							(new Date(row.shiftCloseTime).getTime() -
-								new Date(row.shiftOpenTime).getTime()) /
-								(1000 * 60),
-						),
+				durationMinutes: Math.max(
+					0,
+					Math.round(
+						(new Date(row.shiftCloseTime).getTime() -
+							new Date(row.shiftOpenTime).getTime()) /
+							(1000 * 60),
 					),
+				),
 				transactionsProcessed: toNumber(row.transactions, 0),
 				revenueByPaymentMethod: {
 					cash: roundMoney(row.revenue),
@@ -2533,7 +2752,10 @@ export class ReportService {
 
 		const summary = {
 			totalShifts: rows.length,
-			totalTransactions: rows.reduce((sum, row) => sum + toNumber(row.transactionsProcessed, 0), 0),
+			totalTransactions: rows.reduce(
+				(sum, row) => sum + toNumber(row.transactionsProcessed, 0),
+				0,
+			),
 			totalRevenue: roundMoney(
 				rows.reduce(
 					(sum, row) =>
@@ -2566,11 +2788,19 @@ export class ReportService {
 	}
 
 	async getYearToDateAnnualSummary(params = {}, context = {}) {
-		const yearInput = toNumber(params?.filters?.year || params?.year, new Date().getFullYear());
-		const year = Number.isInteger(yearInput) ? yearInput : new Date().getFullYear();
+		const yearInput = toNumber(
+			params?.filters?.year || params?.year,
+			new Date().getFullYear(),
+		);
+		const year = Number.isInteger(yearInput)
+			? yearInput
+			: new Date().getFullYear();
 		const currentYear = new Date().getFullYear();
 		const yearStart = startOfYear(new Date(year, 0, 1));
-		const yearEnd = year === currentYear ? endOfDay(new Date()) : endOfYear(new Date(year, 0, 1));
+		const yearEnd =
+			year === currentYear
+				? endOfDay(new Date())
+				: endOfYear(new Date(year, 0, 1));
 		const prisma = await getPrismaClient();
 
 		const annual = await this._computeAnnualMetrics(prisma, yearStart, yearEnd);
@@ -2587,8 +2817,13 @@ export class ReportService {
 			if (monthStart.getTime() > yearEnd.getTime()) {
 				break;
 			}
-			const boundedEnd = monthEnd.getTime() > yearEnd.getTime() ? yearEnd : monthEnd;
-			const monthMetrics = await this._computePeriodMetrics(prisma, monthStart, boundedEnd);
+			const boundedEnd =
+				monthEnd.getTime() > yearEnd.getTime() ? yearEnd : monthEnd;
+			const monthMetrics = await this._computePeriodMetrics(
+				prisma,
+				monthStart,
+				boundedEnd,
+			);
 			monthlyRows.push({
 				month: format(monthStart, "MMM"),
 				revenue: roundMoney(monthMetrics.revenue),
@@ -2599,8 +2834,10 @@ export class ReportService {
 			});
 		}
 
-		const bestMonth = [...monthlyRows].sort((a, b) => b.revenue - a.revenue)[0] || null;
-		const worstMonth = [...monthlyRows].sort((a, b) => a.revenue - b.revenue)[0] || null;
+		const bestMonth =
+			[...monthlyRows].sort((a, b) => b.revenue - a.revenue)[0] || null;
+		const worstMonth =
+			[...monthlyRows].sort((a, b) => a.revenue - b.revenue)[0] || null;
 		const totalUnitsSoldRows = await prisma.$queryRawUnsafe(
 			`SELECT COALESCE(SUM(si.quantity), 0) as units
 			 FROM "SaleItem" si
@@ -2649,7 +2886,9 @@ export class ReportService {
 		const monthsCount = Math.max(1, monthlyRows.length);
 		const averageMonthlyRevenue = roundMoney(annual.revenue / monthsCount);
 		const averageTransactionValue =
-			annual.transactions > 0 ? roundMoney(annual.revenue / annual.transactions) : 0;
+			annual.transactions > 0
+				? roundMoney(annual.revenue / annual.transactions)
+				: 0;
 
 		return {
 			reportType: "yearly-summary",
@@ -2663,8 +2902,14 @@ export class ReportService {
 				getReportTitle("yearly-summary"),
 				context,
 			),
-			monthlyRevenueChart: monthlyRows.map((row) => ({ month: row.month, revenue: row.revenue })),
-			monthlyProfitChart: monthlyRows.map((row) => ({ month: row.month, profit: row.profit })),
+			monthlyRevenueChart: monthlyRows.map((row) => ({
+				month: row.month,
+				revenue: row.revenue,
+			})),
+			monthlyProfitChart: monthlyRows.map((row) => ({
+				month: row.month,
+				profit: row.profit,
+			})),
 			bestMonth,
 			worstMonth,
 			annualTotals: {
@@ -2677,7 +2922,10 @@ export class ReportService {
 			yearOverYearComparison: {
 				revenue: percentChange(annual.revenue, previousAnnual.revenue),
 				netProfit: percentChange(annual.profit, previousAnnual.profit),
-				transactions: percentChange(annual.transactions, previousAnnual.transactions),
+				transactions: percentChange(
+					annual.transactions,
+					previousAnnual.transactions,
+				),
 			},
 			kpis: {
 				averageMonthlyRevenue,
@@ -2735,23 +2983,28 @@ export class ReportService {
 				return this.getCustomerRevenueReport(params, context);
 			case "cashier-shift":
 				return this.getCashierShiftReport(params, context);
-				case "yearly-summary":
-					return this.getYearToDateAnnualSummary(params, context);
-				default:
-					throw new Error("validation.unsupportedReportType");
-			}
+			case "yearly-summary":
+				return this.getYearToDateAnnualSummary(params, context);
+			default:
+				throw new Error("validation.unsupportedReportType");
 		}
+	}
 
 	async exportReport(type, params = {}, formatType = "pdf", context = {}) {
 		const language = normalizeUiLanguage(context?.language || "en");
 		const reportPayload = await this.getReportByType(type, params, context);
-		const normalizedFormat = normalizeText(formatType).toLowerCase() === "csv" ? "csv" : "pdf";
+		const normalizedFormat =
+			normalizeText(formatType).toLowerCase() === "csv" ? "csv" : "pdf";
 		const extension = normalizedFormat === "csv" ? "csv" : "pdf";
 		const defaultFileName = `${type}-${format(new Date(), "yyyyMMdd-HHmmss")}.${extension}`;
 		const saveResult = await this.dialog.showSaveDialog(this.getMainWindow(), {
-			title: formatReportText("main.exportNamedReport", {
-				reportTitle: getReportTitle(type, language),
-			}, language),
+			title: formatReportText(
+				"main.exportNamedReport",
+				{
+					reportTitle: getReportTitle(type, language),
+				},
+				language,
+			),
 			defaultPath: path.join(app.getPath("downloads"), defaultFileName),
 			filters:
 				normalizedFormat === "csv"
@@ -2777,12 +3030,18 @@ export class ReportService {
 		const lang = normalizeUiLanguage(language);
 		const rows = [];
 		rows.push([tReport("main.report", lang), getReportTitle(type, lang)]);
-		rows.push([tReport("main.generatedAt", lang), formatHumanDateTime(new Date(), lang)]);
+		rows.push([
+			tReport("main.generatedAt", lang),
+			formatHumanDateTime(new Date(), lang),
+		]);
 		rows.push([]);
 
 		const summaryRows = flattenScalars(reportPayload);
 		if (summaryRows.length > 0) {
-			rows.push([tReport("main.summaryField", lang), tReport("main.value", lang)]);
+			rows.push([
+				tReport("main.summaryField", lang),
+				tReport("main.value", lang),
+			]);
 			rows.push(...summaryRows);
 			rows.push([]);
 		}
@@ -2798,9 +3057,13 @@ export class ReportService {
 				continue;
 			}
 			rows.push([
-				formatReportText("main.tableWithName", {
-					name: table.key,
-				}, lang),
+				formatReportText(
+					"main.tableWithName",
+					{
+						name: table.key,
+					},
+					lang,
+				),
 			]);
 			rows.push(columns);
 			for (const row of tableRows) {
@@ -2821,24 +3084,44 @@ export class ReportService {
 		const prisma = await getPrismaClient();
 		const settings = await prisma.appSetting.findUnique({ where: { id: 1 } });
 		const appConfig = getAppConfig();
-		const currencyCode = normalizeText(appConfig?.currencyCode || "EGP") || "EGP";
+		const currencyCode =
+			normalizeText(appConfig?.currencyCode || "EGP") || "EGP";
 
 		const title = getReportTitle(type, lang);
-		const shopName = normalizeText(settings?.shopName) || tReport("app.title", lang);
-		const generatedLabel = formatReportText("main.generatedWithValue", {
-			value: formatHumanDateTime(new Date(), lang),
-		}, lang);
-		const currencyLabel = formatReportText("main.currencyWithValue", {
-			value: currencyCode,
-		}, lang);
+		const shopName =
+			normalizeText(settings?.shopName) || tReport("app.title", lang);
+		const generatedLabel = formatReportText(
+			"main.generatedWithValue",
+			{
+				value: formatHumanDateTime(new Date(), lang),
+			},
+			lang,
+		);
+		const currencyLabel = formatReportText(
+			"main.currencyWithValue",
+			{
+				value: currencyCode,
+			},
+			lang,
+		);
 
-		const escHtml = (text) => `${text ?? ""}`.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+		const escHtml = (text) =>
+			`${text ?? ""}`
+				.replace(/&/g, "&amp;")
+				.replace(/</g, "&lt;")
+				.replace(/>/g, "&gt;")
+				.replace(/"/g, "&quot;");
 
 		let tablesHtml = "";
 
 		// Summary table
 		const summaryRows = flattenScalars(reportPayload)
-			.filter(([key]) => !key.includes("rows") && !key.includes("table") && !key.includes("chart"))
+			.filter(
+				([key]) =>
+					!key.includes("rows") &&
+					!key.includes("table") &&
+					!key.includes("chart"),
+			)
 			.slice(0, 120);
 		if (summaryRows.length > 0) {
 			tablesHtml += `<h3>${escHtml(tReport("main.summaryField", lang))}</h3>`;
@@ -2990,6 +3273,49 @@ export class ReportService {
 		return resolveUserCashierNames(user);
 	}
 
+	async _fetchRepairAccrualOverview(prisma, start, end, options = {}) {
+		const cashierScope = Array.isArray(options.cashierScope)
+			? options.cashierScope.filter(Boolean)
+			: [];
+		const cashierFilterSql =
+			cashierScope.length > 0
+				? ` AND LOWER(COALESCE(NULLIF(TRIM(inv."cashierName"), ''), '')) IN (${cashierScope
+						.map(() => "?")
+						.join(", ")})`
+				: "";
+
+		const rows = await prisma.$queryRawUnsafe(
+			`SELECT COALESCE(COUNT(DISTINCT rj.id), 0) as transactions,
+			        COALESCE(SUM(rj."laborCost"), 0) + COALESCE((
+			            SELECT SUM(rjp.quantity * rjp."unitCost")
+			            FROM "RepairJobPart" rjp
+			            WHERE rjp."repairJobId" = rj.id
+			        ), 0) as revenue
+			 FROM "RepairJob" rj
+			 LEFT JOIN "Invoice" inv ON inv."repairJobId" = rj.id
+			 WHERE rj."deletedAt" IS NULL
+			   AND rj.status IN ('DELIVERED', 'COMPLETED')
+			   AND COALESCE(rj."deliveredAt", rj."completedAt", rj."createdAt") >= ?
+			   AND COALESCE(rj."deliveredAt", rj."completedAt", rj."createdAt") <= ?
+			   ${cashierFilterSql}
+			 GROUP BY rj.id`,
+			start.toISOString(),
+			end.toISOString(),
+			...cashierScope,
+		);
+
+		const totalRevenue = (rows || []).reduce(
+			(sum, row) => sum + toNumber(row.revenue, 0),
+			0,
+		);
+		const totalTransactions = (rows || []).length;
+
+		return {
+			transactions: totalTransactions,
+			revenue: roundMoney(totalRevenue),
+		};
+	}
+
 	async _fetchRepairCollectionsOverview(prisma, start, end, options = {}) {
 		const clauses = [
 			`i."saleId" IS NULL`,
@@ -3048,16 +3374,32 @@ export class ReportService {
 				: "";
 
 		const whereSql = clauses.join(" AND ");
-		const [salesRows, taxRows] = await Promise.all([
+		const returnClauses = [`r."createdAt" >= ?`, `r."createdAt" <= ?`];
+		if (cashierScope.length > 0) {
+			returnClauses.push(
+				`LOWER(COALESCE(NULLIF(TRIM(s."cashierName"), ''), '')) IN (${cashierScope
+					.map(() => "?")
+					.join(", ")})`,
+			);
+		}
+		const returnWhereSql = returnClauses.join(" AND ");
+
+		const [salesRows, returnRows, taxRows] = await Promise.all([
 			prisma.$queryRawUnsafe(
 				`SELECT
 				  COALESCE(SUM(CASE WHEN s.status = 'COMPLETED' THEN 1 ELSE 0 END), 0) as transactions,
 				  COALESCE(SUM(CASE WHEN s.status = 'COMPLETED' THEN s."totalAmount" ELSE 0 END), 0) as grossSales,
 				  COALESCE(SUM(CASE WHEN s.status = 'COMPLETED' THEN s."discountAmount" ELSE 0 END), 0) as discounts,
-				  COALESCE(SUM(CASE WHEN s.status = 'COMPLETED' THEN s."finalAmount" ELSE 0 END), 0) as netRevenue,
-				  COALESCE(SUM(CASE WHEN s.status = 'VOIDED' THEN s."finalAmount" ELSE 0 END), 0) as refunds
+				  COALESCE(SUM(CASE WHEN s.status = 'COMPLETED' THEN s."finalAmount" ELSE 0 END), 0) as netRevenue
 				 FROM "Sale" s
 				 WHERE ${whereSql}`,
+				...params,
+			),
+			prisma.$queryRawUnsafe(
+				`SELECT COALESCE(SUM(r."amountRefunded"), 0) as refunds
+				 FROM "Return" r
+				 JOIN "Sale" s ON s.id = r."saleId"
+				 WHERE ${returnWhereSql}`,
 				...params,
 			),
 			prisma.$queryRawUnsafe(
@@ -3081,7 +3423,7 @@ export class ReportService {
 		const netSales = roundMoney(grossSales - totalDiscounts);
 		const totalTaxCollected = roundMoney(taxRows?.[0]?.tax || 0);
 		const netRevenue = roundMoney(salesRows?.[0]?.netRevenue || 0);
-		const totalRefundsIssued = roundMoney(salesRows?.[0]?.refunds || 0);
+		const totalRefundsIssued = roundMoney(returnRows?.[0]?.refunds || 0);
 
 		return {
 			transactionsCount: toNumber(salesRows?.[0]?.transactions, 0),
@@ -3096,7 +3438,11 @@ export class ReportService {
 	}
 
 	async _fetchSalesCategoryBreakdown(prisma, start, end, options = {}) {
-		const clauses = [`s.status = 'COMPLETED'`, `s."paidAt" >= ?`, `s."paidAt" <= ?`];
+		const clauses = [
+			`s.status = 'COMPLETED'`,
+			`s."paidAt" >= ?`,
+			`s."paidAt" <= ?`,
+		];
 		const params = [start.toISOString(), end.toISOString()];
 		const cashierScope = Array.isArray(options.cashierScope)
 			? options.cashierScope.filter(Boolean)
@@ -3110,13 +3456,14 @@ export class ReportService {
 			params.push(...cashierScope);
 		}
 
-		return prisma.$queryRawUnsafe(
+		// 1. POS Sales
+		const salesCategoryRows = await prisma.$queryRawUnsafe(
 			`SELECT ii.category as category,
 			        COALESCE(SUM(si.quantity), 0) as unitsSold,
 			        COALESCE(SUM(si.subtotal), 0) as gross,
 			        COALESCE(SUM(CASE WHEN s."totalAmount" > 0 THEN (s."discountAmount" * (si.subtotal / s."totalAmount")) ELSE 0 END), 0) as discounts,
 			        COALESCE(SUM(si.subtotal - CASE WHEN s."totalAmount" > 0 THEN (s."discountAmount" * (si.subtotal / s."totalAmount")) ELSE 0 END), 0) as netRevenue,
-			        COALESCE(SUM(si.quantity * ii."costPrice"), 0) as cost
+			        COALESCE(SUM(si.quantity * COALESCE(si."unitCost", ii."costPrice")), 0) as cost
 			 FROM "SaleItem" si
 			 JOIN "Sale" s ON s.id = si."saleId"
 			 JOIN "InventoryItem" ii ON ii.id = si."inventoryItemId"
@@ -3124,41 +3471,115 @@ export class ReportService {
 			 GROUP BY ii.category`,
 			...params,
 		);
+
+		// 2. Repair Jobs - Labor (Accrual)
+		const repairLaborRows = await prisma.$queryRawUnsafe(
+			`SELECT 'Repair Services' as category,
+			        COALESCE(COUNT(*), 0) as unitsSold,
+			        COALESCE(SUM(rj."laborCost"), 0) as gross,
+			        0 as discounts,
+			        COALESCE(SUM(rj."laborCost"), 0) as netRevenue,
+			        0 as cost
+			 FROM "RepairJob" rj
+			 WHERE rj."deletedAt" IS NULL
+			   AND rj.status IN ('DELIVERED', 'COMPLETED')
+			   AND COALESCE(rj."deliveredAt", rj."completedAt", rj."createdAt") >= ?
+			   AND COALESCE(rj."deliveredAt", rj."completedAt", rj."createdAt") <= ?`,
+			start.toISOString(),
+			end.toISOString(),
+		);
+
+		// 3. Repair Jobs - Parts (Accrual)
+		const repairPartsRows = await prisma.$queryRawUnsafe(
+			`SELECT COALESCE(ii.category, 'Repair Parts') as category,
+			        COALESCE(SUM(rjp.quantity), 0) as unitsSold,
+			        COALESCE(SUM(rjp.quantity * rjp."unitCost"), 0) as gross,
+			        0 as discounts,
+			        COALESCE(SUM(rjp.quantity * rjp."unitCost"), 0) as netRevenue,
+			        COALESCE(SUM(rjp.quantity * COALESCE(ii."costPrice", 0)), 0) as cost
+			 FROM "RepairJobPart" rjp
+			 JOIN "RepairJob" rj ON rj.id = rjp."repairJobId"
+			 LEFT JOIN "InventoryItem" ii ON ii.id = rjp."inventoryItemId"
+			 WHERE rj."deletedAt" IS NULL
+			   AND rj.status IN ('DELIVERED', 'COMPLETED')
+			   AND COALESCE(rj."deliveredAt", rj."completedAt", rj."createdAt") >= ?
+			   AND COALESCE(rj."deliveredAt", rj."completedAt", rj."createdAt") <= ?
+			 GROUP BY category`,
+			start.toISOString(),
+			end.toISOString(),
+		);
+
+		const returnClauses = [`r."createdAt" >= ?`, `r."createdAt" <= ?`];
+		if (cashierScope.length > 0) {
+			returnClauses.push(
+				`LOWER(COALESCE(NULLIF(TRIM(s."cashierName"), ''), '')) IN (${cashierScope
+					.map(() => "?")
+					.join(", ")})`,
+			);
+		}
+		const returnWhereSql = returnClauses.join(" AND ");
+
+		const returnsCategoryRows = await prisma.$queryRawUnsafe(
+			`SELECT ii.category as category,
+			        COALESCE(SUM(ri.quantity), 0) as returnedUnits,
+			        COALESCE(SUM(ri.quantity * COALESCE(si."unitCost", ii."costPrice")), 0) as returnedCost
+			 FROM "ReturnItem" ri
+			 JOIN "Return" r ON r.id = ri."returnId"
+			 JOIN "SaleItem" si ON si.id = ri."saleItemId"
+			 JOIN "Sale" s ON s.id = r."saleId"
+			 JOIN "InventoryItem" ii ON ii.id = si."inventoryItemId"
+			 WHERE ${returnWhereSql}
+			 GROUP BY ii.category`,
+			...params,
+		);
+
+		const merged = new Map();
+		const addToMerged = (row) => {
+			const existing = merged.get(row.category) || {
+				category: row.category,
+				unitsSold: 0,
+				gross: 0,
+				discounts: 0,
+				netRevenue: 0,
+				cost: 0,
+			};
+			existing.unitsSold += toNumber(row.unitsSold, 0);
+			existing.gross += roundMoney(row.gross);
+			existing.discounts += roundMoney(row.discounts);
+			existing.netRevenue += roundMoney(row.netRevenue);
+			existing.cost += roundMoney(row.cost);
+			merged.set(row.category, existing);
+		};
+
+		salesCategoryRows.forEach(addToMerged);
+		repairLaborRows.forEach(addToMerged);
+		repairPartsRows.forEach(addToMerged);
+
+		for (const row of returnsCategoryRows) {
+			const existing = merged.get(row.category);
+			if (existing) {
+				existing.unitsSold = Math.max(
+					0,
+					toNumber(existing.unitsSold) - toNumber(row.returnedUnits),
+				);
+				existing.cost = Math.max(
+					0,
+					toNumber(existing.cost) - toNumber(row.returnedCost),
+				);
+				// Note: netRevenue already accounts for returns in some views,
+				// but here we are reducing cost to maintain margin accuracy.
+				merged.set(row.category, existing);
+			}
+		}
+
+		return Array.from(merged.values());
 	}
 
 	async _buildProfitLossStatement(prisma, start, end) {
-		const [salesCategories, repairIncomeRows, salesOverview, repairPartsCogsRows, expensesRows] =
+		const [salesCategories, salesOverview, expensesRows, commissionRows] =
 			await Promise.all([
 				this._fetchSalesCategoryBreakdown(prisma, start, end),
-				prisma.$queryRawUnsafe(
-					`SELECT COALESCE(SUM("amountPaid"), 0) as revenue,
-					        COALESCE(SUM("discountAmount"), 0) as discounts
-					 FROM "Invoice"
-					 WHERE "repairJobId" IS NOT NULL
-					   AND "deletedAt" IS NULL
-					   AND status IN ('PAID', 'PARTIAL')
-					   AND COALESCE("amountPaid", 0) > 0
-					   AND COALESCE("paidAt", "createdAt") >= ?
-					   AND COALESCE("paidAt", "createdAt") <= ?`,
-					start.toISOString(),
-					end.toISOString(),
-				),
 				this._fetchSalesOverview(prisma, start, end),
-				prisma.$queryRawUnsafe(
-					`SELECT COALESCE(SUM(rjp.quantity * COALESCE(ii."costPrice", rjp."unitCost")), 0) as total
-					 FROM "RepairJobPart" rjp
-					 LEFT JOIN "InventoryItem" ii ON ii.id = rjp."inventoryItemId"
-					 JOIN "RepairJob" rj ON rj.id = rjp."repairJobId"
-					 JOIN "Invoice" inv ON inv."repairJobId" = rj.id
-					 WHERE inv."deletedAt" IS NULL
-					   AND inv.status IN ('PAID', 'PARTIAL')
-					   AND COALESCE(inv."amountPaid", 0) > 0
-					   AND COALESCE(inv."paidAt", inv."createdAt") >= ?
-					   AND COALESCE(inv."paidAt", inv."createdAt") <= ?
-					   AND rj."deletedAt" IS NULL`,
-					start.toISOString(),
-					end.toISOString(),
-				),
 				prisma.$queryRawUnsafe(
 					`SELECT category,
 					        COALESCE(SUM("amount"), 0) as amount
@@ -3168,6 +3589,15 @@ export class ReportService {
 					   AND "paidAt" <= ?
 					 GROUP BY category
 					 ORDER BY amount DESC`,
+					start.toISOString(),
+					end.toISOString(),
+				),
+				prisma.$queryRawUnsafe(
+					`SELECT COALESCE(SUM(CASE WHEN type = 'EARN' THEN amount WHEN type = 'CLAWBACK' THEN -amount ELSE 0 END), 0) as amount
+					 FROM "EmployeeLedger"
+					 WHERE type IN ('EARN', 'CLAWBACK')
+					   AND "createdAt" >= ?
+					   AND "createdAt" <= ?`,
 					start.toISOString(),
 					end.toISOString(),
 				),
@@ -3181,7 +3611,11 @@ export class ReportService {
 		);
 		for (const row of salesCategories || []) {
 			const bucket = bucketizeCategory(row.category);
-			const previous = categoryTotals.get(bucket) || { revenue: 0, discounts: 0, cost: 0 };
+			const previous = categoryTotals.get(bucket) || {
+				revenue: 0,
+				discounts: 0,
+				cost: 0,
+			};
 			categoryTotals.set(bucket, {
 				revenue: roundMoney(previous.revenue + toNumber(row.gross, 0)),
 				discounts: roundMoney(previous.discounts + toNumber(row.discounts, 0)),
@@ -3189,12 +3623,20 @@ export class ReportService {
 			});
 		}
 
-		const accessories = categoryTotals.get("Accessories") || { revenue: 0, discounts: 0, cost: 0 };
-		const repairParts = categoryTotals.get("Repair Parts") || { revenue: 0, discounts: 0, cost: 0 };
-		const repairServices = {
-			revenue: roundMoney(toNumber(repairIncomeRows?.[0]?.revenue, 0)),
-			discounts: roundMoney(toNumber(repairIncomeRows?.[0]?.discounts, 0)),
-			cost: roundMoney(toNumber(repairPartsCogsRows?.[0]?.total, 0)),
+		const accessories = categoryTotals.get("Accessories") || {
+			revenue: 0,
+			discounts: 0,
+			cost: 0,
+		};
+		const repairParts = categoryTotals.get("Repair Parts") || {
+			revenue: 0,
+			discounts: 0,
+			cost: 0,
+		};
+		const repairServices = categoryTotals.get("Repair Services") || {
+			revenue: 0,
+			discounts: 0,
+			cost: 0,
 		};
 
 		const grossRevenue = roundMoney(
@@ -3204,7 +3646,9 @@ export class ReportService {
 			salesOverview.totalDiscounts + repairServices.discounts,
 		);
 		const refundsIssued = roundMoney(salesOverview.totalRefundsIssued);
-		const netRevenue = roundMoney(grossRevenue - discountsGiven - refundsIssued);
+		const netRevenue = roundMoney(
+			grossRevenue - discountsGiven - refundsIssued,
+		);
 
 		const costOfAccessoriesSold = roundMoney(accessories.cost);
 		const costOfRepairPartsSold = roundMoney(repairParts.cost);
@@ -3220,6 +3664,13 @@ export class ReportService {
 			category: row.category,
 			amount: roundMoney(row.amount),
 		}));
+		const commissionExpense = toNumber(commissionRows?.[0]?.amount, 0);
+		if (commissionExpense > 0) {
+			expenseRowsMapped.push({
+				category: "Labor & Commissions",
+				amount: roundMoney(commissionExpense),
+			});
+		}
 		const totalOperatingExpenses = roundMoney(
 			expenseRowsMapped.reduce((sum, row) => sum + row.amount, 0),
 		);
@@ -3261,7 +3712,10 @@ export class ReportService {
 			totalCogs: roundMoney(statement?.cogs?.totalCogs || 0),
 			totalOperatingExpenses: roundMoney(
 				statement?.operatingExpenses?.totalOperatingExpenses ||
-					statement?.operatingExpenses?.rows?.reduce((sum, row) => sum + toNumber(row.amount, 0), 0) ||
+					statement?.operatingExpenses?.rows?.reduce(
+						(sum, row) => sum + toNumber(row.amount, 0),
+						0,
+					) ||
 					0,
 			),
 			netProfit: roundMoney(statement?.netProfit || 0),
@@ -3276,57 +3730,61 @@ export class ReportService {
 
 		const [thisSalesRows, lastSalesRows, thisRepairRows, lastRepairRows] =
 			await Promise.all([
-			prisma.$queryRawUnsafe(
-				`SELECT CAST(strftime('%d', "paidAt") AS INTEGER) as day,
-				        COALESCE(SUM("finalAmount"), 0) as revenue
-				 FROM "Sale"
-				 WHERE status = 'COMPLETED'
-				   AND "paidAt" >= ?
-				   AND "paidAt" <= ?
-				 GROUP BY day`,
-				thisMonthStart.toISOString(),
-				thisMonthEnd.toISOString(),
-			),
-			prisma.$queryRawUnsafe(
-				`SELECT CAST(strftime('%d', "paidAt") AS INTEGER) as day,
-				        COALESCE(SUM("finalAmount"), 0) as revenue
-				 FROM "Sale"
-				 WHERE status = 'COMPLETED'
-				   AND "paidAt" >= ?
-				   AND "paidAt" <= ?
-				 GROUP BY day`,
-				lastMonthStart.toISOString(),
-				lastMonthEnd.toISOString(),
-			),
 				prisma.$queryRawUnsafe(
-					`SELECT CAST(strftime('%d', COALESCE("paidAt", "createdAt")) AS INTEGER) as day,
-					        COALESCE(SUM("amountPaid"), 0) as revenue
-					 FROM "Invoice"
-					 WHERE "saleId" IS NULL
-					   AND "deletedAt" IS NULL
-					   AND status IN ('PAID', 'PARTIAL')
-					   AND COALESCE("amountPaid", 0) > 0
-				   AND COALESCE("paidAt", "createdAt") >= ?
-				   AND COALESCE("paidAt", "createdAt") <= ?
-				 GROUP BY day`,
-				thisMonthStart.toISOString(),
-				thisMonthEnd.toISOString(),
-			),
+					`SELECT CAST(strftime('%d', "paidAt", 'localtime') AS INTEGER) as day,
+					        COALESCE(SUM("finalAmount"), 0) as revenue
+					 FROM "Sale"
+					 WHERE status = 'COMPLETED'
+					   AND "paidAt" >= ?
+					   AND "paidAt" <= ?
+					 GROUP BY day`,
+					thisMonthStart.toISOString(),
+					thisMonthEnd.toISOString(),
+				),
 				prisma.$queryRawUnsafe(
-					`SELECT CAST(strftime('%d', COALESCE("paidAt", "createdAt")) AS INTEGER) as day,
-					        COALESCE(SUM("amountPaid"), 0) as revenue
-					 FROM "Invoice"
-					 WHERE "saleId" IS NULL
-					   AND "deletedAt" IS NULL
-					   AND status IN ('PAID', 'PARTIAL')
-					   AND COALESCE("amountPaid", 0) > 0
-				   AND COALESCE("paidAt", "createdAt") >= ?
-				   AND COALESCE("paidAt", "createdAt") <= ?
-				 GROUP BY day`,
-				lastMonthStart.toISOString(),
-				lastMonthEnd.toISOString(),
-			),
-		]);
+					`SELECT CAST(strftime('%d', "paidAt", 'localtime') AS INTEGER) as day,
+					        COALESCE(SUM("finalAmount"), 0) as revenue
+					 FROM "Sale"
+					 WHERE status = 'COMPLETED'
+					   AND "paidAt" >= ?
+					   AND "paidAt" <= ?
+					 GROUP BY day`,
+					lastMonthStart.toISOString(),
+					lastMonthEnd.toISOString(),
+				),
+				prisma.$queryRawUnsafe(
+					`SELECT CAST(strftime('%d', COALESCE(rj."deliveredAt", rj."completedAt", rj."createdAt"), 'localtime') AS INTEGER) as day,
+					        COALESCE(SUM(COALESCE(rj."finalCost", inv."amountPaid", inv."total", 0)), 0) as revenue
+					 FROM "RepairJob" rj
+					 LEFT JOIN "Invoice" inv
+					   ON inv."repairJobId" = rj.id
+					  AND inv."deletedAt" IS NULL
+					  AND inv.status IN ('PAID', 'PARTIAL')
+					 WHERE rj."deletedAt" IS NULL
+					   AND rj.status IN ('DELIVERED', 'COMPLETED')
+					   AND COALESCE(rj."deliveredAt", rj."completedAt", rj."createdAt") >= ?
+					   AND COALESCE(rj."deliveredAt", rj."completedAt", rj."createdAt") <= ?
+					 GROUP BY day`,
+					thisMonthStart.toISOString(),
+					thisMonthEnd.toISOString(),
+				),
+				prisma.$queryRawUnsafe(
+					`SELECT CAST(strftime('%d', COALESCE(rj."deliveredAt", rj."completedAt", rj."createdAt"), 'localtime') AS INTEGER) as day,
+					        COALESCE(SUM(COALESCE(rj."finalCost", inv."amountPaid", inv."total", 0)), 0) as revenue
+					 FROM "RepairJob" rj
+					 LEFT JOIN "Invoice" inv
+					   ON inv."repairJobId" = rj.id
+					  AND inv."deletedAt" IS NULL
+					  AND inv.status IN ('PAID', 'PARTIAL')
+					 WHERE rj."deletedAt" IS NULL
+					   AND rj.status IN ('DELIVERED', 'COMPLETED')
+					   AND COALESCE(rj."deliveredAt", rj."completedAt", rj."createdAt") >= ?
+					   AND COALESCE(rj."deliveredAt", rj."completedAt", rj."createdAt") <= ?
+					 GROUP BY day`,
+					lastMonthStart.toISOString(),
+					lastMonthEnd.toISOString(),
+				),
+			]);
 
 		const mergeRowsToMap = (rows = []) => {
 			const map = new Map();
@@ -3335,7 +3793,10 @@ export class ReportService {
 				if (day <= 0) {
 					continue;
 				}
-				map.set(day, roundMoney((map.get(day) || 0) + toNumber(row.revenue, 0)));
+				map.set(
+					day,
+					roundMoney((map.get(day) || 0) + toNumber(row.revenue, 0)),
+				);
 			}
 			return map;
 		};
@@ -3345,7 +3806,10 @@ export class ReportService {
 			if (day <= 0) {
 				continue;
 			}
-			thisMap.set(day, roundMoney((thisMap.get(day) || 0) + toNumber(row.revenue, 0)));
+			thisMap.set(
+				day,
+				roundMoney((thisMap.get(day) || 0) + toNumber(row.revenue, 0)),
+			);
 		}
 		const lastMap = mergeRowsToMap(lastSalesRows);
 		for (const row of lastRepairRows || []) {
@@ -3353,9 +3817,16 @@ export class ReportService {
 			if (day <= 0) {
 				continue;
 			}
-			lastMap.set(day, roundMoney((lastMap.get(day) || 0) + toNumber(row.revenue, 0)));
+			lastMap.set(
+				day,
+				roundMoney((lastMap.get(day) || 0) + toNumber(row.revenue, 0)),
+			);
 		}
-		const maxDays = Math.max(28, new Date(thisMonthEnd).getDate(), new Date(lastMonthEnd).getDate());
+		const maxDays = Math.max(
+			28,
+			new Date(thisMonthEnd).getDate(),
+			new Date(lastMonthEnd).getDate(),
+		);
 
 		return Array.from({ length: maxDays }, (_, index) => {
 			const day = index + 1;
@@ -3375,7 +3846,7 @@ export class ReportService {
 
 		const [thisRows, lastRows] = await Promise.all([
 			prisma.$queryRawUnsafe(
-				`SELECT CAST(strftime('%d', "paidAt") AS INTEGER) as day,
+				`SELECT CAST(strftime('%d', "paidAt", 'localtime') AS INTEGER) as day,
 				        COALESCE(SUM("amount"), 0) as amount
 				 FROM "Expense"
 				 WHERE "deletedAt" IS NULL
@@ -3386,7 +3857,7 @@ export class ReportService {
 				thisMonthEnd.toISOString(),
 			),
 			prisma.$queryRawUnsafe(
-				`SELECT CAST(strftime('%d', "paidAt") AS INTEGER) as day,
+				`SELECT CAST(strftime('%d', "paidAt", 'localtime') AS INTEGER) as day,
 				        COALESCE(SUM("amount"), 0) as amount
 				 FROM "Expense"
 				 WHERE "deletedAt" IS NULL
@@ -3398,9 +3869,23 @@ export class ReportService {
 			),
 		]);
 
-		const thisMap = new Map((thisRows || []).map((row) => [toNumber(row.day, 0), roundMoney(row.amount)]));
-		const lastMap = new Map((lastRows || []).map((row) => [toNumber(row.day, 0), roundMoney(row.amount)]));
-		const maxDays = Math.max(28, new Date(thisMonthEnd).getDate(), new Date(lastMonthEnd).getDate());
+		const thisMap = new Map(
+			(thisRows || []).map((row) => [
+				toNumber(row.day, 0),
+				roundMoney(row.amount),
+			]),
+		);
+		const lastMap = new Map(
+			(lastRows || []).map((row) => [
+				toNumber(row.day, 0),
+				roundMoney(row.amount),
+			]),
+		);
+		const maxDays = Math.max(
+			28,
+			new Date(thisMonthEnd).getDate(),
+			new Date(lastMonthEnd).getDate(),
+		);
 
 		return Array.from({ length: maxDays }, (_, index) => {
 			const day = index + 1;
@@ -3412,7 +3897,11 @@ export class ReportService {
 		});
 	}
 
-	async _buildDashboardStatusTrend7Days(prisma, now = new Date(), liveMetrics = null) {
+	async _buildDashboardStatusTrend7Days(
+		prisma,
+		now = new Date(),
+		liveMetrics = null,
+	) {
 		const trendDays = eachDayOfInterval({
 			start: startOfDay(subDays(now, 6)),
 			end: startOfDay(now),
@@ -3425,7 +3914,10 @@ export class ReportService {
 
 		const rows = trendDays.map((dayDate) => {
 			const day = toDateLabel(dayDate);
-			const lowStockRow = lowStockByDay.get(day) || { count: 0, valueAtRisk: 0 };
+			const lowStockRow = lowStockByDay.get(day) || {
+				count: 0,
+				valueAtRisk: 0,
+			};
 			return {
 				day,
 				cashPosition: roundMoney(cashByDay.get(day) || 0),
@@ -3582,7 +4074,9 @@ export class ReportService {
 		if (!Array.isArray(trendDays) || trendDays.length < 1) {
 			return new Map();
 		}
-		const latestDayEndIso = endOfDay(trendDays[trendDays.length - 1]).toISOString();
+		const latestDayEndIso = endOfDay(
+			trendDays[trendDays.length - 1],
+		).toISOString();
 		const [repairRows, statusRows] = await Promise.all([
 			prisma.$queryRawUnsafe(
 				`SELECT rj.id as repairJobId,
@@ -3659,7 +4153,10 @@ export class ReportService {
 					continue;
 				}
 				const day = dayLabels[dayIndex];
-				totalsByDay.set(day, roundMoney((totalsByDay.get(day) || 0) + repairValue));
+				totalsByDay.set(
+					day,
+					roundMoney((totalsByDay.get(day) || 0) + repairValue),
+				);
 			}
 		}
 
@@ -3671,7 +4168,9 @@ export class ReportService {
 			return new Map();
 		}
 		const earliestDayEndIso = endOfDay(trendDays[0]).toISOString();
-		const latestDayEndIso = endOfDay(trendDays[trendDays.length - 1]).toISOString();
+		const latestDayEndIso = endOfDay(
+			trendDays[trendDays.length - 1],
+		).toISOString();
 		const [itemRows, adjustmentRows] = await Promise.all([
 			prisma.$queryRawUnsafe(
 				`SELECT ii.id as inventoryItemId,
@@ -3800,11 +4299,20 @@ export class ReportService {
 	}
 
 	async _computePeriodMetrics(prisma, start, end) {
-		const [revenueRows, cogsRows, expenseRows, transactionRows] = await Promise.all([
+		const [
+			revenueRows,
+			cogsRows,
+			expenseRows,
+			transactionRows,
+			commissionRows,
+			returnsRows,
+		] = await Promise.all([
 			prisma.$queryRawUnsafe(
 				`SELECT
 				  (SELECT COALESCE(SUM("finalAmount"), 0) FROM "Sale" WHERE status = 'COMPLETED' AND "paidAt" >= ? AND "paidAt" <= ?) as salesRevenue,
-				  (SELECT COALESCE(SUM("amountPaid"), 0) FROM "Invoice" WHERE "saleId" IS NULL AND "deletedAt" IS NULL AND status IN ('PAID', 'PARTIAL') AND COALESCE("amountPaid", 0) > 0 AND COALESCE("paidAt", "createdAt") >= ? AND COALESCE("paidAt", "createdAt") <= ?) as repairRevenue`,
+				  (SELECT COALESCE(SUM(rj."finalCost"), 0) FROM "RepairJob" rj WHERE rj."deletedAt" IS NULL AND rj.status IN ('DELIVERED', 'COMPLETED')
+				     AND COALESCE(rj."deliveredAt", rj."completedAt", rj."createdAt") >= ?
+				     AND COALESCE(rj."deliveredAt", rj."completedAt", rj."createdAt") <= ?) as repairRevenue`,
 				start.toISOString(),
 				end.toISOString(),
 				start.toISOString(),
@@ -3812,24 +4320,21 @@ export class ReportService {
 			),
 			prisma.$queryRawUnsafe(
 				`SELECT
-				  (SELECT COALESCE(SUM(si.quantity * ii."costPrice"), 0)
+				  (SELECT COALESCE(SUM(si.quantity * COALESCE(si."unitCost", ii."costPrice")), 0)
 				   FROM "SaleItem" si
 				   JOIN "Sale" s ON s.id = si."saleId"
 				   JOIN "InventoryItem" ii ON ii.id = si."inventoryItemId"
 				   WHERE s.status = 'COMPLETED'
 				     AND s."paidAt" >= ?
 				     AND s."paidAt" <= ?) as saleCogs,
-				  (SELECT COALESCE(SUM(rjp.quantity * COALESCE(ii."costPrice", rjp."unitCost")), 0)
+				  (SELECT COALESCE(SUM(rjp.quantity * COALESCE(ii."costPrice", 0)), 0)
 				   FROM "RepairJobPart" rjp
 				   LEFT JOIN "InventoryItem" ii ON ii.id = rjp."inventoryItemId"
 				   JOIN "RepairJob" rj ON rj.id = rjp."repairJobId"
-				   JOIN "Invoice" inv ON inv."repairJobId" = rj.id
 				   WHERE rj."deletedAt" IS NULL
-				     AND inv."deletedAt" IS NULL
-				     AND inv.status IN ('PAID', 'PARTIAL')
-				     AND COALESCE(inv."amountPaid", 0) > 0
-				     AND COALESCE(inv."paidAt", inv."createdAt") >= ?
-				     AND COALESCE(inv."paidAt", inv."createdAt") <= ?) as repairCogs`,
+				     AND rj.status IN ('DELIVERED', 'COMPLETED')
+				     AND COALESCE(rj."deliveredAt", rj."completedAt", rj."createdAt") >= ?
+				     AND COALESCE(rj."deliveredAt", rj."completedAt", rj."createdAt") <= ?) as repairCogs`,
 				start.toISOString(),
 				end.toISOString(),
 				start.toISOString(),
@@ -3852,13 +4357,34 @@ export class ReportService {
 				     AND "paidAt" >= ?
 				     AND "paidAt" <= ?) as saleTransactions,
 				  (SELECT COALESCE(COUNT(*), 0)
-				   FROM "Invoice"
-				   WHERE "saleId" IS NULL
-				     AND "deletedAt" IS NULL
-				     AND status IN ('PAID', 'PARTIAL')
-				     AND COALESCE("amountPaid", 0) > 0
-				     AND COALESCE("paidAt", "createdAt") >= ?
-				     AND COALESCE("paidAt", "createdAt") <= ?) as repairTransactions`,
+				   FROM "RepairJob"
+				   WHERE "deletedAt" IS NULL
+				     AND status IN ('DELIVERED', 'COMPLETED')
+				     AND COALESCE("deliveredAt", "completedAt", "createdAt") >= ?
+				     AND COALESCE("deliveredAt", "completedAt", "createdAt") <= ?) as repairTransactions`,
+				start.toISOString(),
+				end.toISOString(),
+				start.toISOString(),
+				end.toISOString(),
+			),
+			prisma.$queryRawUnsafe(
+				`SELECT COALESCE(SUM(CASE WHEN type = 'EARN' THEN amount WHEN type = 'CLAWBACK' THEN -amount ELSE 0 END), 0) as amount
+				 FROM "EmployeeLedger"
+				 WHERE type IN ('EARN', 'CLAWBACK')
+				   AND "createdAt" >= ?
+				   AND "createdAt" <= ?`,
+				start.toISOString(),
+				end.toISOString(),
+			),
+			prisma.$queryRawUnsafe(
+				`SELECT
+				  (SELECT COALESCE(SUM(r."amountRefunded"), 0) FROM "Return" r WHERE r."createdAt" >= ? AND r."createdAt" <= ?) as totalRefundsIssued,
+				  (SELECT COALESCE(SUM(ri.quantity * COALESCE(si."unitCost", ii."costPrice")), 0)
+				   FROM "ReturnItem" ri
+				   JOIN "Return" r ON r.id = ri."returnId"
+				   JOIN "SaleItem" si ON si.id = ri."saleItemId"
+				   JOIN "InventoryItem" ii ON ii.id = si."inventoryItemId"
+				   WHERE r."createdAt" >= ? AND r."createdAt" <= ?) as returnedCost`,
 				start.toISOString(),
 				end.toISOString(),
 				start.toISOString(),
@@ -3866,14 +4392,26 @@ export class ReportService {
 			),
 		]);
 
-		const revenue = roundMoney(
-			toNumber(revenueRows?.[0]?.salesRevenue, 0) +
-				toNumber(revenueRows?.[0]?.repairRevenue, 0),
+		const revenue = Math.max(
+			0,
+			roundMoney(
+				toNumber(revenueRows?.[0]?.salesRevenue, 0) +
+					toNumber(revenueRows?.[0]?.repairRevenue, 0) -
+					toNumber(returnsRows?.[0]?.totalRefundsIssued, 0),
+			),
 		);
-		const cogs = roundMoney(
-			toNumber(cogsRows?.[0]?.saleCogs, 0) + toNumber(cogsRows?.[0]?.repairCogs, 0),
+		const cogs = Math.max(
+			0,
+			roundMoney(
+				toNumber(cogsRows?.[0]?.saleCogs, 0) -
+					toNumber(returnsRows?.[0]?.returnedCost, 0) +
+					toNumber(cogsRows?.[0]?.repairCogs, 0),
+			),
 		);
-		const expenses = roundMoney(expenseRows?.[0]?.expenses || 0);
+		const expenses = roundMoney(
+			toNumber(expenseRows?.[0]?.expenses, 0) +
+				toNumber(commissionRows?.[0]?.amount, 0),
+		);
 		const grossProfit = roundMoney(revenue - cogs);
 		const profit = roundMoney(grossProfit - expenses);
 		const transactions =

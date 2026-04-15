@@ -75,6 +75,7 @@ contextBridge.exposeInMainWorld("api", {
 			deletePart: (repairPartId) =>
 				invoke("api:repairs:deletePart", { repairPartId }),
 			addPhoto: (payload) => invoke("api:repairs:addPhoto", payload),
+			deletePhoto: (photoId) => invoke("api:repairs:deletePhoto", { photoId }),
 		refund: (id, amount = null, reason = null, pin = null) =>
 			invoke("api:repairs:refund", { id, amount, reason, pin }),
 		revealPin: (id) => invoke("api:repairs:revealPin", { id }),

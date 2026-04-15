@@ -90,7 +90,7 @@ const INITIAL_TECHNICIAN_FORM = {
 	specialty: "",
 };
 
-const SKU_MAX_LENGTH = 48;
+const SKU_MAX_LENGTH = 20;
 const INVENTORY_TYPE_VALUES: InventoryType[] = [
 	"FOR_SALE",
 	"INTERNAL_USE",
@@ -126,77 +126,25 @@ const normalizeDigitsToAscii = (value: string) =>
 		.replace(/[٠-٩]/g, (digit) => `${digit.charCodeAt(0) - 0x0660}`)
 		.replace(/[۰-۹]/g, (digit) => `${digit.charCodeAt(0) - 0x06f0}`);
 
-const ARABIC_TO_LATIN_MAP: Record<string, string> = {
-	ء: "a",
-	آ: "a",
-	أ: "a",
-	ؤ: "o",
-	إ: "e",
-	ئ: "i",
-	ا: "a",
-	ب: "b",
-	ة: "a",
-	ت: "t",
-	ث: "th",
-	ج: "j",
-	ح: "h",
-	خ: "kh",
-	د: "d",
-	ذ: "z",
-	ر: "r",
-	ز: "z",
-	س: "s",
-	ش: "sh",
-	ص: "s",
-	ض: "d",
-	ط: "t",
-	ظ: "z",
-	ع: "a",
-	غ: "gh",
-	ف: "f",
-	ق: "q",
-	ك: "k",
-	ل: "l",
-	م: "m",
-	ن: "n",
-	ه: "h",
-	و: "o",
-	ى: "a",
-	ي: "i",
-	پ: "p",
-	چ: "ch",
-	ڤ: "v",
-	گ: "g",
-};
+/* Compact Arabic → Latin map (same transliteration as before) */
+const AR_LAT: Record<string, string> = { ء:"a",آ:"a",أ:"a",ؤ:"o",إ:"e",ئ:"i",ا:"a",ب:"b",ة:"a",ت:"t",ث:"th",ج:"j",ح:"h",خ:"kh",د:"d",ذ:"z",ر:"r",ز:"z",س:"s",ش:"sh",ص:"s",ض:"d",ط:"t",ظ:"z",ع:"a",غ:"gh",ف:"f",ق:"q",ك:"k",ل:"l",م:"m",ن:"n",ه:"h",و:"o",ى:"a",ي:"i",پ:"p",چ:"ch",ڤ:"v",گ:"g" };
 
-const transliterateArabicToAscii = (value: string) =>
-	normalizeDigitsToAscii(`${value ?? ""}`)
-		.replace(/[ًٌٍَُِّْـ]/g, "")
-		.replace(/[\u0600-\u06FF]/g, (char) => ARABIC_TO_LATIN_MAP[char] ?? " ");
+const SKU_RAND_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const SKU_RAND_LEN = 6;
+const SKU_PREFIX_MAX = SKU_MAX_LENGTH - SKU_RAND_LEN - 1; // room for "-" + random
 
 const generateSkuFromName = (value: string) => {
-	const normalized = transliterateArabicToAscii(`${value ?? ""}`.trim())
+	const normalized = normalizeDigitsToAscii(`${value ?? ""}`.trim())
+		.replace(/[ًٌٍَُِّْـ]/g, "")
+		.replace(/[\u0600-\u06FF]/g, (c) => AR_LAT[c] ?? " ")
 		.normalize("NFKD")
 		.replace(/[\u0300-\u036f]/g, "");
-	const slug = normalized
-		.toUpperCase()
-		.replace(/[^A-Z0-9]+/g, "-")
-		.replace(/^-+|-+$/g, "")
-		.replace(/-{2,}/g, "-")
-		.slice(0, SKU_MAX_LENGTH);
-	if (slug) {
-		return slug;
-	}
-	if (!normalized) {
-		return "";
-	}
-
-	let hash = 0;
-	for (const char of normalized) {
-		hash = (Math.imul(hash, 31) + (char.codePointAt(0) || 0)) >>> 0;
-	}
-	const fallback = `SKU-${hash.toString(36).toUpperCase().padStart(6, "0")}`;
-	return fallback.slice(0, SKU_MAX_LENGTH);
+	const slug = normalized.toUpperCase().replace(/[^A-Z0-9]+/g, "-").replace(/^-+|-+$/g, "").replace(/-{2,}/g, "-");
+	if (!slug && !normalized) return "";
+	const prefix = (slug || "SKU").slice(0, SKU_PREFIX_MAX).replace(/-+$/, "");
+	let rand = "";
+	for (let i = 0; i < SKU_RAND_LEN; i++) rand += SKU_RAND_CHARS[Math.floor(Math.random() * SKU_RAND_CHARS.length)];
+	return `${prefix}-${rand}`;
 };
 
 const WEBCAM_SCANNER_FORMATS = [
@@ -768,7 +716,7 @@ function AppGlobalModals() {
 			setInventoryImageCrop(DEFAULT_INVENTORY_IMAGE_CROP);
 			return;
 		}
-		setIsInventorySkuAuto(!editingInventoryId);
+		setIsInventorySkuAuto(!editingInventoryId || !inventoryForm.sku.trim());
 		setInventoryPriceChangeReason("");
 		setInventoryInitialPrices(
 			editingInventoryId
@@ -1359,6 +1307,7 @@ function AppGlobalModals() {
 					amountPaid: Number(invoiceForm.amountPaid),
 					dueDate: invoiceForm.dueDate || null,
 					notes: invoiceForm.notes,
+					...(invoiceForm.status ? { status: invoiceForm.status } : {}),
 				};
 				if (editingInvoiceId) {
 					await api.invoices.update(editingInvoiceId, payload);
@@ -1540,6 +1489,7 @@ function AppGlobalModals() {
 				saleNumber: createdSale.saleNumber,
 				invoiceId: createdSale.invoice?.id || null,
 			});
+			usePosStore.getState().triggerPosProductsRefresh();
 			setIsPosPostSaleModalOpen(true);
 			clearCart(false);
 			setPosBarcodeInput("");
@@ -2061,9 +2011,7 @@ function AppGlobalModals() {
 							value={inventoryForm.sku}
 							onChange={(event) => {
 								const nextSku = event.target.value;
-								setIsInventorySkuAuto(
-									nextSku.trim().length === 0 && !editingInventoryId,
-								);
+								setIsInventorySkuAuto(nextSku.trim().length === 0);
 								setInventoryForm((prev) => ({ ...prev, sku: nextSku }));
 							}}
 							placeholder={t("common.sku")}

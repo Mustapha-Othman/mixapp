@@ -1,4 +1,5 @@
 import {
+	AlertTriangle,
 	Download,
 	Edit,
 	Edit2,
@@ -702,7 +703,9 @@ function SettingsPage() {
 						? t("license.reason.expired")
 						: licenseStatus?.reasonKey === "validation.licensePublicKeyMissing"
 							? t("license.reason.publicKeyMissing")
-							: t("license.reason.validationFailed");
+							: licenseStatus?.reasonKey === "validation.licenseClockRollback"
+								? t("license.reason.clockRollback")
+								: t("license.reason.validationFailed");
 
 	return (
 		<div className="settings-readable animate-page">
@@ -2602,7 +2605,23 @@ function SettingsPage() {
 						</Modal>
 
 						{activeSettingsTab === "license" ? (
-							<div className="space-y-3 text-xs">
+							<div className="space-y-4">
+								{licenseStatus?.reasonKey ===
+									"validation.licenseClockRollback" && (
+									<div className="w-full bg-red-600/20 border border-red-600/40 text-red-500 p-4 rounded-xl flex items-center gap-3 animate-pulse">
+										<AlertTriangle size={24} className="shrink-0" />
+										<div>
+											<p className="font-bold">
+												{t("license.reason.clockRollback")}
+											</p>
+											<p className="text-sm opacity-90">
+												{t("license.reason.clockRollbackHint")}
+											</p>
+										</div>
+									</div>
+								)}
+
+								<div className="space-y-3 text-xs">
 								<div className="rounded border border-[#2a2a35] bg-[#0f0f10] p-3 space-y-2">
 									<div className="flex items-center justify-between gap-2">
 										<h4 className="text-lg! font-semibold text-[#f1f1f3]">
@@ -2793,6 +2812,7 @@ function SettingsPage() {
 										</button>
 									</div>
 								) : null}
+								</div>
 							</div>
 						) : null}
 

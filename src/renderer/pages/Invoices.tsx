@@ -9,6 +9,7 @@ import {
 	Trash2,
 	Trash2Icon,
 	TrashIcon,
+	Wrench,
 	X,
 } from "lucide-react";
 import { memo, useRef, useState } from "react";
@@ -52,6 +53,7 @@ function InvoicesPage() {
 		toNumber,
 		safeDateLabel,
 		openEditInvoiceModal,
+		openRepairDetail,
 		runTask,
 		api,
 		loadInvoices,
@@ -70,6 +72,7 @@ function InvoicesPage() {
 			toNumber: state.actions.toNumber,
 			safeDateLabel: state.actions.safeDateLabel,
 			openEditInvoiceModal: state.actions.openEditInvoiceModal,
+			openRepairDetail: state.actions.openRepairDetail,
 			runTask: state.actions.runTask,
 			api: state.actions.api,
 			loadInvoices: state.actions.loadInvoices,
@@ -514,6 +517,114 @@ function InvoicesPage() {
 									{t("invoices.dueDate")}:{" "}
 									{safeDateLabel(selectedInvoice.dueDate)}
 								</p>
+								{selectedInvoice?.repairJob && (
+									<p className="text-[#9ca3af]">
+										{`${t("repair.code")}: `}
+										<span className="text-lg! text-main font-bold">
+											{selectedInvoice?.repairJob?.ticketNumber}
+										</span>
+										<button
+											className="float-left rounded-md border border-[#2a2a35] px-4 py-2 text-sm! text-white bg-main flex gap-1 justify-center items-center"
+											type="button"
+											onClick={() =>
+												openRepairDetail(selectedInvoice?.repairJob?.id)
+											}
+										>
+											{t("customers.openRepairJob")}
+											<Wrench className="size-4" />
+										</button>
+									</p>
+								)}
+
+								{selectedInvoice?.sale?.items?.length > 0 && (
+									<div className="mt-4 border-t border-[#2a2a35] pt-4">
+										<h4 className="text-lg text-[#f1f1f3] mb-2 font-medium">
+											{t("invoices.invoiceDetail")} {t("sales.items")}
+										</h4>
+										<ul className="text-sm text-[#9ca3af] space-y-2 min-h-10 max-h-40 overflow-y-auto pr-2 custom-scrollbar">
+											{selectedInvoice?.sale?.items?.map((item: any) => (
+												<li
+													key={item.id}
+													className="flex justify-between border-b dark:border-gray-400/20 border-gray-400/50 pb-1 pb-1 last:border-0 last:pb-0"
+												>
+													<div className="flex flex-col max-w-[70%]">
+														<span
+															className="text-[#f1f1f3] truncate"
+															title={item.inventoryItem?.name || "-"}
+														>
+															{item.inventoryItem?.name || "-"}
+														</span>
+														<span className="text-xs">
+															{item.quantity} x {money(item.unitPrice)}
+														</span>
+													</div>
+													<span className="text-[#f1f1f3] font-medium self-center">
+														{money(item.subtotal)}
+													</span>
+												</li>
+											))}
+										</ul>
+									</div>
+								)}
+
+								{selectedInvoice.repairJob?.parts?.length > 0 && (
+									<div className="mt-4 border-t border-[#2a2a35] pt-4">
+										<h4 className="text-lg text-[#f1f1f3] mb-2 font-medium">
+											{t("repairDetail.partsUsed") || "Parts"}
+										</h4>
+										<ul className="text-sm text-[#9ca3af] space-y-2 min-h-25 max-h-60 overflow-y-auto pr-2 custom-scrollbar">
+											<li
+												key={selectedInvoice.repairJob?.laborCost}
+												className="flex justify-between border-b dark:border-gray-400/20 border-gray-400/50 pb-1 last:border-0 last:pb-0"
+											>
+												<div className="flex flex-col max-w-[70%]">
+													<span
+														className="text-[#f1f1f3] truncate"
+														title={t("repairDetail.labor")}
+													>
+														{t("repairDetail.labor")}
+													</span>
+													<span className="text-xs">
+														{money(
+															Number(selectedInvoice.repairJob?.laborCost),
+														)}
+													</span>
+												</div>
+												<span className="text-[#f1f1f3] font-medium self-center">
+													{money(Number(selectedInvoice.repairJob?.laborCost))}
+												</span>
+											</li>
+
+											{selectedInvoice.repairJob.parts.map((part: any) => (
+												<li
+													key={part.id}
+													className="flex justify-between border-b dark:border-gray-400/20 border-gray-400/50 pb-1 last:border-0 last:pb-0"
+												>
+													<div className="flex flex-col max-w-[70%]">
+														<span
+															className="text-[#f1f1f3] truncate"
+															title={
+																part.partName || part.inventoryItem?.name || "-"
+															}
+														>
+															{part.partName || part.inventoryItem?.name || "-"}
+														</span>
+														<span className="text-xs">
+															{part.quantity} x {money(part.unitCost)}
+														</span>
+													</div>
+													<span className="text-[#f1f1f3] font-medium self-center">
+														{money(
+															Number(part.unitCost || 0) *
+																Number(part.quantity || 1),
+														)}
+													</span>
+												</li>
+											))}
+										</ul>
+									</div>
+								)}
+
 								<label className="flex flex-col gap-1 text-sm text-[#9ca3af]">
 									<span className="text-md!">{t("common.status")}</span>
 									<select

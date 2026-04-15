@@ -1209,6 +1209,11 @@ const withInvoiceIncludes = {
 	repairJob: {
 		include: {
 			customer: true,
+			parts: {
+				include: {
+					inventoryItem: true,
+				},
+			},
 		},
 	},
 	sale: {
@@ -1769,20 +1774,6 @@ export const logAuditAction = async (payload = {}) => {
 };
 
 const ensurePosEnhancementSchema = async (prisma) => {
-	await prisma.$executeRawUnsafe(`
-		CREATE TABLE IF NOT EXISTS "SalePayment" (
-			"id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
-			"saleId" INTEGER NOT NULL,
-			"method" TEXT NOT NULL,
-			"amount" REAL NOT NULL DEFAULT 0,
-			"reference" TEXT,
-			"createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-			FOREIGN KEY ("saleId") REFERENCES "Sale"("id") ON DELETE CASCADE
-		);
-	`);
-	await prisma.$executeRawUnsafe(
-		`CREATE INDEX IF NOT EXISTS "SalePayment_saleId_idx" ON "SalePayment"("saleId");`,
-	);
 
 	await prisma.$executeRawUnsafe(`
 		CREATE TABLE IF NOT EXISTS "ParkedSale" (
@@ -1859,22 +1850,6 @@ const ensurePosEnhancementSchema = async (prisma) => {
 		`CREATE INDEX IF NOT EXISTS "PurchaseOrderItem_inventoryItemId_idx" ON "PurchaseOrderItem"("inventoryItemId");`,
 	);
 
-	await prisma.$executeRawUnsafe(`
-		CREATE TABLE IF NOT EXISTS "LoyaltyLedger" (
-			"id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
-			"customerId" INTEGER NOT NULL,
-			"saleId" INTEGER,
-			"points" INTEGER NOT NULL,
-			"reason" TEXT NOT NULL,
-			"createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-			FOREIGN KEY ("customerId") REFERENCES "Customer"("id") ON DELETE CASCADE,
-			FOREIGN KEY ("saleId") REFERENCES "Sale"("id") ON DELETE SET NULL
-		);
-	`);
-	await prisma.$executeRawUnsafe(
-		`CREATE INDEX IF NOT EXISTS "LoyaltyLedger_customerId_idx" ON "LoyaltyLedger"("customerId");`,
-	);
-
 	if (!(await hasColumn(prisma, "Sale", "cashierName"))) {
 		await prisma.$executeRawUnsafe(
 			`ALTER TABLE "Sale" ADD COLUMN "cashierName" TEXT;`,
@@ -1914,18 +1889,6 @@ const ensureFinancialReportingSchema = async (prisma) => {
 			"total_refunds" REAL DEFAULT 0,
 			"notes" TEXT,
 			"status" TEXT DEFAULT 'open'
-		);
-	`);
-	await prisma.$executeRawUnsafe(`
-		CREATE TABLE IF NOT EXISTS "tax_records" (
-			"id" INTEGER PRIMARY KEY AUTOINCREMENT,
-			"sale_id" INTEGER,
-			"period" TEXT,
-			"tax_name" TEXT,
-			"tax_rate" REAL,
-			"taxable_amount" REAL,
-			"tax_amount" REAL,
-			"created_at" TEXT DEFAULT (datetime('now','localtime'))
 		);
 	`);
 	await prisma.$executeRawUnsafe(`
@@ -3599,7 +3562,7 @@ const getProfitLossInternal = async (prisma, dateRange = {}) => {
 	// 2. Cost of Goods Sold (COGS):
 	// COGS for repairs
 	const repairCogsRows = await prisma.$queryRawUnsafe(
-		`SELECT COALESCE(SUM(rjp.quantity * COALESCE(ii."costPrice", rjp."unitCost")), 0) as cogs
+		`SELECT COALESCE(SUM(rjp.quantity * COALESCE(ii."costPrice", 0)), 0) as cogs
 		 FROM "RepairJobPart" rjp
 		 LEFT JOIN "InventoryItem" ii ON ii.id = rjp."inventoryItemId"
 		 JOIN "RepairJob" rj ON rj.id = rjp."repairJobId"
@@ -3613,7 +3576,7 @@ const getProfitLossInternal = async (prisma, dateRange = {}) => {
 
 	// COGS for sales: Use costPrice at time of sale from InventoryItem
 	const saleCogsRows = await prisma.$queryRawUnsafe(
-		`SELECT COALESCE(SUM(si.quantity * ii."costPrice"), 0) as cogs
+		`SELECT COALESCE(SUM(si.quantity * COALESCE(si."unitCost", ii."costPrice")), 0) as cogs
 		 FROM "SaleItem" si
 		 JOIN "Sale" s ON s.id = si."saleId"
 		 JOIN "InventoryItem" ii ON ii.id = si."inventoryItemId"
@@ -3675,7 +3638,7 @@ const getProfitLossInternal = async (prisma, dateRange = {}) => {
 
 		    UNION ALL
 
-		    SELECT strftime('%Y-%m', rj."deliveredAt") as period, 0 as revenue, (rjp.quantity * COALESCE(ii."costPrice", rjp."unitCost")) as cogs, 0 as expenses
+		    SELECT strftime('%Y-%m', rj."deliveredAt") as period, 0 as revenue, (rjp.quantity * COALESCE(ii."costPrice", 0)) as cogs, 0 as expenses
 		    FROM "RepairJobPart" rjp
 		    LEFT JOIN "InventoryItem" ii ON ii.id = rjp."inventoryItemId"
 		    JOIN "RepairJob" rj ON rj.id = rjp."repairJobId"
@@ -3684,7 +3647,7 @@ const getProfitLossInternal = async (prisma, dateRange = {}) => {
 
 		    UNION ALL
 
-		    SELECT strftime('%Y-%m', s."paidAt") as period, 0 as revenue, (si.quantity * ii."costPrice") as cogs, 0 as expenses
+		    SELECT strftime('%Y-%m', s."paidAt") as period, 0 as revenue, (si.quantity * COALESCE(si."unitCost", ii."costPrice")) as cogs, 0 as expenses
 		    FROM "SaleItem" si
 		    JOIN "Sale" s ON s.id = si."saleId"
 		    JOIN "InventoryItem" ii ON ii.id = si."inventoryItemId"
@@ -4049,19 +4012,39 @@ export const restoreDatabaseFrom = async (sourcePath) => {
 };
 
 export const resetDatabase = async () => {
-	await closeDatabase();
+	const prisma = await getPrismaClient();
+
 	try {
-		const restored = await restoreRuntimeDatabaseFromBootstrap({
-			overwrite: true,
+		await prisma.$transaction(async (tx) => {
+			await tx.repairStatusHistory.deleteMany();
+			await tx.repairPhoto.deleteMany();
+			await tx.repairJobPart.deleteMany();
+			await tx.returnItem.deleteMany();
+			await tx.return.deleteMany();
+			await tx.salePayment.deleteMany();
+			await tx.saleItem.deleteMany();
+			await tx.stockAdjustmentLog.deleteMany();
+			await tx.loyaltyLedger.deleteMany();
+			await tx.taxRecord.deleteMany();
+			await tx.employeeLedger.deleteMany();
+			await tx.whatsAppMessageLog.deleteMany();
+			await tx.expense.deleteMany();
+			await tx.invoice.deleteMany();
+			await tx.repairJob.deleteMany();
+			await tx.sale.deleteMany();
+			
+			await tx.inventoryItem.deleteMany();
+			await tx.customer.deleteMany();
+			await tx.technician.deleteMany();
+			await tx.supplier.deleteMany();
+
+			try {
+				await tx.$executeRawUnsafe(`DELETE FROM "RefundRecord";`);
+			} catch (_) {}
 		});
-		if (!restored) {
-			throw new Error("Could not reset database: bootstrap file not found.");
-		}
 	} catch (error) {
 		console.error("Database reset failed:", error);
 		throw error;
-	} finally {
-		await initializeDatabase();
 	}
 	await logAuditAction({
 		action: "DATABASE_RESET",
@@ -6445,6 +6428,24 @@ export const createInventoryItem = async (payload) => {
 		payload.category,
 		{ fallbackToDefault: true },
 	);
+	/* Pre-check for duplicate SKU / name before inserting */
+	const existingBySku = await prisma.inventoryItem.findFirst({
+		where: { sku, deletedAt: null },
+		select: { id: true },
+	});
+	if (existingBySku) {
+		throw new Error(`An inventory item with SKU "${sku}" already exists.`);
+	}
+	const existingByName = await prisma.inventoryItem.findFirst({
+		where: { name, deletedAt: null },
+		select: { id: true },
+	});
+	if (existingByName) {
+		throw new Error(
+			`An inventory item with the name "${name}" already exists.`,
+		);
+	}
+
 	const item = await prisma.inventoryItem.create({
 		data: {
 			name,
@@ -6604,6 +6605,30 @@ export const updateInventoryItem = async (id, payload) => {
 			});
 			if (!supplier) {
 				throw new Error("Supplier not found.");
+			}
+		}
+
+		/* Pre-check for duplicate SKU / name (exclude self) */
+		if (sku) {
+			const existingBySku = await tx.inventoryItem.findFirst({
+				where: { sku, id: { not: inventoryId }, deletedAt: null },
+				select: { id: true },
+			});
+			if (existingBySku) {
+				throw new Error(
+					`An inventory item with SKU "${sku}" already exists.`,
+				);
+			}
+		}
+		if (name) {
+			const existingByName = await tx.inventoryItem.findFirst({
+				where: { name, id: { not: inventoryId }, deletedAt: null },
+				select: { id: true },
+			});
+			if (existingByName) {
+				throw new Error(
+					`An inventory item with the name "${name}" already exists.`,
+				);
 			}
 		}
 
@@ -7796,6 +7821,44 @@ export const addRepairPhoto = async (payload) => {
 	return toPlain(photo);
 };
 
+export const deleteRepairPhoto = async (id) => {
+	const prisma = await getPrismaClient();
+	const photoId = toPositiveInteger(id, "Repair photo id");
+	const photo = await prisma.repairPhoto.findUnique({
+		where: { id: photoId },
+		include: { repairJob: true },
+	});
+	if (!photo) {
+		throw new Error("Repair photo not found.");
+	}
+
+	if (photo.filePath && fssync.existsSync(photo.filePath)) {
+		try {
+			await fs.unlink(photo.filePath);
+		} catch (err) {
+			console.error("Failed to delete photo file:", err);
+		}
+	}
+
+	await prisma.repairPhoto.delete({
+		where: { id: photoId },
+	});
+
+	if (photo.repairJob) {
+		await logDomainAction(prisma, {
+			action: "JOB_UPDATED",
+			module: "Repairs",
+			entityType: "repair_job",
+			entityId: photo.repairJob.id,
+			entityLabel: photo.repairJob.ticketNumber,
+			oldValue: toPlain(photo),
+			details: `Photo removed from repair "${photo.repairJob.ticketNumber}".`,
+		});
+	}
+
+	return { ok: true };
+};
+
 export const getSales = async (filters = {}) => {
 	const prisma = await getPrismaClient();
 	const { page, pageSize, skip, take } = toPageInput(filters);
@@ -7938,6 +8001,7 @@ export const createSale = async (payload) => {
 				inventoryItem,
 				quantity: item.quantity,
 				unitPrice,
+				unitCost: toNumber(inventoryItem.costPrice, 0),
 				subtotal,
 			});
 		}
@@ -8047,6 +8111,7 @@ export const createSale = async (payload) => {
 						inventoryItemId: item.inventoryItem.id,
 						quantity: item.quantity,
 						unitPrice: item.unitPrice,
+						unitCost: item.unitCost,
 						subtotal: item.subtotal,
 					})),
 				},
@@ -8103,14 +8168,14 @@ export const createSale = async (payload) => {
 		}
 
 		for (const payment of payments) {
-			await tx.$executeRawUnsafe(
-				`INSERT INTO "SalePayment" ("saleId", "method", "amount", "reference")
-				 VALUES (?, ?, ?, ?)`,
-				createdSale.id,
-				payment.method,
-				payment.amount,
-				payment.reference,
-			);
+			await tx.salePayment.create({
+				data: {
+					saleId: createdSale.id,
+					method: payment.method,
+					amount: payment.amount,
+					reference: payment.reference,
+				}
+			});
 			await logDomainAction(tx, {
 				action: "PAYMENT_PROCESSED",
 				module: "POS",
@@ -8123,11 +8188,10 @@ export const createSale = async (payload) => {
 		}
 
 		for (const item of lineItems) {
-			const nextQuantity = item.inventoryItem.quantity - item.quantity;
-			await tx.inventoryItem.update({
+			const updatedItem = await tx.inventoryItem.update({
 				where: { id: item.inventoryItem.id },
 				data: {
-					quantity: nextQuantity,
+					quantity: { decrement: item.quantity },
 				},
 			});
 			await createStockAdjustment(tx, {
@@ -8139,22 +8203,22 @@ export const createSale = async (payload) => {
 			});
 			await maybeLogLowStockAlert(
 				tx,
-				item.inventoryItem,
+				updatedItem,
 				item.inventoryItem.quantity,
-				nextQuantity,
+				updatedItem.quantity,
 				`Item "${item.inventoryItem.name}" crossed low-stock threshold after sale ${saleNumber}.`,
 			);
 		}
 
 		if (redeemedPoints > 0) {
-			await tx.$executeRawUnsafe(
-				`INSERT INTO "LoyaltyLedger" ("customerId", "saleId", "points", "reason")
-				 VALUES (?, ?, ?, ?)`,
-				customerId,
-				createdSale.id,
-				-redeemedPoints,
-				"REDEEM_SALE",
-			);
+			await tx.loyaltyLedger.create({
+				data: {
+					customerId,
+					saleId: createdSale.id,
+					points: -redeemedPoints,
+					reason: "REDEEM_SALE",
+				}
+			});
 			await logDomainAction(tx, {
 				action: "LOYALTY_POINTS_REDEEMED",
 				module: "Customers",
@@ -8170,14 +8234,14 @@ export const createSale = async (payload) => {
 		}
 
 		if (loyaltyEarnedPoints > 0) {
-			await tx.$executeRawUnsafe(
-				`INSERT INTO "LoyaltyLedger" ("customerId", "saleId", "points", "reason")
-				 VALUES (?, ?, ?, ?)`,
-				customerId,
-				createdSale.id,
-				loyaltyEarnedPoints,
-				"EARN_SALE",
-			);
+			await tx.loyaltyLedger.create({
+				data: {
+					customerId,
+					saleId: createdSale.id,
+					points: loyaltyEarnedPoints,
+					reason: "EARN_SALE",
+				}
+			});
 			await logDomainAction(tx, {
 				action: "LOYALTY_POINTS_ADDED",
 				module: "Customers",
@@ -8223,18 +8287,17 @@ export const createSale = async (payload) => {
 			},
 		});
 
-		await tx.$executeRawUnsafe(
-			`INSERT INTO "tax_records"
-			 ("sale_id", "period", "tax_name", "tax_rate", "taxable_amount", "tax_amount", "created_at")
-			 VALUES (?, ?, ?, ?, ?, ?, ?)`,
-			createdSale.id,
-			format(paidAt, "yyyy-MM"),
-			normalizeText(getAppConfig()?.taxName) || "Sales Tax",
-			taxRate,
-			roundMoney(taxableAmount),
-			roundMoney(taxAmount),
-			paidAt.toISOString(),
-		);
+		await tx.taxRecord.create({
+			data: {
+				saleId: createdSale.id,
+				period: format(paidAt, "yyyy-MM"),
+				taxName: normalizeText(getAppConfig()?.taxName) || "Sales Tax",
+				taxRate,
+				taxableAmount: roundMoney(taxableAmount),
+				taxAmount: roundMoney(taxAmount),
+				createdAt: paidAt
+			}
+		});
 
 		const latestSale = await tx.sale.findUnique({
 			where: { id: createdSale.id },
@@ -8295,11 +8358,9 @@ export const voidSale = async (id, options = {}) => {
 		if (sale.status === "VOIDED") {
 			return sale;
 		}
-		const paymentCountRows = await tx.$queryRawUnsafe(
-			`SELECT COUNT(*) AS total FROM "SalePayment" WHERE "saleId" = ?`,
-			sale.id,
-		);
-		paymentLegCount = toNumber(paymentCountRows?.[0]?.total, 0);
+		paymentLegCount = await tx.salePayment.count({
+			where: { saleId: sale.id }
+		});
 
 		for (const lineItem of sale.items) {
 			const inventoryItem = await tx.inventoryItem.findUnique({
@@ -8309,10 +8370,9 @@ export const voidSale = async (id, options = {}) => {
 				continue;
 			}
 
-			const restoredQuantity = inventoryItem.quantity + lineItem.quantity;
 			await tx.inventoryItem.update({
 				where: { id: inventoryItem.id },
-				data: { quantity: restoredQuantity },
+				data: { quantity: { increment: lineItem.quantity } },
 			});
 
 			await createStockAdjustment(tx, {
@@ -8336,25 +8396,22 @@ export const voidSale = async (id, options = {}) => {
 			});
 		}
 
-		const loyaltyEntries = await tx.$queryRawUnsafe(
-			`SELECT "customerId", "points", "reason"
-			 FROM "LoyaltyLedger"
-			 WHERE "saleId" = ?`,
-			sale.id,
-		);
+		const loyaltyEntries = await tx.loyaltyLedger.findMany({
+			where: { saleId: sale.id },
+		});
 		for (const entry of loyaltyEntries || []) {
 			const points = toNumber(entry.points, 0);
 			if (points === 0) {
 				continue;
 			}
-			await tx.$executeRawUnsafe(
-				`INSERT INTO "LoyaltyLedger" ("customerId", "saleId", "points", "reason")
-				 VALUES (?, ?, ?, ?)`,
-				toPositiveInteger(entry.customerId, "Customer id"),
-				sale.id,
-				-points,
-				"VOID_REVERSAL",
-			);
+			await tx.loyaltyLedger.create({
+				data: {
+					customerId: entry.customerId,
+					saleId: sale.id,
+					points: -points,
+					reason: "VOID_REVERSAL"
+				}
+			});
 		}
 
 		const invoiceAmountPaid = sale.invoice
@@ -8420,6 +8477,126 @@ export const voidSale = async (id, options = {}) => {
 		});
 	}
 
+	return toPlain(result);
+};
+
+export const createReturn = async (payload) => {
+	const prisma = await getPrismaClient();
+	const saleId = toPositiveInteger(payload.saleId, "Sale id");
+	const items = Array.isArray(payload.items) ? payload.items : [];
+	if (items.length < 1) throw new Error("A return must include at least one item.");
+
+	const parsedItems = items.map(item => ({
+		saleItemId: toPositiveInteger(item.saleItemId, "Sale item id"),
+		quantity: toPositiveInteger(item.quantity, "Quantity"),
+		condition: normalizeText(item.condition) || "RESALABLE"
+	}));
+
+	const result = await prisma.$transaction(async (tx) => {
+		const sale = await tx.sale.findUnique({
+			where: { id: saleId },
+			include: { items: true, payments: true }
+		});
+		if (!sale) throw new Error("Sale not found.");
+
+		let totalRefund = 0;
+		const returnItems = [];
+
+		for (const reqItem of parsedItems) {
+			const saleItem = sale.items.find(i => i.id === reqItem.saleItemId);
+			if (!saleItem) throw new Error("Sale item not found.");
+			if (saleItem.quantity < reqItem.quantity) throw new Error("Cannot return more than purchased.");
+
+			const refundAmount = (toNumber(saleItem.unitPrice, 0) * reqItem.quantity);
+			totalRefund += refundAmount;
+
+			returnItems.push({
+				saleItemId: saleItem.id,
+				quantity: reqItem.quantity,
+				condition: reqItem.condition
+			});
+
+			if (reqItem.condition === "RESALABLE") {
+				await tx.inventoryItem.update({
+					where: { id: saleItem.inventoryItemId },
+					data: { quantity: { increment: reqItem.quantity } }
+				});
+			} else {
+				// If DAMAGED or DEFECTIVE, we don't return to general stock.
+				// In a full implementation, you'd insert into a quarantine table here.
+			}
+
+			await createStockAdjustment(tx, {
+				inventoryItemId: saleItem.inventoryItemId,
+				delta: reqItem.condition === "RESALABLE" ? reqItem.quantity : 0,
+				reason: "RETURN",
+				note: `Returned from sale ${sale.saleNumber} (${reqItem.condition})`,
+				relatedSaleId: sale.id,
+			});
+		}
+
+		const returnDoc = await tx.return.create({
+			data: {
+				saleId: sale.id,
+				amountRefunded: roundMoney(totalRefund),
+				reason: asNullableText(payload.reason) || "Customer return",
+				items: {
+					create: returnItems
+				}
+			}
+		});
+
+		// Offset the cash drawer
+		await tx.salePayment.create({
+			data: {
+				saleId: sale.id,
+				method: "CASH", // Default to cash for refund
+				amount: -roundMoney(totalRefund),
+				reference: `Refund: ${returnDoc.id}`
+			}
+		});
+
+		return returnDoc;
+	});
+
+	return toPlain(result);
+};
+
+export const payTechnicianCommission = async (repairJobId, amount, reason = "Commission for completed job") => {
+	const prisma = await getPrismaClient();
+	const result = await prisma.$transaction(async (tx) => {
+		const repair = await tx.repairJob.findUnique({ where: { id: repairJobId }});
+		if (!repair || !repair.assignedTechnicianId) return null;
+
+		return tx.employeeLedger.create({
+			data: {
+				technicianId: repair.assignedTechnicianId,
+				repairJobId: repair.id,
+				amount: roundMoney(amount),
+				type: "EARN",
+				reason,
+			}
+		});
+	});
+	return toPlain(result);
+};
+
+export const clawbackTechnicianCommission = async (repairJobId, amount, reason = "Clawback for returned job") => {
+	const prisma = await getPrismaClient();
+	const result = await prisma.$transaction(async (tx) => {
+		const repair = await tx.repairJob.findUnique({ where: { id: repairJobId }});
+		if (!repair || !repair.assignedTechnicianId) return null;
+
+		return tx.employeeLedger.create({
+			data: {
+				technicianId: repair.assignedTechnicianId,
+				repairJobId: repair.id,
+				amount: roundMoney(-amount),
+				type: "CLAWBACK",
+				reason,
+			}
+		});
+	});
 	return toPlain(result);
 };
 

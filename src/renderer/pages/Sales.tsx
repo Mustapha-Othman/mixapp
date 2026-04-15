@@ -1,3 +1,4 @@
+import JsBarcode from "jsbarcode";
 import {
 	BrowserMultiFormatReader,
 	type IScannerControls,
@@ -6,8 +7,8 @@ import { BarcodeFormat, DecodeHintType } from "@zxing/library";
 import {
 	Barcode,
 	Camera,
-	CarTaxiFront,
 	PackageOpen,
+	Printer,
 	PlayCircle,
 	PlusCircle,
 	Search,
@@ -82,6 +83,8 @@ const stockBadgeClass = (quantity: number) => {
 
 function SalesPage() {
 	const { t, uiLanguage } = useLang();
+	const barcodeCanvasRef = useRef<HTMLCanvasElement | null>(null);
+	const [labelItem, setLabelItem] = useState<any>(null);
 	const [posProductViewMode, setPosProductViewMode] = useState<"grid" | "list">(
 		() => {
 			if (typeof window === "undefined") {
@@ -152,6 +155,7 @@ function SalesPage() {
 		posNotes,
 		setPosNotes,
 		cart,
+		posProductsRefreshKey,
 		isPosScannerModalOpen,
 		setIsPosScannerModalOpen,
 	} = usePosStore(
@@ -185,6 +189,7 @@ function SalesPage() {
 			posNotes: state.posNotes,
 			setPosNotes: state.setPosNotes,
 			cart: state.cart,
+			posProductsRefreshKey: state.posProductsRefreshKey,
 			isPosScannerModalOpen: state.isPosScannerModalOpen,
 			setIsPosScannerModalOpen: state.setIsPosScannerModalOpen,
 		})),
@@ -371,11 +376,25 @@ function SalesPage() {
 		posTypeFilter,
 		posProductsPage,
 		showAllPosProducts,
+		posProductsRefreshKey,
 	]);
 
 	useEffect(() => {
 		window.localStorage.setItem(POS_PRODUCT_VIEW_MODE_KEY, posProductViewMode);
 	}, [posProductViewMode]);
+
+	/* Render barcode when label modal opens (same logic as Inventory page) */
+	useEffect(() => {
+		if (!labelItem || !barcodeCanvasRef.current) return;
+		const sourceCode = labelItem.barcode || labelItem.sku;
+		if (!sourceCode) return;
+		try {
+			JsBarcode(barcodeCanvasRef.current, sourceCode, {
+				format: sourceCode.length === 13 ? "EAN13" : "CODE128",
+				width: 2, height: 50, displayValue: true, fontSize: 14, margin: 8,
+			});
+		} catch { /* keep modal open */ }
+	}, [labelItem]);
 
 	useEffect(() => {
 		setPosProductsPage(1);
@@ -768,13 +787,23 @@ function SalesPage() {
 											>
 												{money(item.sellPrice)}
 											</p>
-											<span
-												className={`mt-1 text-right inline-flex rounded-full px-2 py-0.5 text-sm ${stockBadgeClass(
-													item.quantity,
-												)}`}
-											>
-												{t("sales.stock")} {item.quantity}
-											</span>
+											<div className="mt-1 flex items-center justify-between gap-1">
+												<span
+													className={`inline-flex rounded-full px-2 py-0.5 text-sm ${stockBadgeClass(
+														item.quantity,
+													)}`}
+												>
+													{t("sales.stock")} {item.quantity}
+												</span>
+												<button
+													type="button"
+													onClick={(e) => { e.stopPropagation(); setLabelItem(item); }}
+													className="rounded border border-[#2a2a35] px-1.5 py-0.5 hover:border-[#6366f1] transition-colors"
+													title={t("inventory.printLabel")}
+												>
+													<Printer className="size-4" />
+												</button>
+											</div>
 										</>
 									) : (
 										<>
@@ -812,13 +841,23 @@ function SalesPage() {
 												<p className="text-lg font-bold text-main">
 													{money(item.sellPrice)}
 												</p>
-												<span
-													className={`mt-1 inline-flex rounded-full px-2 py-0.5 text-sm ${stockBadgeClass(
-														item.quantity,
-													)}`}
-												>
-													{t("sales.stock")} {item.quantity}
-												</span>
+												<div className="mt-1 flex items-center gap-2">
+													<span
+														className={`inline-flex rounded-full px-2 py-0.5 text-sm ${stockBadgeClass(
+															item.quantity,
+														)}`}
+													>
+														{t("sales.stock")} {item.quantity}
+													</span>
+													<button
+														type="button"
+														onClick={(e) => { e.stopPropagation(); setLabelItem(item); }}
+														className="rounded border border-[#2a2a35] px-1.5 py-0.5 hover:border-[#6366f1] transition-colors"
+														title={t("inventory.printLabel")}
+													>
+														<Printer className="size-4" />
+													</button>
+												</div>
 											</div>
 										</>
 									)}
@@ -1438,6 +1477,72 @@ function SalesPage() {
 					>
 						<PlayCircle className="h-3.5 w-3.5" />
 						{t("sales.closeScanner")}
+					</button>
+				</div>
+			</Modal>
+
+			{/* Barcode Label Print Modal */}
+			<Modal
+				title={t("inventory.barcodeLabel")}
+				open={Boolean(labelItem)}
+				onClose={() => setLabelItem(null)}
+			>
+				<div className="space-y-3 text-xs">
+					<p className="text-[#f1f1f3]">
+						{labelItem?.name} ({labelItem?.sku})
+					</p>
+					<div className="rounded border border-[#2a2a35] bg-white p-4">
+						<canvas ref={barcodeCanvasRef} />
+					</div>
+					<button
+						type="button"
+						onClick={() => {
+							void api.inventory
+								.barcodePrinted({
+									inventoryItemId: labelItem?.id || null,
+									name: labelItem?.name || null,
+									sku: labelItem?.sku || null,
+									barcode: labelItem?.barcode || null,
+								})
+								.catch(() => undefined)
+								.finally(() => {
+									if (!barcodeCanvasRef.current) return;
+									const wrapper = document.createElement("div");
+									wrapper.className = "print-only-content";
+									const inner = document.createElement("div");
+									inner.className = "barcode-print-single";
+									const nameEl = document.createElement("p");
+									nameEl.className = "barcode-label-name";
+									nameEl.textContent = labelItem?.name || "";
+									inner.appendChild(nameEl);
+
+									const code = labelItem?.barcode || labelItem?.sku;
+									if (code) {
+										const svgEl = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+										try {
+											JsBarcode(svgEl, code, {
+												format: code.length === 13 ? "EAN13" : "CODE128",
+												width: 2, height: 50, displayValue: true, fontSize: 14, margin: 8,
+											});
+											svgEl.style.maxWidth = "100%";
+											svgEl.style.height = "auto";
+											inner.appendChild(svgEl);
+										} catch {}
+									}
+
+									wrapper.appendChild(inner);
+									document.body.appendChild(wrapper);
+									const cleanup = () => {
+										wrapper.remove();
+										window.removeEventListener("afterprint", cleanup);
+									};
+									window.addEventListener("afterprint", cleanup);
+									window.print();
+								});
+						}}
+						className="rounded border border-[#2a2a35] px-3 py-1"
+					>
+						{t("inventory.printLabel")}
 					</button>
 				</div>
 			</Modal>

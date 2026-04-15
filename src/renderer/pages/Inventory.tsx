@@ -1,6 +1,6 @@
 import JsBarcode from "jsbarcode";
-import { Barcode, Edit, Edit2, Edit3, Trash2 } from "lucide-react";
-import { memo, useEffect, useRef, useState } from "react";
+import { Barcode, Edit, Edit2, Edit3, Printer, Trash2 } from "lucide-react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { useShallow } from "zustand/react/shallow";
 import { cn } from "../../lib/utils";
@@ -21,6 +21,7 @@ function InventoryPage() {
 	const location = useLocation();
 	const barcodeCanvasRef = useRef<HTMLCanvasElement | null>(null);
 	const [labelItem, setLabelItem] = useState<any>(null);
+	const [isPrintingAll, setIsPrintingAll] = useState(false);
 	const [inventoryView, setInventoryView] = useState<
 		"catalog" | "refill-queue"
 	>("catalog");
@@ -226,6 +227,61 @@ function InventoryPage() {
 		}));
 	};
 
+	const printAllBarcodes = useCallback(async () => {
+		setIsPrintingAll(true);
+		try {
+			const result = await api.inventory.getAll({ page: 1, pageSize: 9999 });
+			const items = result?.rows || [];
+			if (items.length < 1) {
+				setIsPrintingAll(false);
+				return;
+			}
+			/* Build the print container directly on <body> */
+			const wrapper = document.createElement("div");
+			wrapper.className = "print-only-content";
+			const grid = document.createElement("div");
+			grid.className = "barcode-print-grid";
+			for (const item of items) {
+				const code = item.barcode || item.sku;
+				if (!code) continue;
+				const cell = document.createElement("div");
+				cell.className = "barcode-print-cell";
+				const nameEl = document.createElement("p");
+				nameEl.className = "barcode-label-name";
+				nameEl.textContent = item.name || "";
+				cell.appendChild(nameEl);
+				
+				const svgEl = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+				try {
+					JsBarcode(svgEl, code, {
+						format: code.length === 13 ? "EAN13" : "CODE128",
+						width: 1.5, height: 40, displayValue: true, fontSize: 12, margin: 4,
+					});
+					svgEl.style.maxWidth = "100%";
+					svgEl.style.height = "auto";
+					cell.appendChild(svgEl);
+				} catch { continue; }
+				
+				grid.appendChild(cell);
+			}
+			wrapper.appendChild(grid);
+			document.body.appendChild(wrapper);
+
+			const cleanup = () => {
+				wrapper.remove();
+				setIsPrintingAll(false);
+				window.removeEventListener("afterprint", cleanup);
+			};
+			window.addEventListener("afterprint", cleanup);
+
+			requestAnimationFrame(() => {
+				window.print();
+			});
+		} catch {
+			setIsPrintingAll(false);
+		}
+	}, [api]);
+
 	return (
 		<div className="space-y-4 animate-page">
 			<div className="flex flex-wrap gap-2">
@@ -263,6 +319,18 @@ function InventoryPage() {
 						className="rounded-md bg-green-600 px-3 py-1.5 text-xs font-medium text-white"
 					>
 						{t("inventory.addItem")}
+					</button>
+					<button
+						type="button"
+						onClick={printAllBarcodes}
+						disabled={isPrintingAll}
+						className="rounded-md border border-[#2a2a35] px-3 py-1.5 text-xs font-medium text-[#9ca3af] hover:border-[#6366f1] hover:text-white transition-colors disabled:opacity-50 flex items-center gap-1.5"
+						title={localText("Print All Barcodes", "طباعة جميع الباركود")}
+					>
+						<Printer className="size-4" />
+						{isPrintingAll
+							? localText("Preparing...", "جاري التحضير...")
+							: localText("Print All Barcodes", "طباعة جميع الباركود")}
 					</button>
 				</div>
 				<div className="col-span-2 flex flex-wrap items-end gap-2">
@@ -812,6 +880,37 @@ function InventoryPage() {
 								})
 								.catch(() => undefined)
 								.finally(() => {
+									if (!barcodeCanvasRef.current) return;
+									const wrapper = document.createElement("div");
+									wrapper.className = "print-only-content";
+									const inner = document.createElement("div");
+									inner.className = "barcode-print-single";
+									const nameEl = document.createElement("p");
+									nameEl.className = "barcode-label-name";
+									nameEl.textContent = labelItem?.name || "";
+									inner.appendChild(nameEl);
+									
+									const code = labelItem?.barcode || labelItem?.sku;
+									if (code) {
+										const svgEl = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+										try {
+											JsBarcode(svgEl, code, {
+												format: code.length === 13 ? "EAN13" : "CODE128",
+												width: 2, height: 50, displayValue: true, fontSize: 14, margin: 8,
+											});
+											svgEl.style.maxWidth = "100%";
+											svgEl.style.height = "auto";
+											inner.appendChild(svgEl);
+										} catch {}
+									}
+
+									wrapper.appendChild(inner);
+									document.body.appendChild(wrapper);
+									const cleanup = () => {
+										wrapper.remove();
+										window.removeEventListener("afterprint", cleanup);
+									};
+									window.addEventListener("afterprint", cleanup);
 									window.print();
 								});
 						}}

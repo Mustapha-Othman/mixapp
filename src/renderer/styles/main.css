@@ -250,3 +250,52 @@ table {
   text-wrap: balance !important;}
 .text-pretty {
   text-wrap: pretty !important;}
+
+/* ─── Print: barcode labels ─── */
+@media print {
+  body > *:not(.print-only-content) {
+    display: none !important;
+  }
+  .print-only-content {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    background: #fff !important;
+    color: #000 !important;
+    padding: 4mm !important;
+  }
+  .print-only-content .barcode-print-grid {
+    display: grid !important;
+    grid-template-columns: repeat(3, 1fr) !important;
+    gap: 0 !important;
+  }
+  .print-only-content .barcode-print-single {
+    text-align: center !important;
+    padding: 12mm 8mm !important;
+  }
+  .print-only-content .barcode-print-cell {
+    border: 0.5pt dashed #bbb !important;
+    padding: 3mm 2mm !important;
+    text-align: center !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+  }
+  .print-only-content svg {
+    max-width: 100% !important;
+    height: auto !important;
+  }
+  .print-only-content .barcode-label-name {
+    font-size: 9pt !important;
+    font-weight: bold !important;
+    margin: 0 0 2mm 0 !important;
+    color: #000 !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
+  }
+  html, body {
+    background: #fff !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+}

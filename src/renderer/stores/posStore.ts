@@ -86,6 +86,7 @@ export type PosStoreState = {
 	splitPayments: SplitPayment[];
 	lastPosSale: LastPosSale | null;
 	cart: CartItem[];
+	posProductsRefreshKey: number;
 	setPosProductSearch: (nextValue: StateUpdater<string>) => void;
 	setPosCategoryFilter: (nextValue: StateUpdater<string>) => void;
 	setPosTypeFilter: (nextValue: StateUpdater<InventoryType | "">) => void;
@@ -106,6 +107,7 @@ export type PosStoreState = {
 	setSplitPayments: (nextValue: StateUpdater<SplitPayment[]>) => void;
 	setLastPosSale: (nextValue: StateUpdater<LastPosSale | null>) => void;
 	setCart: (nextValue: StateUpdater<CartItem[]>) => void;
+	triggerPosProductsRefresh: () => void;
 	resetPosStore: () => void;
 };
 
@@ -130,6 +132,7 @@ export const usePosStore = create<PosStoreState>((set) => ({
 	splitPayments: [],
 	lastPosSale: null,
 	cart: readStoredCart(),
+	posProductsRefreshKey: 0,
 	setPosProductSearch: (nextValue) =>
 		set((state) => ({
 			posProductSearch: withUpdater(nextValue, state.posProductSearch),
@@ -211,6 +214,8 @@ export const usePosStore = create<PosStoreState>((set) => ({
 			writeStoredCart(nextCart);
 			return { cart: nextCart };
 		}),
+	triggerPosProductsRefresh: () =>
+		set((state) => ({ posProductsRefreshKey: state.posProductsRefreshKey + 1 })),
 	resetPosStore: () =>
 		set(() => {
 			writeStoredCart([]);
@@ -235,6 +240,7 @@ export const usePosStore = create<PosStoreState>((set) => ({
 				splitPayments: [],
 				lastPosSale: null,
 				cart: [],
+				posProductsRefreshKey: 0,
 			};
 		}),
 }));

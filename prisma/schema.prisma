@@ -81,6 +81,18 @@ enum StockAdjustmentReason {
   MANUAL_CORRECTION
 }
 
+enum ReturnCondition {
+  RESALABLE
+  DAMAGED
+  DEFECTIVE
+}
+
+enum LedgerType {
+  EARN
+  CLAWBACK
+  PAYOUT
+}
+
 model Customer {
   id               Int                  @id @default(autoincrement())
   name             String
@@ -95,6 +107,7 @@ model Customer {
   repairs          RepairJob[]
   invoices         Invoice[]
   sales            Sale[]
+  loyaltyLedgers   LoyaltyLedger[]
   whatsappMessages WhatsAppMessageLog[]
 
   @@index([name])
@@ -110,7 +123,8 @@ model Technician {
   deletedAt  DateTime?
   createdAt  DateTime    @default(now())
   updatedAt  DateTime    @updatedAt
-  repairJobs RepairJob[]
+  repairJobs      RepairJob[]
+  employeeLedgers EmployeeLedger[]
 
   @@index([name])
 }
@@ -192,6 +206,7 @@ model RepairJob {
   photos                  RepairPhoto[]
   stockAdjustments        StockAdjustmentLog[]
   whatsappMessages        WhatsAppMessageLog[]
+  employeeLedgers         EmployeeLedger[]
 
   @@index([customerId])
   @@index([assignedTechnicianId])
@@ -257,6 +272,10 @@ model Sale {
   customer         Customer?            @relation(fields: [customerId], references: [id], onDelete: SetNull)
   items            SaleItem[]
   invoice          Invoice?
+  payments         SalePayment[]
+  loyaltyLedgers   LoyaltyLedger[]
+  taxRecords       TaxRecord[]
+  returns          Return[]
   stockAdjustments StockAdjustmentLog[]
 
   @@index([customerId])
@@ -270,10 +289,12 @@ model SaleItem {
   inventoryItemId Int
   quantity        Int
   unitPrice       Decimal
+  unitCost        Decimal       @default(0)
   subtotal        Decimal
   createdAt       DateTime      @default(now())
   sale            Sale          @relation(fields: [saleId], references: [id], onDelete: Cascade)
   inventoryItem   InventoryItem @relation(fields: [inventoryItemId], references: [id], onDelete: Restrict)
+  returnItems     ReturnItem[]
 
   @@index([saleId])
   @@index([inventoryItemId])
@@ -402,4 +423,83 @@ model AppUser {
   lastLoginAt  DateTime?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
+}
+
+model SalePayment {
+  id        Int      @id @default(autoincrement())
+  saleId    Int
+  method    String
+  amount    Decimal  @default(0)
+  reference String?
+  createdAt DateTime @default(now())
+
+  sale      Sale     @relation(fields: [saleId], references: [id], onDelete: Cascade)
+
+  @@index([saleId])
+}
+
+model LoyaltyLedger {
+  id         Int      @id @default(autoincrement())
+  customerId Int
+  saleId     Int?
+  points     Int
+  reason     String
+  createdAt  DateTime @default(now())
+
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  sale       Sale?    @relation(fields: [saleId], references: [id], onDelete: SetNull)
+
+  @@index([customerId])
+}
+
+model TaxRecord {
+  id            Int      @id @default(autoincrement())
+  saleId        Int?     @map("sale_id")
+  period        String?
+  taxName       String?  @map("tax_name")
+  taxRate       Decimal? @map("tax_rate")
+  taxableAmount Decimal? @map("taxable_amount")
+  taxAmount     Decimal? @map("tax_amount")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  sale          Sale?    @relation(fields: [saleId], references: [id], onDelete: SetNull)
+
+  @@map("tax_records")
+}
+
+model EmployeeLedger {
+  id           Int        @id @default(autoincrement())
+  technicianId Int
+  repairJobId  Int?
+  amount       Decimal    @default(0)
+  type         LedgerType
+  reason       String?
+  createdAt    DateTime   @default(now())
+
+  technician   Technician @relation(fields: [technicianId], references: [id], onDelete: Cascade)
+  repairJob    RepairJob? @relation(fields: [repairJobId], references: [id], onDelete: SetNull)
+
+  @@index([technicianId])
+}
+
+model Return {
+  id             Int          @id @default(autoincrement())
+  saleId         Int
+  amountRefunded Decimal      @default(0)
+  reason         String?
+  createdAt      DateTime     @default(now())
+
+  sale           Sale         @relation(fields: [saleId], references: [id], onDelete: Restrict)
+  items          ReturnItem[]
+}
+
+model ReturnItem {
+  id         Int             @id @default(autoincrement())
+  returnId   Int
+  saleItemId Int
+  quantity   Int
+  condition  ReturnCondition @default(RESALABLE)
+
+  return     Return          @relation(fields: [returnId], references: [id], onDelete: Cascade)
+  saleItem   SaleItem        @relation(fields: [saleItemId], references: [id], onDelete: Restrict)
 }

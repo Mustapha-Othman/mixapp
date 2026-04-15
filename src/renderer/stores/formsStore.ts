@@ -107,6 +107,7 @@ type InvoiceForm = {
 	amountPaid: string;
 	dueDate: string;
 	notes: string;
+	status: string;
 };
 
 type PartForm = {
@@ -215,6 +216,7 @@ const INITIAL_INVOICE_FORM: InvoiceForm = {
 	amountPaid: "0",
 	dueDate: "",
 	notes: "",
+	status: "",
 };
 
 const INITIAL_PART_FORM: PartForm = {

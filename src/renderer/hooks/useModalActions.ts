@@ -94,6 +94,7 @@ const INITIAL_INVOICE_FORM = {
 	amountPaid: "0",
 	dueDate: "",
 	notes: "",
+	status: "",
 };
 
 type UseModalActionsParams = {

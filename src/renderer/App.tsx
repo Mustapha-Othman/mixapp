@@ -12,6 +12,7 @@ import {
 } from "chart.js";
 import { format } from "date-fns";
 import {
+	AlertTriangle,
 	ArrowLeftCircle,
 	ArrowLeftToLine,
 	BarChart3,
@@ -2028,7 +2029,9 @@ export default function App() {
 						? t("license.reason.expired")
 						: licenseStatus?.reasonKey === "validation.licensePublicKeyMissing"
 							? t("license.reason.publicKeyMissing")
-							: t("license.reason.validationFailed");
+							: licenseStatus?.reasonKey === "validation.licenseClockRollback"
+								? t("license.reason.clockRollback")
+								: t("license.reason.validationFailed");
 	const licenseView = (
 		<div className="relative min-h-screen appbg">
 			<div
@@ -2064,6 +2067,19 @@ export default function App() {
 					<span>{t("nav.about")}</span>
 					<Info size={20} />
 				</button>
+
+				{licenseStatus?.reasonKey === "validation.licenseClockRollback" && (
+					<div className="w-full bg-red-600/20 border border-red-600/40 text-red-500 p-4 rounded-xl flex items-center gap-3 animate-pulse">
+						<AlertTriangle size={24} className="shrink-0" />
+						<div>
+							<p className="font-bold">{t("license.reason.clockRollback")}</p>
+							<p className="text-sm opacity-90">
+								{t("license.reason.clockRollbackHint")}
+							</p>
+						</div>
+					</div>
+				)}
+
 				<div className="w-full space-y-4 rounded-2xl border border-[#2a2a35] bg-[#1a1a1f] p-6">
 					<div className="flex flex-wrap items-start justify-between gap-3">
 						<div>

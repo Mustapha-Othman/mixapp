@@ -152,6 +152,10 @@ export const UI_TRANSLATIONS: TranslationNode = {
 				en: "System clock rollback detected. Synchronization required.",
 				ar: "تم اكتشاف تلاعب في وقت النظام. يلزم المزامنة.",
 			},
+			clockRollbackHint: {
+				en: "Your system clock was moved backward. Please connect to the internet to verify the current time and restore access.",
+				ar: "تم تقديم وقت النظام للخلف. يرجى الاتصال بالإنترنت للتحقق من الوقت الحالي واستعادة الوصول.",
+			},
 		},
 		toast: {
 			activated: { en: "License activated.", ar: "تم تفعيل الترخيص." },
@@ -174,8 +178,12 @@ export const UI_TRANSLATIONS: TranslationNode = {
 
 	// Common
 	common: {
+		nomatching: {
+			en: "No matching options. Your custom value will be saved.",
+			ar: "لا توجد خيارات مطابقة. سيتم استخدام القيمة المخصصة.",
+		},
 		backToApp: { en: "backToApp", ar: "رجوع للبرنامج" },
-    version: {en: "Version", ar: "إصدار"},
+		version: { en: "Version", ar: "إصدار" },
 		actions: { en: "Actions", ar: "الإجراءات" },
 		add: { en: "Add", ar: "إضافة" },
 		amount: { en: "Amount", ar: "المبلغ" },
@@ -1024,6 +1032,11 @@ export const UI_TRANSLATIONS: TranslationNode = {
 			ar: "لسه مفيش صور مرفوعة.",
 		},
 		photoSaved: { en: "Photo Saved", ar: "تم حفظ الصورة" },
+		deletePhotoConfirm: {
+			en: "Delete this photo?",
+			ar: "هل تريد حذف هذه الصورة؟",
+		},
+		photoDeleted: { en: "Photo deleted.", ar: "تم حذف الصورة." },
 		pinPassword: { en: "Pin Password", ar: "PIN/الباسورد" },
 		printTicket: { en: "Print Ticket", ar: "طباعة تذكرة" },
 		qty: { en: "Qty", ar: "الكمية" },
@@ -2659,6 +2672,18 @@ export const UI_TRANSLATIONS: TranslationNode = {
 			en: "Item SKU is required.",
 			ar: "SKU للصنف مطلوب.",
 		},
+		inventoryDuplicateSku: {
+			en: 'An inventory item with SKU "{sku}" already exists.',
+			ar: 'يوجد صنف بالفعل بالرمز "{sku}".',
+		},
+		inventoryDuplicateName: {
+			en: 'An inventory item with the name "{name}" already exists.',
+			ar: 'يوجد صنف بالفعل بالاسم "{name}".',
+		},
+		inventoryDuplicateDetails: {
+			en: 'An inventory item with these details already exists (SKU: "{sku}").',
+			ar: 'يوجد صنف بالفعل بنفس التفاصيل (SKU: "{sku}").',
+		},
 		invoiceCreationReferenceRequired: {
 			en: "Provide repair job, sale, or customer before creating an invoice.",
 			ar: "لازم تحدد صيانة أو بيع أو عميل قبل إنشاء الفاتورة.",
@@ -3178,6 +3203,36 @@ const resolveErrorMessage = (message: string): ErrorResolution => {
 		return {
 			key: "validation.purchaseOrderItemNotFound",
 			values: { itemId: match[1] },
+		};
+	}
+
+	match = normalizedMessage.match(
+		/^An inventory item with SKU "(.+)" already exists\.$/i,
+	);
+	if (match) {
+		return {
+			key: "validation.inventoryDuplicateSku",
+			values: { sku: match[1] },
+		};
+	}
+
+	match = normalizedMessage.match(
+		/^An inventory item with the name "(.+)" already exists\.$/i,
+	);
+	if (match) {
+		return {
+			key: "validation.inventoryDuplicateName",
+			values: { name: match[1] },
+		};
+	}
+
+	match = normalizedMessage.match(
+		/^An inventory item with these details already exists \(SKU: "(.+)"\)\.$/i,
+	);
+	if (match) {
+		return {
+			key: "validation.inventoryDuplicateDetails",
+			values: { sku: match[1] },
 		};
 	}
 

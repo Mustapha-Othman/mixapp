@@ -248,6 +248,23 @@ function DashboardPage() {
 			}
 			return t("dashboard.actionReorderStock");
 		});
+	const revenueLineRows = Array.isArray(middleRow.revenueThisMonthVsLastMonth)
+		? middleRow.revenueThisMonthVsLastMonth.map((row: any) => {
+				const thisMonthRaw =
+					typeof row?.thisMonth === "number"
+						? row.thisMonth
+						: row?.thisMonth?.revenue;
+				const lastMonthRaw =
+					typeof row?.lastMonth === "number"
+						? row.lastMonth
+						: row?.lastMonth?.revenue ?? row?.prevMonth?.revenue;
+				return {
+					day: Number(row?.day || 0),
+					thisMonth: Number(thisMonthRaw || 0),
+					lastMonth: Number(lastMonthRaw || 0),
+				};
+			})
+		: [];
 	const outOfStockActionItems = [...(lowStockItems || [])]
 		.filter((item: any) => Number(item.quantity) <= 0)
 		.sort(
@@ -354,8 +371,12 @@ function DashboardPage() {
 					const expenseByDay = new Map<number, number>();
 					revenueRows.forEach((row: any) => {
 						const day = Number(row?.day || 0);
+						const thisMonthValue =
+							typeof row?.thisMonth === "number"
+								? row.thisMonth
+								: Number(row?.thisMonth?.revenue ?? 0);
 						if (day > 0) {
-							revenueByDay.set(day, Number(row?.thisMonth || 0));
+							revenueByDay.set(day, Number(thisMonthValue || 0));
 						}
 					});
 					expenseRows.forEach((row: any) => {
@@ -465,7 +486,7 @@ function DashboardPage() {
 					</h3>
 					<div className="h-72">
 						<ResponsiveContainer width="100%" height="100%">
-							<LineChart data={middleRow.revenueThisMonthVsLastMonth || []}>
+							<LineChart data={revenueLineRows}>
 								<CartesianGrid strokeDasharray="3 3" stroke="#2a2a35" />
 								<XAxis dataKey="day" tick={{ fill: "#9ca3af", fontSize: 16 }} />
 								<YAxis tick={{ fill: "#9ca3af", fontSize: 16 }} />

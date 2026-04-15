@@ -45,6 +45,7 @@ import {
 	deletePurchaseOrder,
 	deleteRepair,
 	deleteRepairPart,
+	deleteRepairPhoto,
 	deleteSupplier,
 	deleteTechnician,
 	exportInventoryCsvRecords,
@@ -1649,6 +1650,12 @@ const registerHandlers = () => {
 		{ roles: ADMIN_TECH_ROLES },
 	);
 	register(
+		"api:repairs:deletePhoto",
+		(payload) => deleteRepairPhoto(payload.photoId),
+		{ roles: ADMIN_TECH_ROLES },
+	);
+
+	register(
 		"api:repairs:refund",
 		(payload) =>
 			refundRepairPayment(payload.id, {
@@ -2848,7 +2855,7 @@ if (process.platform === "win32") {
 }
 app.setAboutPanelOptions({
 	applicationName: "Uno Lite System",
-	applicationVersion: process.env.APP_VERSION || "1.0.4",
+	applicationVersion: process.env.APP_VERSION || "1.0.5",
 	copyright: "© 2026 Uno Lite. All rights reserved.",
 	website: "https://devmustapha.vercel.app",
 	iconPath: iconPath,
