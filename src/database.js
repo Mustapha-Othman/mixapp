@@ -3877,14 +3877,17 @@ export const initializeDatabase = async () => {
 
 const ensureRepairPriorityMigration = async (prisma) => {
 	// Migrate any existing LOW to NORMAL and HIGH to URGENT
-	await prisma.repairJob.updateMany({
-		where: { priority: "LOW" },
-		data: { priority: "NORMAL" },
-	});
-	await prisma.repairJob.updateMany({
-		where: { priority: "HIGH" },
-		data: { priority: "URGENT" },
-	});
+	// Bypass Prisma's enum validation during migration by using raw SQL
+	try {
+		await prisma.$executeRawUnsafe(
+			`UPDATE "RepairJob" SET "priority" = 'NORMAL' WHERE "priority" = 'LOW';`,
+		);
+		await prisma.$executeRawUnsafe(
+			`UPDATE "RepairJob" SET "priority" = 'URGENT' WHERE "priority" = 'HIGH';`,
+		);
+	} catch (error) {
+		console.error("Failed to migrate repair priorities:", error);
+	}
 };
 
 export const closeDatabase = async () => {

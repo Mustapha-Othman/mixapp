@@ -1,7 +1,7 @@
 {
 	"name": "unolitesystem",
 	"productName": "Uno Lite System",
-	"version": "1.0.5",
+	"version": "1.0.6",
 	"description": "Uno Lite System desktop management system for smartphone repair shops",
 	"main": ".vite/build/main.js",
 	"private": true,
@@ -51,11 +51,11 @@
 		"@types/react-dom": "^19.2.3",
 		"@types/react-is": "^19.2.0",
 		"@vitejs/plugin-react": "^6.0.1",
-		"electron": "41.2.0",
+		"electron": "41.2.1",
 		"electron-forge-maker-nsis": "^26.9.0",
 		"prisma": "^7.7.0",
 		"tailwindcss": "^4.2.2",
-		"typescript": "^6.0.2",
+		"typescript": "^6.0.3",
 		"vite": "^8.0.8"
 	},
 	"dependencies": {

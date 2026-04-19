@@ -42,7 +42,7 @@ export const UI_TRANSLATIONS: TranslationNode = {
 	auth: {
 		defaultAccountsHint: {
 			en: "Default accounts: admin / 1234 and cashier / 1111.",
-			ar: "الحسابات الافتراضية: المشرف / 1234 والصراف / 1111.",
+			ar: "الحسابات الافتراضية: admin / 1234, cashier / 1111.",
 		},
 		pinLogin: { en: "PIN Login", ar: "دخول PIN" },
 		pinOptional: { en: "PIN (optional)", ar: "PIN (اختياري)" },
