@@ -1,7 +1,10 @@
 import {
+	BanknoteArrowDown,
 	Edit,
 	File,
+	ListChecksIcon,
 	PinIcon,
+	PlusCircle,
 	Printer,
 	PrinterIcon,
 	PrinterX,
@@ -14,6 +17,7 @@ import {
 } from "lucide-react";
 import { memo, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
+import { ReactionPayload } from "../../../agent/skills/whatsapp-cloud-api/assets/boilerplate/nodejs/src/types";
 import { localizeErrorMessage } from "../../lib/lang";
 import { invoicestatus } from "../../lib/utils";
 import Modal from "../components/Modal";
@@ -101,6 +105,12 @@ function InvoicesPage() {
 	const refundDetailResolverRef = useRef<
 		((value: { amount: number; reason: string } | "cancelled") => void) | null
 	>(null);
+	const [isItemRefundModalOpen, setIsItemRefundModalOpen] = useState(false);
+	const [itemRefundReasonValue, setItemRefundReasonValue] = useState("");
+	const [itemRefundInvoice, setItemRefundInvoice] = useState<any | null>(null);
+	const [itemRefundSelections, setItemRefundSelections] = useState<
+		Array<{ saleItemId: number; quantity: string }>
+	>([]);
 
 	if (!bootstrap) {
 		return null;
@@ -161,6 +171,121 @@ function InvoicesPage() {
 			setRefundReasonValue("");
 			setIsRefundDetailModalOpen(true);
 		});
+	const closeItemRefundModal = () => {
+		setIsItemRefundModalOpen(false);
+		setItemRefundReasonValue("");
+		setItemRefundInvoice(null);
+		setItemRefundSelections([]);
+	};
+	const openItemRefundModal = (invoice: any) => {
+		if (!invoice?.saleId || !Array.isArray(invoice?.sale?.items)) {
+			addToast("error", t("invoices.refundAvailableForSaleOrRepairOnly"));
+			return;
+		}
+		if (invoice.status === "VOID") {
+			addToast("error", t("invoices.cannotRefundVoidInvoice"));
+			return;
+		}
+		setItemRefundInvoice(invoice);
+		setItemRefundReasonValue("");
+		setItemRefundSelections(
+			invoice.sale.items.map((item: any) => ({
+				saleItemId: item.id,
+				quantity: "0",
+			})),
+		);
+		setIsItemRefundModalOpen(true);
+	};
+	const updateItemRefundQuantity = (saleItemId: number, quantity: string) => {
+		setItemRefundSelections((prev) =>
+			prev.map((entry) =>
+				entry.saleItemId === saleItemId ? { ...entry, quantity } : entry,
+			),
+		);
+	};
+	const getReturnedQuantityForSaleItem = (invoice: any, saleItemId: number) =>
+		(invoice?.sale?.returns || []).reduce((sum: number, returnRow: any) => {
+			const returnedForItem = (returnRow?.items || []).reduce(
+				(itemSum: number, returnItem: any) =>
+					returnItem?.saleItemId === saleItemId
+						? itemSum + Number(returnItem?.quantity || 0)
+						: itemSum,
+				0,
+			);
+			return sum + returnedForItem;
+		}, 0);
+	const getRemainingRefundableQuantity = (invoice: any, saleItem: any) =>
+		Math.max(
+			0,
+			Number(saleItem?.quantity || 0) -
+				getReturnedQuantityForSaleItem(invoice, Number(saleItem?.id || 0)),
+		);
+	const invoiceHasRefundedItems = (invoice: any) =>
+		(invoice?.sale?.items || []).some(
+			(item: any) => getReturnedQuantityForSaleItem(invoice, item.id) > 0,
+		);
+	const getItemRefundPreview = (invoice: any) => {
+		if (!invoice?.sale?.items?.length) {
+			return {
+				refundSubtotal: 0,
+				refundedDiscountAmount: 0,
+				refundAmount: 0,
+				nextTotal: Number(invoice?.total || 0),
+			};
+		}
+		const refundSubtotal = roundMoneySafe(
+			itemRefundSelections.reduce((sum, selection) => {
+				const quantity = Number.parseInt(selection.quantity || "0", 10);
+				if (!Number.isFinite(quantity) || quantity <= 0) {
+					return sum;
+				}
+				const saleItem = invoice.sale.items.find(
+					(item: any) => item.id === selection.saleItemId,
+				);
+				if (!saleItem) {
+					return sum;
+				}
+				const remainingRefundableQuantity = getRemainingRefundableQuantity(
+					invoice,
+					saleItem,
+				);
+				const safeQuantity = Math.min(quantity, remainingRefundableQuantity);
+				return sum + Number(saleItem.unitPrice || 0) * safeQuantity;
+			}, 0),
+		);
+		const invoiceSubtotal = roundMoneySafe(Number(invoice?.subtotal || 0));
+		const invoiceDiscountAmount = roundMoneySafe(
+			Number(invoice?.discountAmount || 0),
+		);
+		const invoiceTaxRate = Math.max(0, Number(invoice?.taxRate || 0));
+		const currentTotal = roundMoneySafe(Number(invoice?.total || 0));
+		const refundRatio =
+			invoiceSubtotal > 0 ? Math.min(1, refundSubtotal / invoiceSubtotal) : 0;
+		const refundedDiscountAmount = roundMoneySafe(
+			invoiceDiscountAmount * refundRatio,
+		);
+		const nextSubtotal = roundMoneySafe(
+			Math.max(0, invoiceSubtotal - refundSubtotal),
+		);
+		const nextDiscountAmount = roundMoneySafe(
+			Math.max(0, invoiceDiscountAmount - refundedDiscountAmount),
+		);
+		const nextTaxableAmount = Math.max(0, nextSubtotal - nextDiscountAmount);
+		const nextTaxAmount = roundMoneySafe(
+			nextTaxableAmount * (invoiceTaxRate / 100),
+		);
+		const nextTotal = roundMoneySafe(
+			Math.max(nextSubtotal + nextTaxAmount - nextDiscountAmount, 0),
+		);
+		return {
+			refundSubtotal,
+			refundedDiscountAmount,
+			refundAmount: roundMoneySafe(Math.max(0, currentTotal - nextTotal)),
+			nextTotal,
+		};
+	};
+	const roundMoneySafe = (value: number) =>
+		Math.round((value + Number.EPSILON) * 100) / 100;
 
 	const handleRefundInvoice = async (invoice: any) => {
 		if (!canIssueRefund) {
@@ -244,91 +369,193 @@ function InvoicesPage() {
 
 		addToast("error", t("invoices.refundAvailableForSaleOrRepairOnly"));
 	};
+	const handleConfirmItemRefund = () => {
+		if (
+			!itemRefundInvoice?.saleId ||
+			!Array.isArray(itemRefundInvoice?.sale?.items)
+		) {
+			addToast("error", t("invoices.refundAvailableForSaleOrRepairOnly"));
+			closeItemRefundModal();
+			return;
+		}
+
+		const refundItems: Array<{
+			saleItemId: number;
+			quantity: number;
+			condition: "RESALABLE";
+		}> = [];
+		for (const selection of itemRefundSelections) {
+			const quantity = Number.parseInt(selection.quantity || "0", 10);
+			if (!Number.isFinite(quantity) || quantity < 0) {
+				addToast(
+					"error",
+					localizeErrorMessage(
+						uiLanguage,
+						"validation.quantityWholeNumberZeroOrGreater",
+					),
+				);
+				return;
+			}
+			if (quantity === 0) {
+				continue;
+			}
+			const saleItem = itemRefundInvoice.sale.items.find(
+				(item: any) => item.id === selection.saleItemId,
+			);
+			if (!saleItem) {
+				addToast(
+					"error",
+					localizeErrorMessage(uiLanguage, "validation.returnItemNotFound"),
+				);
+				return;
+			}
+			const remainingRefundableQuantity = getRemainingRefundableQuantity(
+				itemRefundInvoice,
+				saleItem,
+			);
+			if (quantity > remainingRefundableQuantity) {
+				addToast(
+					"error",
+					localizeErrorMessage(
+						uiLanguage,
+						"validation.returnQuantityExceedsAvailable",
+					),
+				);
+				return;
+			}
+			refundItems.push({
+				saleItemId: selection.saleItemId,
+				quantity,
+				condition: "RESALABLE",
+			});
+		}
+
+		if (refundItems.length < 1) {
+			addToast(
+				"error",
+				localizeErrorMessage(uiLanguage, "validation.returnItemsRequired"),
+			);
+			return;
+		}
+
+		const reason = itemRefundReasonValue.trim();
+		const invoice = itemRefundInvoice;
+		closeItemRefundModal();
+		void runTask(async () => {
+			const pin = await requestRefundPinIfRequired();
+			if (pin === "cancelled") {
+				return { cancelled: true } as const;
+			}
+			await api.sales.returnItems({
+				saleId: invoice.saleId,
+				reason: reason || null,
+				paymentMethod: invoice.sale?.paymentMethod || null,
+				pin,
+				items: refundItems,
+			});
+			await Promise.all([
+				loadSales(),
+				loadInvoices(),
+				selectedInvoiceId === invoice.id
+					? loadInvoiceDetail(invoice.id)
+					: Promise.resolve(),
+				loadInventory(500),
+				refreshLowStock(),
+				refreshBootstrap(),
+				loadReports(),
+			]);
+		}, t("invoices.selectedItemsRefunded"));
+	};
 
 	return (
 		<>
 			<div className="space-y-4 animate-page">
-				<div className="flex flex-wrap items-end gap-2">
-					<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
-						<span>{t("common.status")}</span>
-						<select
-							aria-label={t("common.status")}
-							value={invoiceQuery.status}
-							onChange={(event) =>
-								setInvoiceQuery((prev: any) => ({
-									...prev,
-									page: 1,
-									status: event.target.value,
-								}))
-							}
-							className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-sm!"
+				<div className="flex flex-wrap items-end justify-end gap-2">
+					<div className="flex-1 flex gap-1 items-center order-last justify-end">
+						<label className="flex flex-col gap-1 text-sm! text-[#9ca3af]">
+							<span>{t("common.status")}</span>
+							<select
+								aria-label={t("common.status")}
+								value={invoiceQuery.status}
+								onChange={(event) =>
+									setInvoiceQuery((prev: any) => ({
+										...prev,
+										page: 1,
+										status: event.target.value,
+									}))
+								}
+								className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-sm!"
+							>
+								<option value="">{t("invoices.allStatuses")}</option>
+								{bootstrap.enums.invoiceStatus.map((status: string) => (
+									<option key={status} value={status}>
+										{invoicestatus(status, t)}
+									</option>
+								))}
+							</select>
+						</label>
+						<label className="flex flex-col gap-1 text-sm text-[#9ca3af]">
+							<span>{t("common.type")}</span>
+							<select
+								aria-label={t("common.type")}
+								value={invoiceQuery.type}
+								onChange={(event) =>
+									setInvoiceQuery((prev: any) => ({
+										...prev,
+										page: 1,
+										type: event.target.value,
+									}))
+								}
+								className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-sm!"
+							>
+								<option value="">{t("invoices.allTypes")}</option>
+								<option value="repair">{t("invoices.repairType")}</option>
+								<option value="sale">{t("invoices.saleType")}</option>
+							</select>
+						</label>
+						<label className="flex flex-col gap-1 text-sm text-[#9ca3af]">
+							<span>{fromDateLabel}</span>
+							<input
+								aria-label={fromDateLabel}
+								type="date"
+								value={invoiceQuery.from}
+								onChange={(event) =>
+									setInvoiceQuery((prev: any) => ({
+										...prev,
+										page: 1,
+										from: event.target.value,
+									}))
+								}
+								className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-md!"
+							/>
+						</label>
+						<label className="flex flex-col gap-1 text-sm text-[#9ca3af]">
+							<span>{toDateLabel}</span>
+							<input
+								aria-label={toDateLabel}
+								type="date"
+								value={invoiceQuery.to}
+								onChange={(event) =>
+									setInvoiceQuery((prev: any) => ({
+										...prev,
+										page: 1,
+										to: event.target.value,
+									}))
+								}
+								className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-md!"
+							/>
+						</label>
+					</div>
+					<div>
+						<button
+							type="button"
+							onClick={openCreateInvoiceModal}
+							className="rounded-lg drop-shadow-md bg-green-600 px-3 py-1.5 text-md! flex items-center justify-center font-bold text-white gap-1"
 						>
-							<option value="">{t("invoices.allStatuses")}</option>
-							{bootstrap.enums.invoiceStatus.map((status: string) => (
-								<option key={status} value={status}>
-									{invoicestatus(status, t)}
-								</option>
-							))}
-						</select>
-					</label>
-					<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
-						<span>{t("common.type")}</span>
-						<select
-							aria-label={t("common.type")}
-							value={invoiceQuery.type}
-							onChange={(event) =>
-								setInvoiceQuery((prev: any) => ({
-									...prev,
-									page: 1,
-									type: event.target.value,
-								}))
-							}
-							className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-sm!"
-						>
-							<option value="">{t("invoices.allTypes")}</option>
-							<option value="repair">{t("invoices.repairType")}</option>
-							<option value="sale">{t("invoices.saleType")}</option>
-						</select>
-					</label>
-					<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
-						<span>{fromDateLabel}</span>
-						<input
-							aria-label={fromDateLabel}
-							type="date"
-							value={invoiceQuery.from}
-							onChange={(event) =>
-								setInvoiceQuery((prev: any) => ({
-									...prev,
-									page: 1,
-									from: event.target.value,
-								}))
-							}
-							className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-sm!"
-						/>
-					</label>
-					<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
-						<span>{toDateLabel}</span>
-						<input
-							aria-label={toDateLabel}
-							type="date"
-							value={invoiceQuery.to}
-							onChange={(event) =>
-								setInvoiceQuery((prev: any) => ({
-									...prev,
-									page: 1,
-									to: event.target.value,
-								}))
-							}
-							className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-sm!"
-						/>
-					</label>
-					<button
-						type="button"
-						onClick={openCreateInvoiceModal}
-						className="ml-auto rounded-md bg-[#6366f1] px-3 py-1.5 text-xs font-medium text-white"
-					>
-						{t("invoices.createInvoice")}
-					</button>
+							{t("invoices.createInvoice")}
+							<PlusCircle className="size-6 fill-white text-green-600" />
+						</button>
+					</div>
 				</div>
 				<div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
 					<div className="overflow-hidden rounded-xl border border-[#2a2a35] bg-[#1a1a1f] xl:col-span-2">
@@ -487,8 +714,13 @@ function InvoicesPage() {
 						/>
 					</div>
 					<div className="rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-4">
-						<h3 className="mb-2 text-3xl font-normal text-[#f1f1f3]">
+						<h3 className="mb-2 text-3xl flex justify-between font-normal text-[#f1f1f3]">
 							{t("invoices.invoiceDetail")}
+							{invoiceHasRefundedItems(selectedInvoice) ? (
+								<span className="ml-2 inline-flex rounded-full border border-amber-500/50 bg-amber-500/15 px-2 py-0.5 text-sm font-medium text-yellow-900 h-fit align-middle">
+									{t("invoices.hasRefundedItems")}
+								</span>
+							) : null}
 						</h3>
 						{selectedInvoice ? (
 							<div className="space-y-4 text-2xl">
@@ -536,38 +768,59 @@ function InvoicesPage() {
 									</p>
 								)}
 
-								{selectedInvoice?.sale?.items?.length > 0 && (
+								{(selectedInvoice?.sale?.items?.length || 0) > 0 && (
 									<div className="mt-4 border-t border-[#2a2a35] pt-4">
 										<h4 className="text-lg text-[#f1f1f3] mb-2 font-medium">
 											{t("invoices.invoiceDetail")} {t("sales.items")}
 										</h4>
-										<ul className="text-sm text-[#9ca3af] space-y-2 min-h-10 max-h-40 overflow-y-auto pr-2 custom-scrollbar">
-											{selectedInvoice?.sale?.items?.map((item: any) => (
-												<li
-													key={item.id}
-													className="flex justify-between border-b dark:border-gray-400/20 border-gray-400/50 pb-1 pb-1 last:border-0 last:pb-0"
-												>
-													<div className="flex flex-col max-w-[70%]">
+										<ul className="text-sm text-[#9ca3af] space-y-2 min-h-15 max-h-40 overflow-y-auto pr-2 custom-scrollbar">
+											{selectedInvoice?.sale?.items?.map((item: any) => {
+												const returnedQuantity = getReturnedQuantityForSaleItem(
+													selectedInvoice,
+													item.id,
+												);
+												const isFullyRefunded =
+													returnedQuantity >= Number(item.quantity || 0) &&
+													Number(item.quantity || 0) > 0;
+												const hasRefund = returnedQuantity > 0;
+												return (
+													<li
+														key={item.id}
+														className="flex justify-between items-center border-b dark:border-gray-400/20 border-gray-400/50 pb-1 pb-1 last:border-0 last:pb-0"
+													>
+														<div className="flex flex-col max-w-[70%]">
+															<span
+																className={`truncate text-[#f1f1f3] ${isFullyRefunded ? "line-through opacity-70" : hasRefund ? "underline decoration-amber-400 decoration-2 underline-offset-2" : ""}`}
+																title={item.inventoryItem?.name || "-"}
+															>
+																{item.inventoryItem?.name || "-"}
+															</span>
+															<span className="text-xs">
+																{item.quantity} x {money(item.unitPrice)}
+															</span>
+														</div>
+														{hasRefund ? (
+															<span
+																className={`text-sm text-white rounded-md p-1 px-4  ${isFullyRefunded ? "text-white bg-red-400" : "bg-yellow-600/50 text-yellow-900"}`}
+															>
+																{isFullyRefunded
+																	? t("invoices.fullyRefunded")
+																	: `${t("invoices.partiallyRefunded")}: ${returnedQuantity}/${item.quantity}`}
+															</span>
+														) : null}
 														<span
-															className="text-[#f1f1f3] truncate"
-															title={item.inventoryItem?.name || "-"}
+															className={`self-center font-medium text-[#f1f1f3] ${isFullyRefunded ? "line-through opacity-70" : ""}`}
 														>
-															{item.inventoryItem?.name || "-"}
+															{money(item.subtotal)}
 														</span>
-														<span className="text-xs">
-															{item.quantity} x {money(item.unitPrice)}
-														</span>
-													</div>
-													<span className="text-[#f1f1f3] font-medium self-center">
-														{money(item.subtotal)}
-													</span>
-												</li>
-											))}
+													</li>
+												);
+											})}
 										</ul>
 									</div>
 								)}
 
-								{selectedInvoice.repairJob?.parts?.length > 0 && (
+								{(selectedInvoice.repairJob?.parts?.length || 0) > 0 && (
 									<div className="mt-4 border-t border-[#2a2a35] pt-4">
 										<h4 className="text-lg text-[#f1f1f3] mb-2 font-medium">
 											{t("repairDetail.partsUsed") || "Parts"}
@@ -595,32 +848,38 @@ function InvoicesPage() {
 												</span>
 											</li>
 
-											{selectedInvoice.repairJob.parts.map((part: any) => (
-												<li
-													key={part.id}
-													className="flex justify-between border-b dark:border-gray-400/20 border-gray-400/50 pb-1 last:border-0 last:pb-0"
-												>
-													<div className="flex flex-col max-w-[70%]">
-														<span
-															className="text-[#f1f1f3] truncate"
-															title={
-																part.partName || part.inventoryItem?.name || "-"
-															}
-														>
-															{part.partName || part.inventoryItem?.name || "-"}
+											{(selectedInvoice.repairJob?.parts || []).map(
+												(part: any) => (
+													<li
+														key={part.id}
+														className="flex justify-between border-b dark:border-gray-400/20 border-gray-400/50 pb-1 last:border-0 last:pb-0"
+													>
+														<div className="flex flex-col max-w-[70%]">
+															<span
+																className="text-[#f1f1f3] truncate"
+																title={
+																	part.partName ||
+																	part.inventoryItem?.name ||
+																	"-"
+																}
+															>
+																{part.partName ||
+																	part.inventoryItem?.name ||
+																	"-"}
+															</span>
+															<span className="text-xs">
+																{part.quantity} x {money(part.unitCost)}
+															</span>
+														</div>
+														<span className="text-[#f1f1f3] font-medium self-center">
+															{money(
+																Number(part.unitCost || 0) *
+																	Number(part.quantity || 1),
+															)}
 														</span>
-														<span className="text-xs">
-															{part.quantity} x {money(part.unitCost)}
-														</span>
-													</div>
-													<span className="text-[#f1f1f3] font-medium self-center">
-														{money(
-															Number(part.unitCost || 0) *
-																Number(part.quantity || 1),
-														)}
-													</span>
-												</li>
-											))}
+													</li>
+												),
+											)}
 										</ul>
 									</div>
 								)}
@@ -653,11 +912,11 @@ function InvoicesPage() {
 										))}
 									</select>
 								</label>
-								<div className="flex gap-2 pt-1 justify-center pt-10">
+								<div className="grid grid-cols-3 gap-2 pt-1 justify-center pt-10">
 									<button
 										type="button"
 										onClick={() => openEditInvoiceModal(selectedInvoice)}
-										className="rounded bg-main/50 border-main text-white border border-[#2a2a35] px-2 py-1 flex flex-col justify-center items-center text-md!"
+										className="rounded bg-main dark:bg-main/50 border-main text-white border border-[#2a2a35] px-2 py-1 flex flex-col justify-center items-center text-md!"
 									>
 										<Edit className="size-5" />
 										{t("invoices.editInvoice")}
@@ -673,7 +932,7 @@ function InvoicesPage() {
 												t("invoices.invoicePdfGenerated"),
 											)
 										}
-										className="rounded bg-main/50 border-main text-white border border-[#2a2a35] px-2 py-1 flex flex-col justify-center items-center text-md!"
+										className="rounded bg-main dark:bg-main/50 border-main text-white border border-[#2a2a35] px-2 py-1 flex flex-col justify-center items-center text-md!"
 									>
 										<File className="size-5" />
 										{t("invoices.generatePdf")}
@@ -687,7 +946,7 @@ function InvoicesPage() {
 												t("sales.receiptSentToPrinter"),
 											)
 										}
-										className="rounded bg-main/50 border-main text-white border border-[#2a2a35] px-2 py-1 flex flex-col justify-center items-center text-md!"
+										className="rounded bg-main dark:bg-main/50 border-main text-white border border-[#2a2a35] px-2 py-1 flex flex-col justify-center items-center text-md!"
 									>
 										<PrinterIcon />
 										{t("invoices.reprint")}
@@ -702,8 +961,23 @@ function InvoicesPage() {
 											disabled={selectedInvoice.status === "VOID"}
 											className="rounded border bg-yellow-400/40 border-yellow-500 px-5 py-1 disabled:cursor-not-allowed disabled:opacity-50 flex flex-col justify-center items-center text-md!"
 										>
-											<X className="size-6" />
+											<BanknoteArrowDown className="size-6" />
 											{t("common.refund")}
+										</button>
+									) : null}
+									{canIssueRefund &&
+									selectedInvoice.saleId &&
+									(selectedInvoice.sale?.items?.length || 0) > 1 ? (
+										<button
+											type="button"
+											onClick={() => {
+												openItemRefundModal(selectedInvoice);
+											}}
+											disabled={selectedInvoice.status === "VOID"}
+											className="rounded border bg-emerald-500/20 border-emerald-500 px-5 py-1 disabled:cursor-not-allowed disabled:opacity-50 flex flex-col justify-center items-center text-md!"
+										>
+											<ListChecksIcon className="size-6" />
+											{t("invoices.refundSelectedItems")}
 										</button>
 									) : null}
 									<button
@@ -727,7 +1001,7 @@ function InvoicesPage() {
 												]);
 											}, t("invoices.invoiceDeleted"));
 										}}
-										className="rounded border bg-red-400/80 text-white border-red-800 px-5 py-1 text-[11px] flex flex-col justify-center items-center text-md!"
+										className="rounded border bg-red-400 dark:bg-red-400/80 !text-white border-red-800 px-5 py-1 text-[11px] flex flex-col justify-center items-center text-md!"
 									>
 										<Trash2 className="size-5" />
 										{t("common.delete")}
@@ -852,6 +1126,130 @@ function InvoicesPage() {
 							className="rounded-md bg-[#6366f1] px-3 py-1.5 text-xs font-medium text-white"
 						>
 							{t("common.save")}
+						</button>
+					</div>
+				</div>
+			</Modal>
+			<Modal
+				title={t("invoices.refundSelectedItems")}
+				open={isItemRefundModalOpen}
+				onClose={closeItemRefundModal}
+			>
+				<div className="space-y-4">
+					{(() => {
+						const preview = getItemRefundPreview(itemRefundInvoice);
+						return (
+							<div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3">
+								<p className="text-sm font-medium text-[#f1f1f3]">
+									Refund preview
+								</p>
+								<div className="mt-2 grid grid-cols-2 gap-2 text-xs text-[#cbd5e1]">
+									<p>
+										Selected subtotal:{" "}
+										<span className="text-white">
+											{money(preview.refundSubtotal)}
+										</span>
+									</p>
+									<p>
+										Discount share:{" "}
+										<span className="text-white">
+											{money(preview.refundedDiscountAmount)}
+										</span>
+									</p>
+									<p>
+										Refund amount:{" "}
+										<span className="text-white">
+											{money(preview.refundAmount)}
+										</span>
+									</p>
+									<p>
+										New invoice total:{" "}
+										<span className="text-white">
+											{money(preview.nextTotal)}
+										</span>
+									</p>
+								</div>
+							</div>
+						);
+					})()}
+					<p className="text-sm text-[#9ca3af]">
+						{t("invoices.selectItemsToRefund")}
+					</p>
+					<div className="max-h-[50vh] space-y-3 overflow-y-auto pr-1">
+						{itemRefundInvoice?.sale?.items?.map((item: any) => {
+							const returnedQuantity = getReturnedQuantityForSaleItem(
+								itemRefundInvoice,
+								item.id,
+							);
+							const remainingRefundableQuantity =
+								getRemainingRefundableQuantity(itemRefundInvoice, item);
+							const selectedQuantity =
+								itemRefundSelections.find(
+									(entry) => entry.saleItemId === item.id,
+								)?.quantity || "0";
+							return (
+								<div
+									key={item.id}
+									className="rounded-lg border border-[#2a2a35] p-3"
+								>
+									<div className="flex items-start justify-between gap-3">
+										<div>
+											<p className="text-sm font-medium text-[#f1f1f3]">
+												{item.inventoryItem?.name || "-"}
+											</p>
+											<p className="text-xs text-[#9ca3af]">
+												{item.quantity} x {money(item.unitPrice)}
+											</p>
+											<p className="text-xs text-[#9ca3af]">
+												{t("invoices.availableToRefund")}:{" "}
+												{remainingRefundableQuantity}
+											</p>
+											<p className="text-xs text-[#9ca3af]">
+												{t("invoices.returnedAlready")}: {returnedQuantity}
+											</p>
+										</div>
+										<label className="flex min-w-[110px] flex-col gap-1 text-xs text-[#9ca3af]">
+											<span>{t("invoices.refundQuantity")}</span>
+											<input
+												type="number"
+												min="0"
+												max={remainingRefundableQuantity}
+												step="1"
+												value={selectedQuantity}
+												onChange={(event) =>
+													updateItemRefundQuantity(item.id, event.target.value)
+												}
+												className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1 text-sm text-[#f1f1f3]"
+											/>
+										</label>
+									</div>
+								</div>
+							);
+						})}
+					</div>
+					<label className="flex flex-col gap-1 text-sm text-[#9ca3af]">
+						<span>{t("invoices.refundReasonOptional")}</span>
+						<textarea
+							value={itemRefundReasonValue}
+							onChange={(event) => setItemRefundReasonValue(event.target.value)}
+							placeholder={t("invoices.refundReasonOptional")}
+							className="min-h-[88px] rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm text-[#f1f1f3]"
+						/>
+					</label>
+					<div className="flex justify-end gap-2">
+						<button
+							type="button"
+							onClick={closeItemRefundModal}
+							className="rounded-md border border-[#2a2a35] px-4 py-2 text-sm text-[#9ca3af]"
+						>
+							{t("common.cancel")}
+						</button>
+						<button
+							type="button"
+							onClick={handleConfirmItemRefund}
+							className="rounded-md bg-emerald-600 px-4 py-2 text-sm font-medium text-white"
+						>
+							{t("invoices.refundSelectedItems")}
 						</button>
 					</div>
 				</div>

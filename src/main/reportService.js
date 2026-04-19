@@ -3,11 +3,11 @@ import path from "node:path";
 import {
 	addDays,
 	differenceInCalendarDays,
+	eachDayOfInterval,
 	endOfDay,
 	endOfMonth,
 	endOfYear,
 	format,
-	eachDayOfInterval,
 	startOfDay,
 	startOfMonth,
 	startOfYear,
@@ -191,7 +191,13 @@ const moneyFormat = (value, currencyCode = "EGP") =>
 	new Intl.NumberFormat("en-EG", {
 		style: "currency",
 		currency: currencyCode,
+		currencyDisplay: "symbol",
+		minimumFractionDigits: 0,
 		maximumFractionDigits: 2,
+		useGrouping: true,
+		notation: "standard",
+		compactDisplay: "short",
+		numberingSystem: "latn",
 	}).format(toNumber(value, 0));
 
 const resolveUserCashierNames = (user) => {

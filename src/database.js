@@ -59,7 +59,7 @@ const APP_ENUMS = {
 		"DELIVERED",
 		"CANCELLED",
 	],
-	repairPriority: ["LOW", "NORMAL", "HIGH", "URGENT"],
+	repairPriority: ["NORMAL", "URGENT"],
 	inventoryType: ["FOR_SALE", "INTERNAL_USE", "BOTH"],
 	paymentMethod: ["CASH", "CARD", "TRANSFER", "MOBILE", "OTHER"],
 	saleStatus: ["COMPLETED", "VOIDED"],
@@ -1221,6 +1221,14 @@ const withInvoiceIncludes = {
 			items: {
 				include: {
 					inventoryItem: true,
+				},
+			},
+			returns: {
+				include: {
+					items: true,
+				},
+				orderBy: {
+					createdAt: "desc",
 				},
 			},
 		},
@@ -3862,8 +3870,21 @@ export const initializeDatabase = async () => {
 	await ensureSoftDeleteSchema(prisma);
 	await ensureAuditLogSchema(prisma);
 	await ensureRepairManualPartSchema(prisma);
+	await ensureRepairPriorityMigration(prisma);
 	await ensureDefaultSettings(prisma);
 	await ensureDefaultAuthUsers(prisma);
+};
+
+const ensureRepairPriorityMigration = async (prisma) => {
+	// Migrate any existing LOW to NORMAL and HIGH to URGENT
+	await prisma.repairJob.updateMany({
+		where: { priority: "LOW" },
+		data: { priority: "NORMAL" },
+	});
+	await prisma.repairJob.updateMany({
+		where: { priority: "HIGH" },
+		data: { priority: "URGENT" },
+	});
 };
 
 export const closeDatabase = async () => {
@@ -8485,6 +8506,7 @@ export const createReturn = async (payload) => {
 	const saleId = toPositiveInteger(payload.saleId, "Sale id");
 	const items = Array.isArray(payload.items) ? payload.items : [];
 	if (items.length < 1) throw new Error("A return must include at least one item.");
+	const pinConfirmed = await ensureRefundPinConfirmation(prisma, payload.pin);
 
 	const parsedItems = items.map(item => ({
 		saleItemId: toPositiveInteger(item.saleItemId, "Sale item id"),
@@ -8495,25 +8517,55 @@ export const createReturn = async (payload) => {
 	const result = await prisma.$transaction(async (tx) => {
 		const sale = await tx.sale.findUnique({
 			where: { id: saleId },
-			include: { items: true, payments: true }
+			include: { items: true, payments: true, invoice: true }
 		});
 		if (!sale) throw new Error("Sale not found.");
+		if (sale.status === "VOIDED") throw new Error("Cannot return items for a voided sale.");
+
+		const returnedQuantityRows = await tx.$queryRawUnsafe(
+			`SELECT ri."saleItemId" as saleItemId,
+			        COALESCE(SUM(ri.quantity), 0) as returnedQuantity
+			 FROM "ReturnItem" ri
+			 JOIN "Return" r ON r.id = ri."returnId"
+			 WHERE r."saleId" = ?
+			 GROUP BY ri."saleItemId"`,
+			sale.id,
+		);
+		const returnedQuantityBySaleItemId = new Map(
+			toPlain(returnedQuantityRows || []).map((row) => [
+				toNumber(row.saleItemId, 0),
+				toNumber(row.returnedQuantity, 0),
+			]),
+		);
 
 		let totalRefund = 0;
+		let refundSubtotal = 0;
 		const returnItems = [];
+		let previousInvoiceSnapshot = null;
+		let nextInvoiceSnapshot = null;
 
 		for (const reqItem of parsedItems) {
 			const saleItem = sale.items.find(i => i.id === reqItem.saleItemId);
 			if (!saleItem) throw new Error("Sale item not found.");
-			if (saleItem.quantity < reqItem.quantity) throw new Error("Cannot return more than purchased.");
+			const previouslyReturnedQuantity = returnedQuantityBySaleItemId.get(
+				saleItem.id,
+			) || 0;
+			const availableToReturn = Math.max(
+				0,
+				toNumber(saleItem.quantity, 0) - previouslyReturnedQuantity,
+			);
+			if (availableToReturn < reqItem.quantity) {
+				throw new Error("Return quantity exceeds available quantity.");
+			}
 
 			const refundAmount = (toNumber(saleItem.unitPrice, 0) * reqItem.quantity);
 			totalRefund += refundAmount;
+			refundSubtotal += refundAmount;
 
 			returnItems.push({
 				saleItemId: saleItem.id,
 				quantity: reqItem.quantity,
-				condition: reqItem.condition
+				condition: reqItem.condition,
 			});
 
 			if (reqItem.condition === "RESALABLE") {
@@ -8535,6 +8587,85 @@ export const createReturn = async (payload) => {
 			});
 		}
 
+		refundSubtotal = roundMoney(refundSubtotal);
+		totalRefund = refundSubtotal;
+		if (sale.invoice) {
+			const oldSubtotal = roundMoney(Math.max(0, toNumber(sale.invoice.subtotal, 0)));
+			const oldDiscountAmount = roundMoney(
+				Math.max(0, toNumber(sale.invoice.discountAmount, 0)),
+			);
+			const oldTaxRate = Math.max(0, toNumber(sale.invoice.taxRate, 0));
+			const oldTotal = roundMoney(Math.max(0, toNumber(sale.invoice.total, 0)));
+			const oldAmountPaid = roundMoney(
+				Math.max(0, toNumber(sale.invoice.amountPaid, 0)),
+			);
+			const refundRatio =
+				oldSubtotal > 0
+					? Math.min(1, refundSubtotal / oldSubtotal)
+					: 0;
+			const refundedDiscountAmount = roundMoney(oldDiscountAmount * refundRatio);
+			const nextSubtotal = roundMoney(Math.max(0, oldSubtotal - refundSubtotal));
+			const nextDiscountAmount = roundMoney(
+				Math.max(0, oldDiscountAmount - refundedDiscountAmount),
+			);
+			const nextTaxableAmount = Math.max(0, nextSubtotal - nextDiscountAmount);
+			const nextTaxAmount = roundMoney(nextTaxableAmount * (oldTaxRate / 100));
+			const nextTotal = roundMoney(
+				Math.max(nextSubtotal + nextTaxAmount - nextDiscountAmount, 0),
+			);
+			totalRefund = roundMoney(Math.max(0, oldTotal - nextTotal));
+			const nextAmountPaid = roundMoney(
+				Math.min(oldAmountPaid, nextTotal),
+			);
+			const nextAmountDue = roundMoney(Math.max(nextTotal - nextAmountPaid, 0));
+			const nextStatus =
+				nextTotal <= 0
+					? "VOID"
+					: nextAmountDue <= 0
+						? "PAID"
+						: nextAmountPaid > 0
+							? "PARTIAL"
+							: "SENT";
+			const nextPaidAt =
+				nextStatus === "VOID"
+					? null
+					: nextStatus === "PAID" || nextStatus === "PARTIAL"
+						? sale.invoice.paidAt || new Date()
+						: null;
+			const refundNote = payload.reason
+				? `Item refund ${totalRefund.toFixed(2)} (${payload.reason})`
+				: `Item refund ${totalRefund.toFixed(2)}`;
+			const nextNotes = [sale.invoice.notes, refundNote].filter(Boolean).join("\n");
+			previousInvoiceSnapshot = {
+				status: sale.invoice.status,
+				total: oldTotal,
+				amountPaid: oldAmountPaid,
+				amountDue: roundMoney(Math.max(0, toNumber(sale.invoice.amountDue, 0))),
+			};
+			const updatedInvoice = await tx.invoice.update({
+				where: { id: sale.invoice.id },
+				data: {
+					subtotal: nextSubtotal,
+					discountAmount: nextDiscountAmount,
+					taxAmount: nextTaxAmount,
+					total: nextTotal,
+					amountPaid: nextAmountPaid,
+					amountDue: nextAmountDue,
+					status: nextStatus,
+					paidAt: nextPaidAt,
+					notes: nextNotes,
+				},
+			});
+			nextInvoiceSnapshot = {
+				status: updatedInvoice.status,
+				total: roundMoney(Math.max(0, toNumber(updatedInvoice.total, 0))),
+				amountPaid: roundMoney(Math.max(0, toNumber(updatedInvoice.amountPaid, 0))),
+				amountDue: roundMoney(Math.max(0, toNumber(updatedInvoice.amountDue, 0))),
+				refundSubtotal,
+				refundAmount: totalRefund,
+			};
+		}
+
 		const returnDoc = await tx.return.create({
 			data: {
 				saleId: sale.id,
@@ -8550,13 +8681,71 @@ export const createReturn = async (payload) => {
 		await tx.salePayment.create({
 			data: {
 				saleId: sale.id,
-				method: "CASH", // Default to cash for refund
+				method: normalizeText(payload.paymentMethod) || sale.paymentMethod || "CASH",
 				amount: -roundMoney(totalRefund),
 				reference: `Refund: ${returnDoc.id}`
 			}
 		});
 
+		await createRefundRecord(tx, {
+			sourceType: "SALE",
+			saleId: sale.id,
+			invoiceId: sale.invoice?.id || null,
+			customerId: sale.customerId || sale.invoice?.customerId || null,
+			amount: totalRefund,
+			reason: asNullableText(payload.reason) || "Customer return",
+			paymentMethod:
+				normalizeText(payload.paymentMethod) || sale.paymentMethod || "CASH",
+			oldAmountPaid: previousInvoiceSnapshot?.amountPaid ?? null,
+			newAmountPaid: nextInvoiceSnapshot?.amountPaid ?? null,
+			oldAmountDue: previousInvoiceSnapshot?.amountDue ?? null,
+			newAmountDue: nextInvoiceSnapshot?.amountDue ?? null,
+			oldStatus: previousInvoiceSnapshot?.status ?? sale.invoice?.status ?? null,
+			newStatus: nextInvoiceSnapshot?.status ?? sale.invoice?.status ?? null,
+			metadata: {
+				saleNumber: sale.saleNumber,
+				returnId: returnDoc.id,
+				items: returnItems.map((item) => {
+					const saleItem = sale.items.find((entry) => entry.id === item.saleItemId);
+					const previouslyReturnedQuantity =
+						returnedQuantityBySaleItemId.get(item.saleItemId) || 0;
+					const purchasedQuantity = Math.max(
+						0,
+						toNumber(saleItem?.quantity, 0),
+					);
+					return {
+						...item,
+						itemSubtotal: roundMoney(
+							toNumber(saleItem?.unitPrice, 0) * toNumber(item.quantity, 0),
+						),
+						previouslyReturnedQuantity,
+						remainingQuantityBeforeReturn: Math.max(
+							0,
+							purchasedQuantity - previouslyReturnedQuantity,
+						),
+					};
+				}),
+				refundSubtotal,
+				refundAmount: totalRefund,
+				previousInvoiceTotal: previousInvoiceSnapshot?.total ?? null,
+				nextInvoiceTotal: nextInvoiceSnapshot?.total ?? null,
+			},
+			auditUser: payload.auditUser || null,
+		});
+
 		return returnDoc;
+	});
+
+	await logDomainAction(prisma, {
+		action: "REFUND_ISSUED",
+		module: "POS",
+		entityType: "sale",
+		entityId: saleId,
+		entityLabel: `${saleId}`,
+		newValue: toPlain(result),
+		details: pinConfirmed
+			? "Sale item refund processed after PIN confirmation."
+			: "Sale item refund processed without PIN confirmation.",
 	});
 
 	return toPlain(result);

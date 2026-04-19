@@ -3,6 +3,7 @@ import {
 	type IScannerControls,
 } from "@zxing/browser";
 import { BarcodeFormat, DecodeHintType } from "@zxing/library";
+import { CheckIcon, ThumbsUpIcon } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Select, { type MultiValue } from "react-select";
 import { useShallow } from "zustand/react/shallow";
@@ -127,7 +128,48 @@ const normalizeDigitsToAscii = (value: string) =>
 		.replace(/[۰-۹]/g, (digit) => `${digit.charCodeAt(0) - 0x06f0}`);
 
 /* Compact Arabic → Latin map (same transliteration as before) */
-const AR_LAT: Record<string, string> = { ء:"a",آ:"a",أ:"a",ؤ:"o",إ:"e",ئ:"i",ا:"a",ب:"b",ة:"a",ت:"t",ث:"th",ج:"j",ح:"h",خ:"kh",د:"d",ذ:"z",ر:"r",ز:"z",س:"s",ش:"sh",ص:"s",ض:"d",ط:"t",ظ:"z",ع:"a",غ:"gh",ف:"f",ق:"q",ك:"k",ل:"l",م:"m",ن:"n",ه:"h",و:"o",ى:"a",ي:"i",پ:"p",چ:"ch",ڤ:"v",گ:"g" };
+const AR_LAT: Record<string, string> = {
+	ء: "a",
+	آ: "a",
+	أ: "a",
+	ؤ: "o",
+	إ: "e",
+	ئ: "i",
+	ا: "a",
+	ب: "b",
+	ة: "a",
+	ت: "t",
+	ث: "th",
+	ج: "j",
+	ح: "h",
+	خ: "kh",
+	د: "d",
+	ذ: "z",
+	ر: "r",
+	ز: "z",
+	س: "s",
+	ش: "sh",
+	ص: "s",
+	ض: "d",
+	ط: "t",
+	ظ: "z",
+	ع: "a",
+	غ: "gh",
+	ف: "f",
+	ق: "q",
+	ك: "k",
+	ل: "l",
+	م: "m",
+	ن: "n",
+	ه: "h",
+	و: "o",
+	ى: "a",
+	ي: "i",
+	پ: "p",
+	چ: "ch",
+	ڤ: "v",
+	گ: "g",
+};
 
 const SKU_RAND_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const SKU_RAND_LEN = 6;
@@ -139,11 +181,16 @@ const generateSkuFromName = (value: string) => {
 		.replace(/[\u0600-\u06FF]/g, (c) => AR_LAT[c] ?? " ")
 		.normalize("NFKD")
 		.replace(/[\u0300-\u036f]/g, "");
-	const slug = normalized.toUpperCase().replace(/[^A-Z0-9]+/g, "-").replace(/^-+|-+$/g, "").replace(/-{2,}/g, "-");
+	const slug = normalized
+		.toUpperCase()
+		.replace(/[^A-Z0-9]+/g, "-")
+		.replace(/^-+|-+$/g, "")
+		.replace(/-{2,}/g, "-");
 	if (!slug && !normalized) return "";
 	const prefix = (slug || "SKU").slice(0, SKU_PREFIX_MAX).replace(/-+$/, "");
 	let rand = "";
-	for (let i = 0; i < SKU_RAND_LEN; i++) rand += SKU_RAND_CHARS[Math.floor(Math.random() * SKU_RAND_CHARS.length)];
+	for (let i = 0; i < SKU_RAND_LEN; i++)
+		rand += SKU_RAND_CHARS[Math.floor(Math.random() * SKU_RAND_CHARS.length)];
 	return `${prefix}-${rand}`;
 };
 
@@ -1744,19 +1791,20 @@ function AppGlobalModals() {
 				open={isPosPostSaleModalOpen}
 				onClose={() => setIsPosPostSaleModalOpen(false)}
 			>
-				<div className="space-y-3 text-sm">
-					<p className="text-[#f1f1f3]">
-						{t("sales.sale")}{" "}
+				<div className="space-y-3 text-md">
+					<p className="text-[#f1f1f3] text-lg flex items-center gap-1 py-6 justify-center">
+						<ThumbsUpIcon className="text-green-600 stroke-2" />
+						{t("sales.sale")}
 						<span className="font-semibold">
 							{lastPosSale?.saleNumber || "-"}
 						</span>{" "}
 						{t("sales.completed")}
 					</p>
-					<div className="flex gap-2">
+					<div className="flex gap-2 items-center justify-center">
 						<button
 							type="button"
 							onClick={printLastSaleReceipt}
-							className="rounded border border-[#2a2a35] px-3 py-1.5 text-xs"
+							className="rounded border border-[#2a2a35] bg-green-600 text-white px-3 py-1.5 text-md!"
 						>
 							{t("sales.printReceipt")}
 						</button>
@@ -1766,7 +1814,7 @@ function AppGlobalModals() {
 								setIsPosPostSaleModalOpen(false);
 								setLastPosSale(null);
 							}}
-							className="rounded bg-[#6366f1] px-3 py-1.5 text-xs font-medium text-white"
+							className="rounded bg-[#6366f1] px-3 py-1.5 text-md! font-medium text-white"
 						>
 							{t("sales.newSale")}
 						</button>

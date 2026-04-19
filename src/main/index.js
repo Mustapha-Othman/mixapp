@@ -32,6 +32,7 @@ import {
 	createInvoice,
 	createPurchaseOrder,
 	createRepair,
+	createReturn,
 	createSale,
 	createSupplier,
 	createTechnician,
@@ -241,7 +242,13 @@ const money = (value) => {
 	return new Intl.NumberFormat("en-EG", {
 		style: "currency",
 		currency: "EGP",
+		currencyDisplay: "symbol",
+		minimumFractionDigits: 0,
 		maximumFractionDigits: 2,
+		useGrouping: true,
+		notation: "standard",
+		compactDisplay: "short",
+		numberingSystem: "latn",
 	}).format(amount);
 };
 
@@ -266,7 +273,13 @@ const moneyLocalized = (value, language = "en") => {
 	return new Intl.NumberFormat(locale, {
 		style: "currency",
 		currency: "EGP",
+		currencyDisplay: "symbol",
+		minimumFractionDigits: 0,
 		maximumFractionDigits: 2,
+		useGrouping: true,
+		notation: "standard",
+		compactDisplay: "short",
+		numberingSystem: "latn",
 	}).format(amount);
 };
 
@@ -329,15 +342,46 @@ const buildInvoiceHtml = (invoice, settings, language = "en") => {
 	const isArabic = normalizedLanguage === "ar";
 	const t = (key) => tMain(key, normalizedLanguage);
 	const logoSrc = toMediaImageSrc(settings?.logoPath);
-	const lineItems = (invoice.sale?.items || []).map(
-		(item) => `
-		<tr>
-			<td>${item.inventoryItem?.name ?? t("pdf.item")}</td>
+	const returnedQuantityBySaleItemId = new Map();
+	for (const returnRow of invoice.sale?.returns || []) {
+		for (const returnItem of returnRow.items || []) {
+			const saleItemId = Number(returnItem?.saleItemId || 0);
+			if (!saleItemId) {
+				continue;
+			}
+			returnedQuantityBySaleItemId.set(
+				saleItemId,
+				(returnedQuantityBySaleItemId.get(saleItemId) || 0) +
+					Number(returnItem?.quantity || 0),
+			);
+		}
+	}
+	const hasRefundedItems = [...returnedQuantityBySaleItemId.values()].some(
+		(quantity) => Number(quantity || 0) > 0,
+	);
+	const lineItems = (invoice.sale?.items || []).map((item) => {
+		const returnedQuantity =
+			returnedQuantityBySaleItemId.get(Number(item.id || 0)) || 0;
+		const purchasedQuantity = Number(item.quantity || 0);
+		const isFullyRefunded =
+			purchasedQuantity > 0 && returnedQuantity >= purchasedQuantity;
+		const hasRefund = returnedQuantity > 0;
+		const refundLabel = isFullyRefunded
+			? t("invoices.fullyRefunded")
+			: hasRefund
+				? `${t("invoices.partiallyRefunded")}: ${returnedQuantity}/${purchasedQuantity}`
+				: "";
+		return `
+		<tr class="${isFullyRefunded ? "line-refunded-full" : hasRefund ? "line-refunded-partial" : ""}">
+			<td>
+				<div class="item-name">${item.inventoryItem?.name ?? t("pdf.item")}</div>
+				${hasRefund ? `<div class="refund-note">${refundLabel}</div>` : ""}
+			</td>
 			<td>${item.quantity}</td>
 			<td>${moneyLocalized(item.unitPrice, normalizedLanguage)}</td>
 			<td>${moneyLocalized(item.subtotal, normalizedLanguage)}</td>
-		</tr>`,
-	);
+		</tr>`;
+	});
 
 	if (lineItems.length < 1) {
 		lineItems.push(`
@@ -365,8 +409,15 @@ const buildInvoiceHtml = (invoice, settings, language = "en") => {
 				table { width: 100%; border-collapse: collapse; margin-top: 18px; }
 				th, td { border: 1px solid #d1d5db; padding: 8px; text-align: start; font-size: 13px; }
 				th { background: #f3f4f6; }
+				.item-name { font-weight: 500; }
+				.refund-note { margin-top: 4px; font-size: 11px; font-weight: 700; }
+				.line-refunded-full td { text-decoration: line-through; color: #991b1b; }
+				.line-refunded-full .refund-note { text-decoration: none; color: #b91c1c; }
+				.line-refunded-partial td:first-child .item-name { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 2px; text-decoration-color: #d97706; }
+				.line-refunded-partial .refund-note { color: #b45309; }
 				.summary { width: 340px; margin-inline-start: auto; margin-top: 16px; }
 				.summary td { border: none; padding: 4px 0; }
+				.refund-badge { display: inline-block; margin-inline-start: 8px; padding: 2px 8px; border: 1px solid #f59e0b; border-radius: 999px; background: #fef3c7; color: #92400e; font-size: 11px; font-weight: 700; vertical-align: middle; }
 				.right { text-align: end; }
 				.footer { margin-top: 24px; font-size: 12px; color: #4b5563; }
 			</style>
@@ -409,7 +460,7 @@ const buildInvoiceHtml = (invoice, settings, language = "en") => {
 					<tr><td>${t("sales.subtotal")}</td><td class="right">${moneyLocalized(invoice.subtotal, normalizedLanguage)}</td></tr>
 					<tr><td>${t("sales.tax")}</td><td class="right">${moneyLocalized(invoice.taxAmount, normalizedLanguage)}</td></tr>
 					<tr><td>${t("sales.discount")}</td><td class="right">${moneyLocalized(invoice.discountAmount, normalizedLanguage)}</td></tr>
-					<tr><td><strong>${t("pdf.total")}</strong></td><td class="right"><strong>${moneyLocalized(invoice.total, normalizedLanguage)}</strong></td></tr>
+					<tr><td><strong>${t("pdf.total")}</strong></td><td class="right"><strong>${moneyLocalized(invoice.total, normalizedLanguage)}</strong>${hasRefundedItems ? `<span class="refund-badge">${t("invoices.hasRefundedItems")}</span>` : ""}</td></tr>
 					<tr><td>${t("main.paid")}</td><td class="right">${moneyLocalized(invoice.amountPaid, normalizedLanguage)}</td></tr>
 					<tr><td>${t("main.amountDue")}</td><td class="right">${moneyLocalized(invoice.amountDue, normalizedLanguage)}</td></tr>
 					<tr><td>${t("main.paymentStatus")}</td><td class="right">${invoice.status}</td></tr>
@@ -2070,6 +2121,17 @@ const registerHandlers = () => {
 	register(
 		"api:sales:void",
 		(payload) => voidSale(payload.id, { pin: payload.pin }),
+		{
+			roles: FRONT_OFFICE_ROLES,
+		},
+	);
+	register(
+		"api:sales:returnItems",
+		(payload, { user }) =>
+			createReturn({
+				...(payload || {}),
+				auditUser: user || null,
+			}),
 		{
 			roles: FRONT_OFFICE_ROLES,
 		},

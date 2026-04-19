@@ -8,7 +8,7 @@ import type {
 
 type StateUpdater<T> = T | ((previous: T) => T);
 
-const withUpdater = <T,>(nextValue: StateUpdater<T>, previous: T): T =>
+const withUpdater = <T>(nextValue: StateUpdater<T>, previous: T): T =>
 	typeof nextValue === "function"
 		? (nextValue as (value: T) => T)(previous)
 		: nextValue;
@@ -107,7 +107,7 @@ type InvoiceForm = {
 	amountPaid: string;
 	dueDate: string;
 	notes: string;
-	status: string;
+	status?: string;
 };
 
 type PartForm = {
@@ -271,7 +271,9 @@ export type FormsStoreState = {
 	) => void;
 	setRepairForm: (nextValue: StateUpdater<RepairForm>) => void;
 	setRepairErrors: (nextValue: StateUpdater<Record<string, string>>) => void;
-	setRepairCredentialMode: (nextValue: StateUpdater<"text" | "pattern">) => void;
+	setRepairCredentialMode: (
+		nextValue: StateUpdater<"text" | "pattern">,
+	) => void;
 	setIsRepairCustomerMenuOpen: (nextValue: StateUpdater<boolean>) => void;
 	setRepairCustomerSearch: (nextValue: StateUpdater<string>) => void;
 	setInventoryForm: (nextValue: StateUpdater<InventoryForm>) => void;
@@ -329,7 +331,9 @@ export const useFormsStore = create<FormsStoreState>((set) => ({
 	editingTechnicianId: null,
 	editingSupplierId: null,
 	setCustomerForm: (nextValue) =>
-		set((state) => ({ customerForm: withUpdater(nextValue, state.customerForm) })),
+		set((state) => ({
+			customerForm: withUpdater(nextValue, state.customerForm),
+		})),
 	setCustomerErrors: (nextValue) =>
 		set((state) => ({
 			customerErrors: withUpdater(nextValue, state.customerErrors),
@@ -349,7 +353,9 @@ export const useFormsStore = create<FormsStoreState>((set) => ({
 	setRepairForm: (nextValue) =>
 		set((state) => ({ repairForm: withUpdater(nextValue, state.repairForm) })),
 	setRepairErrors: (nextValue) =>
-		set((state) => ({ repairErrors: withUpdater(nextValue, state.repairErrors) })),
+		set((state) => ({
+			repairErrors: withUpdater(nextValue, state.repairErrors),
+		})),
 	setRepairCredentialMode: (nextValue) =>
 		set((state) => ({
 			repairCredentialMode: withUpdater(nextValue, state.repairCredentialMode),
@@ -374,7 +380,9 @@ export const useFormsStore = create<FormsStoreState>((set) => ({
 			inventoryErrors: withUpdater(nextValue, state.inventoryErrors),
 		})),
 	setExpenseForm: (nextValue) =>
-		set((state) => ({ expenseForm: withUpdater(nextValue, state.expenseForm) })),
+		set((state) => ({
+			expenseForm: withUpdater(nextValue, state.expenseForm),
+		})),
 	setExpenseErrors: (nextValue) =>
 		set((state) => ({
 			expenseErrors: withUpdater(nextValue, state.expenseErrors),
@@ -392,7 +400,9 @@ export const useFormsStore = create<FormsStoreState>((set) => ({
 			settingsForm: withUpdater(nextValue, state.settingsForm),
 		})),
 	setInvoiceForm: (nextValue) =>
-		set((state) => ({ invoiceForm: withUpdater(nextValue, state.invoiceForm) })),
+		set((state) => ({
+			invoiceForm: withUpdater(nextValue, state.invoiceForm),
+		})),
 	setPartForm: (nextValue) =>
 		set((state) => ({ partForm: withUpdater(nextValue, state.partForm) })),
 	setPhotoForm: (nextValue) =>

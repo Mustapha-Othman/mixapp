@@ -1,6 +1,26 @@
 import JsBarcode from "jsbarcode";
-import { Barcode, Edit, Edit2, Edit3, Printer, Trash2 } from "lucide-react";
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import {
+	Barcode,
+	FileDown,
+	FileUp,
+	Import,
+	Loader,
+	Loader2,
+	Plus,
+	PlusCircle,
+	Printer,
+	PrinterIcon,
+	RefreshCcw,
+	Trash2,
+} from "lucide-react";
+import {
+	memo,
+	type ReactNode,
+	useCallback,
+	useEffect,
+	useRef,
+	useState,
+} from "react";
 import { useLocation } from "react-router-dom";
 import { useShallow } from "zustand/react/shallow";
 import { cn } from "../../lib/utils";
@@ -171,26 +191,26 @@ function InventoryPage() {
 					}),
 		}));
 	};
-	const openCatalogView = () => {
-		setInventoryView("catalog");
-		setInventoryQuery((prev: any) => ({
-			...prev,
-			page: 1,
-			stockState: "",
-			sortBy: "updatedAt",
-			sortOrder: "desc",
-		}));
-	};
-	const openRefillQueueView = () => {
-		setInventoryView("refill-queue");
-		setInventoryQuery((prev: any) => ({
-			...prev,
-			page: 1,
-			stockState: "REFILL",
-			sortBy: "quantity",
-			sortOrder: "asc",
-		}));
-	};
+	// const openCatalogView = () => {
+	// 	setInventoryView("catalog");
+	// 	setInventoryQuery((prev: any) => ({
+	// 		...prev,
+	// 		page: 1,
+	// 		stockState: "",
+	// 		sortBy: "updatedAt",
+	// 		sortOrder: "desc",
+	// 	}));
+	// };
+	// const openRefillQueueView = () => {
+	// 	setInventoryView("refill-queue");
+	// 	setInventoryQuery((prev: any) => ({
+	// 		...prev,
+	// 		page: 1,
+	// 		stockState: "REFILL",
+	// 		sortBy: "quantity",
+	// 		sortOrder: "asc",
+	// 	}));
+	// };
 	const quickRefill = (item: any, quantityToAdd: number) => {
 		void runTask(
 			async () => {
@@ -250,18 +270,27 @@ function InventoryPage() {
 				nameEl.className = "barcode-label-name";
 				nameEl.textContent = item.name || "";
 				cell.appendChild(nameEl);
-				
-				const svgEl = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+
+				const svgEl = document.createElementNS(
+					"http://www.w3.org/2000/svg",
+					"svg",
+				);
 				try {
 					JsBarcode(svgEl, code, {
 						format: code.length === 13 ? "EAN13" : "CODE128",
-						width: 1.5, height: 40, displayValue: true, fontSize: 12, margin: 4,
+						width: 1.5,
+						height: 40,
+						displayValue: true,
+						fontSize: 12,
+						margin: 4,
 					});
 					svgEl.style.maxWidth = "100%";
 					svgEl.style.height = "auto";
 					cell.appendChild(svgEl);
-				} catch { continue; }
-				
+				} catch {
+					continue;
+				}
+
 				grid.appendChild(cell);
 			}
 			wrapper.appendChild(grid);
@@ -281,10 +310,11 @@ function InventoryPage() {
 			setIsPrintingAll(false);
 		}
 	}, [api]);
-
+	const mainButtonClass =
+		"rounded-lg border drop-shadow-md border-[#2a2a35] bg-white dark:bg-main-black dark:text-white px-3 py-1.5 text-md! font-medium text-[#9ca3af] hover:border-[#6366f1] hover:text-white transition-colors disabled:opacity-50 flex items-center gap-1.5";
 	return (
 		<div className="space-y-4 animate-page">
-			<div className="flex flex-wrap gap-2">
+			{/* <div className="flex flex-wrap gap-2">
 				<button
 					type="button"
 					onClick={openCatalogView}
@@ -310,30 +340,114 @@ function InventoryPage() {
 					{localText("Refill queue", "قائمة إعادة التعبئة")} (
 					{stockTotals.loading ? "..." : refillCountTotal})
 				</button>
+			</div> */}
+			<div className="flex flex-cols gap-2 -mt-21">
+				<button
+					type="button"
+					onClick={openCreateInventoryModal}
+					className="rounded-lg drop-shadow-md bg-green-600 px-3 py-1.5 text-md! flex items-center justify-center font-bold text-white gap-1"
+				>
+					{t("inventory.addItem")}
+					<PlusCircle className="size-6 fill-white text-green-600" />
+				</button>
+				<button
+					type="button"
+					onClick={printAllBarcodes}
+					disabled={isPrintingAll}
+					className={mainButtonClass}
+					title={localText("Print All Barcodes", "طباعة كل الباركود")}
+				>
+					{isPrintingAll ? (
+						<>
+							<Loader2 className="animate-spin  size-7" />
+							{localText("Preparing...", "جاري العمل")}
+						</>
+					) : (
+						localText("Print All Barcodes", "طباعة كل الباركود")
+					)}
+					<PrinterIcon className="size-4 stroke-2" />
+				</button>
+				<button
+					type="button"
+					onClick={() =>
+						void runTask(async () => {
+							const result = await api.inventory.importCsv();
+							if (!result || result.cancelled) {
+								return;
+							}
+							await Promise.all([loadInventory(), refreshLowStock()]);
+						}, t("inventory.inventoryCsvImported"))
+					}
+					className={mainButtonClass}
+				>
+					{t("common.importCsv")}
+					<FileUp className="size-4 stroke-2" />
+				</button>
+				<button
+					type="button"
+					onClick={() =>
+						void runTask(
+							() => api.inventory.exportCsv().then(() => undefined),
+							t("inventory.inventoryExportedCsv"),
+						)
+					}
+					className={mainButtonClass}
+				>
+					{t("common.exportCsv")}
+					<FileDown className="size-4 stroke-2" />
+				</button>
 			</div>
-			<div className="flex flex-cols mt-10">
-				<div className="flex-1 flex justify-start items-center">
+
+			<div className="grid grid-cols-2 mt-8 justify-center items-center p-3 rounded-xl bg-white dark:bg-main-black border-gray-200 border drop-shadow-md dark:border-black">
+				<div className="flex flex-wrap items-center gap-2 p-0 w-fit">
 					<button
 						type="button"
-						onClick={openCreateInventoryModal}
-						className="rounded-md bg-green-600 px-3 py-1.5 text-xs font-medium text-white"
+						onClick={() => setStockFilter("")}
+						className={cn(
+							"rounded px-3 py-1.5 text-sm! bg-green-400/40 border border-green-900",
+							activeStockState.length < 1
+								? "bg-green-400/90 text-green-900 dark:text-white"
+								: "border border-green-900 dark:border-green-200 text-green-900 dark:text-white",
+						)}
 					>
-						{t("inventory.addItem")}
+						{localText("All Items", "عرض كل المخزون")}
 					</button>
 					<button
 						type="button"
-						onClick={printAllBarcodes}
-						disabled={isPrintingAll}
-						className="rounded-md border border-[#2a2a35] px-3 py-1.5 text-xs font-medium text-[#9ca3af] hover:border-[#6366f1] hover:text-white transition-colors disabled:opacity-50 flex items-center gap-1.5"
-						title={localText("Print All Barcodes", "طباعة جميع الباركود")}
+						onClick={() => setStockFilter("REFILL")}
+						className={cn(
+							"rounded px-3 py-1.5 text-sm! bg-yellow-400/10 border border-yellow-900",
+							activeStockState === "REFILL"
+								? "bg-[#f59e0b]/20 text-yellow-600"
+								: "border border-yellow-400 text-yellow-600",
+						)}
 					>
-						<Printer className="size-4" />
-						{isPrintingAll
-							? localText("Preparing...", "جاري التحضير...")
-							: localText("Print All Barcodes", "طباعة جميع الباركود")}
+						{localText("Needs Restocking", "قرب علي النفاذ")} (
+						{stockTotals.loading ? "..." : refillCountTotal})
+					</button>
+					<button
+						type="button"
+						onClick={() => setStockFilter("OUT")}
+						className={cn(
+							"rounded px-3 py-1.5 text-sm! border border-red-900 bg-red-400/10",
+							activeStockState === "OUT"
+								? "bg-[#ef4444]/20 text-red-700"
+								: "border border-red-400 text-red-900",
+						)}
+					>
+						{localText("Out of stock", "نفذت")} (
+						{stockTotals.loading ? "..." : outOfStockCountTotal})
+					</button>
+					<button
+						type="button"
+						onClick={resetAllFilters}
+						className="rounded-md border border-[#2a2a35] px-3 py-1.5 text-sm! text-[#f1f1f3] bg-white dark:bg-main-black"
+					>
+						{/* {localText("Reset all filters", "إعادة تعيين كل الفلاتر")} */}
+						<RefreshCcw />
 					</button>
 				</div>
-				<div className="col-span-2 flex flex-wrap items-end gap-2">
+				<div className="flex flex-wrap justify-end items-center gap-2">
 					<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
 						{/* <span>{t("common.category")}</span> */}
 						<select
@@ -346,7 +460,7 @@ function InventoryPage() {
 									category: event.target.value,
 								}))
 							}
-							className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-lg!"
+							className="rounded-md border border-[#2a2a35] bg-gray-200 dark:bg-gray-700 text-black dark:text-white px-2 py-1 text-sm!"
 						>
 							<option value="">{t("inventory.allCategories")}</option>
 							{bootstrap.enums.inventoryCategory.map((category: string) => (
@@ -368,7 +482,7 @@ function InventoryPage() {
 									type: event.target.value,
 								}))
 							}
-							className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-lg!"
+							className="rounded-md border border-[#2a2a35] bg-gray-200 dark:bg-gray-700 text-black dark:text-white px-2 py-1 text-sm!"
 						>
 							<option value="">{t("inventory.allTypes")}</option>
 							{bootstrap.enums.inventoryType.map((type: string) => (
@@ -390,7 +504,7 @@ function InventoryPage() {
 									supplierId: event.target.value,
 								}))
 							}
-							className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-lg!"
+							className="rounded-md border border-[#2a2a35] bg-gray-200 dark:bg-gray-700 text-black dark:text-white px-2 py-1 text-sm!"
 						>
 							<option value="">{t("inventory.allSuppliers")}</option>
 							{suppliers.rows.map((supplier: any) => (
@@ -400,97 +514,10 @@ function InventoryPage() {
 							))}
 						</select>
 					</label>
-					{inventoryView === "catalog" ? (
-						<div className="flex flex-wrap items-center gap-1 rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1">
-							<span className="text-sm text-black dark:text-white">
-								{localText("Stock view", "عرض المخزون")}
-							</span>
-							<button
-								type="button"
-								onClick={() => setStockFilter("")}
-								className={cn(
-									"rounded px-2 py-0.5 text-xs bg-green-400/40 border border-green-900",
-									activeStockState.length < 1
-										? "bg-green-400/90 text-green-900"
-										: "border border-green-900 text-green-900",
-								)}
-							>
-								{localText("All", "الكل")}
-							</button>
-							<button
-								type="button"
-								onClick={() => setStockFilter("REFILL")}
-								className={cn(
-									"rounded px-2 py-0.5 text-xs bg-yellow-400/10 border border-yellow-900",
-									activeStockState === "REFILL"
-										? "bg-[#f59e0b]/20 text-yellow-900"
-										: "border border-yellow-400 text-yellow-600",
-								)}
-							>
-								{localText("Needs refill", "بحاجة إعادة تعبئة")} (
-								{stockTotals.loading ? "..." : refillCountTotal})
-							</button>
-							<button
-								type="button"
-								onClick={() => setStockFilter("OUT")}
-								className={cn(
-									"rounded px-2 py-0.5 text-xs border border-red-900 bg-red-400/10",
-									activeStockState === "OUT"
-										? "bg-[#ef4444]/20 text-red-700"
-										: "border border-red-400 text-red-900",
-								)}
-							>
-								{localText("Out of stock", "نافد")} (
-								{stockTotals.loading ? "..." : outOfStockCountTotal})
-							</button>
-						</div>
-					) : (
-						<div className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-xs text-[#9ca3af]">
-							{localText(
-								"Refill queue total items",
-								"إجمالي عناصر إعادة التعبئة",
-							)}
-							: {inventory.total}
-						</div>
-					)}
-					<button
-						type="button"
-						onClick={resetAllFilters}
-						className="rounded-md border border-[#2a2a35] px-3 py-1.5 text-md! text-[#f1f1f3] bg-white dark:bg-main-black"
-					>
-						{localText("Reset all filters", "إعادة تعيين كل الفلاتر")}
-					</button>
-					<button
-						type="button"
-						onClick={() =>
-							void runTask(async () => {
-								const result = await api.inventory.importCsv();
-								if (!result || result.cancelled) {
-									return;
-								}
-								await Promise.all([loadInventory(), refreshLowStock()]);
-							}, t("inventory.inventoryCsvImported"))
-						}
-						className="rounded-md border border-[#2a2a35] px-3 py-1.5 text-md! bg-white dark:bg-main-black"
-					>
-						{t("common.importCsv")}
-					</button>
-					<button
-						type="button"
-						onClick={() =>
-							void runTask(
-								() => api.inventory.exportCsv().then(() => undefined),
-								t("inventory.inventoryExportedCsv"),
-							)
-						}
-						className="rounded-md border border-[#2a2a35] px-3 py-1.5 text-md! bg-white dark:bg-main-black"
-					>
-						{t("common.exportCsv")}
-					</button>
 				</div>
 			</div>
 
-			<p className="text-xs text-[#9ca3af]">
+			<p className="text-md text-center text-[#9ca3af]">
 				{inventoryView === "refill-queue"
 					? localText(
 							`Queue is server-filtered across all inventory. Matched items: ${inventory.total}.`,
@@ -616,8 +643,12 @@ function InventoryPage() {
 										<td className="px-3 py-2 font-semibold">
 											{item.minQuantity}
 										</td>
-										<td className="px-3 py-2 font-bold">{item.costPrice}</td>
-										<td className="px-3 py-2 font-bold">{item.sellPrice}</td>
+										<td className="px-3 py-2 font-bold text-md">
+											{money(item.costPrice)}
+										</td>
+										<td className="px-3 py-2 font-bold text-md">
+											{money(item.sellPrice)}
+										</td>
 										{/* <td className="px-3 py-2">
 											{item.lastPriceChangedAt ? (
 												<div className="space-y-0.5 whitespace-nowrap">
@@ -638,7 +669,7 @@ function InventoryPage() {
 											<StatusBadge value={item.stockStatus || "OK"} />
 										</td>
 										<td className="px-3 py-2 text-xs whitespace-nowrap">
-											<span className="bg-gray-700 text-white px-2 py-1 nowrap">
+											<span className="bg-gray-700 text-white px-2 py-1 nowrap rounded">
 												{translateInventoryType(item.type, t)}
 											</span>
 										</td>
@@ -646,7 +677,7 @@ function InventoryPage() {
 											<button
 												type="button"
 												onClick={() => setLabelItem(item)}
-												className="rounded border border-[#2a2a35] px-2 py-0.5 text-[11px]!"
+												className="rounded border border-[#2a2a35] px-2 py-0.5 dark:bg-main-black dark:text-white bg-white"
 											>
 												<Barcode className="size-5!" />
 											</button>
@@ -889,14 +920,21 @@ function InventoryPage() {
 									nameEl.className = "barcode-label-name";
 									nameEl.textContent = labelItem?.name || "";
 									inner.appendChild(nameEl);
-									
+
 									const code = labelItem?.barcode || labelItem?.sku;
 									if (code) {
-										const svgEl = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+										const svgEl = document.createElementNS(
+											"http://www.w3.org/2000/svg",
+											"svg",
+										);
 										try {
 											JsBarcode(svgEl, code, {
 												format: code.length === 13 ? "EAN13" : "CODE128",
-												width: 2, height: 50, displayValue: true, fontSize: 14, margin: 8,
+												width: 2,
+												height: 50,
+												displayValue: true,
+												fontSize: 14,
+												margin: 8,
 											});
 											svgEl.style.maxWidth = "100%";
 											svgEl.style.height = "auto";

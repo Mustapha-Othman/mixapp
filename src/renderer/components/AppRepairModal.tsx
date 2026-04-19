@@ -1008,16 +1008,14 @@ function AppRepairModal() {
 		closeRepairModal,
 	]);
 
-	const repairPriorityOptions = bootstrap?.enums.repairPriority || [];
+	const repairPriorityOptions = (bootstrap?.enums.repairPriority || []).filter(
+		(p: string) => p === "NORMAL" || p === "URGENT",
+	);
 	const repairPriorityLabel = useCallback(
 		(priority: RepairPriority) => {
 			switch (priority) {
-				case "LOW":
-					return t("repairPriority.low");
 				case "NORMAL":
 					return t("repairPriority.normal");
-				case "HIGH":
-					return t("repairPriority.high");
 				case "URGENT":
 					return t("repairPriority.urgent");
 				default:

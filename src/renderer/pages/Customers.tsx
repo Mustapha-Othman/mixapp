@@ -1,11 +1,4 @@
-import {
-	DollarSign,
-	Plus,
-	Trash2,
-	User,
-	UserPen,
-	UserRoundX,
-} from "lucide-react";
+import { Trash2, User, UserPen, UserPlus2, UserRoundX } from "lucide-react";
 import { memo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useShallow } from "zustand/react/shallow";
@@ -102,7 +95,7 @@ function CustomersPage() {
 	};
 
 	const handleSendBroadcast = () => {
-		if (!broadcastMessageDraft || !broadcastMessageDraft.trim()) {
+		if (!broadcastMessageDraft?.trim()) {
 			return;
 		}
 		setIsBroadcastModalOpen(false);
@@ -145,7 +138,7 @@ function CustomersPage() {
 	};
 
 	const handleSendWhatsApp = () => {
-		if (!whatsAppMessageDraft || !whatsAppMessageDraft.trim()) {
+		if (!whatsAppMessageDraft?.trim()) {
 			return;
 		}
 		setIsWhatsAppModalOpen(false);
@@ -161,7 +154,7 @@ function CustomersPage() {
 
 	return (
 		<div className="space-y-4 animate-page">
-			<div className="flex justify-end gap-2">
+			<div className={cn("flex gap-2 justify-start")}>
 				{isAdmin && whatsAppEnabled ? (
 					<button
 						type="button"
@@ -174,9 +167,9 @@ function CustomersPage() {
 				<button
 					type="button"
 					onClick={openCreateCustomerModal}
-					className="rounded-xl bg-[#6366f1] px-5 py-2 text-xs font-medium text-white flex items-center gap-2"
+					className="rounded-lg drop-shadow-md bg-green-600 px-3 py-1.5 text-md! flex items-center justify-center font-bold text-white gap-1"
 				>
-					<Plus />
+					<UserPlus2 />
 					{t("new.customer")}
 				</button>
 			</div>
@@ -247,7 +240,6 @@ function CustomersPage() {
 											{customer.totalInvoices || 0}
 										</td>
 										<td className="px-3 py-2 text-main dark:text-yellow-500 text-lg font-bold flex flex-row justify-start items-center">
-											<DollarSign className="size-5 text-black dark:text-main" />
 											{money(customer.totalSpent || 0)}
 										</td>
 										<td className="px-3 py-2 text-[#9ca3af] text-sm">

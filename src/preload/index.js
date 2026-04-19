@@ -130,6 +130,7 @@ contextBridge.exposeInMainWorld("api", {
 		deleteParked: (id) => invoke("api:sales:deleteParked", { id }),
 		getLoyalty: (customerId) => invoke("api:sales:getLoyalty", { customerId }),
 		void: (id, pin = null) => invoke("api:sales:void", { id, pin }),
+		returnItems: (payload) => invoke("api:sales:returnItems", payload),
 	},
 	refunds: {
 		getAll: (filters = {}) => invoke("api:refunds:getAll", filters),

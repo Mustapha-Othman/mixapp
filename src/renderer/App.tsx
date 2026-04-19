@@ -13,7 +13,6 @@ import {
 import { format } from "date-fns";
 import {
 	AlertTriangle,
-	ArrowLeftCircle,
 	ArrowLeftToLine,
 	BarChart3,
 	ClipboardList,
@@ -30,7 +29,6 @@ import {
 	ShoppingCart,
 	Users,
 	Wrench,
-	X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
@@ -39,7 +37,12 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { z } from "zod";
 import { useShallow } from "zustand/react/shallow";
 import { formatHumanDateTime } from "../lib/dateTime";
-import { createTranslator, localizeErrorMessage } from "../lib/lang";
+import {
+	createTranslator,
+	localizeErrorMessage,
+	UiLanguage,
+} from "../lib/lang";
+import { translateExpenseCategory } from "./utils/expenseCategoryLabel";
 import type {
 	ApiListResult,
 	AppConfig,
@@ -56,7 +59,6 @@ import AppDataEffects from "./components/AppDataEffects";
 import AppGlobalModals from "./components/AppGlobalModals";
 import AppRepairModal from "./components/AppRepairModal";
 import BootLoading from "./components/BootLoading";
-import Sidebar from "./components/Sidebar";
 import TopBar from "./components/TopBar";
 import WorkingIndicator from "./components/WorkingIndicator";
 import useModalActions from "./hooks/useModalActions";
@@ -384,13 +386,6 @@ const toNumber = (value: Numeric, fallback = 0) => {
 	const parsed = Number.parseFloat(normalizeLocalizedDigits(value));
 	return Number.isFinite(parsed) ? parsed : fallback;
 };
-
-const money = (value: Numeric) =>
-	new Intl.NumberFormat("en-EG", {
-		style: "currency",
-		currency: "EGP",
-		maximumFractionDigits: 2,
-	}).format(toNumber(value));
 
 const toDateTimeInputValue = (value: string | null | undefined) => {
 	if (!value) {
@@ -724,6 +719,31 @@ export default function App() {
 			setIsSetupWizardOpen: state.setIsSetupWizardOpen,
 		})),
 	);
+	const money = (value: Numeric) =>
+		uiLanguage === "ar"
+			? new Intl.NumberFormat("ar-EG", {
+					style: "currency",
+					currency: "EGP",
+					currencyDisplay: "symbol",
+					minimumFractionDigits: 0,
+					maximumFractionDigits: 2,
+					useGrouping: true,
+					notation: "standard",
+					compactDisplay: "short",
+					numberingSystem: "latn",
+				}).format(toNumber(value))
+			: new Intl.NumberFormat("en-US", {
+					style: "currency",
+					currency: "EGP",
+					currencyDisplay: "symbol",
+					minimumFractionDigits: 0,
+					maximumFractionDigits: 2,
+					useGrouping: true,
+					notation: "standard",
+					compactDisplay: "short",
+					numberingSystem: "latn",
+				}).format(toNumber(value));
+
 	const [visiblePage, setVisiblePage] = useState<PageKey>(page);
 	const [pageFadeState, setPageFadeState] = useState<"idle" | "out" | "in">(
 		"idle",
@@ -1117,6 +1137,9 @@ export default function App() {
 			return result;
 		} catch (error) {
 			if (error instanceof Error) {
+				if (error.message.startsWith("validation.license")) {
+					void refreshLicenseStatus();
+				}
 				const duplicateCustomerConflict = parseDuplicateCustomerConflict(
 					error.message,
 				);
@@ -2591,7 +2614,9 @@ export default function App() {
 
 	const expenseDonutData = useMemo(
 		() => ({
-			labels: Object.keys(expensesByCategory),
+			labels: Object.keys(expensesByCategory).map((category) =>
+				translateExpenseCategory(category, t),
+			),
 			datasets: [
 				{
 					data: Object.values(expensesByCategory),
@@ -2606,7 +2631,7 @@ export default function App() {
 				},
 			],
 		}),
-		[expensesByCategory],
+		[expensesByCategory, t],
 	);
 
 	const cartSubtotal = useMemo(

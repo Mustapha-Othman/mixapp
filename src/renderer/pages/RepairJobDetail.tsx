@@ -1,14 +1,9 @@
 import {
-	AlignLeft,
-	ArrowLeftCircle,
-	ArrowLeftIcon,
-	ArrowLeftToLine,
 	CalendarCheck,
 	ImageUp,
 	MoveLeft,
+	MoveRight,
 	Plus,
-	PlusCircle,
-	PlusSquare,
 	Trash2,
 } from "lucide-react";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
@@ -420,7 +415,7 @@ function RepairJobDetailPage() {
 						value={RepairPrio(selectedRepair.priority, t)}
 					/>
 				</div>
-				<div className="mr-auto flex gap-3">
+				<div className="mr-auto flex gap-3 justify-end! flex-1">
 					<button
 						type="button"
 						onClick={() => openEditRepairModal(selectedRepair)}
@@ -907,7 +902,11 @@ function RepairJobDetailPage() {
 								{item.fromStatus
 									? RepairStatus(item.fromStatus, t) || item.fromStatus
 									: t("repairDetail.newStatus")}{" "}
-								<MoveLeft className="size-5 text-main stroke-3" />
+								{uiLanguage === "ar" ? (
+									<MoveLeft className="size-5 text-main stroke-3" />
+								) : (
+									<MoveRight className="size-5 text-main stroke-3" />
+								)}
 								{item.toStatus
 									? RepairStatus(item.toStatus, t) || item.toStatus
 									: "-"}{" "}
@@ -978,7 +977,9 @@ function RepairJobDetailPage() {
 											type="button"
 											onClick={(e) => {
 												e.stopPropagation();
-												if (!window.confirm(t("repairDetail.deletePhotoConfirm"))) {
+												if (
+													!window.confirm(t("repairDetail.deletePhotoConfirm"))
+												) {
 													return;
 												}
 												void runTask(async () => {

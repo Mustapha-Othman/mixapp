@@ -1,18 +1,20 @@
-import JsBarcode from "jsbarcode";
 import {
 	BrowserMultiFormatReader,
 	type IScannerControls,
 } from "@zxing/browser";
 import { BarcodeFormat, DecodeHintType } from "@zxing/library";
+import JsBarcode from "jsbarcode";
 import {
 	Barcode,
 	Camera,
+	Check,
+	Grid,
+	List,
 	PackageOpen,
-	Printer,
 	PlayCircle,
 	PlusCircle,
+	Printer,
 	Search,
-	ShoppingBag,
 	ShoppingCart,
 	UserPlus,
 } from "lucide-react";
@@ -391,9 +393,15 @@ function SalesPage() {
 		try {
 			JsBarcode(barcodeCanvasRef.current, sourceCode, {
 				format: sourceCode.length === 13 ? "EAN13" : "CODE128",
-				width: 2, height: 50, displayValue: true, fontSize: 14, margin: 8,
+				width: 2,
+				height: 50,
+				displayValue: true,
+				fontSize: 14,
+				margin: 8,
 			});
-		} catch { /* keep modal open */ }
+		} catch {
+			/* keep modal open */
+		}
 	}, [labelItem]);
 
 	useEffect(() => {
@@ -569,9 +577,9 @@ function SalesPage() {
 	return (
 		<div className="grid grid-cols-1 gap-4 xl:grid-cols-5 animate-page">
 			<div className="space-y-4 xl:col-span-3">
-				<div className="flex flex-wrap items-end gap-3">
-					<div className="min-w-[200px] relative flex-1 space-y-1">
-						<Search className="pointer-events-none absolute left-2 top-2.5 stroke-3 h-8 w-8 text-[#6b7280]" />
+				<div className="flex flex-wrap items-end gap-1">
+					<div className="min-w-[200px] relative flex-1 space-y-1 flex gap-2 items-center">
+						{/* <Search className="pointer-events-none absolute left-2 top-2.5 stroke-3 h-8 w-8 text-[#6b7280]" />
 						<input
 							id="pos-product-search"
 							aria-label={t("sales.searchByNameSkuBarcode")}
@@ -579,7 +587,45 @@ function SalesPage() {
 							onChange={(event) => setPosProductSearch(event.target.value)}
 							placeholder={t("sales.searchByNameSkuBarcode")}
 							className="w-full rounded-md border border-[#2a2a35] bg-[#1a1a1f] py-2 pl-7 pr-3 text-xs"
-						/>
+						/> */}
+						{typeTabs.map((tab) => (
+							<button
+								key={tab.value || "sales.all"}
+								type="button"
+								onClick={() => setPosTypeFilter(tab.value)}
+								className={cn(
+									"rounded-md text-black dark:text-white px-5 py-1 text-lg!",
+									{
+										"bg-[#6366f1] dark:bg-[#6366f1] text-white":
+											posTypeFilter === tab.value,
+										"border border-[#2a2a35] dark:bg-black/30 bg-white":
+											posTypeFilter !== tab.value,
+									},
+								)}
+							>
+								{tab.label}
+							</button>
+						))}
+						{isPosBarcodeMode ? (
+							<label className="flex-1">
+								<input
+									id="pos-barcode-input"
+									aria-label={t("sales.scanBarcodeThenPressEnter")}
+									value={posBarcodeInput}
+									onChange={(event) => setPosBarcodeInput(event.target.value)}
+									onKeyDown={(event) => {
+										if (event.key !== "Enter") {
+											return;
+										}
+										event.preventDefault();
+										addProductByBarcode(posBarcodeInput);
+										setPosBarcodeInput("");
+									}}
+									placeholder={t("sales.scanBarcodeThenPressEnter")}
+									className="w-full rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-3 py-2 text-sm!"
+								/>
+							</label>
+						) : null}
 					</div>
 					<button
 						type="button"
@@ -592,68 +638,47 @@ function SalesPage() {
 								}
 							}, 0);
 						}}
-						className={`rounded-md border px-3 py-2 bg-white dark:bg-black/10 text-xs ${
+						className={`rounded-md border px-3 py-2 bg-white dark:bg-black/10 text-sm! ${
 							isPosBarcodeMode
 								? "border-[#6366f1]  text-[#6366f1]"
 								: "border-[#2a2a35]"
 						}`}
 					>
-						<Barcode className="h-8 w-9" />
+						<Barcode className="size-5" />
 					</button>
 					<button
 						type="button"
 						onClick={() => setIsPosScannerModalOpen(true)}
 						className="rounded-md border border-[#2a2a35] bg-white dark:bg-black/10 px-3 py-2 text-xs"
 					>
-						<Camera className="h-8 w-10" />
+						<Camera className="size-5" />
 					</button>
 					<div className="flex bg-white dark:bg-black/10 overflow-hidden rounded-md border border-[#2a2a35]">
 						<button
 							type="button"
 							onClick={() => setPosProductViewMode("grid")}
-							className={`px-3 py-2 text-xs ${
+							className={`px-3 py-2 text-sm! flex gap-1 items-center ${
 								posProductViewMode === "grid"
 									? "bg-[#6366f1] text-white"
 									: "bg-transparent text-[#9ca3af]"
 							}`}
 						>
 							{t("sales.gridView")}
+							<Grid className="size-5" />
 						</button>
 						<button
 							type="button"
 							onClick={() => setPosProductViewMode("list")}
-							className={`border-l border-[#2a2a35] px-3 py-2 text-xs ${
+							className={`border-l border-[#2a2a35] px-3 py-2 text-sm! flex gap-1 items-center ${
 								posProductViewMode === "list"
 									? "bg-[#6366f1] text-white"
 									: "bg-transparent text-[#9ca3af]"
 							}`}
 						>
 							{t("sales.listView")}
+							<List className="size-5" />
 						</button>
 					</div>
-					{isPosBarcodeMode ? (
-						<label className="min-w-[220px] space-y-1">
-							<span className="text-[11px] text-[#9ca3af]">
-								{t("sales.scanBarcodeThenPressEnter")}
-							</span>
-							<input
-								id="pos-barcode-input"
-								aria-label={t("sales.scanBarcodeThenPressEnter")}
-								value={posBarcodeInput}
-								onChange={(event) => setPosBarcodeInput(event.target.value)}
-								onKeyDown={(event) => {
-									if (event.key !== "Enter") {
-										return;
-									}
-									event.preventDefault();
-									addProductByBarcode(posBarcodeInput);
-									setPosBarcodeInput("");
-								}}
-								placeholder={t("sales.scanBarcodeThenPressEnter")}
-								className="w-full rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-3 py-2 text-xs"
-							/>
-						</label>
-					) : null}
 				</div>
 
 				<div className="flex flex-wrap gap-2">
@@ -663,7 +688,7 @@ function SalesPage() {
 							type="button"
 							onClick={() => setPosCategoryFilter(tab.value)}
 							className={cn(
-								`rounded-xl text-black dark:text-white px-5 py-1 text-xs`,
+								`rounded-md text-black dark:text-white px-5 py-1 text-lg! drop-shadow-xs drop-shadow-black/30`,
 								{
 									"bg-[#6366f1] dark:bg-[#6366f1] text-white":
 										posCategoryFilter === tab.value,
@@ -676,14 +701,14 @@ function SalesPage() {
 						</button>
 					))}
 				</div>
-				<div className="flex flex-wrap gap-2">
+				{/* <div className="flex flex-wrap gap-2">
 					{typeTabs.map((tab) => (
 						<button
 							key={tab.value || "sales.all"}
 							type="button"
 							onClick={() => setPosTypeFilter(tab.value)}
 							className={cn(
-								"rounded-xl text-black dark:text-white px-5 py-1 text-xs",
+								"rounded-md text-black dark:text-white px-5 py-1 text-lg!",
 								{
 									"bg-[#6366f1] dark:bg-[#6366f1] text-white":
 										posTypeFilter === tab.value,
@@ -695,10 +720,10 @@ function SalesPage() {
 							{tab.label}
 						</button>
 					))}
-				</div>
+				</div> */}
 
 				<div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#9ca3af]">
-					<p>
+					<p className="text-md">
 						{posVisibleStartIndex > 0
 							? `${posVisibleStartIndex}-${posVisibleEndIndex}`
 							: "0"}{" "}
@@ -710,7 +735,7 @@ function SalesPage() {
 							setShowAllPosProducts((prev) => !prev);
 							setPosProductsPage(1);
 						}}
-						className="rounded-md border border-[#2a2a35] px-2 py-1 text-xs"
+						className="rounded-md bg-white dark:bg-main text-black dark:text-white border border-[#2a2a35] px-2 py-1 text-sm!"
 					>
 						{showAllPosProducts
 							? t("sales.showPagedProducts")
@@ -730,11 +755,14 @@ function SalesPage() {
 					className={
 						posProductViewMode === "grid"
 							? "grid grid-cols-2 gap-x-3 gap-y-2 md:grid-cols-3 xl:grid-cols-4"
-							: "space-y-2"
+							: " grid grid-cols-2 gap-2"
 					}
 				>
 					{visiblePosProducts.map((item: any) => {
 						const isOutOfStock = item.quantity <= 0;
+						const isInCart = cart.some(
+							(cartItem: any) => cartItem.inventoryItemId === item.id,
+						);
 						return (
 							<div key={item.id} className="group relative">
 								<button
@@ -742,19 +770,19 @@ function SalesPage() {
 									disabled={isOutOfStock}
 									onClick={() => addProductToCart(item)}
 									className={cn(
-										`border border-[#2a2a35] relative transition-all duration-100 scale-100 bg-[#1a1a1f]  transition`,
+										`border border-[#2a2a35] drop-shadow-md drop-shadow-black/20 relative transition-all duration-100 scale-100 bg-[#1a1a1f] rounded-lg!  transition`,
 										isOutOfStock
 											? "cursor-not-allowed! opacity-45 bg-red-900/50"
 											: "hover:border-[#6366f1] hover:scale-98",
 										posProductViewMode === "grid"
-											? "rounded-sm p-3 w-full"
+											? "rounded-lg p-3 w-full"
 											: "flex w-full items-center gap-3 rounded-sm p-2",
 										uiLanguage === "ar" ? "text-right" : "text-left",
 									)}
 								>
 									{posProductViewMode === "grid" ? (
 										<>
-											<div className="mb-2 h-40 overflow-hidden rounded-md border border-[#2a2a35] bg-[#0f0f10]">
+											<div className="mb-2 h-40  overflow-hidden relative rounded-md border border-[#2a2a35] bg-[#0f0f10]">
 												{item.imagePath ? (
 													<img
 														src={toFileImageSrc(item.imagePath) || undefined}
@@ -766,6 +794,11 @@ function SalesPage() {
 												) : (
 													<div className="h-full w-full flex justify-center place-items-center">
 														<PackageOpen className="h-20! w-20! text-gray-600" />
+													</div>
+												)}
+												{isInCart && (
+													<div className="absolute top-2 right-2 bg-green-500 text-white rounded-full p-1 shadow-lg z-10">
+														<Check className="h-4 w-4 stroke-3" />
 													</div>
 												)}
 											</div>
@@ -797,7 +830,10 @@ function SalesPage() {
 												</span>
 												<button
 													type="button"
-													onClick={(e) => { e.stopPropagation(); setLabelItem(item); }}
+													onClick={(e) => {
+														e.stopPropagation();
+														setLabelItem(item);
+													}}
 													className="rounded border border-[#2a2a35] px-1.5 py-0.5 hover:border-[#6366f1] transition-colors"
 													title={t("inventory.printLabel")}
 												>
@@ -807,7 +843,7 @@ function SalesPage() {
 										</>
 									) : (
 										<>
-											<div className="h-14 w-14 flex-shrink-0 overflow-hidden rounded-md border border-[#2a2a35] bg-[#0f0f10]">
+											<div className="h-14 w-14  flex-shrink-0 relative overflow-hidden rounded-md border border-[#2a2a35] bg-[#0f0f10]">
 												{item.imagePath ? (
 													<img
 														src={toFileImageSrc(item.imagePath) || undefined}
@@ -818,6 +854,11 @@ function SalesPage() {
 													/>
 												) : (
 													<div className="h-full w-full" />
+												)}
+												{isInCart && (
+													<div className="absolute top-0 right-0 bg-green-500 text-white rounded-bl-md p-0.5 shadow-sm z-10">
+														<Check className="h-3 w-3 stroke-3" />
+													</div>
 												)}
 											</div>
 											<div
@@ -851,7 +892,10 @@ function SalesPage() {
 													</span>
 													<button
 														type="button"
-														onClick={(e) => { e.stopPropagation(); setLabelItem(item); }}
+														onClick={(e) => {
+															e.stopPropagation();
+															setLabelItem(item);
+														}}
 														className="rounded border border-[#2a2a35] px-1.5 py-0.5 hover:border-[#6366f1] transition-colors"
 														title={t("inventory.printLabel")}
 													>
@@ -884,9 +928,16 @@ function SalesPage() {
 			</div>
 
 			<div className="xl:col-span-2 flex items-start ">
-				<div className="rounded-xl max-h-fit border border-[#2a2a35] bg-[#1a1a1f] p-4 sticky top-20">
-					<h3 className="mb-2 flex gap-1 items-center text-2xl font-semibold dark:text-yellow-400 text-main">
-						<ShoppingCart className="stroke-3 fill-main dark:fill-yellow-400" />
+				<div className="rounded-xl max-h-fit w-full! drop-shadow-lg border border-[#2a2a35] bg-[#1a1a1f] p-4 sticky top-20">
+					<h3 className="mb-2 flex gap-2 items-center text-2xl font-semibold dark:text-yellow-400 text-main">
+						<div className="relative">
+							<ShoppingCart className="stroke-3 fill-main dark:fill-yellow-400" />
+							{cart.length > 0 && (
+								<span className="absolute -top-2 -right-2 flex h-5 w-5 items-center justify-center rounded-full bg-red-600 text-[10px] font-bold text-white shadow-sm animate-in zoom-in">
+									{cart.length}
+								</span>
+							)}
+						</div>
 						{t("sales.currentSale")}
 					</h3>
 					<div
@@ -1030,8 +1081,8 @@ function SalesPage() {
 													)
 												}
 												className="rounded border py-0! h-7 border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-                      >
-                        <option value="percent">%</option>
+											>
+												<option value="percent">%</option>
 												<option value="fixed">$</option>
 											</select>
 											<input
@@ -1488,7 +1539,7 @@ function SalesPage() {
 				onClose={() => setLabelItem(null)}
 			>
 				<div className="space-y-3 text-xs">
-					<p className="text-[#f1f1f3]">
+					<p className="text-[#f1f1f3] text-md">
 						{labelItem?.name} ({labelItem?.sku})
 					</p>
 					<div className="rounded border border-[#2a2a35] bg-white p-4">
@@ -1518,11 +1569,18 @@ function SalesPage() {
 
 									const code = labelItem?.barcode || labelItem?.sku;
 									if (code) {
-										const svgEl = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+										const svgEl = document.createElementNS(
+											"http://www.w3.org/2000/svg",
+											"svg",
+										);
 										try {
 											JsBarcode(svgEl, code, {
 												format: code.length === 13 ? "EAN13" : "CODE128",
-												width: 2, height: 50, displayValue: true, fontSize: 14, margin: 8,
+												width: 2,
+												height: 50,
+												displayValue: true,
+												fontSize: 14,
+												margin: 8,
 											});
 											svgEl.style.maxWidth = "100%";
 											svgEl.style.height = "auto";

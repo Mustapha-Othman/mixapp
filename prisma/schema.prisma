@@ -17,9 +17,7 @@ enum RepairStatus {
 }
 
 enum RepairPriority {
-  LOW
   NORMAL
-  HIGH
   URGENT
 }
 

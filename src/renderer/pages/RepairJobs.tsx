@@ -1,4 +1,4 @@
-import { Printer, Trash2 } from "lucide-react";
+import { PlusCircle, Printer, Trash2 } from "lucide-react";
 import { memo } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { cn, RepairPrio, RepairStatus } from "../../lib/utils";
@@ -80,118 +80,129 @@ function RepairJobsPage() {
 	}
 
 	const repairStatusOptions = bootstrap.enums.repairStatus;
-	const repairPriorityOptions = bootstrap.enums.repairPriority;
+	const repairPriorityOptions = (bootstrap.enums.repairPriority || []).filter(
+		(p: string) => p === "NORMAL" || p === "URGENT",
+	);
 	const fromDateLabel = `${t("common.date")} (From)`;
 	const toDateLabel = `${t("common.date")} (To)`;
 
 	return (
 		<div className="space-y-4 animate-page">
-			<div className="flex flex-wrap items-end gap-2">
-				<label className="flex flex-col gap-1 text-md! text-black dark:text-white">
-					<span>{t("common.status")}</span>
-					<select
-						aria-label={t("common.status")}
-						value={repairQuery.status}
-						onChange={(event) =>
-							setRepairQuery((prev: any) => ({
-								...prev,
-								page: 1,
-								status: event.target.value,
-							}))
-						}
-						className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-xs"
-					>
-						<option value="">{t("all.statuses")}</option>
-						{repairStatusOptions.map((status: string) => (
-							<option key={status} value={status}>
-								{RepairStatus(status, t)}
-							</option>
-						))}
-					</select>
-				</label>
-				<label className="flex flex-col gap-1 text-md! text-black dark:text-white">
-					<span>{t("r.priority")}</span>
-					<select
-						aria-label={t("r.priority")}
-						value={repairQuery.priority}
-						onChange={(event) =>
-							setRepairQuery((prev: any) => ({
-								...prev,
-								page: 1,
-								priority: event.target.value,
-							}))
-						}
-						className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-xs"
-					>
-						<option value=""> {t("all.priorities")}</option>
-						{repairPriorityOptions.map((priority: string) => (
-							<option key={priority} value={priority}>
-								{RepairPrio(priority, t)}
-							</option>
-						))}
-					</select>
-				</label>
-				<label className="flex flex-col gap-1 text-md! text-black dark:text-white">
-					<span>{t("r.technician")}</span>
-					<select
-						aria-label={t("r.technician")}
-						value={repairQuery.technicianId}
-						onChange={(event) =>
-							setRepairQuery((prev: any) => ({
-								...prev,
-								page: 1,
-								technicianId: event.target.value,
-							}))
-						}
-						className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-xs"
-					>
-						<option value="">{t("all.technicians")}</option>
-						{technicians.rows.map((tech: any) => (
-							<option key={tech.id} value={tech.id}>
-								{tech.name}
-							</option>
-						))}
-					</select>
-				</label>
-				<label className="flex flex-col gap-1 text-md! text-black dark:text-white">
-					<span>{fromDateLabel}</span>
-					<input
-						aria-label={fromDateLabel}
-						type="date"
-						value={repairQuery.from}
-						onChange={(event) =>
-							setRepairQuery((prev: any) => ({
-								...prev,
-								page: 1,
-								from: event.target.value,
-							}))
-						}
-						className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-xs"
-					/>
-				</label>
-				<label className="flex flex-col gap-1 text-md! text-black dark:text-white">
-					<span>{toDateLabel}</span>
-					<input
-						aria-label={toDateLabel}
-						type="date"
-						value={repairQuery.to}
-						onChange={(event) =>
-							setRepairQuery((prev: any) => ({
-								...prev,
-								page: 1,
-								to: event.target.value,
-							}))
-						}
-						className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-xs"
-					/>
-				</label>
-				<button
-					type="button"
-					onClick={openCreateRepairModal}
-					className="ml-auto absolute left-7 rounded-md bg-[#6366f1] px-3 py-1.5 text-xs font-medium text-white"
+			<div className={cn("flex items-center gap-2")}>
+				<div
+					className={cn(
+						"flex-1 flex order-last justify-end items-center gap-1",
+					)}
 				>
-					{t("new.repair")}
-				</button>
+					<label className="flex flex-col gap-1 text-sm! text-black dark:text-white">
+						<span>{t("common.status")}</span>
+						<select
+							aria-label={t("common.status")}
+							value={repairQuery.status}
+							onChange={(event) =>
+								setRepairQuery((prev: any) => ({
+									...prev,
+									page: 1,
+									status: event.target.value,
+								}))
+							}
+							className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-sm!"
+						>
+							<option value="">{t("all.statuses")}</option>
+							{repairStatusOptions.map((status: string) => (
+								<option key={status} value={status}>
+									{RepairStatus(status, t)}
+								</option>
+							))}
+						</select>
+					</label>
+					<label className="flex flex-col gap-1 text-sm! text-black dark:text-white">
+						<span>{t("r.priority")}</span>
+						<select
+							aria-label={t("r.priority")}
+							value={repairQuery.priority}
+							onChange={(event) =>
+								setRepairQuery((prev: any) => ({
+									...prev,
+									page: 1,
+									priority: event.target.value,
+								}))
+							}
+							className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-sm!"
+						>
+							<option value=""> {t("all.priorities")}</option>
+							{repairPriorityOptions.map((priority: string) => (
+								<option key={priority} value={priority}>
+									{RepairPrio(priority, t)}
+								</option>
+							))}
+						</select>
+					</label>
+					<label className="flex flex-col gap-1 text-sm! text-black dark:text-white">
+						<span>{t("r.technician")}</span>
+						<select
+							aria-label={t("r.technician")}
+							value={repairQuery.technicianId}
+							onChange={(event) =>
+								setRepairQuery((prev: any) => ({
+									...prev,
+									page: 1,
+									technicianId: event.target.value,
+								}))
+							}
+							className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-sm!"
+						>
+							<option value="">{t("all.technicians")}</option>
+							{technicians.rows.map((tech: any) => (
+								<option key={tech.id} value={tech.id}>
+									{tech.name}
+								</option>
+							))}
+						</select>
+					</label>
+					<label className="flex flex-col gap-1 text-sm! text-black dark:text-white">
+						<span>{fromDateLabel}</span>
+						<input
+							aria-label={fromDateLabel}
+							type="date"
+							value={repairQuery.from}
+							onChange={(event) =>
+								setRepairQuery((prev: any) => ({
+									...prev,
+									page: 1,
+									from: event.target.value,
+								}))
+							}
+							className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-md!"
+						/>
+					</label>
+					<label className="flex flex-col gap-1 text-sm! text-black dark:text-white">
+						<span>{toDateLabel}</span>
+						<input
+							aria-label={toDateLabel}
+							type="date"
+							value={repairQuery.to}
+							onChange={(event) =>
+								setRepairQuery((prev: any) => ({
+									...prev,
+									page: 1,
+									to: event.target.value,
+								}))
+							}
+							className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-md!"
+						/>
+					</label>
+				</div>
+				<div>
+					<button
+						type="button"
+						onClick={openCreateRepairModal}
+						className="rounded-lg drop-shadow-md bg-green-600 px-3 py-1.5 text-md! flex items-center justify-center font-bold text-white gap-1"
+					>
+						{t("new.repair")}
+						<PlusCircle className="size-6 fill-white text-green-600" />
+					</button>
+				</div>
 			</div>
 
 			<div className="overflow-hidden rounded-xl border border-[#2a2a35] bg-[#1a1a1f]">
@@ -291,7 +302,7 @@ function RepairJobsPage() {
 											<button
 												type="button"
 												onClick={() => openEditRepairModal(repair)}
-												className="rounded border border-[#2a2a35] px-2 py-1 text-[10px]"
+												className="rounded border border-[#2a2a35] px-2 py-1 text-sm! bg-main text-white"
 											>
 												{t("r.edit")}
 											</button>
@@ -309,7 +320,7 @@ function RepairJobsPage() {
 												className="rounded border border-[#2a2a35] px-2 py-1 text-sm!"
 											>
 												{/* {t("r.print")} */}
-												<Printer />
+												<Printer size-5 />
 											</button>
 											<button
 												type="button"
@@ -337,10 +348,10 @@ function RepairJobsPage() {
 														]);
 													}, t("repairJobs.repairDeleted"));
 												}}
-												className="rounded border border-[#ef4444]/50 px-2 py-1 text-xs text-[#ef4444]"
+												className="rounded border border-red-900 px-2 py-1 text-sm! bg-red-600 text-white"
 											>
 												{/* {t("r.delete")} */}
-												<Trash2 />
+												<Trash2 className="size-5" />
 											</button>
 										</div>
 									</td>

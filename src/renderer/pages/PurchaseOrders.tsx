@@ -1,5 +1,22 @@
+import {
+	CircleDollarSign,
+	HandGrab,
+	PackageOpen,
+	PlusCircle,
+	RefreshCcw,
+	RefreshCcwDot,
+	RefreshCw,
+	RefreshCwOffIcon,
+	ShoppingBag,
+	ShoppingBasket,
+	ShoppingCart,
+	Trash,
+	Trash2,
+	X,
+} from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
+import { cn } from "../../lib/utils";
 import type {
 	ApiListResult,
 	InventoryItem,
@@ -111,8 +128,15 @@ function PurchaseOrdersPage() {
 	};
 	const formatAmount = (value: number) =>
 		new Intl.NumberFormat(uiLanguage === "ar" ? "ar-EG" : "en-US", {
+			style: "currency",
+			currency: "EGP",
+			currencyDisplay: "symbol",
 			minimumFractionDigits: 0,
 			maximumFractionDigits: 2,
+			useGrouping: true,
+			notation: "standard",
+			compactDisplay: "short",
+			numberingSystem: "latn",
 		}).format(value);
 	const statusLabel = (status: PurchaseOrder["status"]) => {
 		if (status === "RECEIVED") {
@@ -127,7 +151,7 @@ function PurchaseOrdersPage() {
 	const paymentStatusLabel = (
 		paymentStatus: PurchaseOrder["paymentStatus"],
 	) => {
-		if (paymentStatus === "PAID") return localText("Paid", "تتم تسويتها");
+		if (paymentStatus === "PAID") return localText("Paid", "تم دفعها");
 		if (paymentStatus === "PARTIAL") return localText("Partial", "مدفوع جزئياً");
 		return localText("Unpaid", "غير مدفوع");
 	};
@@ -217,11 +241,13 @@ function PurchaseOrdersPage() {
 		);
 	};
 
-	const addDraftItem = () => {
+	const addDraftItem = (item: number) => {
 		setDraftItems((prev) => [...prev, createDraftItem()]);
+		Setitemcount(item + 1);
 	};
 
-	const removeDraftItem = (rowId: string) => {
+	const removeDraftItem = (rowId: string, value: number) => {
+		Setitemcount(value - 1);
 		setDraftItems((prev) => {
 			if (prev.length <= 1) {
 				return [createDraftItem()];
@@ -409,28 +435,51 @@ function PurchaseOrdersPage() {
 		);
 	};
 
+	const [itemCount, Setitemcount] = useState(1);
+
 	return (
 		<div className="space-y-4 animate-page">
-			<div className="rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-4">
-				<h3 className="text-xl font-semibold text-[#f1f1f3]">
+			<div className="rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-4 space-y-3">
+				<h3 className="text-xl font-semibold text-[#f1f1f3] mt-4">
 					{t("settings.purchaseOrders")}
 				</h3>
-				<p className="mt-1 text-sm text-[#9ca3af]">
+				<p className="mt-1 text-sm text-black dark:text-white mb-4">
 					{localText(
 						"Step 1: select supplier. Step 2: add item rows with quantity and cost. Step 3: create order, then mark as received when stock arrives.",
 						"الخطوة 1: اختر المورّد. الخطوة 2: أضف صفوف الأصناف مع الكمية والتكلفة. الخطوة 3: أنشئ الطلب ثم حدده كمستلم عند وصول المخزون.",
 					)}
 				</p>
-			</div>
 
-			<div className="rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-4 space-y-3">
+				{/* {suppliers.length < 1 ||
+					(inventoryItems.length < 1 ? ( */}
+				<div className="flex gap-2">
+					{!isLoadingFormData && suppliers.length < 1 ? (
+						<p className="rounded border flex-1 border-dashed border-yellow-800 bg-yellow-400/20 px-3 py-2 text-md text-yellow-700 font-bold">
+							{localText(
+								"No suppliers available. Add a supplier first from Settings > People & Catalog.",
+								"لا يوجد موردون متاحون. أضف مورّدًا أولاً من الإعدادات > الأشخاص والتصنيفات.",
+							)}
+						</p>
+					) : null}
+					{!isLoadingFormData && inventoryItems.length < 1 ? (
+						<p className="rounded border flex-1 border-dashed border-yellow-800 bg-yellow-400/20 px-3 py-2 text-md text-yellow-700 font-bold">
+							{localText(
+								"No inventory items available. Add products in Inventory first.",
+								"لا توجد أصناف مخزون متاحة. أضف المنتجات من صفحة المخزون أولاً.",
+							)}
+						</p>
+					) : null}
+				</div>
+				{/* ) : (
+						""
+					))} */}
 				<div className="grid grid-cols-1 gap-3 md:grid-cols-2">
 					<label className="space-y-1">
 						<p className="text-[#9ca3af]">{t("common.supplier")}</p>
 						<select
 							value={supplierId}
 							onChange={(event) => setSupplierId(event.target.value)}
-							className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2"
+							className="w-full rounded-md border text-sm! border-[#2a2a35] bg-[#0f0f10] px-3 py-2"
 						>
 							<option value="">{t("settings.selectSupplier")}</option>
 							{suppliers.map((supplier) => (
@@ -446,7 +495,7 @@ function PurchaseOrdersPage() {
 							value={notes}
 							onChange={(event) => setNotes(event.target.value)}
 							placeholder={t("common.notes")}
-							className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2"
+							className="w-full rounded-md border text-xl! border-[#2a2a35] bg-[#0f0f10] px-3 py-2"
 						/>
 					</label>
 				</div>
@@ -465,121 +514,132 @@ function PurchaseOrdersPage() {
 								"Leave empty for fully unpaid",
 								"اتركه فارغاً إن لم يتم الدفع",
 							)}
-							className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2"
+							className="w-full rounded-md border text-lg! border-[#2a2a35] bg-[#0f0f10] px-3 py-2"
 						/>
 					</label>
 				</div>
 
-				<div className="space-y-2 rounded-md border border-[#2a2a35] dark:bg-[#0f0f10] p-3">
-					{draftItems.map((row, index) => (
-						<div
-							key={row.id}
-							className="grid grid-cols-1 gap-2 rounded border border-[#2a2a35] dark:bg-[#121218] p-3 md:grid-cols-[2fr_0.7fr_0.9fr_auto]"
-						>
-							<label className="space-y-1">
-								<p className="text-[13px] text-[#9ca3af]">
-									{localText(`Item ${index + 1}`, `الصنف ${index + 1}`)}
-								</p>
-								<select
-									value={row.inventoryItemId}
-									onChange={(event) => {
-										const nextValue = event.target.value;
-										patchDraftItem(row.id, (currentRow) => {
-											const selectedItem = inventoryById.get(
-												parseNumber(nextValue, 0),
-											);
-											const previousItem = inventoryById.get(
-												parseNumber(currentRow.inventoryItemId, 0),
-											);
-											const currentCost = parseNumber(currentRow.unitCost, 0);
-											const previousItemCost = parseNumber(
-												previousItem?.costPrice,
-												0,
-											);
-											const shouldAutoFillCost =
-												!currentRow.unitCost.trim() ||
-												currentCost === 0 ||
-												currentCost === previousItemCost;
-											return {
-												...currentRow,
-												inventoryItemId: nextValue,
-												unitCost: shouldAutoFillCost
-													? `${parseNumber(selectedItem?.costPrice, 0)}`
-													: currentRow.unitCost,
-											};
-										});
-									}}
-									className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2"
-								>
-									<option value="">
-										{localText("Select item", "اختر الصنف")}
-									</option>
-									{inventoryItems.map((item) => (
-										<option key={item.id} value={item.id}>
-											{item.sku} - {item.name}
+				<div className=" bg-gray-100 rounded-md border border-[#2a2a35] dark:bg-[#0f0f10] p-3">
+					<div
+						className={cn(
+							"grid grid-cols-1 gap-3",
+							itemCount > 1 && "grid-cols-2",
+						)}
+					>
+						{draftItems.map((row, index) => (
+							<div
+								key={row.id}
+								className="grid relative grid-cols-1 gap-2 rounded border border-[#2a2a35] dark:bg-main-black p-3 md:grid-cols-[2fr_0.7fr_0.9fr_auto] bg-white drop-shadow-md overflow-hidden"
+							>
+								<label className="space-y-1">
+									<p className="text-md text-[#9ca3af]">
+										{localText(`Item ${index + 1}`, `الصنف ${index + 1}`)}
+									</p>
+									<select
+										value={row.inventoryItemId}
+										onChange={(event) => {
+											const nextValue = event.target.value;
+											patchDraftItem(row.id, (currentRow) => {
+												const selectedItem = inventoryById.get(
+													parseNumber(nextValue, 0),
+												);
+												const previousItem = inventoryById.get(
+													parseNumber(currentRow.inventoryItemId, 0),
+												);
+												const currentCost = parseNumber(currentRow.unitCost, 0);
+												const previousItemCost = parseNumber(
+													previousItem?.costPrice,
+													0,
+												);
+												const shouldAutoFillCost =
+													!currentRow.unitCost.trim() ||
+													currentCost === 0 ||
+													currentCost === previousItemCost;
+												return {
+													...currentRow,
+													inventoryItemId: nextValue,
+													unitCost: shouldAutoFillCost
+														? `${parseNumber(selectedItem?.costPrice, 0)}`
+														: currentRow.unitCost,
+												};
+											});
+										}}
+										className="w-full rounded-md border text-sm! border-[#2a2a35] bg-[#0f0f10] px-3 py-2"
+									>
+										<option value="">
+											{localText("Select item", "اختر الصنف")}
 										</option>
-									))}
-								</select>
-							</label>
-							<label className="space-y-1">
-								<p className="text-[13px] text-[#9ca3af]">
-									{localText("Qty", "الكمية")}
-								</p>
-								<input
-									type="number"
-									min={1}
-									step={1}
-									value={row.quantity}
-									onChange={(event) =>
-										patchDraftItem(row.id, (currentRow) => ({
-											...currentRow,
-											quantity: event.target.value,
-										}))
-									}
-									className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2"
-								/>
-							</label>
-							<label className="space-y-1">
-								<p className="text-[13px] text-[#9ca3af]">
-									{localText("Unit cost", "تكلفة الوحدة")}
-								</p>
-								<input
-									type="number"
-									min={0}
-									step="0.01"
-									value={row.unitCost}
-									onChange={(event) =>
-										patchDraftItem(row.id, (currentRow) => ({
-											...currentRow,
-											unitCost: event.target.value,
-										}))
-									}
-									className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2"
-								/>
-							</label>
-							<div className="flex items-end gap-2 md:justify-end">
-								<p className="rounded border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm text-[#f1f1f3]">
-									{formatAmount(toRowSubtotal(row))}
-								</p>
-								<button
-									type="button"
-									onClick={() => removeDraftItem(row.id)}
-									className="rounded border border-[#ef4444]/50 px-3 py-2 text-xs text-[#ef4444]"
-								>
-									{t("common.delete")}
-								</button>
+										{inventoryItems.map((item) => (
+											<option key={item.id} value={item.id}>
+												{item.sku} - {item.name}
+											</option>
+										))}
+									</select>
+								</label>
+								<label className="space-y-1">
+									<p className="text-md text-[#9ca3af]">
+										{localText("Qty", "الكمية")}
+									</p>
+									<input
+										type="number"
+										min={1}
+										step={1}
+										value={row.quantity}
+										onChange={(event) =>
+											patchDraftItem(row.id, (currentRow) => ({
+												...currentRow,
+												quantity: event.target.value,
+											}))
+										}
+										className="w-full rounded-md text-xl! border border-[#2a2a35] bg-[#0f0f10] px-3 py-2"
+									/>
+								</label>
+								<label className="space-y-1">
+									<p className="text-md text-[#9ca3af]">
+										{localText("Unit cost", "تكلفة الوحدة")}
+									</p>
+									<input
+										type="number"
+										min={0}
+										step="0.01"
+										value={row.unitCost}
+										onChange={(event) =>
+											patchDraftItem(row.id, (currentRow) => ({
+												...currentRow,
+												unitCost: event.target.value,
+											}))
+										}
+										className="w-full rounded-md text-xl! border border-[#2a2a35] bg-[#0f0f10] px-3 py-2"
+									/>
+								</label>
+								<div className="flex items-end gap-2 md:justify-end">
+									<p className="rounded border border-[#2a2a35] text-xl bg-[#0f0f10] px-3 py-2 text-sm text-[#f1f1f3]">
+										{formatAmount(toRowSubtotal(row))}
+									</p>
+								</div>
+								{itemCount > 1 && (
+									<button
+										type="button"
+										onClick={() => removeDraftItem(row.id, itemCount)}
+										className="items-center justify-center border border-[#ef4444]/50 text-xs bg-red-600 text-red-100 gap-1 absolute top-0 left-0"
+									>
+										{/* {t("common.delete")} */}
+										<X className="size-5" />
+									</button>
+								)}
 							</div>
-						</div>
-					))}
-					<div className="flex flex-wrap items-center justify-between gap-2">
+						))}
+					</div>
+					<div className="flex flex-wrap items-center justify-between gap-2 py-6 px-2">
 						<button
 							type="button"
-							onClick={addDraftItem}
-							className="rounded border border-[#2a2a35] px-3 py-2 text-sm"
+							onClick={() => addDraftItem(itemCount)}
+							className="rounded border bg-main text-md! flex items-center justify-center gap-1 text-white border-[#2a2a35] px-3 py-2 text-sm"
 						>
-							{localText("Add item row", "إضافة سطر صنف")}
+							{localText("Add item row", "إضافة صنف اخر")}
+							<PlusCircle className="size-6 fill-white text-main" />
 						</button>
-						<p className="text-sm text-[#f1f1f3]">
+						<p className="text-lg text-[#f1f1f3]">
 							{localText("Order total", "إجمالي الطلب")}:{" "}
 							{formatAmount(draftOrderTotal)}
 						</p>
@@ -591,9 +651,10 @@ function PurchaseOrdersPage() {
 						type="button"
 						disabled={!isAdmin}
 						onClick={submitPurchaseOrder}
-						className="rounded-md bg-[#22c55e] px-4 py-2 text-black disabled:cursor-not-allowed disabled:opacity-50"
+						className="rounded-md text-md! text-white bg-[#22c55e] px-4 py-2 text-black disabled:cursor-not-allowed disabled:opacity-50 flex items-center gap-1"
 					>
 						{t("settings.createPo")}
+						<ShoppingBasket />
 					</button>
 					<button
 						type="button"
@@ -602,29 +663,14 @@ function PurchaseOrdersPage() {
 							setNotes("");
 							setAmountPaid("");
 							setDraftItems([createDraftItem()]);
+							Setitemcount(1);
 						}}
-						className="rounded-md border border-[#2a2a35] px-4 py-2 text-sm"
+						className="rounded-md text-md! border border-[#2a2a35] px-4 py-2 text-sm flex items-center gap-1 bg-red-600 text-white font-bold!"
 					>
-						{t("common.clear")}
+						{localText("Delete All Items", "مسح امر الشراء")}
+						<ShoppingCart />
 					</button>
 				</div>
-
-				{!isLoadingFormData && suppliers.length < 1 ? (
-					<p className="rounded border border-dashed border-[#2a2a35] bg-[#11131b] px-3 py-2 text-sm text-[#9ca3af]">
-						{localText(
-							"No suppliers available. Add a supplier first from Settings > People & Catalog.",
-							"لا يوجد موردون متاحون. أضف مورّدًا أولاً من الإعدادات > الأشخاص والتصنيفات.",
-						)}
-					</p>
-				) : null}
-				{!isLoadingFormData && inventoryItems.length < 1 ? (
-					<p className="rounded border border-dashed border-[#2a2a35] bg-[#11131b] px-3 py-2 text-sm text-[#9ca3af]">
-						{localText(
-							"No inventory items available. Add products in Inventory first.",
-							"لا توجد أصناف مخزون متاحة. أضف المنتجات من صفحة المخزون أولاً.",
-						)}
-					</p>
-				) : null}
 			</div>
 
 			<div className="rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-4">
@@ -666,11 +712,12 @@ function PurchaseOrdersPage() {
 							}
 							className="rounded border border-[#2a2a35] px-3 py-1 text-sm"
 						>
-							{localText("Refresh", "تحديث")}
+							{/* {localText("Refresh", "تحديث")} */}
+							<RefreshCw />
 						</button>
 					</div>
 				</div>
-				<p className="mb-3 text-sm text-[#9ca3af]">
+				<p className="mb-3 text-md text-[#9ca3af]">
 					{localText("Total orders", "إجمالي الطلبات")}: {historyTotal}
 				</p>
 
@@ -686,36 +733,39 @@ function PurchaseOrdersPage() {
 						>
 							<div className="flex flex-wrap items-start justify-between gap-2">
 								<div>
-									<p className="font-medium text-[#f1f1f3]">
+									<p className="font-bold text-xl text-[#f1f1f3]">
 										{purchaseOrder.poNumber} -{" "}
 										{purchaseOrder.supplierName || "-"}
 									</p>
-									<p className="text-sm text-[#9ca3af]">
+									<p className="text-md text-[#9ca3af]">
 										{localText("Status", "الحالة")}:{" "}
 										{statusLabel(purchaseOrder.status)} •{" "}
 										{(purchaseOrder.items || []).length} {t("sales.items")}
 									</p>
-									<p className="text-sm text-[#9ca3af]">
+									<p className="text-md text-[#9ca3af]">
 										{localText("Payment", "الدفع")}:{" "}
 										<span
-											className={
+											className={cn(
+												"text-white text-sm rounded-full px-2 font-bold",
 												purchaseOrder.paymentStatus === "PAID"
-													? "text-[#22c55e]"
+													? "bg-[#22c55e]"
 													: purchaseOrder.paymentStatus === "PARTIAL"
-														? "text-[#eab308]"
-														: "text-[#ef4444]"
-											}
+														? "bg-[#eab308]"
+														: "bg-[#ef4444]",
+											)}
 										>
 											{paymentStatusLabel(purchaseOrder.paymentStatus)}
 										</span>{" "}
-										({formatAmount(purchaseOrder.amountPaid || 0)})
+										<span className="text-black dark:text-white font-bold">
+											({formatAmount(purchaseOrder.amountPaid || 0)})
+										</span>
 									</p>
-									<p className="text-xs text-[#6b7280]">
+									<p className="text-md text-[#6b7280]">
 										{localText("Created", "تاريخ الإنشاء")}:{" "}
 										{formatDate(purchaseOrder.createdAt)}
 									</p>
 									{purchaseOrder.receivedAt ? (
-										<p className="text-xs text-[#6b7280]">
+										<p className="text-md text-[#6b7280]">
 											{localText("Received", "تاريخ الاستلام")}:{" "}
 											{formatDate(purchaseOrder.receivedAt)}
 										</p>
@@ -727,9 +777,10 @@ function PurchaseOrdersPage() {
 											type="button"
 											disabled={!isAdmin}
 											onClick={() => receivePurchaseOrder(purchaseOrder.id)}
-											className="rounded border border-[#2a2a35] px-3 py-1 text-sm disabled:cursor-not-allowed disabled:opacity-50"
+											className="rounded border border-[#2a2a35] px-3 py-1 text-md! disabled:cursor-not-allowed disabled:opacity-50 flex items-center gap-2 bg-green-500 text-white border border-green-900! font-bold!"
 										>
 											{t("settings.markReceived")}
+											<PackageOpen />
 										</button>
 									) : null}
 									{purchaseOrder.paymentStatus !== "PAID" &&
@@ -758,13 +809,13 @@ function PurchaseOrdersPage() {
 																	setPayInput("");
 																}
 															}}
-															className="w-28 rounded border border-[#eab308] bg-[#0f0f10] px-2 py-1 text-sm"
+															className="w-28 rounded border border-[#eab308] bg-[#0f0f10] px-2 py-1 text-md!"
 															placeholder={formatAmount(owed)}
 														/>
 														<button
 															type="button"
 															onClick={confirmPayment}
-															className="rounded bg-[#eab308] px-3 py-1 text-sm font-medium text-black"
+															className="rounded bg-[#eab308] px-3 py-1 text-md! font-medium text-black"
 														>
 															{localText("Confirm", "تأكيد")}
 														</button>
@@ -774,7 +825,7 @@ function PurchaseOrdersPage() {
 																setPayTarget(null);
 																setPayInput("");
 															}}
-															className="rounded border border-[#6b7280] px-2 py-1 text-sm text-[#9ca3af]"
+															className="rounded border border-[#6b7280] px-2 py-1 text-md! text-[#9ca3af]"
 														>
 															{localText("Cancel", "إلغاء")}
 														</button>
@@ -786,10 +837,11 @@ function PurchaseOrdersPage() {
 														onClick={() =>
 															payPurchaseOrder(purchaseOrder.id, owed)
 														}
-														className="rounded border border-[#eab308] px-3 py-1 text-sm text-[#eab308] disabled:cursor-not-allowed disabled:opacity-50"
+														className="rounded border border-[#eab308] px-3 py-1 text-md! bg-[#eab308] disabled:cursor-not-allowed disabled:opacity-50 flex items-center gap-2 text-yellow-900 font-bold!"
 													>
 														{localText("Pay Balance", "دفع الرصيد")} (
 														{formatAmount(owed)})
+														<CircleDollarSign />
 													</button>
 												);
 											})()
@@ -798,9 +850,10 @@ function PurchaseOrdersPage() {
 										type="button"
 										disabled={!isAdmin}
 										onClick={() => deletePurchaseOrder(purchaseOrder)}
-										className="rounded border border-[#ef4444]/50 px-3 py-1 text-sm text-[#ef4444] disabled:cursor-not-allowed disabled:opacity-50"
+										className="rounded border border-[#ef4444]/50 px-3 py-1 text-md! bg-[#ef4444] disabled:cursor-not-allowed disabled:opacity-50 text-white"
 									>
-										{t("common.delete")}
+										{/* {t("common.delete")} */}
+										<X />
 									</button>
 								</div>
 							</div>
@@ -816,9 +869,21 @@ function PurchaseOrdersPage() {
 												{item.itemSku} - {item.itemName}
 											</p>
 											<p className="text-[#9ca3af]">
-												{localText("Qty", "الكمية")}: {item.quantity} •{" "}
+												{localText("Qty", "الكمية")}:{" "}
+												<span className="text-[#f1f1f3] font-bold">
+													{item.quantity}
+												</span>
+												{" x "}
 												{localText("Unit", "الوحدة")}:{" "}
-												{formatAmount(parseNumber(item.unitCost, 0))}
+												<span className="text-[#f1f1f3] font-bold">
+													{formatAmount(parseNumber(item.unitCost, 0))}
+												</span>
+												<span>
+													{" = "}
+													{formatAmount(
+														parseNumber(item.unitCost, 0) * item.quantity,
+													)}
+												</span>
 											</p>
 										</div>
 									))}

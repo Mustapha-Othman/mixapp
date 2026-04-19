@@ -22,12 +22,8 @@ const RepairStatus = (itemststus: string, t: any) => {
 
 const RepairPrio = (status: string, t: any) => {
 	switch (status) {
-		case "LOW":
-			return t("repairPriority.low");
 		case "NORMAL":
 			return t("repairPriority.normal");
-		case "HIGH":
-			return t("repairPriority.high");
 		case "URGENT":
 			return t("repairPriority.urgent");
 		default:

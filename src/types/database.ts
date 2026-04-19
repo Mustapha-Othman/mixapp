@@ -9,7 +9,7 @@ export type RepairStatus =
 	| "DELIVERED"
 	| "CANCELLED";
 
-export type RepairPriority = "LOW" | "NORMAL" | "HIGH" | "URGENT";
+export type RepairPriority = "NORMAL" | "URGENT";
 
 export type InventoryCategory = string;
 
@@ -273,9 +273,27 @@ export type SaleItem = {
 	inventoryItemId: number;
 	quantity: number;
 	unitPrice: Numeric;
+	unitCost?: Numeric;
 	subtotal: Numeric;
 	createdAt: string;
 	inventoryItem?: InventoryItem;
+};
+
+export type SaleReturnItem = {
+	id: number;
+	returnId: number;
+	saleItemId: number;
+	quantity: number;
+	condition: "RESALABLE" | "DAMAGED" | "DEFECTIVE";
+};
+
+export type SaleReturn = {
+	id: number;
+	saleId: number;
+	amountRefunded: Numeric;
+	reason: string | null;
+	createdAt: string;
+	items?: SaleReturnItem[];
 };
 
 export type Sale = {
@@ -298,6 +316,7 @@ export type Sale = {
 	loyaltyEarnedPoints?: number;
 	loyaltyRedeemedPoints?: number;
 	invoice?: Invoice | null;
+	returns?: SaleReturn[];
 };
 
 export type ParkedSale = {
@@ -982,6 +1001,17 @@ export type UnoLiteSystemApi = {
 		deleteParked: (id: number) => Promise<{ ok: boolean }>;
 		getLoyalty: (customerId: number) => Promise<{ customerId: number; points: number }>;
 		void: (id: number, pin?: string | null) => Promise<Sale>;
+		returnItems: (payload: {
+			saleId: number;
+			reason?: string | null;
+			paymentMethod?: string | null;
+			pin?: string | null;
+			items: Array<{
+				saleItemId: number;
+				quantity: number;
+				condition?: "RESALABLE" | "DAMAGED" | "DEFECTIVE";
+			}>;
+		}) => Promise<Record<string, unknown>>;
 	};
 	refunds: {
 		getAll: (filters?: Filters) => Promise<RefundListResult>;

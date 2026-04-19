@@ -36,8 +36,9 @@ export default function StatusBadge({ value, textsize }: StatusBadgeProps) {
 			case "CANCELLED":
 			case "VOID":
 			case "OUT":
+			case "URGENT":
 			case "ملغي":
-			case "عاجل":
+			case "مستعجل":
 			case "تم الإلغاء":
 				return "bg-[#ef4444]/20 text-[#ef4444]";
 			default:
@@ -49,7 +50,7 @@ export default function StatusBadge({ value, textsize }: StatusBadgeProps) {
 	return (
 		<span
 			className={cx(
-				"rounded-none px-2 py-1 text-lg! font-extrbold whitespace-nowrap",
+				"rounded px-2 py-1 text-sm! font-extrbold whitespace-nowrap",
 				colors(value) as string,
 				textsize,
 			)}

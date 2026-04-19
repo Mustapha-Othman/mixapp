@@ -4,7 +4,7 @@ import {
 	startOfMonth,
 	startOfWeek,
 } from "date-fns";
-import { Calendar, Calendar1, CalendarDays } from "lucide-react";
+import { CalendarDays } from "lucide-react";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import {
 	Bar,
@@ -3234,7 +3234,7 @@ function ReportsPage() {
 				</div>
 				{isAdvancedReportsOpen && !isAuditLogTab ? (
 					<>
-						<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+						<label className="flex flex-col gap-1 text-md text-[#9ca3af]">
 							<span>{fromDateLabel}</span>
 							<input
 								aria-label={fromDateLabel}
@@ -3249,7 +3249,7 @@ function ReportsPage() {
 								className="rounded-md border border-[#2a2a35] bg-white dark:bg-main-black px-2 py-1 text-xs"
 							/>
 						</label>
-						<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+						<label className="flex flex-col gap-1 text-md text-[#9ca3af]">
 							<span>{toDateLabel}</span>
 							<input
 								aria-label={toDateLabel}
@@ -3583,7 +3583,7 @@ function ReportsPage() {
 										<p className="text-lg font-semibold text-main">
 											{row.displayName || row.username}
 										</p>
-										<span className="rounded bg-main text-white px-2 py-0.5 text-[11px]">
+										<span className="rounded bg-main text-white px-2 py-0.5 text-md">
 											{translateReportValue(
 												row.role,
 												t,
@@ -3645,7 +3645,7 @@ function ReportsPage() {
 							</p>
 						</div>
 						<div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
-							<div className="rounded border border-[#14532d] bg-[#14532d]/15 p-3">
+							<div className="rounded border border-[#14532d] bg-[#14532d]/15 p-6 flex flex-col justify-center items-start">
 								<p className="text-black dark:text-white text-lg">
 									{uiText("Profit", "الربح")}
 								</p>
@@ -3653,7 +3653,7 @@ function ReportsPage() {
 									{money(overviewSnapshot.profit)}
 								</p>
 							</div>
-							<div className="rounded border border-[#7f1d1d] bg-[#7f1d1d]/15 p-3">
+							<div className="rounded border border-[#7f1d1d] bg-[#7f1d1d]/15 p-6 flex flex-col justify-center items-start">
 								<p className="text-black dark:text-white text-lg">
 									{uiText("Loss", "الخسارة")}
 								</p>
@@ -3661,24 +3661,26 @@ function ReportsPage() {
 									{money(overviewSnapshot.loss)}
 								</p>
 							</div>
-							<div className="rounded border border-[#78350f] bg-[#78350f]/15 p-3">
-								<p className="text-[#9ca3af]">
+							<div className="rounded border border-[#78350f] bg-[#78350f]/15 p-6 flex flex-col justify-center items-start">
+								<p className="text-black dark:text-white text-lg">
 									{uiText("Expenses", "المصروفات")}
 								</p>
-								<p className="mt-1 text-lg font-semibold text-[#fde68a]">
+								<p className="mt-1 text-2xl font-semibold text-yellow-700 dark:text-[#fde68a]">
 									{money(overviewSnapshot.expenses)}
 								</p>
 							</div>
-							<div className="rounded border border-[#1e3a8a] bg-[#1e3a8a]/15 p-3">
-								<p className="text-[#9ca3af]">{uiText("Revenue", "الإيراد")}</p>
-								<p className="mt-1 text-lg font-semibold text-[#93c5fd]">
+							<div className="rounded border border-[#1e3a8a] bg-[#1e3a8a]/15 p-6 flex flex-col justify-center items-start">
+								<p className="text-black dark:text-white text-lg">
+									{uiText("Revenue", "الإيراد")}
+								</p>
+								<p className="mt-1 text-2xl font-semibold text-blue-600 dark:text-[#93c5fd]">
 									{money(overviewSnapshot.revenue)}
 								</p>
 							</div>
 						</div>
 						<div className="rounded border border-[#2a2a35] bg-white dark:bg-black p-3">
 							<div className="flex flex-wrap items-center justify-between gap-2">
-								<p className="text-[#9ca3af]">
+								<p className="text-[#9ca3af] text-lg">
 									{uiText(
 										"Use the period tabs above for quick checks. Open advanced for full analysis.",
 										"استخدم أزرار الفترة بالأعلى للمتابعة السريعة، وافتح الوضع المتقدم للتحليل الكامل.",
@@ -3687,12 +3689,12 @@ function ReportsPage() {
 								<button
 									type="button"
 									onClick={() => setIsAdvancedReportsOpen(true)}
-									className="rounded-md border border-[#22c55e] bg-[#22c55e]/15 px-3 py-1 text-xs text-[#86efac]"
+									className="rounded-md border border-[#22c55e] bg-[#22c55e]/15 px-3 py-1 text-md! text-green-800 dark:text-[#86efac]"
 								>
 									{uiText("Open Advanced Reports", "فتح التقارير المتقدمة")}
 								</button>
 							</div>
-							<p className="mt-2 text-[11px] text-[#9ca3af]">
+							<p className="mt-2 text-md text-[#9ca3af]">
 								{uiText("Transactions", "المعاملات")}:{" "}
 								{overviewSnapshot.transactions.toLocaleString(metricLocale, {
 									maximumFractionDigits: 0,
@@ -3704,7 +3706,7 @@ function ReportsPage() {
 					<div className="space-y-4 text-xs">
 						{summaryItems.length > 0 ? (
 							<div className="space-y-2">
-								<p className="text-[11px] uppercase tracking-wide text-[#9ca3af]">
+								<p className="text-md uppercase tracking-wide text-[#9ca3af]">
 									{translateReportFieldLabel("kpis", t, uiLanguage)}
 								</p>
 								<div className="grid grid-cols-1 gap-3 md:grid-cols-3 xl:grid-cols-4">
@@ -3761,7 +3763,7 @@ function ReportsPage() {
 						<div className="grid grid-cols-1 gap-3 xl:grid-cols-3">
 							<div className="rounded border border-[#2a2a35] bg-[#0f0f10] p-3 xl:col-span-2">
 								<p className="mb-2 text-[#f1f1f3]">{t("reports.trend")}</p>
-								<p className="mb-2 text-[11px] text-[#9ca3af]">
+								<p className="mb-2 text-md text-[#9ca3af]">
 									{uiLanguage === "ar"
 										? `التجميع: ${granularityLabel}`
 										: `Granularity: ${granularityLabel}`}
@@ -3860,7 +3862,7 @@ function ReportsPage() {
 									<p className="text-[#f1f1f3]">
 										{uiText("Alerts Center", "مركز التنبيهات")}
 									</p>
-									<span className="rounded border border-[#2a2a35] bg-[#11131b] px-2 py-0.5 text-[11px] text-[#d1d5db]">
+									<span className="rounded border border-[#2a2a35] bg-main dark:bg-[#11131b] px-2 py-0.5 text-md text-[#d1d5db]">
 										{businessAlerts.length}
 									</span>
 								</div>
@@ -3870,7 +3872,7 @@ function ReportsPage() {
 											<div
 												key={alert.id}
 												className={cn(
-													"rounded border px-2 py-2 text-[11px]",
+													"rounded border px-2 py-2 text-md",
 													getAlertToneClass(alert.level),
 												)}
 											>
@@ -3908,11 +3910,9 @@ function ReportsPage() {
 											return (
 												<div
 													key={item.id}
-													className="rounded border border-[#2a2a35] bg-[#11131b] p-2"
+													className="rounded border border-[#2a2a35] bg-white dark:bg-[#11131b] p-2"
 												>
-													<p className="text-[11px] text-[#9ca3af]">
-														{item.label}
-													</p>
+													<p className="text-md text-[#9ca3af]">{item.label}</p>
 													<p className="text-[#f1f1f3]">
 														{formatValueByUnit(item.actual, item.unit)} /{" "}
 														<span className="text-[#9ca3af]">
@@ -3921,7 +3921,7 @@ function ReportsPage() {
 													</p>
 													<p
 														className={cn(
-															"text-[11px]",
+															"text-md",
 															good ? "text-[#86efac]" : "text-[#fca5a5]",
 														)}
 													>
@@ -4035,7 +4035,7 @@ function ReportsPage() {
 										</div>
 
 										{repairInsights.averageCompletionHours !== null ? (
-											<p className="text-[11px] text-[#9ca3af]">
+											<p className="text-md text-[#9ca3af]">
 												{uiText("Avg completion", "متوسط الإكمال")}:{" "}
 												<span className="text-[#f1f1f3]">
 													{repairInsights.averageCompletionHours.toFixed(1)}h
@@ -4072,7 +4072,7 @@ function ReportsPage() {
 									) : null}
 								</div>
 								{cashHealthInsight ? (
-									<div className="space-y-1 text-[11px]">
+									<div className="space-y-1 text-md">
 										<p className="text-[#9ca3af]">
 											{uiText("Opening", "افتتاحي")}:{" "}
 											<span className="text-[#f1f1f3]">
@@ -4091,7 +4091,7 @@ function ReportsPage() {
 										</p>
 										<p
 											className={cn(
-												"text-[11px]",
+												"text-md",
 												(cashHealthInsight.netCashFlow || 0) >= 0
 													? "text-[#86efac]"
 													: "text-[#fca5a5]",
@@ -4130,7 +4130,7 @@ function ReportsPage() {
 									{uiText("Profit Drivers", "محركات الربحية")}
 								</p>
 								{profitDrivers ? (
-									<div className="space-y-2 text-[11px]">
+									<div className="space-y-2 text-md">
 										<div>
 											<p className="mb-1 text-[#86efac]">
 												{uiText("Top positive", "أفضل مساهمات")}
@@ -4210,7 +4210,7 @@ function ReportsPage() {
 									) : null}
 								</div>
 								{inventoryHealthInsight ? (
-									<div className="space-y-1 text-[11px] text-[#9ca3af]">
+									<div className="space-y-1 text-md text-[#9ca3af]">
 										<p>
 											{uiText("Total SKUs", "إجمالي الأصناف")}:{" "}
 											<span className="text-[#f1f1f3]">
@@ -4272,7 +4272,7 @@ function ReportsPage() {
 									{uiText("Action Queue", "قائمة الإجراءات")}
 								</p>
 								{actionQueue.length > 0 ? (
-									<div className="space-y-2 text-[11px]">
+									<div className="space-y-2 text-md">
 										{actionQueue.map((item, index) => (
 											<div
 												key={item.id}
@@ -4314,7 +4314,7 @@ function ReportsPage() {
 									) : null}
 								</div>
 								{dataQualityInsight ? (
-									<div className="space-y-1 text-[11px] text-[#9ca3af]">
+									<div className="space-y-1 text-md text-[#9ca3af]">
 										<p>
 											{uiText("Rows scanned", "عدد الصفوف المفحوصة")}:{" "}
 											<span className="text-[#f1f1f3]">
@@ -4367,14 +4367,14 @@ function ReportsPage() {
 							</div>
 						</div>
 
-						<div className="rounded border border-[#2a2a35] bg-[#0f0f10] p-3">
+						<div className="rounded border border-[#2a2a35] bg-white dark:bg-[#0f0f10] p-3">
 							<div className="mb-2 flex items-center justify-between gap-2">
-								<p className="text-[#f1f1f3]">{t("reports.details")}</p>
+								<p className="text-[#f1f1f3] text-lg">{t("reports.details")}</p>
 								<button
 									type="button"
 									aria-expanded={showDetailedTables}
 									onClick={() => setShowDetailedTables((current) => !current)}
-									className="rounded border border-[#2a2a35] bg-[#11131b] px-2 py-1 text-[11px] text-[#d1d5db]"
+									className="rounded border border-[#2a2a35] bg-main dark:bg-[#11131b] px-2 py-1 text-md! text-white"
 								>
 									{t("reports.details")} {showDetailedTables ? "-" : "+"}
 								</button>
@@ -4391,9 +4391,9 @@ function ReportsPage() {
 										return (
 											<div
 												key={section.key}
-												className="rounded border border-[#2a2a35] bg-[#11131b] p-3"
+												className="rounded border border-[#2a2a35] bg-gray-200 dark:bg-[#11131b] p-3"
 											>
-												<p className="mb-2 text-[#f1f1f3]">
+												<p className="mb-2 text-[#f1f1f3] text-lg">
 													{translateReportFieldLabel(
 														section.key,
 														t,
@@ -4402,7 +4402,7 @@ function ReportsPage() {
 												</p>
 												<div className="overflow-auto">
 													<table className="min-w-full text-left text-xs">
-														<thead className="text-[#9ca3af]">
+														<thead className="text-black dark:text-white">
 															<tr>
 																{columns.map((column) => (
 																	<th key={column} className="px-2 py-1">
@@ -4424,7 +4424,7 @@ function ReportsPage() {
 																	{columns.map((column) => (
 																		<td
 																			key={column}
-																			className="px-2 py-1 text-[#d1d5db]"
+																			className="px-2 py-1 text-black dark:text-white"
 																		>
 																			{translateReportValue(
 																				(row as any)[column],

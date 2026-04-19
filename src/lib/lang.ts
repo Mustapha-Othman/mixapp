@@ -62,7 +62,7 @@ export const UI_TRANSLATIONS: TranslationNode = {
 		signedOut: { en: "Signed out.", ar: "تم تسجيل الخروج." },
 		signOut: { en: "Sign Out", ar: "تسجيل خروج" },
 		unlock: { en: "Unlock", ar: "فتح" },
-		unlockPos: { en: "Unlock POS", ar: "فتح POS" },
+		unlockPos: { en: "Login to app", ar: "دخول البرنامج" },
 		username: { en: "Username", ar: "اسم المستخدم" },
 	},
 
@@ -147,6 +147,10 @@ export const UI_TRANSLATIONS: TranslationNode = {
 			validationFailed: {
 				en: "License validation failed.",
 				ar: "فشل التحقق من الترخيص.",
+			},
+			notYetValid: {
+				en: "This license is not yet valid.",
+				ar: "هذا الترخيص ليس صالحاً بعد.",
 			},
 			clockRollback: {
 				en: "System clock rollback detected. Synchronization required.",
@@ -436,11 +440,11 @@ export const UI_TRANSLATIONS: TranslationNode = {
 	// Inventory
 	inventory: {
 		addInventoryItem: { en: "Add Inventory Item", ar: "أضف صنف جديد للمخزن" },
-		addItem: { en: "Add Item", ar: "أضف صنف جديد" },
+		addItem: { en: "Add Item", ar: "صنف جديد" },
 		adjust: { en: "Adjust", ar: "تعديل" },
-		allCategories: { en: "All Categories", ar: "جميع الفئات" },
-		allSuppliers: { en: "All Suppliers", ar: "جميع الموردين" },
-		allTypes: { en: "All Types", ar: "جميع الأنواع" },
+		allCategories: { en: "All Categories", ar: "جميع: الفئات" },
+		allSuppliers: { en: "All Suppliers", ar: "جميع: الموردين" },
+		allTypes: { en: "All Types", ar: "جميع: الأنواع" },
 		typeForSale: { en: "For Sale", ar: "خارجي" },
 		typeInternalUse: { en: "Internal Use", ar: "داخلي" },
 		typeForSaleAndInternalUse: {
@@ -651,9 +655,45 @@ export const UI_TRANSLATIONS: TranslationNode = {
 			en: "Refund repair payment amount",
 			ar: "استرجاع مبلغ دفعة الصيانة",
 		},
+		refundSelectedItems: {
+			en: "Refund Selected Items",
+			ar: "استرجاع جزئي",
+		},
+		selectItemsToRefund: {
+			en: "Select sale items and quantities to refund.",
+			ar: "حدد عناصر البيع والكميات المطلوب استرجاعها.",
+		},
+		availableToRefund: {
+			en: "Available to refund",
+			ar: "المتاح للاسترجاع",
+		},
+		returnedAlready: {
+			en: "Returned already",
+			ar: "تم استرجاعه سابقًا",
+		},
+		partiallyRefunded: {
+			en: "Partially refunded",
+			ar: "مرتجع جزئيًا",
+		},
+		fullyRefunded: {
+			en: "Fully refunded",
+			ar: "مرتجع بالكامل",
+		},
+		hasRefundedItems: {
+			en: "Has refunded items",
+			ar: "يحتوي على عناصر مرتجعه",
+		},
+		refundQuantity: {
+			en: "Refund quantity",
+			ar: "كمية الاسترجاع",
+		},
 		saleRefunded: {
 			en: "Sale refunded.",
 			ar: "تم استرجاع عملية البيع.",
+		},
+		selectedItemsRefunded: {
+			en: "Selected items refunded.",
+			ar: "تم استرجاع العناصر المحددة.",
 		},
 		repairRefunded: {
 			en: "Repair payment refunded.",
@@ -887,7 +927,7 @@ export const UI_TRANSLATIONS: TranslationNode = {
 		inventory: { en: "Inventory", ar: "المخزون" },
 		invoices: { en: "Invoices", ar: "الفواتير" },
 		pos: { en: "Point of Sale", ar: "نظام البيع" },
-		purchaseOrders: { en: "Purchase Orders", ar: "أوامر الشراء" },
+		purchaseOrders: { en: "Purchase Orders", ar: "طلبات الشراء من الموردين" },
 		repairs: { en: "Repair Jobs", ar: "طلبات الصيانة" },
 		refunds: { en: "Refunds", ar: "المرتجعات" },
 		reports: { en: "Reports", ar: "التقارير" },
@@ -1202,10 +1242,8 @@ export const UI_TRANSLATIONS: TranslationNode = {
 
 	// Repair Priority
 	repairPriority: {
-		high: { en: "High", ar: "عالي" },
-		low: { en: "Low", ar: "قليل" },
 		normal: { en: "Normal", ar: "طبيعي" },
-		urgent: { en: "Urgent", ar: "عاجل" },
+		urgent: { en: "Urgent", ar: "مستعجل" },
 	},
 
 	// Repair Status
@@ -1995,7 +2033,7 @@ export const UI_TRANSLATIONS: TranslationNode = {
 		closeScanner: { en: "Close Scanner", ar: "إغلاق الماسح الضوئي" },
 		completed: { en: "completed.", ar: "مكتمل." },
 		confirmSale: { en: "Confirm Sale", ar: "تأكيد البيع" },
-		currentSale: { en: "Current Sale", ar: "نظام المبيعات" },
+		currentSale: { en: "Current Sale", ar: "نظام البيع" },
 		decreaseQuantity: { en: "Decrease quantity", ar: "تقليل الكمية" },
 		discount: { en: "Discount", ar: "خصم" },
 		finalize: { en: "Finalize", ar: "إنهاء" },
@@ -2023,7 +2061,7 @@ export const UI_TRANSLATIONS: TranslationNode = {
 			ar: "جارٍ تحميل المبيعات المعلقة...",
 		},
 		loyaltyBalance: { en: "Loyalty balance", ar: "رصيد الولاء" },
-		newSale: { en: "New Sale", ar: "بيع جديد" },
+		newSale: { en: "New Sale", ar: "عمليه بيع جديده" },
 		noHeldSales: { en: "No held sales.", ar: "مفيش مبيعات معلقة." },
 		noProductFoundForCode: {
 			en: "No product found for code",
@@ -2066,7 +2104,7 @@ export const UI_TRANSLATIONS: TranslationNode = {
 			ar: "قم بمراجعة هذا الطلب قبل الانتهاء منه.",
 		},
 		sale: { en: "Sale", ar: "بيع" },
-		saleCompleted: { en: "Sale Completed", ar: "تمت البيعة" },
+		saleCompleted: { en: "Sale Completed", ar: "تم البيع" },
 		saleFinalized: { en: "Sale finalized.", ar: "تم إنهاء البيع." },
 		saleHeld: { en: "Sale held.", ar: "تم تعليق البيع." },
 		scanBarcodeThenPressEnter: {
@@ -2891,6 +2929,22 @@ export const UI_TRANSLATIONS: TranslationNode = {
 			en: "Quantity must be a whole number 0 or greater.",
 			ar: "يجب أن تكون الكمية عددًا صحيحًا 0 أو أكبر.",
 		},
+		returnItemNotFound: {
+			en: "Sale item not found.",
+			ar: "عنصر البيع غير موجود.",
+		},
+		returnItemsRequired: {
+			en: "A return must include at least one item.",
+			ar: "يجب أن يحتوي الاسترجاع على عنصر واحد على الأقل.",
+		},
+		returnNotAllowedForVoidedSale: {
+			en: "Cannot return items for a voided sale.",
+			ar: "لا يمكن استرجاع عناصر من عملية بيع ملغاة.",
+		},
+		returnQuantityExceedsAvailable: {
+			en: "Return quantity exceeds available quantity.",
+			ar: "كمية الاسترجاع تتجاوز الكمية المتاحة.",
+		},
 		nonNegativeIntegerRequired: {
 			en: "{field} must be a valid non-negative number.",
 			ar: "{field} يجب أن يكون رقمًا صحيحًا غير سالب.",
@@ -3068,6 +3122,12 @@ const RAW_ERROR_MESSAGE_KEY_MAP: Record<string, string> = {
 		"validation.invoiceRepairSaleConflict",
 	"Repair invoice not found.": "validation.repairInvoiceNotFound",
 	"Repair job not found.": "validation.repairJobNotFound",
+	"Return quantity exceeds available quantity.":
+		"validation.returnQuantityExceedsAvailable",
+	"Sale item not found.": "validation.returnItemNotFound",
+	"A return must include at least one item.": "validation.returnItemsRequired",
+	"Cannot return items for a voided sale.":
+		"validation.returnNotAllowedForVoidedSale",
 	"Restore file does not exist.": "validation.restoreFileNotFound",
 	"Restore source path is required.": "validation.restoreSourcePathRequired",
 	"Sale not found.": "validation.saleNotFound",
@@ -3092,6 +3152,13 @@ const RAW_ERROR_MESSAGE_KEY_MAP: Record<string, string> = {
 	"Username is required.": "validation.usernameRequired",
 	"You cannot delete your own account while logged in.":
 		"validation.cannotDeleteOwnAccount",
+	"validation.licenseActivationRequired": "license.reason.activationRequired",
+	"validation.licenseMachineMismatch": "license.reason.machineMismatch",
+	"validation.licenseExpired": "license.reason.expired",
+	"validation.licensePublicKeyMissing": "license.reason.publicKeyMissing",
+	"validation.licenseClockRollback": "license.reason.clockRollback",
+	"validation.licenseNotYetValid": "license.reason.notYetValid",
+	"validation.licenseInvalid": "license.reason.validationFailed",
 };
 
 const toNormalizedRawError = (message: string) =>

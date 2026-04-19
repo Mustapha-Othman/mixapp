@@ -250,7 +250,7 @@ function TopBar({
 					</button>
 				</div>
 			</aside>
-			<header className="sticky flex flex-col gap-5 top-0 z-20 border-b border-[#2a2a35] bg-[#0f0f10]/95  py-3 backdrop-blur">
+			<header className="sticky flex flex-col gap-5 top-0 z-20 border-b border-[#2a2a35] bg-[#0f0f10]/95 pt-3 backdrop-blur">
 				<div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-10 px-6">
 					{items.map((item) => {
 						const buttonColor = getNavColor(item.key);
@@ -265,7 +265,7 @@ function TopBar({
 								className={cx(
 									"relative flex flex-col w-full justify-center items-center gap-2 rounded-xl border px-3 shadow-sm shadow-black/70 text-center font-medium transition-all duration-150 py-4",
 									activePage === item.key
-										? "bg-black! dark:bg-black/90! "
+										? "bg-black! dark:bg-main-black/90! dark:border-gray-600! border-main-black!"
 										: "hover:brightness-110 bg-main",
 								)}
 								style={{
@@ -282,7 +282,7 @@ function TopBar({
 								{item.key === "inventory" && lowStockCount > 0 ? (
 									<span
 										className={cx(
-											"absolute top-2 left-2 rounded-full bg-red-700/80 px-1.5 py-1 text-xs! text-white font-bold!",
+											"absolute top-2 size-6 flex items-center left-2 rounded-full bg-yellow-400 p-0! justify-center text-xs! text-yellow-900 font-bold!",
 											isArabic ? "mr-auto" : "ml-auto",
 										)}
 									>
@@ -293,7 +293,7 @@ function TopBar({
 						);
 					})}
 				</div>
-				<div className="flex items-center gap-3 border-t border-gray-300 dark:border-gray-800 pt-3 px-6">
+				<div className="flex items-center gap-3 bg-main/5 border-t border-gray-300 dark:border-gray-800 pt-3 px-6 pb-3">
 					<h1 className="min-w-[180px] text-xl text-main dark:text-yellow-400 font-semibold">
 						{title}
 					</h1>
