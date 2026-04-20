@@ -3,24 +3,13 @@ import {
 	Barcode,
 	FileDown,
 	FileUp,
-	Import,
-	Loader,
 	Loader2,
-	Plus,
 	PlusCircle,
-	Printer,
 	PrinterIcon,
 	RefreshCcw,
 	Trash2,
 } from "lucide-react";
-import {
-	memo,
-	type ReactNode,
-	useCallback,
-	useEffect,
-	useRef,
-	useState,
-} from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { useShallow } from "zustand/react/shallow";
 import { cn } from "../../lib/utils";

@@ -106,5 +106,16 @@ export const exportSaleReceiptPdf = (
 		doc.text(`${t("common.notes")}: ${sale.notes}`, 14, finalY + 28);
 	}
 
+	const pdfFooter = ((import.meta.env as Record<string, string>).PDF_FOOTER ?? "").trim();
+	if (pdfFooter) {
+		const footerY = sale.notes ? finalY + 38 : finalY + 30;
+		const pageWidth = doc.internal.pageSize.getWidth();
+		doc.setFontSize(9);
+		doc.setTextColor(107, 114, 128);
+		doc.line(14, footerY - 3, pageWidth - 14, footerY - 3);
+		doc.text(pdfFooter, pageWidth / 2, footerY + 2, { align: "center" });
+		doc.setTextColor(0, 0, 0);
+	}
+
 	doc.save(`${sale.saleNumber}.pdf`);
 };

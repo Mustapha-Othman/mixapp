@@ -2016,6 +2016,66 @@ const ensureRefundSchema = async (prisma) => {
 	);
 };
 
+const ensureReturnAndLedgerSchema = async (prisma) => {
+	await prisma.$executeRawUnsafe(`
+		CREATE TABLE IF NOT EXISTS "Return" (
+			"id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+			"saleId" INTEGER NOT NULL,
+			"amountRefunded" REAL NOT NULL DEFAULT 0,
+			"reason" TEXT,
+			"createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			FOREIGN KEY ("saleId") REFERENCES "Sale"("id") ON DELETE RESTRICT ON UPDATE CASCADE
+		);
+	`);
+	await prisma.$executeRawUnsafe(
+		`CREATE INDEX IF NOT EXISTS "Return_saleId_idx" ON "Return"("saleId");`,
+	);
+
+	await prisma.$executeRawUnsafe(`
+		CREATE TABLE IF NOT EXISTS "ReturnItem" (
+			"id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+			"returnId" INTEGER NOT NULL,
+			"saleItemId" INTEGER NOT NULL,
+			"quantity" INTEGER NOT NULL,
+			"condition" TEXT NOT NULL DEFAULT 'RESALABLE',
+			FOREIGN KEY ("returnId") REFERENCES "Return"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+			FOREIGN KEY ("saleItemId") REFERENCES "SaleItem"("id") ON DELETE RESTRICT ON UPDATE CASCADE
+		);
+	`);
+	await prisma.$executeRawUnsafe(
+		`CREATE INDEX IF NOT EXISTS "ReturnItem_returnId_idx" ON "ReturnItem"("returnId");`,
+	);
+	await prisma.$executeRawUnsafe(
+		`CREATE INDEX IF NOT EXISTS "ReturnItem_saleItemId_idx" ON "ReturnItem"("saleItemId");`,
+	);
+
+	await prisma.$executeRawUnsafe(`
+		CREATE TABLE IF NOT EXISTS "EmployeeLedger" (
+			"id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+			"technicianId" INTEGER NOT NULL,
+			"repairJobId" INTEGER,
+			"amount" REAL NOT NULL DEFAULT 0,
+			"type" TEXT NOT NULL,
+			"reason" TEXT,
+			"createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			FOREIGN KEY ("technicianId") REFERENCES "Technician"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+			FOREIGN KEY ("repairJobId") REFERENCES "RepairJob"("id") ON DELETE SET NULL ON UPDATE CASCADE
+		);
+	`);
+	await prisma.$executeRawUnsafe(
+		`CREATE INDEX IF NOT EXISTS "EmployeeLedger_technicianId_idx" ON "EmployeeLedger"("technicianId");`,
+	);
+	await prisma.$executeRawUnsafe(
+		`CREATE INDEX IF NOT EXISTS "EmployeeLedger_repairJobId_idx" ON "EmployeeLedger"("repairJobId");`,
+	);
+
+	if (!(await hasColumn(prisma, "SaleItem", "unitCost"))) {
+		await prisma.$executeRawUnsafe(
+			`ALTER TABLE "SaleItem" ADD COLUMN "unitCost" REAL NOT NULL DEFAULT 0;`,
+		);
+	}
+};
+
 const ensureInventoryCategorySchema = async (prisma) => {
 	await prisma.$executeRawUnsafe(`
 		CREATE TABLE IF NOT EXISTS "InventoryCategoryOption" (
@@ -3871,6 +3931,7 @@ export const initializeDatabase = async () => {
 	await ensureAuditLogSchema(prisma);
 	await ensureRepairManualPartSchema(prisma);
 	await ensureRepairPriorityMigration(prisma);
+	await ensureReturnAndLedgerSchema(prisma);
 	await ensureDefaultSettings(prisma);
 	await ensureDefaultAuthUsers(prisma);
 };

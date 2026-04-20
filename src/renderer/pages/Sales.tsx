@@ -14,7 +14,6 @@ import {
 	PlayCircle,
 	PlusCircle,
 	Printer,
-	Search,
 	ShoppingCart,
 	UserPlus,
 } from "lucide-react";

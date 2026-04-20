@@ -393,6 +393,7 @@ const buildInvoiceHtml = (invoice, settings, language = "en") => {
 		</tr>`);
 	}
 
+	const pdfFooter = `${process.env.PDF_FOOTER ?? ""}`.trim();
 	return `
 	<!doctype html>
 	<html lang="${normalizedLanguage}" dir="${isArabic ? "rtl" : "ltr"}">
@@ -420,6 +421,7 @@ const buildInvoiceHtml = (invoice, settings, language = "en") => {
 				.refund-badge { display: inline-block; margin-inline-start: 8px; padding: 2px 8px; border: 1px solid #f59e0b; border-radius: 999px; background: #fef3c7; color: #92400e; font-size: 11px; font-weight: 700; vertical-align: middle; }
 				.right { text-align: end; }
 				.footer { margin-top: 24px; font-size: 12px; color: #4b5563; }
+				.pdf-footer-line { margin-top: 16px; padding-top: 10px; border-top: 1px solid #e5e7eb; text-align: center; font-size: 11px; color: #6b7280; }
 			</style>
 		</head>
 				<body>
@@ -468,6 +470,7 @@ const buildInvoiceHtml = (invoice, settings, language = "en") => {
 				<div class="footer">
 					<div>${invoice.notes || settings?.invoiceNotesTemplate || ""}</div>
 					<div style="margin-top: 10px;"><strong>${t("main.thankYouForBusiness")}</strong></div>
+					${pdfFooter ? `<div class="pdf-footer-line">${pdfFooter}</div>` : ""}
 				</div>
 			</body>
 		</html>`;
@@ -484,6 +487,7 @@ const buildRepairTicketHtml = (repair, settings) => {
 		</tr>`,
 	);
 
+	const pdfFooterRepair = `${process.env.PDF_FOOTER ?? ""}`.trim();
 	return `
 	<!doctype html>
 	<html>
@@ -497,6 +501,7 @@ const buildRepairTicketHtml = (repair, settings) => {
 				table { width: 100%; border-collapse: collapse; margin-top: 14px; }
 				th, td { border: 1px solid #d1d5db; padding: 8px; text-align: left; font-size: 13px; }
 				th { background: #f3f4f6; }
+				.pdf-footer-line { margin-top: 24px; padding-top: 10px; border-top: 1px solid #e5e7eb; text-align: center; font-size: 11px; color: #6b7280; }
 			</style>
 			</head>
 			<body>
@@ -524,6 +529,7 @@ const buildRepairTicketHtml = (repair, settings) => {
 						${partsRows.length > 0 ? partsRows.join("\n") : `<tr><td colspan="4">${tMain("main.noPartsUsedYet")}</td></tr>`}
 					</tbody>
 				</table>
+				${pdfFooterRepair ? `<div class="pdf-footer-line">${pdfFooterRepair}</div>` : ""}
 			</body>
 	</html>`;
 };
@@ -538,6 +544,7 @@ const buildRefundReceiptHtml = (refund, settings) => {
 			? refund.ticketNumber || "-"
 			: refund.saleNumber || "-";
 
+	const pdfFooterRefund = `${process.env.PDF_FOOTER ?? ""}`.trim();
 	return `
 	<!doctype html>
 	<html>
@@ -552,6 +559,7 @@ const buildRefundReceiptHtml = (refund, settings) => {
 				table { width: 100%; border-collapse: collapse; margin-top: 16px; }
 				th, td { border: 1px solid #d1d5db; padding: 8px; text-align: left; font-size: 13px; }
 				th { background: #f3f4f6; width: 220px; }
+				.pdf-footer-line { margin-top: 24px; padding-top: 10px; border-top: 1px solid #e5e7eb; text-align: center; font-size: 11px; color: #6b7280; }
 			</style>
 		</head>
 		<body>
@@ -595,6 +603,7 @@ const buildRefundReceiptHtml = (refund, settings) => {
 					</tr>
 				</tbody>
 			</table>
+			${pdfFooterRefund ? `<div class="pdf-footer-line">${pdfFooterRefund}</div>` : ""}
 		</body>
 	</html>`;
 };
@@ -643,6 +652,7 @@ const buildInventoryPriceHistoryHtml = (
 			</tr>`,
 	);
 
+	const pdfFooterHistory = `${process.env.PDF_FOOTER ?? ""}`.trim();
 	return `
 	<!doctype html>
 	<html lang="${normalizedLanguage}" dir="${isArabic ? "rtl" : "ltr"}">
@@ -656,6 +666,7 @@ const buildInventoryPriceHistoryHtml = (
 				table { width: 100%; border-collapse: collapse; margin-top: 14px; }
 				th, td { border: 1px solid #d1d5db; padding: 8px; text-align: start; font-size: 12px; vertical-align: top; }
 				th { background: #f3f4f6; }
+				.pdf-footer-line { margin-top: 24px; padding-top: 10px; border-top: 1px solid #e5e7eb; text-align: center; font-size: 11px; color: #6b7280; }
 			</style>
 		</head>
 		<body>
@@ -679,6 +690,7 @@ const buildInventoryPriceHistoryHtml = (
 					${rows.length > 0 ? rows.join("\n") : `<tr><td colspan="6">${t("inventory.priceHistoryEmpty")}</td></tr>`}
 				</tbody>
 			</table>
+			${pdfFooterHistory ? `<div class="pdf-footer-line">${pdfFooterHistory}</div>` : ""}
 		</body>
 	</html>`;
 };
@@ -1052,6 +1064,7 @@ const createWindow = () => {
 			nodeIntegration: false,
 			contextIsolation: true,
 			preload: path.join(__dirname, "preload.js"),
+			devTools: !app.isPackaged,
 		},
 	});
 
@@ -1061,22 +1074,6 @@ const createWindow = () => {
 		mainWindow.loadFile(
 			path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`),
 		);
-	}
-
-	// Disable DevTools shortcuts in production
-	if (app.isPackaged) {
-		mainWindow.webContents.on("before-input-event", (event, input) => {
-			if (
-				(input.control || input.meta) &&
-				input.shift &&
-				input.key.toLowerCase() === "i"
-			) {
-				event.preventDefault();
-			}
-			if (input.key === "F12") {
-				event.preventDefault();
-			}
-		});
 	}
 
 	mainWindow.maximize();
@@ -2917,7 +2914,7 @@ if (process.platform === "win32") {
 }
 app.setAboutPanelOptions({
 	applicationName: "Uno Lite System",
-	applicationVersion: process.env.APP_VERSION || "1.0.6",
+	applicationVersion: process.env.APP_VERSION || "1.0.7",
 	copyright: "© 2026 Uno Lite. All rights reserved.",
 	website: "https://devmustapha.vercel.app",
 	iconPath: iconPath,

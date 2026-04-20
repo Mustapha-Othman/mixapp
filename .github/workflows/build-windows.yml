@@ -11,6 +11,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 jobs:
   build-windows:
@@ -19,6 +20,22 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+
+      - name: Clean up old artifacts
+        shell: bash
+        run: |
+          echo "Checking for previous 'windows-installer' artifacts..."
+          ids=$(gh artifact list --name windows-installer --json id --jq '.[] | .id')
+          if [ -n "$ids" ]; then
+            echo "Deleting artifacts: $ids"
+            for id in $ids; do
+              gh artifact delete "$id"
+            done
+          else
+            echo "No previous artifacts found."
+          fi
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -38,7 +55,7 @@ jobs:
         with:
           name: windows-installer
           path: out/**/*-Setup.exe
-          retention-days: 14
+          retention-days: 1
 
       - name: Get version from package.json
         id: package_version
@@ -55,3 +72,4 @@ jobs:
           generate_release_notes: true
           make_latest: ${{ github.ref_type == 'tag' }}
           token: ${{ secrets.GITHUB_TOKEN }}
+

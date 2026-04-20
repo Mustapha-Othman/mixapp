@@ -3,17 +3,11 @@ import {
 	Edit,
 	File,
 	ListChecksIcon,
-	PinIcon,
 	PlusCircle,
 	Printer,
 	PrinterIcon,
-	PrinterX,
-	Trash,
 	Trash2,
-	Trash2Icon,
-	TrashIcon,
 	Wrench,
-	X,
 } from "lucide-react";
 import { memo, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";

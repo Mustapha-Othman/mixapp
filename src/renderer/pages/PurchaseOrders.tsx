@@ -1,17 +1,10 @@
 import {
 	CircleDollarSign,
-	HandGrab,
 	PackageOpen,
 	PlusCircle,
-	RefreshCcw,
-	RefreshCcwDot,
 	RefreshCw,
-	RefreshCwOffIcon,
-	ShoppingBag,
 	ShoppingBasket,
 	ShoppingCart,
-	Trash,
-	Trash2,
 	X,
 } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
@@ -740,7 +733,17 @@ function PurchaseOrdersPage() {
 									<p className="text-md text-[#9ca3af]">
 										{localText("Status", "الحالة")}:{" "}
 										{statusLabel(purchaseOrder.status)} •{" "}
-										{(purchaseOrder.items || []).length} {t("sales.items")}
+										{(purchaseOrder.items || []).length} {t("sales.items")} •{" "}
+										<span className="text-[#f1f1f3] font-bold">
+											{(() => {
+												const poTotal = (purchaseOrder.items || []).reduce(
+													(sum, item) =>
+														sum + (item.quantity * Number(item.unitCost) || 0),
+													0,
+												);
+												return formatAmount(poTotal);
+											})()}
+										</span>
 									</p>
 									<p className="text-md text-[#9ca3af]">
 										{localText("Payment", "الدفع")}:{" "}
@@ -865,7 +868,7 @@ function PurchaseOrdersPage() {
 											key={item.id}
 											className="flex flex-wrap items-center justify-between gap-2 text-sm"
 										>
-											<p className="text-[#f1f1f3]">
+											<p className="text-[#f1f1f3] font-bold">
 												{item.itemSku} - {item.itemName}
 											</p>
 											<p className="text-[#9ca3af]">
@@ -887,6 +890,21 @@ function PurchaseOrdersPage() {
 											</p>
 										</div>
 									))}
+									<div className="flex justify-end pt-1 border-t border-[#2a2a35]">
+										<p className="text-[#f1f1f3] text-md">
+											{localText("Order Total", "إجمالي الطلب")}:{" "}
+											<span className="font-bold">
+												{formatAmount(
+													(purchaseOrder.items || []).reduce(
+														(sum, item) =>
+															sum +
+															(item.quantity * Number(item.unitCost) || 0),
+														0,
+													),
+												)}
+											</span>
+										</p>
+									</div>
 								</div>
 							) : null}
 						</div>
