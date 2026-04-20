@@ -24,12 +24,15 @@ jobs:
       - name: Clean up old artifacts
         shell: bash
         run: |
-          echo "Checking for previous 'windows-installer' artifacts..."
-          ids=$(gh artifact list --name windows-installer --json id --jq '.[] | .id')
+          echo "Checking for previous 'windows-installer' artifacts using GitHub API..."
+          # List artifacts and filter by name using jq
+          ids=$(gh api "repos/${{ github.repository }}/actions/artifacts" --jq '.artifacts[] | select(.name == "windows-installer") | .id')
+          
           if [ -n "$ids" ]; then
             echo "Deleting artifacts: $ids"
             for id in $ids; do
-              gh artifact delete "$id"
+              echo "Deleting artifact ID: $id"
+              gh api --method DELETE "repos/${{ github.repository }}/actions/artifacts/$id"
             done
           else
             echo "No previous artifacts found."
