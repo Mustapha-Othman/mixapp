@@ -1719,12 +1719,28 @@ function ReportsPage() {
 				: dashboard?.topRow?.todayTransactions !== undefined
 					? Math.max(0, toNumberSafe(dashboard.topRow.todayTransactions, 0))
 					: 0;
+		const inventoryValueCost =
+			findSummaryMetric([
+				"total_inventory_value_cost",
+				"inventory_value_cost",
+			]) ??
+			dashboard?.totalInventoryValueCost ??
+			0;
+		const inventoryValueRetail =
+			findSummaryMetric([
+				"total_inventory_value_retail",
+				"inventory_value_retail",
+			]) ??
+			dashboard?.totalInventoryValueRetail ??
+			0;
 		return {
 			profit,
 			loss,
 			expenses,
 			revenue,
 			transactions,
+			inventoryValueCost,
+			inventoryValueRetail,
 		};
 	}, [dashboard, summaryMetricEntries]);
 	const reportThresholdCashDifferenceRiskAmount = Math.max(
@@ -3644,40 +3660,110 @@ function ReportsPage() {
 								{uiText("Period", "الفترة")}: {activePeriodLabel}
 							</p>
 						</div>
-						<div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
-							<div className="rounded border border-[#14532d] bg-[#14532d]/15 p-6 flex flex-col justify-center items-start">
-								<p className="text-black dark:text-white text-lg">
-									{uiText("Profit", "الربح")}
-								</p>
-								<p className="mt-1 text-2xl font-semibold text-green-800 dark:text-green-400">
-									{money(overviewSnapshot.profit)}
-								</p>
+						{reportTab === "inventory-valuation" ? (
+							<div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+								<div className="rounded border border-[#1e3a8a] bg-[#1e3a8a]/15 p-6 flex flex-col justify-center items-start">
+									<p className="text-black dark:text-white text-lg">
+										{uiText("Inventory Cash Value", "القيمة النقدية للمخزون")}
+									</p>
+									<p className="mt-1 text-3xl font-semibold text-blue-600 dark:text-[#93c5fd]">
+										{money(overviewSnapshot.inventoryValueCost ?? 0)}
+									</p>
+								</div>
+								<div className="rounded border border-[#14532d] bg-[#14532d]/15 p-6 flex flex-col justify-center items-start">
+									<p className="text-black dark:text-white text-lg">
+										{uiText("Potential Retail Value", "قيمة البيع المتوقعة")}
+									</p>
+									<p className="mt-1 text-3xl font-semibold text-green-800 dark:text-green-400">
+										{money(overviewSnapshot.inventoryValueRetail ?? 0)}
+									</p>
+								</div>
 							</div>
-							<div className="rounded border border-[#7f1d1d] bg-[#7f1d1d]/15 p-6 flex flex-col justify-center items-start">
-								<p className="text-black dark:text-white text-lg">
-									{uiText("Loss", "الخسارة")}
-								</p>
-								<p className="mt-1 text-2xl font-semibold text-red-800 dark:text-red-400">
-									{money(overviewSnapshot.loss)}
-								</p>
+						) : (
+							<div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+								<div className="rounded border border-[#14532d] bg-[#14532d]/15 p-6 flex flex-col justify-center items-start">
+									<p className="text-black dark:text-white text-lg">
+										{uiText("Profit", "الربح")}
+									</p>
+									<p className="mt-1 text-2xl font-semibold text-green-800 dark:text-green-400">
+										{money(overviewSnapshot.profit)}
+									</p>
+								</div>
+								<div className="rounded border border-[#7f1d1d] bg-[#7f1d1d]/15 p-6 flex flex-col justify-center items-start">
+									<p className="text-black dark:text-white text-lg">
+										{uiText("Loss", "الخسارة")}
+									</p>
+									<p className="mt-1 text-2xl font-semibold text-red-800 dark:text-red-400">
+										{money(overviewSnapshot.loss)}
+									</p>
+								</div>
+								<div className="rounded border border-[#78350f] bg-[#78350f]/15 p-6 flex flex-col justify-center items-start">
+									<p className="text-black dark:text-white text-lg">
+										{uiText("Expenses", "المصروفات")}
+									</p>
+									<p className="mt-1 text-2xl font-semibold text-yellow-700 dark:text-[#fde68a]">
+										{money(overviewSnapshot.expenses)}
+									</p>
+								</div>
+								<div className="rounded border border-[#1e3a8a] bg-[#1e3a8a]/15 p-6 flex flex-col justify-center items-start">
+									<p className="text-black dark:text-white text-lg">
+										{uiText("Revenue", "الإيراد")}
+									</p>
+									<p className="mt-1 text-2xl font-semibold text-blue-600 dark:text-[#93c5fd]">
+										{money(overviewSnapshot.revenue)}
+									</p>
+								</div>
+								<div className="rounded border border-[#4f46e5] bg-[#4f46e5]/15 p-6 flex flex-col justify-center items-start xl:col-span-4 mt-2">
+									<p className="text-black dark:text-white text-lg">
+										{uiText("Inventory Credit", "رصيد المخزون")}
+									</p>
+									<div className="flex flex-col gap-1 mt-2 w-full text-md text-[#f1f1f3]">
+										<div className="flex justify-between">
+											<span>
+												{uiText("Items Cost", "قيمه البضاعه في المخزن")}:
+											</span>
+											<span className="font-semibold">
+												{money(overviewSnapshot.inventoryValueCost ?? 0)}
+											</span>
+										</div>
+										<div className="flex justify-between">
+											<span>
+												{uiText(
+													"Items Sell Price",
+													"متوقع قيمه البضاعه بعد البيع",
+												)}
+												:
+											</span>
+											<span
+												className="font-semibold cursor-help"
+												title={uiText(
+													"Potential Retail Value",
+													"قيمة البيع المتوقعة",
+												)}
+											>
+												{money(overviewSnapshot.inventoryValueRetail ?? 0)}
+											</span>
+										</div>
+										<div className="border-t border-[#4f46e5]/40 my-1"></div>
+										<div className="flex justify-between text-lg text-indigo-400 dark:text-indigo-300">
+											<span>
+												{uiText(
+													"Total Profit (Sell - Cost)",
+													"الربح الاجمالي (التكلفة - سعر البيع)",
+												)}
+												:
+											</span>
+											<span className="font-bold">
+												{money(
+													(overviewSnapshot.inventoryValueRetail ?? 0) -
+														(overviewSnapshot.inventoryValueCost ?? 0),
+												)}
+											</span>
+										</div>
+									</div>
+								</div>
 							</div>
-							<div className="rounded border border-[#78350f] bg-[#78350f]/15 p-6 flex flex-col justify-center items-start">
-								<p className="text-black dark:text-white text-lg">
-									{uiText("Expenses", "المصروفات")}
-								</p>
-								<p className="mt-1 text-2xl font-semibold text-yellow-700 dark:text-[#fde68a]">
-									{money(overviewSnapshot.expenses)}
-								</p>
-							</div>
-							<div className="rounded border border-[#1e3a8a] bg-[#1e3a8a]/15 p-6 flex flex-col justify-center items-start">
-								<p className="text-black dark:text-white text-lg">
-									{uiText("Revenue", "الإيراد")}
-								</p>
-								<p className="mt-1 text-2xl font-semibold text-blue-600 dark:text-[#93c5fd]">
-									{money(overviewSnapshot.revenue)}
-								</p>
-							</div>
-						</div>
+						)}
 						<div className="rounded border border-[#2a2a35] bg-white dark:bg-black p-3">
 							<div className="flex flex-wrap items-center justify-between gap-2">
 								<p className="text-[#9ca3af] text-lg">

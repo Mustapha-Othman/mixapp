@@ -465,7 +465,9 @@ export class ReportService {
 			prisma.$queryRawUnsafe(
 				`SELECT
 					        COALESCE(SUM(CASE WHEN quantity <= "minQuantity" THEN 1 ELSE 0 END), 0) as count,
-					        COALESCE(SUM(CASE WHEN quantity <= "minQuantity" THEN quantity * "sellPrice" ELSE 0 END), 0) as valueAtRisk
+					        COALESCE(SUM(CASE WHEN quantity <= "minQuantity" THEN quantity * "sellPrice" ELSE 0 END), 0) as valueAtRisk,
+					        COALESCE(SUM(quantity * "costPrice"), 0) as totalCost,
+					        COALESCE(SUM(quantity * "sellPrice"), 0) as totalRetail
 					 FROM "InventoryItem"
 					 WHERE "deletedAt" IS NULL`,
 			),
@@ -512,6 +514,8 @@ export class ReportService {
 				startDate: todayStart.toISOString(),
 				endDate: todayEnd.toISOString(),
 			},
+			totalInventoryValueCost: roundMoney(lowStockRows?.[0]?.totalCost || 0),
+			totalInventoryValueRetail: roundMoney(lowStockRows?.[0]?.totalRetail || 0),
 			statusTrend7Days,
 			topRow: {
 				todayRevenue,
@@ -3169,6 +3173,7 @@ export class ReportService {
 <html lang="${lang}" dir="${dir}">
 <head>
 <meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
 <title>${escHtml(title)}</title>
 <style>
 	body {
@@ -3224,6 +3229,22 @@ export class ReportService {
 	tr:nth-child(even) {
 		background: #f9fafb;
 	}
+	${(() => {
+		const config = getAppConfig();
+		if ((config?.printerMode || "STANDARD") !== "THERMAL") return "";
+		const pSize = (config?.thermalPaperSize || "80mm").toLowerCase();
+		const is58 = pSize.includes("58mm");
+		return `
+			html, body { width: 100% !important; margin: 0 !important; padding: 4px !important; overflow-x: hidden !important; box-sizing: border-box !important; }
+			body { font-size: ${is58 ? "13px" : "15px"} !important; font-weight: 600 !important; line-height: 1.3 !important; }
+			th, td { padding: 4px !important; font-size: ${is58 ? "12px" : "14px"} !important; border-width: 1.5px !important; }
+			h1 { font-size: ${is58 ? "18px" : "20px"} !important; font-weight: 800 !important; margin-bottom: 4px !important; }
+			h2 { font-size: ${is58 ? "16px" : "18px"} !important; font-weight: 700 !important; margin-bottom: 4px !important; }
+			h3 { font-size: ${is58 ? "14px" : "16px"} !important; font-weight: 700 !important; margin-top: 8px !important; margin-bottom: 4px !important; }
+			p.meta { font-size: ${is58 ? "12px" : "13px"} !important; font-weight: 500 !important; margin: 1px 0 !important; }
+			table { margin-bottom: 8px !important; }
+		`;
+	})()}
 </style>
 </head>
 <body>
@@ -3236,8 +3257,13 @@ export class ReportService {
 </html>`;
 
 		// Use Chromium printToPDF for full Unicode/RTL support
+		const isThermalReport = (appConfig?.printerMode || "STANDARD") === "THERMAL";
+		const thermalReportSize = (appConfig?.thermalPaperSize || "80mm").toLowerCase();
+		const thermalReportWidthPx = thermalReportSize.includes("58mm") ? 220 : 302;
+
 		const printWindow = new BrowserWindow({
 			show: false,
+			width: isThermalReport ? thermalReportWidthPx : 800,
 			webPreferences: {
 				contextIsolation: true,
 				sandbox: true,
@@ -3247,9 +3273,31 @@ export class ReportService {
 			await printWindow.loadURL(
 				`data:text/html;charset=utf-8,${encodeURIComponent(html)}`,
 			);
+			let pageSize = "A4";
+
+			if ((appConfig?.printerMode || "STANDARD") === "THERMAL") {
+				const sizePreference = (
+					appConfig?.thermalPaperSize || "80mm"
+				).toLowerCase();
+				const widthMm = sizePreference.includes("58mm") ? 58 : 80;
+
+				const dimensions = await printWindow.webContents.executeJavaScript(`({
+					height: document.documentElement.scrollHeight || document.body.scrollHeight
+				})`);
+
+				const dynamicHeightMicrons = Math.ceil(dimensions.height * 352.77) + 8000;
+				pageSize = {
+					width: widthMm * 1000,
+					height: dynamicHeightMicrons,
+				};
+			}
+
 			const pdfBuffer = await printWindow.webContents.printToPDF({
 				printBackground: true,
-				pageSize: "A4",
+				pageSize,
+				margins: { top: 0, bottom: 0, left: 0, right: 0 },
+				scale: 1.0,
+				preferCSSPageSize: false,
 			});
 			return Buffer.from(pdfBuffer);
 		} finally {

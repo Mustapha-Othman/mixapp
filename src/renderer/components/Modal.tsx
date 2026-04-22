@@ -2,6 +2,7 @@ import { CircleX, X } from "lucide-react";
 import { type ReactNode, useMemo } from "react";
 import { createTranslator } from "../../lib/lang";
 import { cn } from "../../lib/utils";
+import { useEffect, useRef } from "react";
 import { useUiStore } from "../stores/uiStore";
 
 type ModalProps = {
@@ -25,6 +26,7 @@ export default function Modal({
 	footer,
 	size,
 }: ModalProps) {
+	const containerRef = useRef<HTMLDivElement>(null);
 	const uiLanguage = useUiStore((state) => state.uiLanguage);
 	const fallbackTranslator = useMemo(
 		() => createTranslator(uiLanguage),
@@ -47,12 +49,107 @@ export default function Modal({
 		return "Close";
 	}, [translate]);
 
+	useEffect(() => {
+		if (!open) return;
+
+		const handleKeyDown = (e: KeyboardEvent) => {
+			if (e.key === "Enter") {
+				const activeElement = document.activeElement;
+
+				// Don't trigger if we're in a textarea or already on a button/link
+				if (activeElement) {
+					const tagName = activeElement.tagName.toUpperCase();
+					if (
+						tagName === "TEXTAREA" ||
+						tagName === "BUTTON" ||
+						tagName === "A"
+					) {
+						return;
+					}
+					// Check for react-select or other custom inputs that might handle Enter
+					if (activeElement.classList.contains("select__input")) {
+						return;
+					}
+				}
+
+				const container = containerRef.current;
+				if (!container) return;
+
+				const buttons = Array.from(container.querySelectorAll("button"));
+
+				// Find candidates for submission
+				const candidates = buttons.filter((b) => {
+					if (b.disabled || b.offsetParent === null) return false;
+
+					const text = b.textContent?.toLowerCase() || "";
+					const className = b.className;
+
+					// Exclude close/cancel buttons
+					const isCancellation = [
+						"cancel",
+						"close",
+						"clear",
+						"back",
+						"no",
+						"إلغاء",
+						"إغلاق",
+						"مسح",
+						"رجوع",
+					].some((t) => text.includes(t));
+					if (isCancellation && !text.includes("confirm")) return false; // "confirm cancel" check
+
+					// Include if type/color/text matches
+					if (b.type === "submit") return true;
+					if (
+						className.includes("bg-[#6366f1]") ||
+						className.includes("bg-main") ||
+						className.includes("bg-indigo") ||
+						className.includes("bg-blue") ||
+						className.includes("bg-green")
+					)
+						return true;
+
+					const isConfirmation = [
+						"confirm",
+						"save",
+						"submit",
+						"create",
+						"update",
+						"add",
+						"ok",
+						"yes",
+						"تأكيد",
+						"حفظ",
+						"إنشاء",
+						"تحديث",
+						"إضافة",
+					].some((t) => text.includes(t));
+					return isConfirmation;
+				});
+
+				// Usually the primary action is the last button (right side)
+				const submitButton = candidates.pop();
+
+				if (submitButton) {
+					e.preventDefault();
+					submitButton.click();
+				}
+			}
+		};
+
+		window.addEventListener("keydown", handleKeyDown, true);
+		return () => window.removeEventListener("keydown", handleKeyDown, true);
+	}, [open]);
+
 	if (!open) {
 		return null;
 	}
 
 	return (
-		<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4">
+		<div
+			ref={containerRef}
+			className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4"
+		>
 			<div
 				className={cn(
 					"w-full max-w-3xl rounded-xl border border-[#2a2a35] bg-[#1a1a1f] shadow-2xl overflow-hidden",

@@ -1396,6 +1396,7 @@ const ensureRepairManualPartSchema = async (prisma) => {
 			"partName" TEXT,
 			"quantity" INTEGER NOT NULL,
 			"unitCost" REAL NOT NULL DEFAULT 0,
+			"inventoryCost" REAL NOT NULL DEFAULT 0,
 			"createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 			FOREIGN KEY ("repairJobId") REFERENCES "RepairJob"("id") ON DELETE CASCADE,
 			FOREIGN KEY ("inventoryItemId") REFERENCES "InventoryItem"("id") ON DELETE SET NULL
@@ -1409,13 +1410,14 @@ const ensureRepairManualPartSchema = async (prisma) => {
 	);
 
 	const hasPartName = await hasColumn(prisma, "RepairJobPart", "partName");
+	const hasInventoryCost = await hasColumn(prisma, "RepairJobPart", "inventoryCost");
 	const inventoryItemColumn = await getColumnInfo(
 		prisma,
 		"RepairJobPart",
 		"inventoryItemId",
 	);
 	const inventoryAllowsNull = toNumber(inventoryItemColumn?.notnull, 0) === 0;
-	if (hasPartName && inventoryAllowsNull) {
+	if (hasPartName && hasInventoryCost && inventoryAllowsNull) {
 		return;
 	}
 
@@ -1428,54 +1430,36 @@ const ensureRepairManualPartSchema = async (prisma) => {
 			"partName" TEXT,
 			"quantity" INTEGER NOT NULL,
 			"unitCost" REAL NOT NULL DEFAULT 0,
+			"inventoryCost" REAL NOT NULL DEFAULT 0,
 			"createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 			FOREIGN KEY ("repairJobId") REFERENCES "RepairJob"("id") ON DELETE CASCADE,
 			FOREIGN KEY ("inventoryItemId") REFERENCES "InventoryItem"("id") ON DELETE SET NULL
 		);
 	`);
-	if (hasPartName) {
-		await prisma.$executeRawUnsafe(`
-			INSERT INTO "RepairJobPart_new" (
-				"id",
-				"repairJobId",
-				"inventoryItemId",
-				"partName",
-				"quantity",
-				"unitCost",
-				"createdAt"
-			)
-			SELECT
-				"id",
-				"repairJobId",
-				"inventoryItemId",
-				"partName",
-				"quantity",
-				"unitCost",
-				"createdAt"
-			FROM "RepairJobPart";
-		`);
-	} else {
-		await prisma.$executeRawUnsafe(`
-			INSERT INTO "RepairJobPart_new" (
-				"id",
-				"repairJobId",
-				"inventoryItemId",
-				"partName",
-				"quantity",
-				"unitCost",
-				"createdAt"
-			)
-			SELECT
-				"id",
-				"repairJobId",
-				"inventoryItemId",
-				NULL,
-				"quantity",
-				"unitCost",
-				"createdAt"
-			FROM "RepairJobPart";
-		`);
-	}
+	const partNameSel = hasPartName ? `"partName"` : `NULL`;
+	const invCostSel = hasInventoryCost ? `"inventoryCost"` : `0`;
+	await prisma.$executeRawUnsafe(`
+		INSERT INTO "RepairJobPart_new" (
+			"id",
+			"repairJobId",
+			"inventoryItemId",
+			"partName",
+			"quantity",
+			"unitCost",
+			"inventoryCost",
+			"createdAt"
+		)
+		SELECT
+			"id",
+			"repairJobId",
+			"inventoryItemId",
+			${partNameSel},
+			"quantity",
+			"unitCost",
+			${invCostSel},
+			"createdAt"
+		FROM "RepairJobPart";
+	`);
 	await prisma.$executeRawUnsafe(`DROP TABLE "RepairJobPart";`);
 	await prisma.$executeRawUnsafe(
 		`ALTER TABLE "RepairJobPart_new" RENAME TO "RepairJobPart";`,
@@ -2729,8 +2713,8 @@ const findOrCreateWalkInCustomer = async (prisma) => {
 	});
 };
 
-const createStockAdjustment = async (prisma, payload) =>
-	prisma.stockAdjustmentLog.create({
+const createStockAdjustment = async (prisma, payload) => {
+	const log = await prisma.stockAdjustmentLog.create({
 		data: {
 			inventoryItemId: payload.inventoryItemId,
 			delta: payload.delta,
@@ -2740,6 +2724,25 @@ const createStockAdjustment = async (prisma, payload) =>
 			relatedSaleId: payload.relatedSaleId || null,
 		},
 	});
+
+	if (payload.reason === "DAMAGED" && payload.delta < 0) {
+		const item = await prisma.inventoryItem.findUnique({
+			where: { id: payload.inventoryItemId },
+		});
+		if (item && toNumber(item.costPrice, 0) > 0) {
+			await prisma.expense.create({
+				data: {
+					description: `Inventory Shrinkage (${item.name})`,
+					amount: roundMoney(Math.abs(payload.delta) * toNumber(item.costPrice, 0)),
+					category: "OTHER",
+					paidAt: new Date(),
+					notes: `Manual Damage Adjustment. Item: ${item.id}`,
+				}
+			});
+		}
+	}
+	return log;
+};
 
 const logDomainAction = async (prisma, payload) =>
 	safeWriteAuditLog(prisma, payload);
@@ -3202,10 +3205,13 @@ const buildDashboardOverview = async (prisma) => {
 			},
 		}),
 		prisma.$queryRawUnsafe(
-			`SELECT COUNT(*) as count
+			`SELECT
+			   COUNT(*) as count,
+			   SUM(CASE WHEN quantity <= "minQuantity" THEN 1 ELSE 0 END) as lowStockCount,
+			   SUM(quantity * "costPrice") as totalCost,
+			   SUM(quantity * "sellPrice") as totalRetail
 			 FROM "InventoryItem"
-			 WHERE "deletedAt" IS NULL
-			   AND "quantity" <= "minQuantity"`,
+			 WHERE "deletedAt" IS NULL`,
 		),
 		prisma.repairJob.groupBy({
 			by: ["status"],
@@ -3377,8 +3383,10 @@ const buildDashboardOverview = async (prisma) => {
 				toNumber(todayRepairAggregate?._sum?.amountPaid, 0),
 			openRepairs,
 			readyForPickup: readyRepairs,
-			lowStockItems: toNumber(lowStockRows?.[0]?.count, 0),
+			lowStockItems: toNumber(lowStockRows?.[0]?.lowStockCount, 0),
 		},
+		totalInventoryValueCost: toNumber(lowStockRows?.[0]?.totalCost, 0),
+		totalInventoryValueRetail: toNumber(lowStockRows?.[0]?.totalRetail, 0),
 		repairPipeline: APP_ENUMS.repairStatus.map((status) => ({
 			status,
 			count:
@@ -3599,92 +3607,17 @@ const getExpenseReportInternal = async (prisma, dateRange = {}) => {
 const getProfitLossInternal = async (prisma, dateRange = {}) => {
 	const { from, to } = toDateRange(dateRange);
 
-	// 1. Total Revenue:
-	// Repair Revenue: SUM of RepairJob.finalCost WHERE status = 'DELIVERED'
-	const repairRevenueRows = await prisma.$queryRawUnsafe(
-		`SELECT COALESCE(SUM("finalCost"), 0) as revenue
-		 FROM "RepairJob"
-		 WHERE status = 'DELIVERED'
-		   AND "deletedAt" IS NULL
-		   ${from ? 'AND "deliveredAt" >= ?' : ""}
-		   ${to ? 'AND "deliveredAt" <= ?' : ""}`,
-		...(from ? [from.toISOString()] : []),
-		...(to ? [to.toISOString()] : []),
-	);
-
-	// Sale Revenue: SUM of Sale.finalAmount
-	const saleRevenueRows = await prisma.$queryRawUnsafe(
-		`SELECT COALESCE(SUM("finalAmount"), 0) as revenue
-		 FROM "Sale"
-		 WHERE status = 'COMPLETED'
-		   ${from ? 'AND "paidAt" >= ?' : ""}
-		   ${to ? 'AND "paidAt" <= ?' : ""}`,
-		...(from ? [from.toISOString()] : []),
-		...(to ? [to.toISOString()] : []),
-	);
-
-	const totalRepairRevenue = toNumber(repairRevenueRows?.[0]?.revenue, 0);
-	const totalSaleRevenue = toNumber(saleRevenueRows?.[0]?.revenue, 0);
-	const totalRevenue = totalRepairRevenue + totalSaleRevenue;
-
-	// 2. Cost of Goods Sold (COGS):
-	// COGS for repairs
-	const repairCogsRows = await prisma.$queryRawUnsafe(
-		`SELECT COALESCE(SUM(rjp.quantity * COALESCE(ii."costPrice", 0)), 0) as cogs
-		 FROM "RepairJobPart" rjp
-		 LEFT JOIN "InventoryItem" ii ON ii.id = rjp."inventoryItemId"
-		 JOIN "RepairJob" rj ON rj.id = rjp."repairJobId"
-		 WHERE rj.status = 'DELIVERED'
-		   AND rj."deletedAt" IS NULL
-		   ${from ? 'AND rj."deliveredAt" >= ?' : ""}
-		   ${to ? 'AND rj."deliveredAt" <= ?' : ""}`,
-		...(from ? [from.toISOString()] : []),
-		...(to ? [to.toISOString()] : []),
-	);
-
-	// COGS for sales: Use costPrice at time of sale from InventoryItem
-	const saleCogsRows = await prisma.$queryRawUnsafe(
-		`SELECT COALESCE(SUM(si.quantity * COALESCE(si."unitCost", ii."costPrice")), 0) as cogs
-		 FROM "SaleItem" si
-		 JOIN "Sale" s ON s.id = si."saleId"
-		 JOIN "InventoryItem" ii ON ii.id = si."inventoryItemId"
-		 WHERE s.status = 'COMPLETED'
-		   ${from ? 'AND s."paidAt" >= ?' : ""}
-		   ${to ? 'AND s."paidAt" <= ?' : ""}`,
-		...(from ? [from.toISOString()] : []),
-		...(to ? [to.toISOString()] : []),
-	);
-
-	const repairCOGS = toNumber(repairCogsRows?.[0]?.cogs, 0);
-	const saleCOGS = toNumber(saleCogsRows?.[0]?.cogs, 0);
-	const totalCOGS = repairCOGS + saleCOGS;
-
-	// 3. Gross Profit & Margin
-	const grossProfit = totalRevenue - totalCOGS;
-	const grossMarginPct =
-		totalRevenue > 0 ? (grossProfit / totalRevenue) * 100 : 0;
-
-	// 4. Total Expenses
-	const expensesRows = await prisma.$queryRawUnsafe(
-		`SELECT COALESCE(SUM("amount"), 0) as expenses
-		 FROM "Expense"
-		 WHERE "deletedAt" IS NULL
-		   ${from ? 'AND "paidAt" >= ?' : ""}
-		   ${to ? 'AND "paidAt" <= ?' : ""}`,
-		...(from ? [from.toISOString()] : []),
-		...(to ? [to.toISOString()] : []),
-	);
-	const totalExpenses = toNumber(expensesRows?.[0]?.expenses, 0);
-
-	// 5. Net Profit & Margin
-	const netProfit = grossProfit - totalExpenses;
-	const netMarginPct = totalRevenue > 0 ? (netProfit / totalRevenue) * 100 : 0;
-
-	// Time series per period (grouped by month 'YYYY-MM')
 	const params = [
-		...(from ? [from.toISOString()] : []),
-		...(to ? [to.toISOString()] : []),
+		...(from ? [from.toISOString()] : []), ...(to ? [to.toISOString()] : []), // 1. Repair Revenue
+		...(from ? [from.toISOString()] : []), ...(to ? [to.toISOString()] : []), // 2. Repair Refund
+		...(from ? [from.toISOString()] : []), ...(to ? [to.toISOString()] : []), // 3. Sale Revenue
+		...(from ? [from.toISOString()] : []), ...(to ? [to.toISOString()] : []), // 4. Sale Refund
+		...(from ? [from.toISOString()] : []), ...(to ? [to.toISOString()] : []), // 5. Repair COGS
+		...(from ? [from.toISOString()] : []), ...(to ? [to.toISOString()] : []), // 6. Sale COGS
+		...(from ? [from.toISOString()] : []), ...(to ? [to.toISOString()] : []), // 7. Returned Sale COGS
+		...(from ? [from.toISOString()] : []), ...(to ? [to.toISOString()] : []), // 8. Expenses
 	];
+
 	const periodsRows = await prisma.$queryRawUnsafe(
 		`SELECT
 		    period,
@@ -3699,6 +3632,13 @@ const getProfitLossInternal = async (prisma, dateRange = {}) => {
 
 		    UNION ALL
 
+		    SELECT strftime('%Y-%m', "createdAt") as period, -("amount") as revenue, 0 as cogs, 0 as expenses
+		    FROM "RefundRecord"
+		    WHERE "sourceType" = 'REPAIR' AND "createdAt" IS NOT NULL
+		      ${from ? 'AND "createdAt" >= ?' : ""} ${to ? 'AND "createdAt" <= ?' : ""}
+
+		    UNION ALL
+
 		    SELECT strftime('%Y-%m', "paidAt") as period, "finalAmount" as revenue, 0 as cogs, 0 as expenses
 		    FROM "Sale"
 		    WHERE status = 'COMPLETED' AND "paidAt" IS NOT NULL
@@ -3706,9 +3646,15 @@ const getProfitLossInternal = async (prisma, dateRange = {}) => {
 
 		    UNION ALL
 
-		    SELECT strftime('%Y-%m', rj."deliveredAt") as period, 0 as revenue, (rjp.quantity * COALESCE(ii."costPrice", 0)) as cogs, 0 as expenses
+		    SELECT strftime('%Y-%m', "createdAt") as period, -("amount") as revenue, 0 as cogs, 0 as expenses
+		    FROM "RefundRecord"
+		    WHERE "sourceType" = 'SALE' AND "createdAt" IS NOT NULL
+		      ${from ? 'AND "createdAt" >= ?' : ""} ${to ? 'AND "createdAt" <= ?' : ""}
+
+		    UNION ALL
+
+		    SELECT strftime('%Y-%m', rj."deliveredAt") as period, 0 as revenue, (rjp.quantity * rjp."inventoryCost") as cogs, 0 as expenses
 		    FROM "RepairJobPart" rjp
-		    LEFT JOIN "InventoryItem" ii ON ii.id = rjp."inventoryItemId"
 		    JOIN "RepairJob" rj ON rj.id = rjp."repairJobId"
 		    WHERE rj.status = 'DELIVERED' AND rj."deletedAt" IS NULL AND rj."deliveredAt" IS NOT NULL
 		      ${from ? 'AND rj."deliveredAt" >= ?' : ""} ${to ? 'AND rj."deliveredAt" <= ?' : ""}
@@ -3724,6 +3670,15 @@ const getProfitLossInternal = async (prisma, dateRange = {}) => {
 
 		    UNION ALL
 
+		    SELECT strftime('%Y-%m', r."createdAt") as period, 0 as revenue, -(ri.quantity * COALESCE(si."unitCost", 0)) as cogs, 0 as expenses
+		    FROM "ReturnItem" ri
+		    JOIN "Return" r ON r.id = ri."returnId"
+		    JOIN "SaleItem" si ON si.id = ri."saleItemId"
+		    WHERE ri.condition = 'RESALABLE' AND r."createdAt" IS NOT NULL
+		      ${from ? 'AND r."createdAt" >= ?' : ""} ${to ? 'AND r."createdAt" <= ?' : ""}
+
+		    UNION ALL
+
 		    SELECT strftime('%Y-%m', "paidAt") as period, 0 as revenue, 0 as cogs, "amount" as expenses
 		    FROM "Expense"
 		    WHERE "deletedAt" IS NULL AND "paidAt" IS NOT NULL
@@ -3732,17 +3687,22 @@ const getProfitLossInternal = async (prisma, dateRange = {}) => {
 		WHERE period IS NOT NULL
 		GROUP BY period
 		ORDER BY period ASC`,
-		...params, // Repair Revenue
-		...params, // Sale Revenue
-		...params, // Repair COGS
-		...params, // Sale COGS
-		...params, // Expense
+		...params, // The combined array of parameters
 	);
 
+	let totalRevenue = 0;
+	let totalCOGS = 0;
+	let totalExpenses = 0;
+
 	const periods = toPlain(periodsRows).map((row) => {
-		const periodRevenue = toNumber(row.revenue, 0);
-		const periodCogs = toNumber(row.cogs, 0);
-		const periodExpenses = toNumber(row.expenses, 0);
+		const periodRevenue = Math.max(0, toNumber(row.revenue, 0));
+		const periodCogs = Math.max(0, toNumber(row.cogs, 0));
+		const periodExpenses = Math.max(0, toNumber(row.expenses, 0));
+		
+		totalRevenue += periodRevenue;
+		totalCOGS += periodCogs;
+		totalExpenses += periodExpenses;
+
 		const periodGrossProfit = periodRevenue - periodCogs;
 		const periodNetProfit = periodGrossProfit - periodExpenses;
 		return {
@@ -3754,6 +3714,11 @@ const getProfitLossInternal = async (prisma, dateRange = {}) => {
 			netProfit: periodNetProfit,
 		};
 	});
+
+	const grossProfit = totalRevenue - totalCOGS;
+	const netProfit = grossProfit - totalExpenses;
+	const grossMarginPct = totalRevenue > 0 ? (grossProfit / totalRevenue) * 100 : 0;
+	const netMarginPct = totalRevenue > 0 ? (netProfit / totalRevenue) * 100 : 0;
 
 	return {
 		totalRevenue,
@@ -7686,6 +7651,7 @@ export const addRepairPart = async (
 					partName: normalizedPartName,
 					quantity: parsedQuantity,
 					unitCost: roundMoney(Math.max(0, toNumber(unitCost, 0))),
+					inventoryCost: 0,
 				},
 				include: {
 					inventoryItem: true,
@@ -7729,6 +7695,9 @@ export const addRepairPart = async (
 				quantity: parsedQuantity,
 				unitCost: roundMoney(
 					Math.max(0, toNumber(unitCost, toNumber(item.sellPrice, 0))),
+				),
+				inventoryCost: roundMoney(
+					Math.max(0, toNumber(item.costPrice, 0)),
 				),
 			},
 			include: {
@@ -8638,8 +8607,18 @@ export const createReturn = async (payload) => {
 					data: { quantity: { increment: reqItem.quantity } }
 				});
 			} else {
-				// If DAMAGED or DEFECTIVE, we don't return to general stock.
-				// In a full implementation, you'd insert into a quarantine table here.
+				const itemCost = toNumber(saleItem.unitCost, 0);
+				if (itemCost > 0) {
+					await tx.expense.create({
+						data: {
+							description: `Damaged Return Shrinkage (${sale.saleNumber})`,
+							amount: roundMoney(itemCost * reqItem.quantity),
+							category: "OTHER",
+							paidAt: new Date(),
+							notes: `Item ${saleItem.inventoryItemId} returned as ${reqItem.condition}`,
+						}
+					});
+				}
 			}
 
 			await createStockAdjustment(tx, {

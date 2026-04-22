@@ -245,6 +245,7 @@ model RepairJobPart {
   partName        String?
   quantity        Int
   unitCost        Decimal
+  inventoryCost   Decimal       @default(0)
   createdAt       DateTime      @default(now())
   repairJob       RepairJob     @relation(fields: [repairJobId], references: [id], onDelete: Cascade)
   inventoryItem   InventoryItem? @relation(fields: [inventoryItemId], references: [id], onDelete: SetNull)

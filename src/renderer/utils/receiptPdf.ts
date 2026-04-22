@@ -106,7 +106,9 @@ export const exportSaleReceiptPdf = (
 		doc.text(`${t("common.notes")}: ${sale.notes}`, 14, finalY + 28);
 	}
 
-	const pdfFooter = ((import.meta.env as Record<string, string>).PDF_FOOTER ?? "").trim();
+	const pdfFooter = (
+		(import.meta.env as Record<string, string>).PDF_FOOTER ?? ""
+	).trim();
 	if (pdfFooter) {
 		const footerY = sale.notes ? finalY + 38 : finalY + 30;
 		const pageWidth = doc.internal.pageSize.getWidth();

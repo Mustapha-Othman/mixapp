@@ -370,6 +370,7 @@ export type PurchaseOrder = {
 };
 
 export type AppConfig = {
+	shopName?: string;
 	currencyCode: string;
 	currencySymbol: string;
 	scannerMode: "HID" | "WEBCAM";
@@ -670,7 +671,14 @@ export type DashboardOverview = {
 		subtitle: string;
 	}>;
 	revenueChart?: Array<{ date: string; income: number; expenses: number }>;
-	topSellingItems?: Array<{ id: number; name: string; quantity: number; revenue: number }>;
+	topSellingItems?: Array<{
+		id: number;
+		name: string;
+		quantity: number;
+		revenue: number;
+	}>;
+	totalInventoryValueCost?: number;
+	totalInventoryValueRetail?: number;
 };
 
 export type AppSettings = {
@@ -804,16 +812,12 @@ export type UnoLiteSystemApi = {
 			endpoint?: string;
 			timeoutMs?: number;
 		}) => Promise<LicenseStatus>;
-		generateChallenge: (
-			activationCode?: string,
-		) => Promise<{
+		generateChallenge: (activationCode?: string) => Promise<{
 			challenge: OfflineActivationChallenge;
 			challengeText: string;
 			suggestedFileName: string;
 		}>;
-		saveChallenge: (
-			activationCode?: string,
-		) => Promise<
+		saveChallenge: (activationCode?: string) => Promise<
 			| { cancelled: true }
 			| {
 					cancelled: false;
@@ -823,9 +827,7 @@ export type UnoLiteSystemApi = {
 					suggestedFileName: string;
 			  }
 		>;
-		importLicense: (
-			filePath?: string,
-		) => Promise<
+		importLicense: (filePath?: string) => Promise<
 			| { cancelled: true }
 			| {
 					cancelled: false;
@@ -890,7 +892,9 @@ export type UnoLiteSystemApi = {
 			customerIds?: number[];
 			delayMs?: number;
 		}) => Promise<WhatsAppBroadcastResult>;
-		getDiagnostics: (payload?: { limit?: number }) => Promise<WhatsAppDiagnostics>;
+		getDiagnostics: (payload?: {
+			limit?: number;
+		}) => Promise<WhatsAppDiagnostics>;
 	};
 	repairs: {
 		getAll: (filters?: Filters) => Promise<ApiListResult<RepairJob>>;
@@ -898,7 +902,11 @@ export type UnoLiteSystemApi = {
 		create: (data: Record<string, unknown>) => Promise<RepairJob>;
 		update: (id: number, data: Record<string, unknown>) => Promise<RepairJob>;
 		delete: (id: number) => Promise<{ ok: boolean }>;
-		updateStatus: (id: number, status: RepairStatus, note?: string | null) => Promise<RepairJob>;
+		updateStatus: (
+			id: number,
+			status: RepairStatus,
+			note?: string | null,
+		) => Promise<RepairJob>;
 		addPart: (
 			repairId: number,
 			inventoryItemId: number | null,
@@ -907,15 +915,21 @@ export type UnoLiteSystemApi = {
 			partName?: string | null,
 		) => Promise<RepairJobPart>;
 		deletePart: (repairPartId: number) => Promise<RepairJobPart>;
-		addPhoto: (payload: Record<string, unknown>) => Promise<RepairPhoto | CancelledResult>;
+		addPhoto: (
+			payload: Record<string, unknown>,
+		) => Promise<RepairPhoto | CancelledResult>;
 		refund: (
 			id: number,
 			amount?: Numeric | null,
 			reason?: string | null,
 			pin?: string | null,
 		) => Promise<RepairJob>;
-		revealPin: (id: number) => Promise<{ id: number; passwordPin: string | null }>;
-		generateTicketPdf: (id: number) => Promise<{ cancelled: boolean; path?: string }>;
+		revealPin: (
+			id: number,
+		) => Promise<{ id: number; passwordPin: string | null }>;
+		generateTicketPdf: (
+			id: number,
+		) => Promise<{ cancelled: boolean; path?: string }>;
 	};
 	inventory: {
 		pickImage: () => Promise<{ cancelled: boolean; path?: string }>;
@@ -929,7 +943,9 @@ export type UnoLiteSystemApi = {
 			barcode?: string | null;
 		}) => Promise<{ ok: boolean }>;
 		getAll: (filters?: Filters) => Promise<ApiListResult<InventoryItem>>;
-		getPosProducts: (filters?: Filters) => Promise<ApiListResult<InventoryItem>>;
+		getPosProducts: (
+			filters?: Filters,
+		) => Promise<ApiListResult<InventoryItem>>;
 		getStockCounts: (filters?: Filters) => Promise<{
 			refill: number;
 			out: number;
@@ -937,7 +953,9 @@ export type UnoLiteSystemApi = {
 		getByCode: (code: string) => Promise<InventoryItem | null>;
 		categories: {
 			getAll: () => Promise<InventoryCategoryOption[]>;
-			create: (data: { name: string }) => Promise<InventoryCategoryOption | null>;
+			create: (data: {
+				name: string;
+			}) => Promise<InventoryCategoryOption | null>;
 			update: (
 				id: number,
 				data: {
@@ -948,7 +966,10 @@ export type UnoLiteSystemApi = {
 		};
 		getById: (id: number) => Promise<InventoryItem>;
 		create: (data: Record<string, unknown>) => Promise<InventoryItem>;
-		update: (id: number, data: Record<string, unknown>) => Promise<InventoryItem>;
+		update: (
+			id: number,
+			data: Record<string, unknown>,
+		) => Promise<InventoryItem>;
 		delete: (id: number) => Promise<{ ok: boolean }>;
 		adjustStock: (
 			id: number,
@@ -958,7 +979,9 @@ export type UnoLiteSystemApi = {
 			metadata?: Record<string, unknown>,
 		) => Promise<InventoryItem>;
 		getLowStock: () => Promise<InventoryItem[]>;
-		getAdjustments: (filters?: Filters) => Promise<ApiListResult<StockAdjustment>>;
+		getAdjustments: (
+			filters?: Filters,
+		) => Promise<ApiListResult<StockAdjustment>>;
 		getPriceHistory: (
 			inventoryItemId: number,
 			filters?: Filters,
@@ -967,8 +990,7 @@ export type UnoLiteSystemApi = {
 			inventoryItemId: number,
 			language?: "en" | "ar",
 		) => Promise<
-			| { cancelled: true }
-			| { cancelled: false; path: string; rows: number }
+			{ cancelled: true } | { cancelled: false; path: string; rows: number }
 		>;
 		printPriceHistory: (
 			inventoryItemId: number,
@@ -987,8 +1009,7 @@ export type UnoLiteSystemApi = {
 			  }
 		>;
 		exportCsv: () => Promise<
-			| { cancelled: true }
-			| { cancelled: false; path: string; rows: number }
+			{ cancelled: true } | { cancelled: false; path: string; rows: number }
 		>;
 	};
 	sales: {
@@ -999,7 +1020,9 @@ export type UnoLiteSystemApi = {
 		getParked: (filters?: Filters) => Promise<ApiListResult<ParkedSale>>;
 		resumeParked: (id: number) => Promise<ParkedSale>;
 		deleteParked: (id: number) => Promise<{ ok: boolean }>;
-		getLoyalty: (customerId: number) => Promise<{ customerId: number; points: number }>;
+		getLoyalty: (
+			customerId: number,
+		) => Promise<{ customerId: number; points: number }>;
 		void: (id: number, pin?: string | null) => Promise<Sale>;
 		returnItems: (payload: {
 			saleId: number;
@@ -1025,7 +1048,10 @@ export type UnoLiteSystemApi = {
 		create: (data: Record<string, unknown>) => Promise<Invoice>;
 		update: (id: number, data: Record<string, unknown>) => Promise<Invoice>;
 		delete: (id: number) => Promise<{ ok: boolean }>;
-		print: (id: number, language?: "en" | "ar") => Promise<{ cancelled: boolean }>;
+		print: (
+			id: number,
+			language?: "en" | "ar",
+		) => Promise<{ cancelled: boolean }>;
 		generatePdf: (
 			id: number,
 			language?: "en" | "ar",
@@ -1043,7 +1069,11 @@ export type UnoLiteSystemApi = {
 		getAll: (filters?: Filters) => Promise<ApiListResult<PurchaseOrder>>;
 		create: (payload: {
 			supplierId: number;
-			items: Array<{ inventoryItemId: number; quantity: number; unitCost: number }>;
+			items: Array<{
+				inventoryItemId: number;
+				quantity: number;
+				unitCost: number;
+			}>;
 			amountPaid?: number;
 			notes?: string;
 			expectedDate?: string;
@@ -1053,28 +1083,68 @@ export type UnoLiteSystemApi = {
 		delete: (id: number) => Promise<{ ok: boolean }>;
 	};
 	reports: {
-		getFinancialDashboard: (payload?: ReportRequestPayload) => Promise<Record<string, unknown>>;
-		getDailySalesSummary: (payload?: ReportRequestPayload) => Promise<Record<string, unknown>>;
-		getWeeklyReport: (payload?: ReportRequestPayload) => Promise<Record<string, unknown>>;
-		getMonthlyProfitLoss: (payload?: ReportRequestPayload) => Promise<Record<string, unknown>>;
-		getIncomeStatement: (payload?: ReportRequestPayload) => Promise<Record<string, unknown>>;
-		getCashFlow: (payload?: ReportRequestPayload) => Promise<Record<string, unknown>>;
-		getSalesDetail: (payload?: ReportRequestPayload) => Promise<Record<string, unknown>>;
-		getProductPerformance: (payload?: ReportRequestPayload) => Promise<Record<string, unknown>>;
-		getRepairJobsFinancial: (payload?: ReportRequestPayload) => Promise<Record<string, unknown>>;
-		getTaxReport: (payload?: ReportRequestPayload) => Promise<Record<string, unknown>>;
-		getInventoryValuation: (payload?: ReportRequestPayload) => Promise<Record<string, unknown>>;
-		getExpenseFinancial: (payload?: ReportRequestPayload) => Promise<Record<string, unknown>>;
-		getSupplierPurchasing: (payload?: ReportRequestPayload) => Promise<Record<string, unknown>>;
-		getSupplierDebits: (payload?: ReportRequestPayload) => Promise<Record<string, unknown>>;
-		getCustomerRevenue: (payload?: ReportRequestPayload) => Promise<Record<string, unknown>>;
-		getCashierShift: (payload?: ReportRequestPayload) => Promise<Record<string, unknown>>;
-		getYearlySummary: (payload?: ReportRequestPayload) => Promise<Record<string, unknown>>;
-		getIncomeReport: (dateRange?: DateRange) => Promise<Record<string, unknown>>;
-		getExpenseReport: (dateRange?: DateRange) => Promise<Record<string, unknown>>;
+		getFinancialDashboard: (
+			payload?: ReportRequestPayload,
+		) => Promise<Record<string, unknown>>;
+		getDailySalesSummary: (
+			payload?: ReportRequestPayload,
+		) => Promise<Record<string, unknown>>;
+		getWeeklyReport: (
+			payload?: ReportRequestPayload,
+		) => Promise<Record<string, unknown>>;
+		getMonthlyProfitLoss: (
+			payload?: ReportRequestPayload,
+		) => Promise<Record<string, unknown>>;
+		getIncomeStatement: (
+			payload?: ReportRequestPayload,
+		) => Promise<Record<string, unknown>>;
+		getCashFlow: (
+			payload?: ReportRequestPayload,
+		) => Promise<Record<string, unknown>>;
+		getSalesDetail: (
+			payload?: ReportRequestPayload,
+		) => Promise<Record<string, unknown>>;
+		getProductPerformance: (
+			payload?: ReportRequestPayload,
+		) => Promise<Record<string, unknown>>;
+		getRepairJobsFinancial: (
+			payload?: ReportRequestPayload,
+		) => Promise<Record<string, unknown>>;
+		getTaxReport: (
+			payload?: ReportRequestPayload,
+		) => Promise<Record<string, unknown>>;
+		getInventoryValuation: (
+			payload?: ReportRequestPayload,
+		) => Promise<Record<string, unknown>>;
+		getExpenseFinancial: (
+			payload?: ReportRequestPayload,
+		) => Promise<Record<string, unknown>>;
+		getSupplierPurchasing: (
+			payload?: ReportRequestPayload,
+		) => Promise<Record<string, unknown>>;
+		getSupplierDebits: (
+			payload?: ReportRequestPayload,
+		) => Promise<Record<string, unknown>>;
+		getCustomerRevenue: (
+			payload?: ReportRequestPayload,
+		) => Promise<Record<string, unknown>>;
+		getCashierShift: (
+			payload?: ReportRequestPayload,
+		) => Promise<Record<string, unknown>>;
+		getYearlySummary: (
+			payload?: ReportRequestPayload,
+		) => Promise<Record<string, unknown>>;
+		getIncomeReport: (
+			dateRange?: DateRange,
+		) => Promise<Record<string, unknown>>;
+		getExpenseReport: (
+			dateRange?: DateRange,
+		) => Promise<Record<string, unknown>>;
 		getProfitLoss: (dateRange?: DateRange) => Promise<Record<string, unknown>>;
 		getInventoryReport: () => Promise<Record<string, unknown>>;
-		getRepairPerformance: (dateRange?: DateRange) => Promise<Record<string, unknown>>;
+		getRepairPerformance: (
+			dateRange?: DateRange,
+		) => Promise<Record<string, unknown>>;
 		exportReport: (
 			type: string,
 			dateRange?: DateRange,
@@ -1091,9 +1161,10 @@ export type UnoLiteSystemApi = {
 		}>;
 		getSummary: () => Promise<AuditLogSummary>;
 		getCashierActivity: () => Promise<{ rows: CashierActivityRow[] }>;
-		exportCsv: (filters?: Filters) => Promise<
-			| { cancelled: true }
-			| { cancelled: false; path: string; rows: number }
+		exportCsv: (
+			filters?: Filters,
+		) => Promise<
+			{ cancelled: true } | { cancelled: false; path: string; rows: number }
 		>;
 	};
 	settings: {
@@ -1105,7 +1176,9 @@ export type UnoLiteSystemApi = {
 		}) => Promise<{ cancelled: boolean; path?: string }>;
 		pickShopLogo: () => Promise<{ cancelled: boolean; path?: string }>;
 		pickReportFolder: () => Promise<{ cancelled: boolean; path?: string }>;
-		restoreDatabase: (filePath?: string) => Promise<{ cancelled: boolean; restoredFrom?: string }>;
+		restoreDatabase: (
+			filePath?: string,
+		) => Promise<{ cancelled: boolean; restoredFrom?: string }>;
 	};
 	appConfig: {
 		get: () => Promise<AppConfig>;
@@ -1128,6 +1201,9 @@ export type UnoLiteSystemApi = {
 		getPrinters: () => Promise<SystemPrinter[]>;
 	};
 	onMenuAction: (
-		callback: (event: "new-record" | "focus-search" | "navigate", ...args: any[]) => void,
+		callback: (
+			event: "new-record" | "focus-search" | "navigate",
+			...args: any[]
+		) => void,
 	) => () => void;
 };
