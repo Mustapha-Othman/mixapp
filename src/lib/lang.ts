@@ -177,7 +177,10 @@ export const UI_TRANSLATIONS: TranslationNode = {
 
 	// Brand
 	brand: {
-		subtitle: { en: "Repair Management", ar: "إدارة الصيانة" },
+		subtitle: {
+			en: "Repair Management",
+			ar: "إدارة محلات صيانه الموبايل والتجزئة",
+		},
 	},
 
 	// Common

@@ -201,10 +201,13 @@ function TopBar({
 		<>
 			<aside className="border-b border-[#2a2a35] bg-white dark:bg-[#1a1a1f]/95 px-4 py-2">
 				<div className="flex items-center gap-2 px-2 pb-0">
-					<Cog className="h-5 w-5 text-[#6366f1]" />
+					{/* <Cog className="h-5 w-5 text-[#6366f1]" /> */}
+					<img src="icons/png/256x256.png" alt="Logo" className="h-12 w-12" />
 					<div className="flex-1">
-						<p className="text-sm font-semibold">{t("app.title")}</p>
-						<p className="text-[11px] text-[#6b7280]">{t("brand.subtitle")}</p>
+						<p className="text-lg font-bold text-main">{t("app.title")}</p>
+						<p className="text-xs text-[#6b7280] dark:text-white">
+							{t("brand.subtitle")}
+						</p>
 					</div>
 					<button
 						type="button"
