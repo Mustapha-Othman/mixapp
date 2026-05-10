@@ -67,6 +67,8 @@ function InventoryPage() {
 		api,
 		loadInventory,
 		refreshLowStock,
+		refreshBootstrap,
+		loadReports,
 		openEditInventoryModal,
 		closeInventoryModal,
 	} = useAppActionsStore(
@@ -77,6 +79,8 @@ function InventoryPage() {
 			api: state.actions.api,
 			loadInventory: state.actions.loadInventory,
 			refreshLowStock: state.actions.refreshLowStock,
+			refreshBootstrap: state.actions.refreshBootstrap,
+			loadReports: state.actions.loadReports,
 			openEditInventoryModal: state.actions.openEditInventoryModal,
 			closeInventoryModal: state.actions.closeInventoryModal,
 		})),
@@ -212,7 +216,12 @@ function InventoryPage() {
 						`إضافة سريعة من قائمة إعادة التعبئة +${quantityToAdd}`,
 					),
 				);
-				await Promise.all([loadInventory(), refreshLowStock()]);
+				await Promise.all([
+					loadInventory(),
+					refreshLowStock(),
+					refreshBootstrap(),
+					loadReports(true),
+				]);
 			},
 			localText(
 				`Added +${quantityToAdd} stock.`,
@@ -364,7 +373,12 @@ function InventoryPage() {
 							if (!result || result.cancelled) {
 								return;
 							}
-							await Promise.all([loadInventory(), refreshLowStock()]);
+							await Promise.all([
+								loadInventory(),
+								refreshLowStock(),
+								refreshBootstrap(),
+								loadReports(true),
+							]);
 						}, t("inventory.inventoryCsvImported"))
 					}
 					className={mainButtonClass}
@@ -686,6 +700,8 @@ function InventoryPage() {
 															await Promise.all([
 																loadInventory(),
 																refreshLowStock(),
+																refreshBootstrap(),
+																loadReports(true),
 															]);
 														}, t("inventory.stockIncreased"))
 													}
@@ -706,6 +722,8 @@ function InventoryPage() {
 															await Promise.all([
 																loadInventory(),
 																refreshLowStock(),
+																refreshBootstrap(),
+																loadReports(true),
 															]);
 														}, t("inventory.stockDecreased"))
 													}
@@ -743,6 +761,8 @@ function InventoryPage() {
 															await Promise.all([
 																loadInventory(),
 																refreshLowStock(),
+																refreshBootstrap(),
+																loadReports(true),
 															]);
 														}, t("inventory.inventoryItemDeleted"));
 													}}

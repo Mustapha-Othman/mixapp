@@ -129,6 +129,11 @@ function CustomersPage() {
 
 	const [isWhatsAppModalOpen, setIsWhatsAppModalOpen] = useState(false);
 	const [whatsAppMessageDraft, setWhatsAppMessageDraft] = useState("");
+	const customerOutstandingDebit = (selectedCustomer?.sales || []).reduce(
+		(sum: number, sale: any) =>
+			sum + Math.max(0, Number(sale?.invoice?.amountDue || 0)),
+		0,
+	);
 
 	const handleOpenWhatsAppModal = () => {
 		setWhatsAppMessageDraft(
@@ -479,6 +484,12 @@ function CustomersPage() {
 								{t("customers.lifetimeSpend")}:{" "}
 								<span className="text-green-600 font-bold">
 									{money(selectedCustomer.totalSpent || 0)}
+								</span>
+							</p>
+							<p className="text-[#9ca3af] text-lg">
+								Outstanding debit:{" "}
+								<span className="text-[#ef4444] font-bold">
+									{money(customerOutstandingDebit)}
 								</span>
 							</p>
 							<p className="text-[#9ca3af] text-lg">

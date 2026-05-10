@@ -402,6 +402,10 @@ export const UI_TRANSLATIONS: TranslationNode = {
 	expenses: {
 		addExpense: { en: "Add Expense", ar: "أضف النفقات" },
 		allCategories: { en: "All Categories", ar: "جميع الفئات" },
+		categoryTotals: {
+			en: "Category Totals",
+			ar: "إجماليات الفئة",
+		},
 		categoryRent: { en: "Rent", ar: "إيجار" },
 		categoryUtilities: { en: "Utilities", ar: "مرافق" },
 		categorySupplies: { en: "Supplies", ar: "مستلزمات" },
@@ -422,6 +426,10 @@ export const UI_TRANSLATIONS: TranslationNode = {
 		noExpenseDataCurrentMonth: {
 			en: "No expense data for the current month.",
 			ar: "مفيش بيانات مصروفات للشهر ده.",
+		},
+		noExpenseDataFilter: {
+			en: "No expense data found for this selection.",
+			ar: "لا توجد بيانات مصروفات لهذا الاختيار.",
 		},
 		receiptImagePathOptional: {
 			en: "Receipt image path (optional)",
@@ -933,6 +941,7 @@ export const UI_TRANSLATIONS: TranslationNode = {
 		purchaseOrders: { en: "Purchase Orders", ar: "طلبات الشراء من الموردين" },
 		repairs: { en: "Repair Jobs", ar: "طلبات الصيانة" },
 		refunds: { en: "Refunds", ar: "المرتجعات" },
+		debts: { en: "Debt Reminder", ar: "متابعة الديون" },
 		reports: { en: "Reports", ar: "التقارير" },
 		settings: { en: "Settings", ar: "الإعدادات" },
 		about: { en: "About", ar: "عن التطبيق" },
@@ -2156,7 +2165,7 @@ export const UI_TRANSLATIONS: TranslationNode = {
 	// Settings
 	settings: {
 		active: { en: "active", ar: "نشط" },
-		addCategory: { en: "Add Category", ar: "أضف فئة" },
+		addCategory: { en: "Add Category", ar: "أضف تصنيف" },
 		addTechnician: { en: "Add Technician", ar: "إضافة فني" },
 		adminRole: { en: "ADMIN", ar: "مسؤول" },
 		autoReportScheduler: {
@@ -2279,7 +2288,7 @@ export const UI_TRANSLATIONS: TranslationNode = {
 		inactive: { en: "inactive", ar: "غير نشط" },
 		inventoryCategories: {
 			en: "Inventory Categories",
-			ar: "فئات المخزون",
+			ar: "تصنيفات المخزون",
 		},
 		invoiceNotesTemplate: {
 			en: "Invoice Notes Template",
@@ -2448,7 +2457,7 @@ export const UI_TRANSLATIONS: TranslationNode = {
 		thermalPaper80mm: { en: "80mm", ar: "80 ملم" },
 		thermalPaperSize: { en: "Thermal Paper Size", ar: "حجم الورق الحراري" },
 		thermalPrinter: { en: "Thermal printer", ar: "طابعة حرارية" },
-		updateCategory: { en: "Update Category", ar: "تحديث الفئة" },
+		updateCategory: { en: "Update Category", ar: "تحديث التصنيف" },
 		updatePin: { en: "Update PIN", ar: "تحديث PIN" },
 		updateUser: { en: "Update User", ar: "تحديث المستخدم" },
 		userAccountCreated: {
@@ -2513,6 +2522,7 @@ export const UI_TRANSLATIONS: TranslationNode = {
 			},
 			pos: { en: "Search products", ar: "ابحث بالاسم أو SKU أو الباركود" },
 			refunds: { en: "Search refunds", ar: "ابحث عن مرتجع" },
+			debts: { en: "Search debts", ar: "ابحث في الديون" },
 			repairs: {
 				en: "Search ticket, customer, or device",
 				ar: "ابحث بالتذكرة أو العميل أو الجهاز",

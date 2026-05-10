@@ -62,20 +62,12 @@ function AppDataEffects({
 		})),
 	);
 	const inventoryQuery = useInventoryStore((state) => state.inventoryQuery);
-	const {
-		salesQuery,
-		invoiceQuery,
-		expenseQuery,
-		reportTab,
-		reportRange,
-		selectedInvoiceId,
-	} = useOperationsStore(
+	const { salesQuery, invoiceQuery, expenseQuery, selectedInvoiceId } =
+		useOperationsStore(
 		useShallow((state) => ({
 			salesQuery: state.salesQuery,
 			invoiceQuery: state.invoiceQuery,
 			expenseQuery: state.expenseQuery,
-			reportTab: state.reportTab,
-			reportRange: state.reportRange,
 			selectedInvoiceId: state.selectedInvoiceId,
 		})),
 	);
@@ -157,20 +149,6 @@ function AppDataEffects({
 		}
 		void loadersRef.current.loadExpenses();
 	}, [expenseQuery, isBootLoading, isAuthenticated, canViewExpenses, page]);
-
-	useEffect(() => {
-		if (isBootLoading || !isAuthenticated || !canViewReports || page !== "reports") {
-			return;
-		}
-		void loadersRef.current.loadReports();
-	}, [
-		page,
-		reportTab,
-		reportRange,
-		isBootLoading,
-		isAuthenticated,
-		canViewReports,
-	]);
 
 	useEffect(() => {
 		if (isBootLoading || !isAuthenticated || !isAdmin || page !== "settings") {

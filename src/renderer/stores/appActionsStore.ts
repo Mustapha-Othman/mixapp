@@ -47,6 +47,7 @@ const defaultActions: AppActions = {
 	api: {} as any,
 	cartFinal: 0,
 	cartSubtotal: 0,
+	cartProfit: 0,
 	chartGridColor: "#2a2a35",
 	chartLabelColor: "#f1f1f3",
 	chartLineData: { labels: [], datasets: [] },

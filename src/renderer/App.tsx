@@ -19,6 +19,7 @@ import {
 	FileText,
 	Globe,
 	GlobeX,
+	HandCoins,
 	Import,
 	Info,
 	Package,
@@ -42,7 +43,6 @@ import {
 	localizeErrorMessage,
 	UiLanguage,
 } from "../lib/lang";
-import { translateExpenseCategory } from "./utils/expenseCategoryLabel";
 import type {
 	ApiListResult,
 	AppConfig,
@@ -74,6 +74,7 @@ import RepairJobsPage from "./pages/RepairJobs";
 import ReportsPage from "./pages/Reports";
 import SalesPage from "./pages/Sales";
 import SettingsPage from "./pages/Settings";
+import DebtsPage from "./pages/Debts.tsx";
 import { useAppActionsStore } from "./stores/appActionsStore";
 import { useAuthStore } from "./stores/authStore";
 import { useCustomerStore } from "./stores/customerStore";
@@ -83,6 +84,7 @@ import { useOperationsStore } from "./stores/operationsStore";
 import { usePosStore } from "./stores/posStore";
 import { useRepairStore } from "./stores/repairStore";
 import { useUiStore } from "./stores/uiStore";
+import { translateExpenseCategory } from "./utils/expenseCategoryLabel";
 
 ChartJS.register(
 	CategoryScale,
@@ -106,6 +108,7 @@ type PageKey =
 	| "invoices"
 	| "refunds"
 	| "expenses"
+	| "debts"
 	| "reports"
 	| "settings"
 	| "about";
@@ -118,6 +121,7 @@ export type TopLevelPageKey =
 	| "pos"
 	| "invoices"
 	| "expenses"
+	| "debts"
 	| "reports"
 	| "settings"
 	| "about";
@@ -130,7 +134,6 @@ type DuplicateCustomerConflict = {
 	customerName: string;
 	phone: string;
 };
-const PAGE_FADE_DURATION_MS = 50;
 const NON_TEXT_INPUT_TYPES = new Set([
 	"button",
 	"checkbox",
@@ -261,6 +264,7 @@ const PAGE_PATHS: Record<PageKey, string> = {
 	invoices: "/invoices",
 	refunds: "/refunds",
 	expenses: "/expenses",
+	debts: "/debts",
 	reports: "/reports",
 	settings: "/settings",
 	about: "/about",
@@ -316,6 +320,11 @@ const NAV_ITEMS: Array<{
 		icon: <ClipboardList className="h-6 w-6" />,
 	},
 	{
+		key: "debts",
+		labelKey: "nav.debts",
+		icon: <HandCoins className="h-6 w-6" />,
+	},
+	{
 		key: "reports",
 		labelKey: "nav.reports",
 		icon: <FileText className="h-6 w-6" />,
@@ -344,6 +353,7 @@ const ROLE_PAGE_ACCESS: Record<UserRole, PageKey[]> = {
 		"invoices",
 		"refunds",
 		"expenses",
+		"debts",
 		"reports",
 		"settings",
 		"about",
@@ -355,6 +365,7 @@ const ROLE_PAGE_ACCESS: Record<UserRole, PageKey[]> = {
 		"pos",
 		"invoices",
 		"refunds",
+		"debts",
 		"reports",
 		"about",
 	],
@@ -364,6 +375,7 @@ const ROLE_PAGE_ACCESS: Record<UserRole, PageKey[]> = {
 		"repair-detail",
 		"customers",
 		"inventory",
+		"debts",
 		"reports",
 		"about",
 	],
@@ -563,7 +575,6 @@ export default function App() {
 		{},
 	);
 	const topSearchDebounceRef = useRef<number | null>(null);
-	const pageTransitionTimeoutRef = useRef<number | null>(null);
 	const activeTasksRef = useRef(0);
 	const [sessionAutoLockEnabled, setSessionAutoLockEnabled] = useState(false);
 	const [sessionLockMinutes, setSessionLockMinutes] = useState(10);
@@ -661,14 +672,16 @@ export default function App() {
 			})),
 		);
 
-	const { bootstrap, dashboard, expenses, lowStockCount } = useOperationsStore(
-		useShallow((state) => ({
-			bootstrap: state.bootstrap,
-			dashboard: state.dashboard,
-			expenses: state.expenses,
-			lowStockCount: state.lowStockItems.length,
-		})),
-	);
+	const { bootstrap, dashboard, expenses, expenseQuery, lowStockCount } =
+		useOperationsStore(
+			useShallow((state) => ({
+				bootstrap: state.bootstrap,
+				dashboard: state.dashboard,
+				expenses: state.expenses,
+				expenseQuery: state.expenseQuery,
+				lowStockCount: state.lowStockItems.length,
+			})),
+		);
 	const {
 		authSession,
 		setAuthSession,
@@ -744,10 +757,6 @@ export default function App() {
 					numberingSystem: "latn",
 				}).format(toNumber(value));
 
-	const [visiblePage, setVisiblePage] = useState<PageKey>(page);
-	const [pageFadeState, setPageFadeState] = useState<"idle" | "out" | "in">(
-		"idle",
-	);
 	const [runtimeAppConfig, setRuntimeAppConfig] = useState<AppConfig | null>(
 		null,
 	);
@@ -958,26 +967,6 @@ export default function App() {
 		}
 	}, [page]);
 
-	useEffect(() => {
-		if (page === visiblePage) {
-			return;
-		}
-		if (pageTransitionTimeoutRef.current !== null) {
-			window.clearTimeout(pageTransitionTimeoutRef.current);
-			pageTransitionTimeoutRef.current = null;
-		}
-
-		setPageFadeState("out");
-		pageTransitionTimeoutRef.current = window.setTimeout(() => {
-			setVisiblePage(page);
-			setPageFadeState("in");
-			pageTransitionTimeoutRef.current = window.setTimeout(() => {
-				setPageFadeState("idle");
-				pageTransitionTimeoutRef.current = null;
-			}, PAGE_FADE_DURATION_MS);
-		}, PAGE_FADE_DURATION_MS);
-	}, [page, visiblePage]);
-
 	useEffect(
 		() => () => {
 			if (topSearchDebounceRef.current !== null) {
@@ -993,10 +982,6 @@ export default function App() {
 				inactivityTimeoutRef.current = null;
 			}
 			armInactivityTimerRef.current = null;
-			if (pageTransitionTimeoutRef.current !== null) {
-				window.clearTimeout(pageTransitionTimeoutRef.current);
-				pageTransitionTimeoutRef.current = null;
-			}
 		},
 		[],
 	);
@@ -1204,6 +1189,8 @@ export default function App() {
 						.setExpenseQuery((prev) => ({ ...prev, page: 1, search: value }));
 					break;
 				case "refunds":
+					break;
+				case "debts":
 					break;
 				default:
 					break;
@@ -1475,6 +1462,10 @@ export default function App() {
 	const loadReports = async (force = false) => {
 		const requestVersion = beginRequest("reports");
 		const { reportTab, reportRange } = useOperationsStore.getState();
+		if (pageRef.current !== "reports") {
+			useOperationsStore.getState().setReportData({});
+			return;
+		}
 		if (!force && !canViewReports) {
 			useOperationsStore.getState().setReportData({});
 			return;
@@ -1637,11 +1628,7 @@ export default function App() {
 			useOperationsStore.getState().setExpenses(emptyResult());
 			setAuthUsers([]);
 		}
-		if (hasReportsFeature) {
-			requests.push(loadReports(true));
-		} else {
-			useOperationsStore.getState().setReportData({});
-		}
+		useOperationsStore.getState().setReportData({});
 		await Promise.all(requests);
 	};
 
@@ -2359,7 +2346,7 @@ export default function App() {
 	);
 
 	const lockView = (
-		<div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0f0f10]/95 px-6">
+		<div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0f0f10]/90 backdrop-blur-sm px-6">
 			<form
 				onSubmit={submitUnlock}
 				className="w-full max-w-md space-y-4 rounded-2xl border border-[#2a2a35] dark:bg-black shadow-lg shadow-black/20 bg-[#1a1a1f] p-6"
@@ -2448,7 +2435,9 @@ export default function App() {
 									? t("top.search.refunds")
 									: page === "expenses"
 										? t("top.search.expenses")
-										: t("top.search.default");
+										: page === "debts"
+											? t("top.search.debts")
+											: t("top.search.default");
 
 	const activePageTitle =
 		page === "repair-detail"
@@ -2599,18 +2588,21 @@ export default function App() {
 		};
 	}, [dashboard, t]);
 
-	const expensesByCategory = useMemo(
-		() =>
-			expenses.rows.reduce<Record<string, number>>((acc, item) => {
-				const monthKey = format(new Date(item.paidAt), "yyyy-MM");
-				if (monthKey === format(new Date(), "yyyy-MM")) {
-					acc[item.category] =
-						(acc[item.category] || 0) + toNumber(item.amount, 0);
-				}
-				return acc;
-			}, {}),
-		[expenses.rows],
-	);
+	const expensesByCategory = useMemo(() => {
+		const hasDateFilter = Boolean(expenseQuery.from || expenseQuery.to);
+		const currentMonth = format(new Date(), "yyyy-MM");
+
+		return expenses.rows.reduce<Record<string, number>>((acc, item) => {
+			const itemDate = new Date(item.paidAt);
+			const itemMonth = format(itemDate, "yyyy-MM");
+
+			if (hasDateFilter || itemMonth === currentMonth) {
+				acc[item.category] =
+					(acc[item.category] || 0) + toNumber(item.amount, 0);
+			}
+			return acc;
+		}, {});
+	}, [expenses.rows, expenseQuery.from, expenseQuery.to]);
 
 	const expenseDonutData = useMemo(
 		() => ({
@@ -2636,6 +2628,15 @@ export default function App() {
 
 	const cartSubtotal = useMemo(
 		() => cart.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0),
+		[cart],
+	);
+	const cartProfit = useMemo(
+		() =>
+			cart.reduce(
+				(sum, item) =>
+					sum + (item.unitPrice - toNumber(item.costPrice, 0)) * item.quantity,
+				0,
+			),
 		[cart],
 	);
 	const cartItemDiscountTotal = useMemo(
@@ -2706,6 +2707,7 @@ export default function App() {
 					imagePath: item.imagePath || null,
 					quantity: 1,
 					unitPrice: toNumber(item.sellPrice, 0),
+					costPrice: toNumber(item.costPrice, 0),
 					discountMode: "fixed",
 					discountValue: 0,
 					available: item.quantity,
@@ -3142,6 +3144,7 @@ export default function App() {
 		() => ({
 			cartFinal,
 			cartSubtotal,
+			cartProfit,
 			chartGridColor,
 			chartLabelColor,
 			chartLineData,
@@ -3159,6 +3162,7 @@ export default function App() {
 		[
 			cartFinal,
 			cartSubtotal,
+			cartProfit,
 			chartGridColor,
 			chartLabelColor,
 			chartLineData,
@@ -3213,6 +3217,9 @@ export default function App() {
 		}
 		if (activePage === "expenses") {
 			return <ExpensesPage />;
+		}
+		if (activePage === "debts") {
+			return <DebtsPage />;
 		}
 		if (activePage === "reports") {
 			return <ReportsPage />;
@@ -3311,16 +3318,8 @@ export default function App() {
 					onSearchChange={handleTopSearchChange}
 				/>
 
-				<main
-					className={`px-6 py-5 page-fade ${
-						pageFadeState === "out"
-							? "page-fade-out"
-							: pageFadeState === "in"
-								? "page-fade-in"
-								: "page-fade-idle"
-					}`}
-				>
-					{renderPage(visiblePage)}
+				<main key={page} className="px-6 py-5 page-swap">
+					{renderPage(page)}
 				</main>
 			</div>
 

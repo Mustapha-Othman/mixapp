@@ -81,6 +81,8 @@ const APP_ENUMS = {
 		"RETURN",
 		"MANUAL_CORRECTION",
 	],
+	debtType: ["OWE", "OWED_TO_ME"],
+	debtStatus: ["OPEN", "PARTIAL", "PAID", "CANCELLED"],
 	userRole: USER_ROLES,
 };
 
@@ -525,6 +527,20 @@ const normalizeInventoryCategoryName = (value) => {
 
 const normalizeInventoryCategoryKey = (value) =>
 	normalizeInventoryCategoryName(value).toLowerCase();
+
+const normalizeExpenseCategoryName = (value) => {
+	const category = normalizeText(value);
+	if (!category) {
+		throw new Error("Category name is required.");
+	}
+	if (category.length > 40) {
+		throw new Error("Category name must be 40 characters or fewer.");
+	}
+	return category;
+};
+
+const normalizeExpenseCategoryKey = (value) =>
+	normalizeExpenseCategoryName(value).toLowerCase();
 
 const resolveExistingFilePath = (value) => {
 	const normalizedValue = normalizeText(value);
@@ -1410,7 +1426,11 @@ const ensureRepairManualPartSchema = async (prisma) => {
 	);
 
 	const hasPartName = await hasColumn(prisma, "RepairJobPart", "partName");
-	const hasInventoryCost = await hasColumn(prisma, "RepairJobPart", "inventoryCost");
+	const hasInventoryCost = await hasColumn(
+		prisma,
+		"RepairJobPart",
+		"inventoryCost",
+	);
 	const inventoryItemColumn = await getColumnInfo(
 		prisma,
 		"RepairJobPart",
@@ -1766,7 +1786,6 @@ export const logAuditAction = async (payload = {}) => {
 };
 
 const ensurePosEnhancementSchema = async (prisma) => {
-
 	await prisma.$executeRawUnsafe(`
 		CREATE TABLE IF NOT EXISTS "ParkedSale" (
 			"id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
@@ -2000,6 +2019,62 @@ const ensureRefundSchema = async (prisma) => {
 	);
 };
 
+const ensureRepairReturnSchema = async (prisma) => {
+	await prisma.$executeRawUnsafe(`
+		CREATE TABLE IF NOT EXISTS "RepairReturn" (
+			"id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+			"repairJobId" INTEGER NOT NULL,
+			"invoiceId" INTEGER,
+			"refundRecordId" INTEGER,
+			"returnType" TEXT NOT NULL DEFAULT 'PARTIAL',
+			"cashRefundAmount" REAL NOT NULL DEFAULT 0,
+			"returnedRevenue" REAL NOT NULL DEFAULT 0,
+			"returnedPartsSales" REAL NOT NULL DEFAULT 0,
+			"returnedPartsCost" REAL NOT NULL DEFAULT 0,
+			"returnedLaborAmount" REAL NOT NULL DEFAULT 0,
+			"reason" TEXT,
+			"createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			FOREIGN KEY ("repairJobId") REFERENCES "RepairJob"("id") ON DELETE CASCADE,
+			FOREIGN KEY ("invoiceId") REFERENCES "Invoice"("id") ON DELETE SET NULL,
+			FOREIGN KEY ("refundRecordId") REFERENCES "RefundRecord"("id") ON DELETE SET NULL
+		);
+	`);
+	await prisma.$executeRawUnsafe(`
+		CREATE TABLE IF NOT EXISTS "RepairPartReturn" (
+			"id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+			"repairReturnId" INTEGER NOT NULL,
+			"repairJobPartId" INTEGER NOT NULL,
+			"repairJobId" INTEGER NOT NULL,
+			"invoiceId" INTEGER,
+			"inventoryItemId" INTEGER,
+			"quantity" INTEGER NOT NULL,
+			"unitSalePrice" REAL NOT NULL DEFAULT 0,
+			"unitInventoryCost" REAL NOT NULL DEFAULT 0,
+			"createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			FOREIGN KEY ("repairReturnId") REFERENCES "RepairReturn"("id") ON DELETE CASCADE,
+			FOREIGN KEY ("repairJobPartId") REFERENCES "RepairJobPart"("id") ON DELETE CASCADE,
+			FOREIGN KEY ("repairJobId") REFERENCES "RepairJob"("id") ON DELETE CASCADE,
+			FOREIGN KEY ("invoiceId") REFERENCES "Invoice"("id") ON DELETE SET NULL,
+			FOREIGN KEY ("inventoryItemId") REFERENCES "InventoryItem"("id") ON DELETE SET NULL
+		);
+	`);
+	await prisma.$executeRawUnsafe(
+		`CREATE INDEX IF NOT EXISTS "RepairReturn_repairJobId_idx" ON "RepairReturn"("repairJobId");`,
+	);
+	await prisma.$executeRawUnsafe(
+		`CREATE INDEX IF NOT EXISTS "RepairReturn_invoiceId_idx" ON "RepairReturn"("invoiceId");`,
+	);
+	await prisma.$executeRawUnsafe(
+		`CREATE INDEX IF NOT EXISTS "RepairReturn_createdAt_idx" ON "RepairReturn"("createdAt");`,
+	);
+	await prisma.$executeRawUnsafe(
+		`CREATE INDEX IF NOT EXISTS "RepairPartReturn_repairJobPartId_idx" ON "RepairPartReturn"("repairJobPartId");`,
+	);
+	await prisma.$executeRawUnsafe(
+		`CREATE INDEX IF NOT EXISTS "RepairPartReturn_repairJobId_idx" ON "RepairPartReturn"("repairJobId");`,
+	);
+};
+
 const ensureReturnAndLedgerSchema = async (prisma) => {
 	await prisma.$executeRawUnsafe(`
 		CREATE TABLE IF NOT EXISTS "Return" (
@@ -2167,6 +2242,75 @@ const ensureInventoryCategorySchema = async (prisma) => {
 	);
 };
 
+const ensureExpenseCategorySchema = async (prisma) => {
+	await prisma.$executeRawUnsafe(`
+		CREATE TABLE IF NOT EXISTS "ExpenseCategoryOption" (
+			"id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+			"name" TEXT NOT NULL,
+			"nameKey" TEXT NOT NULL,
+			"deletedAt" DATETIME,
+			"createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			"updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+		);
+	`);
+	await prisma.$executeRawUnsafe(
+		`CREATE UNIQUE INDEX IF NOT EXISTS "ExpenseCategoryOption_nameKey_key" ON "ExpenseCategoryOption"("nameKey");`,
+	);
+	await prisma.$executeRawUnsafe(
+		`CREATE INDEX IF NOT EXISTS "ExpenseCategoryOption_name_idx" ON "ExpenseCategoryOption"("name");`,
+	);
+	if (!(await hasColumn(prisma, "ExpenseCategoryOption", "deletedAt"))) {
+		await prisma.$executeRawUnsafe(
+			`ALTER TABLE "ExpenseCategoryOption" ADD COLUMN "deletedAt" DATETIME;`,
+		);
+	}
+	await prisma.$executeRawUnsafe(
+		`CREATE INDEX IF NOT EXISTS "ExpenseCategoryOption_deletedAt_idx" ON "ExpenseCategoryOption"("deletedAt");`,
+	);
+
+	const categoryRows = await prisma.$queryRawUnsafe(
+		`SELECT DISTINCT TRIM(COALESCE("category", '')) as name
+		 FROM "Expense"
+		 WHERE TRIM(COALESCE("category", '')) <> '';`,
+	);
+	const discoveredCategories = (categoryRows || [])
+		.map((row) => normalizeText(row?.name))
+		.filter(Boolean);
+	const seedCategories = [
+		...APP_ENUMS.expenseCategory,
+		...discoveredCategories,
+	].filter(Boolean);
+	const seen = new Set();
+	for (const categoryName of seedCategories) {
+		const name = normalizeText(categoryName);
+		const key = name.toLowerCase();
+		if (!name || seen.has(key)) {
+			continue;
+		}
+		seen.add(key);
+		await prisma.$executeRawUnsafe(
+			`INSERT OR IGNORE INTO "ExpenseCategoryOption" ("name", "nameKey")
+			 VALUES (?, ?);`,
+			name,
+			key,
+		);
+	}
+
+	const existingRows = await prisma.$queryRawUnsafe(
+		`SELECT id FROM "ExpenseCategoryOption" LIMIT 1;`,
+	);
+	if (!Array.isArray(existingRows) || existingRows.length < 1) {
+		for (const categoryName of APP_ENUMS.expenseCategory) {
+			await prisma.$executeRawUnsafe(
+				`INSERT INTO "ExpenseCategoryOption" ("name", "nameKey")
+				 VALUES (?, ?);`,
+				categoryName,
+				categoryName.toLowerCase(),
+			);
+		}
+	}
+};
+
 const ensureWhatsAppSchema = async (prisma) => {
 	if (!(await hasColumn(prisma, "Customer", "whatsappOptIn"))) {
 		await prisma.$executeRawUnsafe(
@@ -2260,6 +2404,64 @@ const ensureWhatsAppSchema = async (prisma) => {
 	);
 };
 
+const ensureDebtReminderSchema = async (prisma) => {
+	await prisma.$executeRawUnsafe(`
+		CREATE TABLE IF NOT EXISTS "Debt" (
+			"id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+			"title" TEXT NOT NULL,
+			"person_name" TEXT NOT NULL,
+			"debt_type" TEXT NOT NULL,
+			"total_amount" REAL NOT NULL DEFAULT 0,
+			"remaining_amount" REAL NOT NULL DEFAULT 0,
+			"created_at" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			"due_date" DATETIME NOT NULL,
+			"status" TEXT NOT NULL DEFAULT 'OPEN',
+			"notes" TEXT,
+			"cancelled_at" DATETIME,
+			"paid_at" DATETIME,
+			"updated_at" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+		);
+	`);
+	await prisma.$executeRawUnsafe(`
+		CREATE TABLE IF NOT EXISTS "DebtPayment" (
+			"id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+			"debt_id" INTEGER NOT NULL,
+			"payment_amount" REAL NOT NULL,
+			"payment_date" DATETIME NOT NULL,
+			"notes" TEXT,
+			"created_at" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			FOREIGN KEY ("debt_id") REFERENCES "Debt"("id") ON DELETE RESTRICT
+		);
+	`);
+	if (!(await hasColumn(prisma, "Debt", "cancelled_at"))) {
+		await prisma.$executeRawUnsafe(
+			`ALTER TABLE "Debt" ADD COLUMN "cancelled_at" DATETIME;`,
+		);
+	}
+	if (!(await hasColumn(prisma, "Debt", "paid_at"))) {
+		await prisma.$executeRawUnsafe(
+			`ALTER TABLE "Debt" ADD COLUMN "paid_at" DATETIME;`,
+		);
+	}
+	if (!(await hasColumn(prisma, "Debt", "updated_at"))) {
+		await prisma.$executeRawUnsafe(
+			`ALTER TABLE "Debt" ADD COLUMN "updated_at" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP;`,
+		);
+	}
+	await prisma.$executeRawUnsafe(
+		`CREATE INDEX IF NOT EXISTS "Debt_status_due_date_idx" ON "Debt"("status", "due_date");`,
+	);
+	await prisma.$executeRawUnsafe(
+		`CREATE INDEX IF NOT EXISTS "Debt_person_name_idx" ON "Debt"("person_name");`,
+	);
+	await prisma.$executeRawUnsafe(
+		`CREATE INDEX IF NOT EXISTS "DebtPayment_debt_id_idx" ON "DebtPayment"("debt_id");`,
+	);
+	await prisma.$executeRawUnsafe(
+		`CREATE INDEX IF NOT EXISTS "DebtPayment_payment_date_idx" ON "DebtPayment"("payment_date");`,
+	);
+};
+
 const getInventoryCategoryRows = async (prisma) => {
 	const rows = await prisma.$queryRawUnsafe(
 		`SELECT
@@ -2293,6 +2495,85 @@ const getInventoryCategoryRows = async (prisma) => {
 const getInventoryCategoryNames = async (prisma) => {
 	const rows = await getInventoryCategoryRows(prisma);
 	return rows.map((row) => row.name).filter(Boolean);
+};
+
+const getExpenseCategoryRows = async (prisma) => {
+	const rows = await prisma.$queryRawUnsafe(
+		`SELECT
+			 c.id,
+			 c.name,
+			 c.nameKey,
+			 c.createdAt,
+			 c.updatedAt,
+			 (
+				 SELECT COUNT(1)
+				 FROM "Expense" e
+				 WHERE e."deletedAt" IS NULL
+				   AND TRIM(COALESCE(e."category", '')) = c."name"
+			 ) as expenseCount
+		 FROM "ExpenseCategoryOption" c
+		 WHERE c."deletedAt" IS NULL
+		 ORDER BY c."name" COLLATE NOCASE ASC;`,
+	);
+	return (rows || []).map((row) => ({
+		id: toNumber(row.id, 0),
+		name: normalizeText(row.name),
+		nameKey: normalizeText(row.nameKey),
+		expenseCount: toNumber(row.expenseCount, 0),
+		createdAt: row.createdAt,
+		updatedAt: row.updatedAt,
+	}));
+};
+
+const getExpenseCategoryNames = async (prisma) => {
+	const rows = await getExpenseCategoryRows(prisma);
+	return rows.map((row) => row.name).filter(Boolean);
+};
+
+const getDefaultExpenseCategoryName = async (prisma) => {
+	const rows = await prisma.$queryRawUnsafe(
+		`SELECT name
+		 FROM "ExpenseCategoryOption"
+		 WHERE "deletedAt" IS NULL
+		 ORDER BY CASE WHEN "nameKey" = 'other' THEN 0 ELSE 1 END, "name" COLLATE NOCASE ASC
+		 LIMIT 1;`,
+	);
+	const categoryName = normalizeText(rows?.[0]?.name);
+	return categoryName || "OTHER";
+};
+
+const resolveExpenseCategoryForWrite = async (
+	prisma,
+	rawCategory,
+	{ fallbackToDefault = false } = {},
+) => {
+	const normalizedValue = normalizeText(rawCategory);
+	if (!normalizedValue) {
+		if (!fallbackToDefault) {
+			throw new Error("Category is required.");
+		}
+		const defaults = await getExpenseCategoryNames(prisma);
+		if (defaults.length < 1) {
+			throw new Error("No expense categories are configured.");
+		}
+		return defaults[0];
+	}
+	const categoryKey = normalizedValue.toLowerCase();
+	const matchedRows = await prisma.$queryRawUnsafe(
+		`SELECT name
+		 FROM "ExpenseCategoryOption"
+		 WHERE "nameKey" = ?
+		   AND "deletedAt" IS NULL
+		 LIMIT 1;`,
+		categoryKey,
+	);
+	const resolvedName = normalizeText(matchedRows?.[0]?.name);
+	if (!resolvedName) {
+		throw new Error(
+			`Category "${normalizedValue}" does not exist. Add it from Settings > Categories first.`,
+		);
+	}
+	return resolvedName;
 };
 
 const normalizeInventoryCategoryValues = (rawCategories = [], rawCategory) => {
@@ -2730,15 +3011,17 @@ const createStockAdjustment = async (prisma, payload) => {
 			where: { id: payload.inventoryItemId },
 		});
 		if (item && toNumber(item.costPrice, 0) > 0) {
-			await prisma.expense.create({
-				data: {
-					description: `Inventory Shrinkage (${item.name})`,
-					amount: roundMoney(Math.abs(payload.delta) * toNumber(item.costPrice, 0)),
-					category: "OTHER",
-					paidAt: new Date(),
-					notes: `Manual Damage Adjustment. Item: ${item.id}`,
-				}
-			});
+			const fallbackCategory = await getDefaultExpenseCategoryName(prisma);
+			await prisma.$executeRawUnsafe(
+				`INSERT INTO "Expense"
+				 ("description", "amount", "category", "paidAt", "notes", "createdAt", "updatedAt")
+				 VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);`,
+				`Inventory Shrinkage (${item.name})`,
+				roundMoney(Math.abs(payload.delta) * toNumber(item.costPrice, 0)),
+				fallbackCategory,
+				new Date().toISOString(),
+				`Manual Damage Adjustment. Item: ${item.id}`,
+			);
 		}
 	}
 	return log;
@@ -3158,7 +3441,7 @@ const buildDashboardOverview = async (prisma) => {
 	const chartStart = subDays(todayStart, 29);
 
 	const [
-		todayRevenueAggregate,
+		todayRevenueRows,
 		todayRepairAggregate,
 		openRepairs,
 		readyRepairs,
@@ -3169,15 +3452,16 @@ const buildDashboardOverview = async (prisma) => {
 		revenueRows,
 		topSellingRows,
 	] = await Promise.all([
-		prisma.sale.aggregate({
-			where: {
-				paidAt: {
-					gte: todayStart,
-					lte: todayEnd,
-				},
-			},
-			_sum: { finalAmount: true },
-		}),
+		prisma.$queryRawUnsafe(
+			`SELECT COALESCE(SUM(sp."amount"), 0) as total
+			 FROM "SalePayment" sp
+			 JOIN "Sale" s ON s.id = sp."saleId"
+			 WHERE s.status = 'COMPLETED'
+			   AND datetime(sp."createdAt") >= datetime(?)
+			   AND datetime(sp."createdAt") <= datetime(?)`,
+			todayStart.toISOString(),
+			todayEnd.toISOString(),
+		),
 		prisma.invoice.aggregate({
 			where: {
 				saleId: null,
@@ -3303,10 +3587,12 @@ const buildDashboardOverview = async (prisma) => {
 			    SELECT DATE(?, '+29 day')
 			 ) d
 			 LEFT JOIN (
-			    SELECT DATE("paidAt") as day, SUM("finalAmount") as sale_income
-			    FROM "Sale"
-			    WHERE "paidAt" >= ? AND "paidAt" <= ?
-			    GROUP BY DATE("paidAt")
+			    SELECT DATE(sp."createdAt") as day, SUM(sp."amount") as sale_income
+			    FROM "SalePayment" sp
+			    JOIN "Sale" s ON s.id = sp."saleId"
+			    WHERE s.status = 'COMPLETED'
+			      AND datetime(sp."createdAt") >= datetime(?) AND datetime(sp."createdAt") <= datetime(?)
+			    GROUP BY DATE(sp."createdAt")
 			 ) s ON s.day = d.day
 			 LEFT JOIN (
 			    SELECT DATE("paidAt") as day, SUM("amountPaid") as repair_income
@@ -3314,14 +3600,14 @@ const buildDashboardOverview = async (prisma) => {
 			    WHERE "saleId" IS NULL
 			      AND "deletedAt" IS NULL
 			      AND "status" IN ('PAID', 'PARTIAL')
-			      AND "paidAt" >= ? AND "paidAt" <= ?
+			      AND datetime("paidAt") >= datetime(?) AND datetime("paidAt") <= datetime(?)
 			    GROUP BY DATE("paidAt")
 			 ) r ON r.day = d.day
 			 LEFT JOIN (
 			    SELECT DATE("paidAt") as day, SUM("amount") as expense_total
 			    FROM "Expense"
 			    WHERE "deletedAt" IS NULL
-			      AND "paidAt" >= ? AND "paidAt" <= ?
+			      AND datetime("paidAt") >= datetime(?) AND datetime("paidAt") <= datetime(?)
 			    GROUP BY DATE("paidAt")
 			 ) e ON e.day = d.day
 			 ORDER BY d.day ASC`,
@@ -3338,13 +3624,27 @@ const buildDashboardOverview = async (prisma) => {
 		prisma.$queryRawUnsafe(
 			`SELECT ii.id as id,
 			        ii.name as name,
-			        SUM(si.quantity) as quantity,
-			        SUM(si.subtotal) as revenue
+			        SUM(
+			          CASE
+			            WHEN COALESCE(s."finalAmount", 0) > 0
+			              THEN si.quantity * (sp.amount / s."finalAmount")
+			            ELSE 0
+			          END
+			        ) as quantity,
+			        SUM(
+			          CASE
+			            WHEN COALESCE(s."finalAmount", 0) > 0
+			              THEN si.subtotal * (sp.amount / s."finalAmount")
+			            ELSE 0
+			          END
+			        ) as revenue
 			 FROM "SaleItem" si
 			 JOIN "Sale" s ON s.id = si."saleId"
+			 JOIN "SalePayment" sp ON sp."saleId" = s.id
 			 JOIN "InventoryItem" ii ON ii.id = si."inventoryItemId"
 			 WHERE ii."deletedAt" IS NULL
-			   AND s."paidAt" >= ? AND s."paidAt" <= ?
+			   AND s.status = 'COMPLETED'
+			   AND datetime(sp."createdAt") >= datetime(?) AND datetime(sp."createdAt") <= datetime(?)
 			 GROUP BY ii.id, ii.name
 			 ORDER BY revenue DESC
 			 LIMIT 8`,
@@ -3379,7 +3679,7 @@ const buildDashboardOverview = async (prisma) => {
 	return {
 		kpis: {
 			todayRevenue:
-				toNumber(todayRevenueAggregate?._sum?.finalAmount, 0) +
+				toNumber(todayRevenueRows?.[0]?.total, 0) +
 				toNumber(todayRepairAggregate?._sum?.amountPaid, 0),
 			openRepairs,
 			readyForPickup: readyRepairs,
@@ -3433,44 +3733,134 @@ const getIncomeReportInternal = async (prisma, dateRange = {}) => {
 			: {}),
 	};
 
-	const [saleAggregate, repairAggregate, topRepairTypes, topSoldProducts] =
-		await Promise.all([
-			prisma.sale.aggregate({ where: whereSale, _sum: { finalAmount: true } }),
-			prisma.invoice.aggregate({
-				where: whereRepairInvoices,
-				_sum: { total: true },
-			}),
-			prisma.$queryRawUnsafe(
-				`SELECT rj."deviceModel" as repairType, SUM(inv."total") as revenue
-			 FROM "Invoice" inv
-			 JOIN "RepairJob" rj ON rj.id = inv."repairJobId"
-			 WHERE inv."repairJobId" IS NOT NULL
-			   AND inv."deletedAt" IS NULL
-			   AND rj."deletedAt" IS NULL
-			   AND inv."status" != 'VOID'
-			   ${from ? 'AND inv."createdAt" >= ?' : ""}
-			   ${to ? 'AND inv."createdAt" <= ?' : ""}
+	const [
+		saleAggregateRows,
+		repairAggregateRows,
+		topRepairTypes,
+		topSoldProducts,
+	] = await Promise.all([
+		prisma.$queryRawUnsafe(
+			`SELECT COALESCE(SUM(amount), 0) as total
+				 FROM (
+				    -- POS Sale Payments
+				    SELECT sp.amount
+				    FROM "SalePayment" sp
+				    JOIN "Sale" s ON s.id = sp."saleId"
+				    WHERE s.status = 'COMPLETED'
+				      ${from ? 'AND sp."createdAt" >= ?' : ""}
+				      ${to ? 'AND sp."createdAt" <= ?' : ""}
+
+				    UNION ALL
+
+				    SELECT dp.payment_amount as amount
+				    FROM "DebtPayment" dp
+				    JOIN "Debt" d ON d.id = dp.debt_id
+				    JOIN "Invoice" inv ON (d.notes LIKE '%Invoice: #' || inv.invoiceNumber || '%' OR d.notes LIKE '%invoiceId=' || inv.id || '%')
+				    WHERE d.debt_type = 'OWED_TO_ME'
+				      AND inv.saleId IS NOT NULL
+				      ${from ? "AND dp.payment_date >= ?" : ""}
+				      ${to ? "AND dp.payment_date <= ?" : ""}
+				 )`,
+			...(from ? [from.toISOString()] : []),
+			...(to ? [to.toISOString()] : []),
+			...(from ? [from.toISOString()] : []),
+			...(to ? [to.toISOString()] : []),
+		),
+		prisma.$queryRawUnsafe(
+			`SELECT COALESCE(SUM(amount), 0) as total
+				 FROM (
+				    -- Repair Deposit
+				    SELECT rj.deposit as amount
+				    FROM "RepairJob" rj
+				    WHERE rj."deletedAt" IS NULL AND rj.deposit > 0
+				      ${from ? "AND rj.receivedAt >= ?" : ""}
+				      ${to ? "AND rj.receivedAt <= ?" : ""}
+
+				    UNION ALL
+
+				    SELECT dp.payment_amount as amount
+				    FROM "DebtPayment" dp
+				    JOIN "Debt" d ON d.id = dp.debt_id
+				    JOIN "Invoice" inv ON (d.notes LIKE '%Invoice: #' || inv.invoiceNumber || '%' OR d.notes LIKE '%invoiceId=' || inv.id || '%')
+				    WHERE d.debt_type = 'OWED_TO_ME'
+				      AND inv.saleId IS NULL
+				      ${from ? "AND dp.payment_date >= ?" : ""}
+				      ${to ? "AND dp.payment_date <= ?" : ""}
+
+				    UNION ALL
+
+				    -- Balance at delivery (for non-debit repairs)
+				    SELECT (rj."finalCost" - rj."deposit") as amount
+				    FROM "RepairJob" rj
+				    LEFT JOIN "Invoice" inv ON inv."repairJobId" = rj.id
+				    WHERE rj.status = 'DELIVERED' AND rj."deletedAt" IS NULL
+				      AND (inv.id IS NULL OR inv.status = 'PAID')
+				      AND (rj."finalCost" - rj."deposit") > 0
+				      ${from ? "AND rj.deliveredAt >= ?" : ""}
+				      ${to ? "AND rj.deliveredAt <= ?" : ""}
+				 )`,
+			...(from ? [from.toISOString()] : []),
+			...(to ? [to.toISOString()] : []),
+			...(from ? [from.toISOString()] : []),
+			...(to ? [to.toISOString()] : []),
+			...(from ? [from.toISOString()] : []),
+			...(to ? [to.toISOString()] : []),
+		),
+		prisma.$queryRawUnsafe(
+			`SELECT rj."deviceModel" as repairType, SUM(combined.amount) as revenue
+			 FROM (
+			    SELECT rj.id, rj.deposit as amount FROM "RepairJob" rj WHERE rj.deposit > 0 ${from ? "AND rj.receivedAt >= ?" : ""} ${to ? "AND rj.receivedAt <= ?" : ""}
+			    UNION ALL
+			    SELECT rj.id, dp.payment_amount FROM "DebtPayment" dp JOIN "Debt" d ON d.id = dp.debt_id JOIN "Invoice" inv ON (d.notes LIKE '%Invoice: #' || inv.invoiceNumber || '%' OR d.notes LIKE '%invoiceId=' || inv.id || '%') JOIN "RepairJob" rj ON rj.id = inv.repairJobId WHERE d.debt_type = 'OWED_TO_ME' AND inv.saleId IS NULL ${from ? "AND dp.payment_date >= ?" : ""} ${to ? "AND dp.payment_date <= ?" : ""}
+			    UNION ALL
+			    SELECT rj.id, (rj."finalCost" - rj."deposit") FROM "RepairJob" rj LEFT JOIN "Invoice" inv ON inv."repairJobId" = rj.id WHERE rj.status = 'DELIVERED' AND (inv.id IS NULL OR inv.status = 'PAID') AND (rj."finalCost" - rj."deposit") > 0 ${from ? "AND rj.deliveredAt >= ?" : ""} ${to ? "AND rj.deliveredAt <= ?" : ""}
+			 ) combined
+			 JOIN "RepairJob" rj ON rj.id = combined.id
+			 WHERE rj."deletedAt" IS NULL
 			 GROUP BY rj."deviceModel"
 			 ORDER BY revenue DESC
 			 LIMIT 10`,
-				...(from ? [from.toISOString()] : []),
-				...(to ? [to.toISOString()] : []),
-			),
-			prisma.$queryRawUnsafe(
-				`SELECT ii.name as name, SUM(si.subtotal) as revenue, SUM(si.quantity) as quantity
-			 FROM "SaleItem" si
-			 JOIN "InventoryItem" ii ON ii.id = si."inventoryItemId"
-			 JOIN "Sale" s ON s.id = si."saleId"
+			...(from ? [from.toISOString()] : []),
+			...(to ? [to.toISOString()] : []),
+			...(from ? [from.toISOString()] : []),
+			...(to ? [to.toISOString()] : []),
+			...(from ? [from.toISOString()] : []),
+			...(to ? [to.toISOString()] : []),
+		),
+		prisma.$queryRawUnsafe(
+			`SELECT ii.name as name,
+				        SUM(combined.amount) as revenue,
+				        SUM(combined.quantity) as quantity
+			 FROM (
+			    -- POS Payments
+			    SELECT si."inventoryItemId", si.subtotal * (sp.amount / s."finalAmount") as amount, si.quantity * (sp.amount / s."finalAmount") as quantity, sp."createdAt" as payment_date
+			    FROM "SaleItem" si
+			    JOIN "Sale" s ON s.id = si."saleId"
+			    JOIN "SalePayment" sp ON sp."saleId" = s.id
+			    WHERE s.status = 'COMPLETED' AND s."finalAmount" > 0
+
+			    UNION ALL
+
+			    -- Debt Payments
+			    SELECT si."inventoryItemId", si.subtotal * (dp.payment_amount / s."finalAmount") as amount, si.quantity * (dp.payment_amount / s."finalAmount") as quantity, dp.payment_date
+			    FROM "SaleItem" si
+			    JOIN "Sale" s ON s.id = si."saleId"
+			    JOIN "Invoice" inv ON inv."saleId" = s.id
+			    JOIN "Debt" d ON (d.notes LIKE '%Invoice: #' || inv.invoiceNumber || '%' OR d.notes LIKE '%invoiceId=' || inv.id || '%')
+			    JOIN "DebtPayment" dp ON dp.debt_id = d.id
+			    WHERE s.status = 'COMPLETED' AND s."finalAmount" > 0
+			 ) combined
+			 JOIN "InventoryItem" ii ON ii.id = combined."inventoryItemId"
 			 WHERE ii."deletedAt" IS NULL
-			   ${from ? 'AND s."paidAt" >= ?' : ""}
-			   ${to ? 'AND s."paidAt" <= ?' : ""}
+			   ${from ? "AND combined.payment_date >= ?" : ""}
+			   ${to ? "AND combined.payment_date <= ?" : ""}
 			 GROUP BY ii.name
 			 ORDER BY revenue DESC
 			 LIMIT 10`,
-				...(from ? [from.toISOString()] : []),
-				...(to ? [to.toISOString()] : []),
-			),
-		]);
+			...(from ? [from.toISOString()] : []),
+			...(to ? [to.toISOString()] : []),
+		),
+	]);
 
 	const fromDate = from || subDays(startOfDay(new Date()), 29);
 	const toDate = to || endOfDay(new Date());
@@ -3511,19 +3901,55 @@ const getIncomeReportInternal = async (prisma, dateRange = {}) => {
 		    UNION ALL SELECT DATE(?, '+29 day')
 		 ) d
 		 LEFT JOIN (
-		    SELECT DATE("paidAt") as day, SUM("finalAmount") as sale_total
-		    FROM "Sale"
-		    WHERE "paidAt" >= ? AND "paidAt" <= ?
-		    GROUP BY DATE("paidAt")
+		    SELECT day, SUM(amount) as sale_total
+		    FROM (
+		        SELECT DATE(sp."createdAt") as day, sp.amount
+		        FROM "SalePayment" sp
+		        JOIN "Sale" s ON s.id = sp."saleId"
+		        WHERE s.status = 'COMPLETED'
+		          AND datetime(sp."createdAt") >= datetime(?) AND datetime(sp."createdAt") <= datetime(?)
+
+		        UNION ALL
+
+		        SELECT DATE(dp.payment_date) as day, dp.payment_amount as amount
+		        FROM "DebtPayment" dp
+		        JOIN "Debt" d ON d.id = dp.debt_id
+		        JOIN "Invoice" inv ON (d.notes LIKE '%Invoice: #' || inv.invoiceNumber || '%' OR d.notes LIKE '%invoiceId=' || inv.id || '%')
+		        WHERE d.debt_type = 'OWED_TO_ME'
+		          AND inv.saleId IS NOT NULL
+		          AND datetime(dp.payment_date) >= datetime(?) AND datetime(dp.payment_date) <= datetime(?)
+		    )
+		    GROUP BY day
 		 ) s ON s.day = d.day
 		 LEFT JOIN (
-		    SELECT DATE("createdAt") as day, SUM("total") as repair_total
-		    FROM "Invoice"
-		    WHERE "repairJobId" IS NOT NULL
-		      AND "deletedAt" IS NULL
-		      AND "status" != 'VOID'
-		      AND "createdAt" >= ? AND "createdAt" <= ?
-		    GROUP BY DATE("createdAt")
+		    SELECT day, SUM(amount) as repair_total
+		    FROM (
+		        SELECT DATE(rj.receivedAt) as day, rj.deposit as amount
+		        FROM "RepairJob" rj
+		        WHERE rj."deletedAt" IS NULL AND rj.deposit > 0
+		          AND datetime(rj.receivedAt) >= datetime(?) AND datetime(rj.receivedAt) <= datetime(?)
+
+		        UNION ALL
+
+		        SELECT DATE(dp.payment_date) as day, dp.payment_amount as amount
+		        FROM "DebtPayment" dp
+		        JOIN "Debt" d ON d.id = dp.debt_id
+		        JOIN "Invoice" inv ON (d.notes LIKE '%Invoice: #' || inv.invoiceNumber || '%' OR d.notes LIKE '%invoiceId=' || inv.id || '%')
+		        WHERE d.debt_type = 'OWED_TO_ME'
+		          AND inv.saleId IS NULL
+		          AND datetime(dp.payment_date) >= datetime(?) AND datetime(dp.payment_date) <= datetime(?)
+
+		        UNION ALL
+
+		        SELECT DATE(rj.deliveredAt) as day, (rj."finalCost" - rj."deposit") as amount
+		        FROM "RepairJob" rj
+		        LEFT JOIN "Invoice" inv ON inv."repairJobId" = rj.id
+		        WHERE rj.status = 'DELIVERED' AND rj."deletedAt" IS NULL
+		          AND (inv.id IS NULL OR inv.status = 'PAID')
+		          AND (rj."finalCost" - rj."deposit") > 0
+		          AND datetime(rj.deliveredAt) >= datetime(?) AND datetime(rj.deliveredAt) <= datetime(?)
+		    )
+		    GROUP BY day
 		 ) r ON r.day = d.day
 		 ORDER BY d.day ASC`,
 		...Array.from({ length: 30 }, (_, index) =>
@@ -3533,11 +3959,17 @@ const getIncomeReportInternal = async (prisma, dateRange = {}) => {
 		toDate.toISOString(),
 		fromDate.toISOString(),
 		toDate.toISOString(),
+		fromDate.toISOString(),
+		toDate.toISOString(),
+		fromDate.toISOString(),
+		toDate.toISOString(),
+		fromDate.toISOString(),
+		toDate.toISOString(),
 	);
 
 	return {
-		totalRepairRevenue: toNumber(repairAggregate?._sum?.total, 0),
-		totalSaleRevenue: toNumber(saleAggregate?._sum?.finalAmount, 0),
+		totalRepairRevenue: toNumber(repairAggregateRows?.[0]?.total, 0),
+		totalSaleRevenue: toNumber(saleAggregateRows?.[0]?.total, 0),
 		breakdown: toPlain(dayRows).map((row) => ({
 			date: row.day,
 			repairsRevenue: toNumber(row.repairsRevenue, 0),
@@ -3559,43 +3991,45 @@ const getIncomeReportInternal = async (prisma, dateRange = {}) => {
 
 const getExpenseReportInternal = async (prisma, dateRange = {}) => {
 	const { from, to } = toDateRange(dateRange);
-	const where = {
-		deletedAt: null,
-		...(from || to
-			? {
-					paidAt: {
-						...(from ? { gte: from } : {}),
-						...(to ? { lte: to } : {}),
-					},
-				}
-			: {}),
-	};
-
-	const [totalAggregate, categoryRows, trendRows] = await Promise.all([
-		prisma.expense.aggregate({ where, _sum: { amount: true } }),
-		prisma.expense.groupBy({
-			by: ["category"],
-			where,
-			_sum: { amount: true },
-		}),
+	const filterSql = [
+		`"deletedAt" IS NULL`,
+		...(from ? [`"paidAt" >= ?`] : []),
+		...(to ? [`"paidAt" <= ?`] : []),
+	].join(" AND ");
+	const filterParams = [
+		...(from ? [from.toISOString()] : []),
+		...(to ? [to.toISOString()] : []),
+	];
+	const [totalRows, categoryRows, trendRows] = await Promise.all([
 		prisma.$queryRawUnsafe(
-			`SELECT DATE("paidAt") as date, SUM("amount") as amount
+			`SELECT COALESCE(SUM("amount"), 0) as total
 			 FROM "Expense"
-			 WHERE "deletedAt" IS NULL
-			   ${from ? 'AND "paidAt" >= ?' : ""}
-			   ${to ? 'AND "paidAt" <= ?' : ""}
+			 WHERE ${filterSql};`,
+			...filterParams,
+		),
+		prisma.$queryRawUnsafe(
+			`SELECT "category" as category, COALESCE(SUM("amount"), 0) as amount
+			 FROM "Expense"
+			 WHERE ${filterSql}
+			 GROUP BY "category"
+			 ORDER BY amount DESC;`,
+			...filterParams,
+		),
+		prisma.$queryRawUnsafe(
+			`SELECT DATE("paidAt") as date, COALESCE(SUM("amount"), 0) as amount
+			 FROM "Expense"
+			 WHERE ${filterSql}
 			 GROUP BY DATE("paidAt")
-			 ORDER BY date ASC`,
-			...(from ? [from.toISOString()] : []),
-			...(to ? [to.toISOString()] : []),
+			 ORDER BY date ASC;`,
+			...filterParams,
 		),
 	]);
 
 	return {
-		totalExpenses: toNumber(totalAggregate?._sum?.amount, 0),
-		byCategory: categoryRows.map((row) => ({
+		totalExpenses: toNumber(totalRows?.[0]?.total, 0),
+		byCategory: toPlain(categoryRows).map((row) => ({
 			category: row.category,
-			amount: toNumber(row._sum.amount, 0),
+			amount: toNumber(row.amount, 0),
 		})),
 		trend: toPlain(trendRows).map((row) => ({
 			date: row.date,
@@ -3608,14 +4042,28 @@ const getProfitLossInternal = async (prisma, dateRange = {}) => {
 	const { from, to } = toDateRange(dateRange);
 
 	const params = [
-		...(from ? [from.toISOString()] : []), ...(to ? [to.toISOString()] : []), // 1. Repair Revenue
-		...(from ? [from.toISOString()] : []), ...(to ? [to.toISOString()] : []), // 2. Repair Refund
-		...(from ? [from.toISOString()] : []), ...(to ? [to.toISOString()] : []), // 3. Sale Revenue
-		...(from ? [from.toISOString()] : []), ...(to ? [to.toISOString()] : []), // 4. Sale Refund
-		...(from ? [from.toISOString()] : []), ...(to ? [to.toISOString()] : []), // 5. Repair COGS
-		...(from ? [from.toISOString()] : []), ...(to ? [to.toISOString()] : []), // 6. Sale COGS
-		...(from ? [from.toISOString()] : []), ...(to ? [to.toISOString()] : []), // 7. Returned Sale COGS
-		...(from ? [from.toISOString()] : []), ...(to ? [to.toISOString()] : []), // 8. Expenses
+		...(from ? [from.toISOString()] : []),
+		...(to ? [to.toISOString()] : []), // 1. Repair Deposit
+		...(from ? [from.toISOString()] : []),
+		...(to ? [to.toISOString()] : []), // 2. Debt Payment (Repairs)
+		...(from ? [from.toISOString()] : []),
+		...(to ? [to.toISOString()] : []), // 3. Repair Balance at Delivery
+		...(from ? [from.toISOString()] : []),
+		...(to ? [to.toISOString()] : []), // 4. Sale Revenue
+		...(from ? [from.toISOString()] : []),
+		...(to ? [to.toISOString()] : []), // 4b. Sale Revenue (Debt Payments)
+		...(from ? [from.toISOString()] : []),
+		...(to ? [to.toISOString()] : []), // 5. Sale Refund
+		...(from ? [from.toISOString()] : []),
+		...(to ? [to.toISOString()] : []), // 6. Repair COGS
+		...(from ? [from.toISOString()] : []),
+		...(to ? [to.toISOString()] : []), // 7. Sale COGS
+		...(from ? [from.toISOString()] : []),
+		...(to ? [to.toISOString()] : []), // 7b. Sale COGS (Debt Payments)
+		...(from ? [from.toISOString()] : []),
+		...(to ? [to.toISOString()] : []), // 8. Returned Sale COGS
+		...(from ? [from.toISOString()] : []),
+		...(to ? [to.toISOString()] : []), // 9. Expenses
 	];
 
 	const periodsRows = await prisma.$queryRawUnsafe(
@@ -3625,13 +4073,60 @@ const getProfitLossInternal = async (prisma, dateRange = {}) => {
 		    SUM(cogs) as cogs,
 		    SUM(expenses) as expenses
 		FROM (
-		    SELECT strftime('%Y-%m', "deliveredAt") as period, "finalCost" as revenue, 0 as cogs, 0 as expenses
+		    -- 1. Repair Revenue (Initial Deposit)
+		    SELECT strftime('%Y-%m', "receivedAt") as period, "deposit" as revenue, 0 as cogs, 0 as expenses
 		    FROM "RepairJob"
-		    WHERE status = 'DELIVERED' AND "deletedAt" IS NULL AND "deliveredAt" IS NOT NULL
-		      ${from ? 'AND "deliveredAt" >= ?' : ""} ${to ? 'AND "deliveredAt" <= ?' : ""}
+		    WHERE "deletedAt" IS NULL AND "receivedAt" IS NOT NULL AND "deposit" > 0
+		      ${from ? 'AND "receivedAt" >= ?' : ""} ${to ? 'AND "receivedAt" <= ?' : ""}
 
 		    UNION ALL
 
+		    -- 2. Repair Revenue (Balance at Delivery or Debt Payments)
+		    -- We include Debt Payments for repairs here.
+		    -- Sale payments for sales are handled in branch 4.
+		    SELECT strftime('%Y-%m', dp.payment_date) as period, dp.payment_amount as revenue, 0 as cogs, 0 as expenses
+		    FROM "DebtPayment" dp
+		    JOIN "Debt" d ON d.id = dp.debt_id
+		    JOIN "Invoice" inv ON (d.notes LIKE '%Invoice: #' || inv.invoiceNumber || '%' OR d.notes LIKE '%invoiceId=' || inv.id || '%')
+		    WHERE d.debt_type = 'OWED_TO_ME'
+		      AND inv.saleId IS NULL
+		      ${from ? "AND dp.payment_date >= ?" : ""} ${to ? "AND dp.payment_date <= ?" : ""}
+
+		    UNION ALL
+
+		    -- 3. Repair Revenue (At Delivery Payment - for non-debit repairs)
+		    -- If a repair is delivered and wasn't a debit, the balance (final - deposit) was paid then.
+		    SELECT strftime('%Y-%m', rj."deliveredAt") as period, (rj."finalCost" - rj."deposit") as revenue, 0 as cogs, 0 as expenses
+		    FROM "RepairJob" rj
+		    LEFT JOIN "Invoice" inv ON inv."repairJobId" = rj.id
+		    WHERE rj.status = 'DELIVERED' AND rj."deletedAt" IS NULL AND rj."deliveredAt" IS NOT NULL
+		      AND (inv.id IS NULL OR inv.status = 'PAID') -- If it's PAID at delivery, it's not a debit
+		      AND (rj."finalCost" - rj."deposit") > 0
+		      ${from ? 'AND rj."deliveredAt" >= ?' : ""} ${to ? 'AND rj."deliveredAt" <= ?' : ""}
+
+		    UNION ALL
+
+		    -- 4. Sale Revenue (Actual Payments)
+		    SELECT strftime('%Y-%m', sp."createdAt") as period, sp."amount" as revenue, 0 as cogs, 0 as expenses
+		    FROM "SalePayment" sp
+		    JOIN "Sale" s ON s.id = sp."saleId"
+		    WHERE s.status = 'COMPLETED' AND sp."createdAt" IS NOT NULL
+		      ${from ? 'AND sp."createdAt" >= ?' : ""} ${to ? 'AND sp."createdAt" <= ?' : ""}
+
+		    UNION ALL
+
+		    -- 4b. Sale Revenue (Debt Payments)
+		    SELECT strftime('%Y-%m', dp.payment_date) as period, dp.payment_amount as revenue, 0 as cogs, 0 as expenses
+		    FROM "DebtPayment" dp
+		    JOIN "Debt" d ON d.id = dp.debt_id
+		    JOIN "Invoice" inv ON (d.notes LIKE '%Invoice: #' || inv.invoiceNumber || '%' OR d.notes LIKE '%invoiceId=' || inv.id || '%')
+		    WHERE d.debt_type = 'OWED_TO_ME'
+		      AND inv.saleId IS NOT NULL
+		      ${from ? "AND dp.payment_date >= ?" : ""} ${to ? "AND dp.payment_date <= ?" : ""}
+
+		    UNION ALL
+
+		    -- 5. Repair Refunds (Sale refunds are handled by negative SalePayment in Branch 4)
 		    SELECT strftime('%Y-%m', "createdAt") as period, -("amount") as revenue, 0 as cogs, 0 as expenses
 		    FROM "RefundRecord"
 		    WHERE "sourceType" = 'REPAIR' AND "createdAt" IS NOT NULL
@@ -3639,46 +4134,84 @@ const getProfitLossInternal = async (prisma, dateRange = {}) => {
 
 		    UNION ALL
 
-		    SELECT strftime('%Y-%m', "paidAt") as period, "finalAmount" as revenue, 0 as cogs, 0 as expenses
-		    FROM "Sale"
-		    WHERE status = 'COMPLETED' AND "paidAt" IS NOT NULL
-		      ${from ? 'AND "paidAt" >= ?' : ""} ${to ? 'AND "paidAt" <= ?' : ""}
+		    -- 6. Repair COGS (Parts cost - Recognized ONLY when fully paid)
+		    SELECT strftime('%Y-%m', COALESCE(inv."paidAt", rj."deliveredAt")) as period,
+		           0 as revenue,
+		           (SELECT SUM(rjp.quantity * rjp."inventoryCost") FROM "RepairJobPart" rjp WHERE rjp."repairJobId" = rj.id) as cogs,
+		           0 as expenses
+		    FROM "RepairJob" rj
+		    LEFT JOIN "Invoice" inv ON inv."repairJobId" = rj.id
+		    WHERE rj.status = 'DELIVERED' AND rj."deletedAt" IS NULL
+		      AND (inv.id IS NULL OR inv.status = 'PAID') -- Profit recognized only when paid
+		      ${from ? 'AND COALESCE(inv."paidAt", rj."deliveredAt") >= ?' : ""}
+		      ${to ? 'AND COALESCE(inv."paidAt", rj."deliveredAt") <= ?' : ""}
 
 		    UNION ALL
 
-		    SELECT strftime('%Y-%m', "createdAt") as period, -("amount") as revenue, 0 as cogs, 0 as expenses
-		    FROM "RefundRecord"
-		    WHERE "sourceType" = 'SALE' AND "createdAt" IS NOT NULL
-		      ${from ? 'AND "createdAt" >= ?' : ""} ${to ? 'AND "createdAt" <= ?' : ""}
+		    -- 7. Sale COGS (Full Cost Recovery Logic - POS Payments)
+		    -- Each payment is COGS until the total price is reached, then the last payment carries the profit.
+		    SELECT strftime('%Y-%m', sp."createdAt") as period,
+		           0 as revenue,
+		           CASE
+		             -- If not yet fully paid (Current running total < Sale total), COGS = Revenue (Profit 0)
+		             WHEN (SELECT COALESCE(SUM(sp2.amount), 0) FROM "SalePayment" sp2 WHERE sp2."saleId" = s.id AND sp2.id <= sp.id) < s."finalAmount"
+		               THEN sp.amount
+		             -- If this is the payment that completes the sale, COGS = Remaining Cost
+		             WHEN (SELECT COALESCE(SUM(sp2.amount), 0) FROM "SalePayment" sp2 WHERE sp2."saleId" = s.id AND sp2.id < sp.id) < s."finalAmount"
+		               THEN sp.amount - (s."finalAmount" - (SELECT SUM(si2.quantity * COALESCE(si2."unitCost", ii2."costPrice"))
+		                                                   FROM "SaleItem" si2
+		                                                   JOIN "InventoryItem" ii2 ON ii2.id = si2."inventoryItemId"
+		                                                   WHERE si2."saleId" = s.id))
+		             -- Already fully paid
+		             ELSE 0
+		           END as cogs,
+		           0 as expenses
+		    FROM "SalePayment" sp
+		    JOIN "Sale" s ON s.id = sp."saleId"
+		    WHERE s.status = 'COMPLETED' AND sp."createdAt" IS NOT NULL
+		      ${from ? 'AND sp."createdAt" >= ?' : ""} ${to ? 'AND sp."createdAt" <= ?' : ""}
 
 		    UNION ALL
 
-		    SELECT strftime('%Y-%m', rj."deliveredAt") as period, 0 as revenue, (rjp.quantity * rjp."inventoryCost") as cogs, 0 as expenses
-		    FROM "RepairJobPart" rjp
-		    JOIN "RepairJob" rj ON rj.id = rjp."repairJobId"
-		    WHERE rj.status = 'DELIVERED' AND rj."deletedAt" IS NULL AND rj."deliveredAt" IS NOT NULL
-		      ${from ? 'AND rj."deliveredAt" >= ?' : ""} ${to ? 'AND rj."deliveredAt" <= ?' : ""}
+		    -- 7b. Sale COGS (Full Cost Recovery Logic - Debt Payments)
+		    SELECT strftime('%Y-%m', dp.payment_date) as period,
+		           0 as revenue,
+		           CASE
+		             -- If running total < finalAmount, COGS = Revenue (Profit 0)
+		             WHEN (COALESCE((SELECT SUM(amount) FROM "SalePayment" WHERE "saleId" = s.id), 0) +
+		                   COALESCE((SELECT SUM(payment_amount) FROM "DebtPayment" dp2 WHERE dp2.debt_id = d.id AND dp2.id <= dp.id), 0)) < s."finalAmount"
+		               THEN dp.payment_amount
+		             -- If THIS payment crosses the finalAmount, COGS = remaining cost
+		             WHEN (COALESCE((SELECT SUM(amount) FROM "SalePayment" WHERE "saleId" = s.id), 0) +
+		                   COALESCE((SELECT SUM(payment_amount) FROM "DebtPayment" dp2 WHERE dp2.debt_id = d.id AND dp2.id < dp.id), 0)) < s."finalAmount"
+		               THEN dp.payment_amount - (s."finalAmount" - (SELECT SUM(si2.quantity * COALESCE(si2."unitCost", ii2."costPrice"))
+		                                                   FROM "SaleItem" si2
+		                                                   JOIN "InventoryItem" ii2 ON ii2.id = si2."inventoryItemId"
+		                                                   WHERE si2."saleId" = s.id))
+		             ELSE 0
+		           END as cogs,
+		           0 as expenses
+		    FROM "DebtPayment" dp
+		    JOIN "Debt" d ON d.id = dp.debt_id
+		    JOIN "Invoice" inv ON (d.notes LIKE '%Invoice: #' || inv.invoiceNumber || '%' OR d.notes LIKE '%invoiceId=' || inv.id || '%')
+		    JOIN "Sale" s ON s.id = inv.saleId
+		    WHERE d.debt_type = 'OWED_TO_ME' AND s.status = 'COMPLETED'
+		      ${from ? "AND dp.payment_date >= ?" : ""} ${to ? "AND dp.payment_date <= ?" : ""}
 
 		    UNION ALL
 
-		    SELECT strftime('%Y-%m', s."paidAt") as period, 0 as revenue, (si.quantity * COALESCE(si."unitCost", ii."costPrice")) as cogs, 0 as expenses
-		    FROM "SaleItem" si
-		    JOIN "Sale" s ON s.id = si."saleId"
-		    JOIN "InventoryItem" ii ON ii.id = si."inventoryItemId"
-		    WHERE s.status = 'COMPLETED' AND s."paidAt" IS NOT NULL
-		      ${from ? 'AND s."paidAt" >= ?' : ""} ${to ? 'AND s."paidAt" <= ?' : ""}
-
-		    UNION ALL
-
+		    -- 8. Returned Sale COGS (Cost Restoration)
 		    SELECT strftime('%Y-%m', r."createdAt") as period, 0 as revenue, -(ri.quantity * COALESCE(si."unitCost", 0)) as cogs, 0 as expenses
 		    FROM "ReturnItem" ri
 		    JOIN "Return" r ON r.id = ri."returnId"
 		    JOIN "SaleItem" si ON si.id = ri."saleItemId"
-		    WHERE ri.condition = 'RESALABLE' AND r."createdAt" IS NOT NULL
+		    JOIN "Sale" s ON s.id = si."saleId"
+		    WHERE r."createdAt" IS NOT NULL AND s.status NOT IN ('VOIDED', 'CANCELLED')
 		      ${from ? 'AND r."createdAt" >= ?' : ""} ${to ? 'AND r."createdAt" <= ?' : ""}
 
 		    UNION ALL
 
+		    -- 9. Expenses
 		    SELECT strftime('%Y-%m', "paidAt") as period, 0 as revenue, 0 as cogs, "amount" as expenses
 		    FROM "Expense"
 		    WHERE "deletedAt" IS NULL AND "paidAt" IS NOT NULL
@@ -3698,7 +4231,7 @@ const getProfitLossInternal = async (prisma, dateRange = {}) => {
 		const periodRevenue = Math.max(0, toNumber(row.revenue, 0));
 		const periodCogs = Math.max(0, toNumber(row.cogs, 0));
 		const periodExpenses = Math.max(0, toNumber(row.expenses, 0));
-		
+
 		totalRevenue += periodRevenue;
 		totalCOGS += periodCogs;
 		totalExpenses += periodExpenses;
@@ -3717,7 +4250,8 @@ const getProfitLossInternal = async (prisma, dateRange = {}) => {
 
 	const grossProfit = totalRevenue - totalCOGS;
 	const netProfit = grossProfit - totalExpenses;
-	const grossMarginPct = totalRevenue > 0 ? (grossProfit / totalRevenue) * 100 : 0;
+	const grossMarginPct =
+		totalRevenue > 0 ? (grossProfit / totalRevenue) * 100 : 0;
 	const netMarginPct = totalRevenue > 0 ? (netProfit / totalRevenue) * 100 : 0;
 
 	return {
@@ -3859,6 +4393,91 @@ const getRepairPerformanceInternal = async (prisma, dateRange = {}) => {
 	};
 };
 
+const backfillLinkedDebtSalePayments = async (prisma) => {
+	try {
+		await prisma.$transaction(async (tx) => {
+			const rows = await tx.$queryRawUnsafe(
+				`SELECT
+				   dp.id as debtPaymentId,
+				   dp.payment_amount as paymentAmount,
+				   dp.payment_date as paymentDate,
+				   d.notes as debtNotes,
+				   i.id as invoiceId,
+				   i."saleId" as saleId,
+				   s."paymentMethod" as paymentMethod
+				 FROM "DebtPayment" dp
+				 JOIN "Debt" d ON d.id = dp.debt_id
+				 JOIN "Invoice" i
+				   ON d.notes LIKE ('%AUTO_DEBT|invoiceId=' || i.id || '%')
+				  AND i."saleId" IS NOT NULL
+				 JOIN "Sale" s ON s.id = i."saleId"
+				 WHERE COALESCE(dp.payment_amount, 0) > 0;`,
+			);
+
+			let insertedCount = 0;
+			for (const row of rows || []) {
+				const link = parseAutoDebtLink(row.debtNotes);
+				const invoiceId = toNumber(row.invoiceId, 0);
+				const saleId = toNumber(row.saleId, 0);
+				const debtPaymentId = toNumber(row.debtPaymentId, 0);
+				const amount = roundMoney(row.paymentAmount);
+				const paymentDate = asNullableDate(row.paymentDate);
+				if (
+					!link ||
+					link.invoiceId !== invoiceId ||
+					saleId < 1 ||
+					debtPaymentId < 1 ||
+					!(amount > 0) ||
+					!paymentDate
+				) {
+					continue;
+				}
+
+				const reference = `Debt payment: debtPayment ${debtPaymentId} invoice ${invoiceId}`;
+				const existingRows = await tx.$queryRawUnsafe(
+					`SELECT id
+					 FROM "SalePayment"
+					 WHERE "saleId" = ?
+					   AND (
+					     reference = ?
+					     OR (
+					       reference LIKE 'Debt payment:%'
+					       AND ABS(COALESCE(amount, 0) - ?) < 0.0001
+					       AND datetime("createdAt") = datetime(?)
+					     )
+					   )
+					 LIMIT 1;`,
+					saleId,
+					reference,
+					amount,
+					paymentDate.toISOString(),
+				);
+				if (existingRows?.[0]?.id) {
+					continue;
+				}
+
+				await tx.salePayment.create({
+					data: {
+						saleId,
+						method: normalizePaymentMethod(row.paymentMethod || "CASH"),
+						amount,
+						reference,
+						createdAt: paymentDate,
+					},
+				});
+				insertedCount += 1;
+			}
+			if (insertedCount > 0) {
+				console.log(
+					`Backfilled ${insertedCount} linked debt sale payment record(s).`,
+				);
+			}
+		});
+	} catch (error) {
+		console.error("Failed to backfill linked debt sale payments:", error);
+	}
+};
+
 export const initializeDatabase = async () => {
 	const runtimePath = getRuntimeDatabasePath();
 	if (runtimePath !== ":memory:" && !fssync.existsSync(runtimePath)) {
@@ -3890,13 +4509,17 @@ export const initializeDatabase = async () => {
 	await ensurePosEnhancementSchema(prisma);
 	await ensureFinancialReportingSchema(prisma);
 	await ensureRefundSchema(prisma);
+	await ensureRepairReturnSchema(prisma);
 	await ensureInventoryCategorySchema(prisma);
+	await ensureExpenseCategorySchema(prisma);
 	await ensureWhatsAppSchema(prisma);
+	await ensureDebtReminderSchema(prisma);
 	await ensureSoftDeleteSchema(prisma);
 	await ensureAuditLogSchema(prisma);
 	await ensureRepairManualPartSchema(prisma);
 	await ensureRepairPriorityMigration(prisma);
 	await ensureReturnAndLedgerSchema(prisma);
+	await backfillLinkedDebtSalePayments(prisma);
 	await ensureDefaultSettings(prisma);
 	await ensureDefaultAuthUsers(prisma);
 };
@@ -4066,6 +4689,18 @@ export const resetDatabase = async () => {
 
 	try {
 		await prisma.$transaction(async (tx) => {
+			// Clear runtime SQL tables that reference core Prisma models.
+			// These tables are created outside Prisma schema and can block deletes.
+			try {
+				await tx.$executeRawUnsafe(`DELETE FROM "PurchaseOrderItem";`);
+			} catch (_) {}
+			try {
+				await tx.$executeRawUnsafe(`DELETE FROM "PurchaseOrder";`);
+			} catch (_) {}
+			try {
+				await tx.$executeRawUnsafe(`DELETE FROM "InventoryItemCategoryLink";`);
+			} catch (_) {}
+
 			await tx.repairStatusHistory.deleteMany();
 			await tx.repairPhoto.deleteMany();
 			await tx.repairJobPart.deleteMany();
@@ -4082,7 +4717,7 @@ export const resetDatabase = async () => {
 			await tx.invoice.deleteMany();
 			await tx.repairJob.deleteMany();
 			await tx.sale.deleteMany();
-			
+
 			await tx.inventoryItem.deleteMany();
 			await tx.customer.deleteMany();
 			await tx.technician.deleteMany();
@@ -4090,6 +4725,12 @@ export const resetDatabase = async () => {
 
 			try {
 				await tx.$executeRawUnsafe(`DELETE FROM "RefundRecord";`);
+			} catch (_) {}
+			try {
+				await tx.$executeRawUnsafe(`DELETE FROM "DebtPayment";`);
+			} catch (_) {}
+			try {
+				await tx.$executeRawUnsafe(`DELETE FROM "Debt";`);
 			} catch (_) {}
 		});
 	} catch (error) {
@@ -5975,6 +6616,224 @@ export const deleteInventoryCategory = async (id) => {
 	return { ok: true };
 };
 
+export const getExpenseCategories = async () => {
+	const prisma = await getPrismaClient();
+	return getExpenseCategoryRows(prisma);
+};
+
+export const createExpenseCategory = async (payload) => {
+	const prisma = await getPrismaClient();
+	const categoryName = normalizeExpenseCategoryName(payload?.name);
+	const categoryKey = normalizeExpenseCategoryKey(payload?.name);
+
+	const activeRows = await prisma.$queryRawUnsafe(
+		`SELECT id
+		 FROM "ExpenseCategoryOption"
+		 WHERE "nameKey" = ?
+		   AND "deletedAt" IS NULL
+		 LIMIT 1;`,
+		categoryKey,
+	);
+	if (Array.isArray(activeRows) && activeRows.length > 0) {
+		throw new Error("Category already exists.");
+	}
+
+	const deletedRows = await prisma.$queryRawUnsafe(
+		`SELECT id
+		 FROM "ExpenseCategoryOption"
+		 WHERE "nameKey" = ?
+		   AND "deletedAt" IS NOT NULL
+		 LIMIT 1;`,
+		categoryKey,
+	);
+	if (Array.isArray(deletedRows) && deletedRows.length > 0) {
+		await prisma.$executeRawUnsafe(
+			`UPDATE "ExpenseCategoryOption"
+			 SET "name" = ?,
+			     "deletedAt" = NULL,
+			     "updatedAt" = CURRENT_TIMESTAMP
+			 WHERE id = ?;`,
+			categoryName,
+			deletedRows[0].id,
+		);
+	} else {
+		await prisma.$executeRawUnsafe(
+			`INSERT INTO "ExpenseCategoryOption" ("name", "nameKey")
+			 VALUES (?, ?);`,
+			categoryName,
+			categoryKey,
+		);
+	}
+
+	const rows = await getExpenseCategoryRows(prisma);
+	const created = rows.find((row) => row.nameKey === categoryKey) || null;
+	if (created) {
+		await logDomainAction(prisma, {
+			action: "SETTINGS_CHANGED",
+			module: "Expenses",
+			entityType: "category",
+			entityId: created.id,
+			entityLabel: created.name,
+			newValue: created,
+			details: `Expense category "${created.name}" created.`,
+		});
+	}
+	return created;
+};
+
+export const updateExpenseCategory = async (id, payload) => {
+	const prisma = await getPrismaClient();
+	const categoryId = toPositiveInteger(id, "Category id");
+	const nextName = normalizeExpenseCategoryName(payload?.name);
+	const nextKey = normalizeExpenseCategoryKey(payload?.name);
+
+	const existingRows = await prisma.$queryRawUnsafe(
+		`SELECT id, name, nameKey
+		 FROM "ExpenseCategoryOption"
+		 WHERE id = ?
+		   AND "deletedAt" IS NULL
+		 LIMIT 1;`,
+		categoryId,
+	);
+	const existing = Array.isArray(existingRows) ? existingRows[0] : null;
+	if (!existing) {
+		throw new Error("Category not found.");
+	}
+	const currentName = normalizeText(existing.name);
+	const currentKey = normalizeText(existing.nameKey);
+
+	if (currentKey === nextKey) {
+		if (currentName !== nextName) {
+			await prisma.$transaction(async (tx) => {
+				await tx.$executeRawUnsafe(
+					`UPDATE "ExpenseCategoryOption"
+					 SET "name" = ?,
+					     "updatedAt" = CURRENT_TIMESTAMP
+					 WHERE id = ?;`,
+					nextName,
+					categoryId,
+				);
+				await tx.$executeRawUnsafe(
+					`UPDATE "Expense"
+					 SET "category" = ?,
+					     "updatedAt" = CURRENT_TIMESTAMP
+					 WHERE TRIM(COALESCE("category", '')) = ?;`,
+					nextName,
+					currentName,
+				);
+			});
+		}
+		const rows = await getExpenseCategoryRows(prisma);
+		const updated = rows.find((row) => row.id === categoryId) || null;
+		if (updated) {
+			await logDomainAction(prisma, {
+				action: "SETTINGS_CHANGED",
+				module: "Expenses",
+				entityType: "category",
+				entityId: updated.id,
+				entityLabel: updated.name,
+				oldValue: { name: currentName, nameKey: currentKey },
+				newValue: updated,
+				details: `Expense category renamed from "${currentName}" to "${updated.name}".`,
+			});
+		}
+		return updated;
+	}
+
+	const duplicateRows = await prisma.$queryRawUnsafe(
+		`SELECT id
+		 FROM "ExpenseCategoryOption"
+		 WHERE "nameKey" = ?
+		   AND "deletedAt" IS NULL
+		 LIMIT 1;`,
+		nextKey,
+	);
+	if (Array.isArray(duplicateRows) && duplicateRows.length > 0) {
+		throw new Error("Another category with this name already exists.");
+	}
+
+	await prisma.$executeRawUnsafe(
+		`DELETE FROM "ExpenseCategoryOption"
+		 WHERE "nameKey" = ?
+		   AND "deletedAt" IS NOT NULL;`,
+		nextKey,
+	);
+
+	await prisma.$transaction(async (tx) => {
+		await tx.$executeRawUnsafe(
+			`UPDATE "ExpenseCategoryOption"
+			 SET "name" = ?,
+			     "nameKey" = ?,
+			     "updatedAt" = CURRENT_TIMESTAMP
+			 WHERE id = ?;`,
+			nextName,
+			nextKey,
+			categoryId,
+		);
+		await tx.$executeRawUnsafe(
+			`UPDATE "Expense"
+			 SET "category" = ?,
+			     "updatedAt" = CURRENT_TIMESTAMP
+			 WHERE TRIM(COALESCE("category", '')) = ?;`,
+			nextName,
+			currentName,
+		);
+	});
+
+	const rows = await getExpenseCategoryRows(prisma);
+	const updated = rows.find((row) => row.id === categoryId) || null;
+	if (updated) {
+		await logDomainAction(prisma, {
+			action: "SETTINGS_CHANGED",
+			module: "Expenses",
+			entityType: "category",
+			entityId: updated.id,
+			entityLabel: updated.name,
+			oldValue: { name: currentName, nameKey: currentKey },
+			newValue: updated,
+			details: `Expense category renamed from "${currentName}" to "${updated.name}".`,
+		});
+	}
+	return updated;
+};
+
+export const deleteExpenseCategory = async (id) => {
+	const prisma = await getPrismaClient();
+	const categoryId = toPositiveInteger(id, "Category id");
+	const rows = await getExpenseCategoryRows(prisma);
+	const category = rows.find((row) => row.id === categoryId);
+	if (!category) {
+		throw new Error("Category not found.");
+	}
+	if (rows.length <= 1) {
+		throw new Error("At least one category is required.");
+	}
+	if (toNumber(category.expenseCount, 0) > 0) {
+		throw new Error(
+			`Category "${category.name}" is in use by ${category.expenseCount} expense(s). Reassign those expenses before deleting this category.`,
+		);
+	}
+	await prisma.$executeRawUnsafe(
+		`UPDATE "ExpenseCategoryOption"
+		 SET "deletedAt" = CURRENT_TIMESTAMP,
+		     "updatedAt" = CURRENT_TIMESTAMP
+		 WHERE id = ?;`,
+		categoryId,
+	);
+	await logDomainAction(prisma, {
+		action: "SETTINGS_CHANGED",
+		module: "Expenses",
+		entityType: "category",
+		entityId: categoryId,
+		entityLabel: category.name,
+		oldValue: category,
+		newValue: null,
+		details: `Expense category "${category.name}" deleted.`,
+		isSuspicious: true,
+	});
+	return { ok: true };
+};
+
 const INVENTORY_SORT_COLUMNS = {
 	sku: `i."sku"`,
 	name: `i."name"`,
@@ -6665,9 +7524,7 @@ export const updateInventoryItem = async (id, payload) => {
 				select: { id: true },
 			});
 			if (existingBySku) {
-				throw new Error(
-					`An inventory item with SKU "${sku}" already exists.`,
-				);
+				throw new Error(`An inventory item with SKU "${sku}" already exists.`);
 			}
 		}
 		if (name) {
@@ -7696,9 +8553,7 @@ export const addRepairPart = async (
 				unitCost: roundMoney(
 					Math.max(0, toNumber(unitCost, toNumber(item.sellPrice, 0))),
 				),
-				inventoryCost: roundMoney(
-					Math.max(0, toNumber(item.costPrice, 0)),
-				),
+				inventoryCost: roundMoney(Math.max(0, toNumber(item.costPrice, 0))),
 			},
 			include: {
 				inventoryItem: true,
@@ -8134,44 +8989,68 @@ export const createSale = async (payload) => {
 		const paidAmount = roundMoney(
 			payments.reduce((sum, payment) => sum + payment.amount, 0),
 		);
-		if (paidAmount + 0.0001 < finalAmount) {
-			throw new Error(
-				`Total received amount (${paidAmount.toFixed(2)}) is lower than the sale total (${finalAmount.toFixed(2)}).`,
-			);
-		}
+		const appliedPaidAmount = roundMoney(Math.min(paidAmount, finalAmount));
+		const amountDue = roundMoney(Math.max(finalAmount - appliedPaidAmount, 0));
+		const isFullyPaid = amountDue <= 0.0001;
 		const changeDue = roundMoney(Math.max(paidAmount - finalAmount, 0));
 		const headerPaymentMethod = resolveSaleHeaderPaymentMethod(
 			payments,
 			payload.paymentMethod || "CASH",
 		);
-		const paidAt = asNullableDate(payload.paidAt) || new Date();
+		const paidAtInput = asNullableDate(payload.paidAt) || new Date();
+		const salePaidAt = paidAtInput;
+		const invoiceStatus = isFullyPaid
+			? "PAID"
+			: appliedPaidAmount > 0
+				? "PARTIAL"
+				: "SENT";
 		const loyaltyEarnedPoints =
 			Math.floor(finalAmount / LOYALTY_EARN_SPEND_UNIT) * LOYALTY_EARN_POINTS;
 
-		const createdSale = await tx.sale.create({
-			data: {
-				saleNumber,
-				customerId,
-				status: "COMPLETED",
-				totalAmount: roundMoney(totalAmount),
-				discountAmount: totalDiscountAmount,
-				finalAmount,
-				paymentMethod: headerPaymentMethod,
-				cashierName: asNullableText(payload.cashierName),
-				paidAt,
-				notes: asNullableText(payload.notes),
-				items: {
-					create: lineItems.map((item) => ({
-						inventoryItemId: item.inventoryItem.id,
-						quantity: item.quantity,
-						unitPrice: item.unitPrice,
-						unitCost: item.unitCost,
-						subtotal: item.subtotal,
-					})),
-				},
+		const saleBaseData = {
+			saleNumber,
+			status: "COMPLETED",
+			totalAmount: roundMoney(totalAmount),
+			discountAmount: totalDiscountAmount,
+			finalAmount,
+			paymentMethod: headerPaymentMethod,
+			cashierName: asNullableText(payload.cashierName),
+			paidAt: salePaidAt,
+			notes: asNullableText(payload.notes),
+			items: {
+				create: lineItems.map((item) => ({
+					inventoryItemId: item.inventoryItem.id,
+					quantity: item.quantity,
+					unitPrice: item.unitPrice,
+					unitCost: item.unitCost,
+					subtotal: item.subtotal,
+				})),
 			},
-			include: withSaleIncludes,
-		});
+		};
+		let createdSale;
+		try {
+			createdSale = await tx.sale.create({
+				data: {
+					...saleBaseData,
+					customerId,
+				},
+				include: withSaleIncludes,
+			});
+		} catch (error) {
+			const message = `${error?.message || ""}`;
+			if (!message.includes("Unknown argument `customerId`")) {
+				throw error;
+			}
+			createdSale = await tx.sale.create({
+				data: {
+					...saleBaseData,
+					customer: {
+						connect: { id: customerId },
+					},
+				},
+				include: withSaleIncludes,
+			});
+		}
 		for (const item of lineItems) {
 			await logDomainAction(tx, {
 				action: "SALE_ITEM_ADDED",
@@ -8228,7 +9107,7 @@ export const createSale = async (payload) => {
 					method: payment.method,
 					amount: payment.amount,
 					reference: payment.reference,
-				}
+				},
 			});
 			await logDomainAction(tx, {
 				action: "PAYMENT_PROCESSED",
@@ -8271,7 +9150,7 @@ export const createSale = async (payload) => {
 					saleId: createdSale.id,
 					points: -redeemedPoints,
 					reason: "REDEEM_SALE",
-				}
+				},
 			});
 			await logDomainAction(tx, {
 				action: "LOYALTY_POINTS_REDEEMED",
@@ -8294,7 +9173,7 @@ export const createSale = async (payload) => {
 					saleId: createdSale.id,
 					points: loyaltyEarnedPoints,
 					reason: "EARN_SALE",
-				}
+				},
 			});
 			await logDomainAction(tx, {
 				action: "LOYALTY_POINTS_ADDED",
@@ -8317,7 +9196,7 @@ export const createSale = async (payload) => {
 			"invoiceNumber",
 			invoicePrefix,
 		);
-		await tx.invoice.create({
+		const createdInvoice = await tx.invoice.create({
 			data: {
 				invoiceNumber,
 				customerId,
@@ -8328,29 +9207,58 @@ export const createSale = async (payload) => {
 				taxAmount,
 				discountAmount: totalDiscountAmount,
 				total: finalAmount,
-				amountPaid: finalAmount,
-				amountDue: 0,
-				status: "PAID",
-				paidAt,
+				amountPaid: appliedPaidAmount,
+				amountDue,
+				status: invoiceStatus,
+				paidAt:
+					invoiceStatus === "PAID" || invoiceStatus === "PARTIAL"
+						? paidAtInput
+						: null,
+				dueDate: amountDue > 0 ? asNullableDate(payload.debitDueDate) : null,
 				notes: [
 					settings?.invoiceNotesTemplate || "Auto-generated from POS sale",
+					amountDue > 0 ? "DEBIT_LINKED" : null,
 					changeDue > 0 ? `Change due: ${changeDue}` : null,
 				]
 					.filter(Boolean)
 					.join("\n"),
 			},
 		});
+		if (amountDue > 0) {
+			const customer = await tx.customer.findUnique({
+				where: { id: customerId },
+				select: { name: true },
+			});
+			const dueDate =
+				asNullableDate(payload.debitDueDate) ||
+				new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+			await tx.$executeRawUnsafe(
+				`INSERT INTO "Debt" (
+					 "title", "person_name", "debt_type", "total_amount", "remaining_amount",
+					 "created_at", "due_date", "status", "notes", "updated_at"
+				 )
+				 VALUES (?, ?, 'OWED_TO_ME', ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`,
+				`Invoice ${invoiceNumber} - ${saleNumber}`,
+				normalizeText(customer?.name) || `Customer #${customerId}`,
+				amountDue,
+				amountDue,
+				paidAtInput.toISOString(),
+				dueDate.toISOString(),
+				appliedPaidAmount > 0 ? "PARTIAL" : "OPEN",
+				`Invoice: #${invoiceNumber} | AUTO_DEBT|invoiceId=${createdInvoice.id}|saleId=${createdSale.id}|customerId=${customerId}`,
+			);
+		}
 
 		await tx.taxRecord.create({
 			data: {
 				saleId: createdSale.id,
-				period: format(paidAt, "yyyy-MM"),
+				period: format(paidAtInput, "yyyy-MM"),
 				taxName: normalizeText(getAppConfig()?.taxName) || "Sales Tax",
 				taxRate,
 				taxableAmount: roundMoney(taxableAmount),
 				taxAmount: roundMoney(taxAmount),
-				createdAt: paidAt
-			}
+				createdAt: paidAtInput,
+			},
 		});
 
 		const latestSale = await tx.sale.findUnique({
@@ -8413,8 +9321,24 @@ export const voidSale = async (id, options = {}) => {
 			return sale;
 		}
 		paymentLegCount = await tx.salePayment.count({
-			where: { saleId: sale.id }
+			where: { saleId: sale.id },
 		});
+
+		const returnedQuantityRows = await tx.$queryRawUnsafe(
+			`SELECT ri."saleItemId" as saleItemId,
+			        COALESCE(SUM(ri.quantity), 0) as returnedQuantity
+			 FROM "ReturnItem" ri
+			 JOIN "Return" r ON r.id = ri."returnId"
+			 WHERE r."saleId" = ?
+			 GROUP BY ri."saleItemId"`,
+			sale.id,
+		);
+		const returnedQuantityBySaleItemId = new Map(
+			toPlain(returnedQuantityRows || []).map((row) => [
+				toNumber(row.saleItemId, 0),
+				toNumber(row.returnedQuantity, 0),
+			]),
+		);
 
 		for (const lineItem of sale.items) {
 			const inventoryItem = await tx.inventoryItem.findUnique({
@@ -8424,18 +9348,27 @@ export const voidSale = async (id, options = {}) => {
 				continue;
 			}
 
-			await tx.inventoryItem.update({
-				where: { id: inventoryItem.id },
-				data: { quantity: { increment: lineItem.quantity } },
-			});
+			const previouslyReturned =
+				returnedQuantityBySaleItemId.get(toNumber(lineItem.id, 0)) || 0;
+			const remainingQuantity = Math.max(
+				0,
+				toNumber(lineItem.quantity, 0) - previouslyReturned,
+			);
 
-			await createStockAdjustment(tx, {
-				inventoryItemId: inventoryItem.id,
-				delta: lineItem.quantity,
-				reason: "RETURN",
-				note: `Restored from voided sale ${sale.saleNumber}`,
-				relatedSaleId: sale.id,
-			});
+			if (remainingQuantity > 0) {
+				await tx.inventoryItem.update({
+					where: { id: inventoryItem.id },
+					data: { quantity: { increment: remainingQuantity } },
+				});
+
+				await createStockAdjustment(tx, {
+					inventoryItemId: inventoryItem.id,
+					delta: remainingQuantity,
+					reason: "RETURN",
+					note: `Restored from voided sale ${sale.saleNumber} (excluding ${previouslyReturned} already returned)`,
+					relatedSaleId: sale.id,
+				});
+			}
 		}
 
 		if (sale.invoice) {
@@ -8448,6 +9381,7 @@ export const voidSale = async (id, options = {}) => {
 					paidAt: null,
 				},
 			});
+			await settleInvoiceLinkedDebts(tx, sale.invoice.id, "VOIDED");
 		}
 
 		const loyaltyEntries = await tx.loyaltyLedger.findMany({
@@ -8463,8 +9397,23 @@ export const voidSale = async (id, options = {}) => {
 					customerId: entry.customerId,
 					saleId: sale.id,
 					points: -points,
-					reason: "VOID_REVERSAL"
-				}
+					reason: "VOID_REVERSAL",
+				},
+			});
+		}
+
+		// Offset the cash drawer if anything was actually paid
+		const amountToRefund = sale.invoice
+			? Math.max(0, toNumber(sale.invoice.amountPaid, 0))
+			: 0;
+		if (amountToRefund > 0) {
+			await tx.salePayment.create({
+				data: {
+					saleId: sale.id,
+					method: sale.paymentMethod || "CASH",
+					amount: -amountToRefund,
+					reference: "Void Refund",
+				},
 			});
 		}
 
@@ -8498,6 +9447,9 @@ export const voidSale = async (id, options = {}) => {
 			where: { id: sale.id },
 			data: {
 				status: "VOIDED",
+				totalAmount: 0,
+				discountAmount: 0,
+				finalAmount: 0,
 				notes: [sale.notes, "VOIDED"].filter(Boolean).join("\n"),
 			},
 			include: withSaleIncludes,
@@ -8538,22 +9490,24 @@ export const createReturn = async (payload) => {
 	const prisma = await getPrismaClient();
 	const saleId = toPositiveInteger(payload.saleId, "Sale id");
 	const items = Array.isArray(payload.items) ? payload.items : [];
-	if (items.length < 1) throw new Error("A return must include at least one item.");
+	if (items.length < 1)
+		throw new Error("A return must include at least one item.");
 	const pinConfirmed = await ensureRefundPinConfirmation(prisma, payload.pin);
 
-	const parsedItems = items.map(item => ({
+	const parsedItems = items.map((item) => ({
 		saleItemId: toPositiveInteger(item.saleItemId, "Sale item id"),
 		quantity: toPositiveInteger(item.quantity, "Quantity"),
-		condition: normalizeText(item.condition) || "RESALABLE"
+		condition: normalizeText(item.condition) || "RESALABLE",
 	}));
 
 	const result = await prisma.$transaction(async (tx) => {
 		const sale = await tx.sale.findUnique({
 			where: { id: saleId },
-			include: { items: true, payments: true, invoice: true }
+			include: { items: true, payments: true, invoice: true },
 		});
 		if (!sale) throw new Error("Sale not found.");
-		if (sale.status === "VOIDED") throw new Error("Cannot return items for a voided sale.");
+		if (sale.status === "VOIDED")
+			throw new Error("Cannot return items for a voided sale.");
 
 		const returnedQuantityRows = await tx.$queryRawUnsafe(
 			`SELECT ri."saleItemId" as saleItemId,
@@ -8578,11 +9532,10 @@ export const createReturn = async (payload) => {
 		let nextInvoiceSnapshot = null;
 
 		for (const reqItem of parsedItems) {
-			const saleItem = sale.items.find(i => i.id === reqItem.saleItemId);
+			const saleItem = sale.items.find((i) => i.id === reqItem.saleItemId);
 			if (!saleItem) throw new Error("Sale item not found.");
-			const previouslyReturnedQuantity = returnedQuantityBySaleItemId.get(
-				saleItem.id,
-			) || 0;
+			const previouslyReturnedQuantity =
+				returnedQuantityBySaleItemId.get(saleItem.id) || 0;
 			const availableToReturn = Math.max(
 				0,
 				toNumber(saleItem.quantity, 0) - previouslyReturnedQuantity,
@@ -8591,7 +9544,7 @@ export const createReturn = async (payload) => {
 				throw new Error("Return quantity exceeds available quantity.");
 			}
 
-			const refundAmount = (toNumber(saleItem.unitPrice, 0) * reqItem.quantity);
+			const refundAmount = toNumber(saleItem.unitPrice, 0) * reqItem.quantity;
 			totalRefund += refundAmount;
 			refundSubtotal += refundAmount;
 
@@ -8601,29 +9554,15 @@ export const createReturn = async (payload) => {
 				condition: reqItem.condition,
 			});
 
-			if (reqItem.condition === "RESALABLE") {
-				await tx.inventoryItem.update({
-					where: { id: saleItem.inventoryItemId },
-					data: { quantity: { increment: reqItem.quantity } }
-				});
-			} else {
-				const itemCost = toNumber(saleItem.unitCost, 0);
-				if (itemCost > 0) {
-					await tx.expense.create({
-						data: {
-							description: `Damaged Return Shrinkage (${sale.saleNumber})`,
-							amount: roundMoney(itemCost * reqItem.quantity),
-							category: "OTHER",
-							paidAt: new Date(),
-							notes: `Item ${saleItem.inventoryItemId} returned as ${reqItem.condition}`,
-						}
-					});
-				}
-			}
+			// Always add back to inventory and skip expense creation as per user requirement
+			await tx.inventoryItem.update({
+				where: { id: saleItem.inventoryItemId },
+				data: { quantity: { increment: reqItem.quantity } },
+			});
 
 			await createStockAdjustment(tx, {
 				inventoryItemId: saleItem.inventoryItemId,
-				delta: reqItem.condition === "RESALABLE" ? reqItem.quantity : 0,
+				delta: reqItem.quantity,
 				reason: "RETURN",
 				note: `Returned from sale ${sale.saleNumber} (${reqItem.condition})`,
 				relatedSaleId: sale.id,
@@ -8633,7 +9572,9 @@ export const createReturn = async (payload) => {
 		refundSubtotal = roundMoney(refundSubtotal);
 		totalRefund = refundSubtotal;
 		if (sale.invoice) {
-			const oldSubtotal = roundMoney(Math.max(0, toNumber(sale.invoice.subtotal, 0)));
+			const oldSubtotal = roundMoney(
+				Math.max(0, toNumber(sale.invoice.subtotal, 0)),
+			);
 			const oldDiscountAmount = roundMoney(
 				Math.max(0, toNumber(sale.invoice.discountAmount, 0)),
 			);
@@ -8643,11 +9584,13 @@ export const createReturn = async (payload) => {
 				Math.max(0, toNumber(sale.invoice.amountPaid, 0)),
 			);
 			const refundRatio =
-				oldSubtotal > 0
-					? Math.min(1, refundSubtotal / oldSubtotal)
-					: 0;
-			const refundedDiscountAmount = roundMoney(oldDiscountAmount * refundRatio);
-			const nextSubtotal = roundMoney(Math.max(0, oldSubtotal - refundSubtotal));
+				oldSubtotal > 0 ? Math.min(1, refundSubtotal / oldSubtotal) : 0;
+			const refundedDiscountAmount = roundMoney(
+				oldDiscountAmount * refundRatio,
+			);
+			const nextSubtotal = roundMoney(
+				Math.max(0, oldSubtotal - refundSubtotal),
+			);
 			const nextDiscountAmount = roundMoney(
 				Math.max(0, oldDiscountAmount - refundedDiscountAmount),
 			);
@@ -8657,9 +9600,7 @@ export const createReturn = async (payload) => {
 				Math.max(nextSubtotal + nextTaxAmount - nextDiscountAmount, 0),
 			);
 			totalRefund = roundMoney(Math.max(0, oldTotal - nextTotal));
-			const nextAmountPaid = roundMoney(
-				Math.min(oldAmountPaid, nextTotal),
-			);
+			const nextAmountPaid = roundMoney(Math.min(oldAmountPaid, nextTotal));
 			const nextAmountDue = roundMoney(Math.max(nextTotal - nextAmountPaid, 0));
 			const nextStatus =
 				nextTotal <= 0
@@ -8678,7 +9619,9 @@ export const createReturn = async (payload) => {
 			const refundNote = payload.reason
 				? `Item refund ${totalRefund.toFixed(2)} (${payload.reason})`
 				: `Item refund ${totalRefund.toFixed(2)}`;
-			const nextNotes = [sale.invoice.notes, refundNote].filter(Boolean).join("\n");
+			const nextNotes = [sale.invoice.notes, refundNote]
+				.filter(Boolean)
+				.join("\n");
 			previousInvoiceSnapshot = {
 				status: sale.invoice.status,
 				total: oldTotal,
@@ -8699,14 +9642,34 @@ export const createReturn = async (payload) => {
 					notes: nextNotes,
 				},
 			});
+
+			if (nextStatus === "VOID" || nextAmountDue <= 0) {
+				await settleInvoiceLinkedDebts(tx, sale.invoice.id, "FULLY_RETURNED");
+			}
+
 			nextInvoiceSnapshot = {
 				status: updatedInvoice.status,
 				total: roundMoney(Math.max(0, toNumber(updatedInvoice.total, 0))),
-				amountPaid: roundMoney(Math.max(0, toNumber(updatedInvoice.amountPaid, 0))),
-				amountDue: roundMoney(Math.max(0, toNumber(updatedInvoice.amountDue, 0))),
+				amountPaid: roundMoney(
+					Math.max(0, toNumber(updatedInvoice.amountPaid, 0)),
+				),
+				amountDue: roundMoney(
+					Math.max(0, toNumber(updatedInvoice.amountDue, 0)),
+				),
 				refundSubtotal,
 				refundAmount: totalRefund,
+				nextInvoiceTotal: nextTotal,
 			};
+
+			// Update the sale record to match the invoice totals
+			await tx.sale.update({
+				where: { id: sale.id },
+				data: {
+					totalAmount: nextSubtotal,
+					discountAmount: nextDiscountAmount,
+					finalAmount: nextTotal,
+				},
+			});
 		}
 
 		const returnDoc = await tx.return.create({
@@ -8715,20 +9678,32 @@ export const createReturn = async (payload) => {
 				amountRefunded: roundMoney(totalRefund),
 				reason: asNullableText(payload.reason) || "Customer return",
 				items: {
-					create: returnItems
-				}
-			}
+					create: returnItems,
+				},
+			},
 		});
 
-		// Offset the cash drawer
-		await tx.salePayment.create({
-			data: {
-				saleId: sale.id,
-				method: normalizeText(payload.paymentMethod) || sale.paymentMethod || "CASH",
-				amount: -roundMoney(totalRefund),
-				reference: `Refund: ${returnDoc.id}`
-			}
-		});
+		// Offset the cash drawer with the actual cash given back (if any)
+		const cashToRefund = roundMoney(
+			Math.max(
+				0,
+				(previousInvoiceSnapshot?.amountPaid || 0) -
+					(nextInvoiceSnapshot?.amountPaid || 0),
+			),
+		);
+		if (cashToRefund > 0) {
+			await tx.salePayment.create({
+				data: {
+					saleId: sale.id,
+					method:
+						normalizeText(payload.paymentMethod) ||
+						sale.paymentMethod ||
+						"CASH",
+					amount: -cashToRefund,
+					reference: `Refund: ${returnDoc.id}`,
+				},
+			});
+		}
 
 		await createRefundRecord(tx, {
 			sourceType: "SALE",
@@ -8743,13 +9718,16 @@ export const createReturn = async (payload) => {
 			newAmountPaid: nextInvoiceSnapshot?.amountPaid ?? null,
 			oldAmountDue: previousInvoiceSnapshot?.amountDue ?? null,
 			newAmountDue: nextInvoiceSnapshot?.amountDue ?? null,
-			oldStatus: previousInvoiceSnapshot?.status ?? sale.invoice?.status ?? null,
+			oldStatus:
+				previousInvoiceSnapshot?.status ?? sale.invoice?.status ?? null,
 			newStatus: nextInvoiceSnapshot?.status ?? sale.invoice?.status ?? null,
 			metadata: {
 				saleNumber: sale.saleNumber,
 				returnId: returnDoc.id,
 				items: returnItems.map((item) => {
-					const saleItem = sale.items.find((entry) => entry.id === item.saleItemId);
+					const saleItem = sale.items.find(
+						(entry) => entry.id === item.saleItemId,
+					);
 					const previouslyReturnedQuantity =
 						returnedQuantityBySaleItemId.get(item.saleItemId) || 0;
 					const purchasedQuantity = Math.max(
@@ -8794,10 +9772,16 @@ export const createReturn = async (payload) => {
 	return toPlain(result);
 };
 
-export const payTechnicianCommission = async (repairJobId, amount, reason = "Commission for completed job") => {
+export const payTechnicianCommission = async (
+	repairJobId,
+	amount,
+	reason = "Commission for completed job",
+) => {
 	const prisma = await getPrismaClient();
 	const result = await prisma.$transaction(async (tx) => {
-		const repair = await tx.repairJob.findUnique({ where: { id: repairJobId }});
+		const repair = await tx.repairJob.findUnique({
+			where: { id: repairJobId },
+		});
 		if (!repair || !repair.assignedTechnicianId) return null;
 
 		return tx.employeeLedger.create({
@@ -8807,16 +9791,22 @@ export const payTechnicianCommission = async (repairJobId, amount, reason = "Com
 				amount: roundMoney(amount),
 				type: "EARN",
 				reason,
-			}
+			},
 		});
 	});
 	return toPlain(result);
 };
 
-export const clawbackTechnicianCommission = async (repairJobId, amount, reason = "Clawback for returned job") => {
+export const clawbackTechnicianCommission = async (
+	repairJobId,
+	amount,
+	reason = "Clawback for returned job",
+) => {
 	const prisma = await getPrismaClient();
 	const result = await prisma.$transaction(async (tx) => {
-		const repair = await tx.repairJob.findUnique({ where: { id: repairJobId }});
+		const repair = await tx.repairJob.findUnique({
+			where: { id: repairJobId },
+		});
 		if (!repair || !repair.assignedTechnicianId) return null;
 
 		return tx.employeeLedger.create({
@@ -8826,7 +9816,7 @@ export const clawbackTechnicianCommission = async (repairJobId, amount, reason =
 				amount: roundMoney(-amount),
 				type: "CLAWBACK",
 				reason,
-			}
+			},
 		});
 	});
 	return toPlain(result);
@@ -10128,7 +11118,7 @@ export const updateInvoice = async (id, payload, options = {}) => {
 							: existingInvoice.paidAt || existingInvoice.createdAt)
 					: null;
 
-		return tx.invoice.update({
+		const updatedInvoice = await tx.invoice.update({
 			where: { id: invoiceId },
 			data: {
 				customerId,
@@ -10152,6 +11142,23 @@ export const updateInvoice = async (id, payload, options = {}) => {
 			},
 			include: withInvoiceIncludes,
 		});
+		if (updatedInvoice.saleId) {
+			await tx.sale.update({
+				where: { id: updatedInvoice.saleId },
+				data: {
+					paidAt:
+						updatedInvoice.status === "PAID"
+							? updatedInvoice.paidAt || new Date()
+							: existingInvoice.paidAt || updatedInvoice.paidAt || new Date(),
+				},
+			});
+		}
+		await syncLinkedDebtForInvoice(
+			tx,
+			updatedInvoice,
+			nextPaidAt || new Date(),
+		);
+		return updatedInvoice;
 	});
 	await logDomainAction(prisma, {
 		action: "SETTINGS_CHANGED",
@@ -10186,18 +11193,33 @@ export const updateInvoiceStatus = async (id, status, options = {}) => {
 	}
 
 	const total = toNumber(existingInvoice.total, 0);
-	const nextInvoice = await prisma.invoice.update({
-		where: { id: invoiceId },
-		data: {
-			status,
-			amountPaid: status === "PAID" ? total : existingInvoice.amountPaid,
-			amountDue:
-				status === "PAID"
-					? 0
-					: Math.max(total - toNumber(existingInvoice.amountPaid, 0), 0),
-			paidAt: status === "PAID" ? new Date() : existingInvoice.paidAt,
-		},
-		include: withInvoiceIncludes,
+	const nextInvoice = await prisma.$transaction(async (tx) => {
+		const updated = await tx.invoice.update({
+			where: { id: invoiceId },
+			data: {
+				status,
+				amountPaid: status === "PAID" ? total : existingInvoice.amountPaid,
+				amountDue:
+					status === "PAID"
+						? 0
+						: Math.max(total - toNumber(existingInvoice.amountPaid, 0), 0),
+				paidAt: status === "PAID" ? new Date() : existingInvoice.paidAt,
+			},
+			include: withInvoiceIncludes,
+		});
+		if (updated.saleId) {
+			await tx.sale.update({
+				where: { id: updated.saleId },
+				data: {
+					paidAt:
+						updated.status === "PAID"
+							? updated.paidAt || new Date()
+							: existingInvoice.paidAt || updated.paidAt || new Date(),
+				},
+			});
+		}
+		await syncLinkedDebtForInvoice(tx, updated, updated.paidAt || new Date());
+		return updated;
 	});
 	await logDomainAction(prisma, {
 		action: "SETTINGS_CHANGED",
@@ -10219,6 +11241,10 @@ export const refundRepairPayment = async (id, payload = {}) => {
 	const reason = asNullableText(payload.reason);
 	const pinConfirmed = await ensureRefundPinConfirmation(prisma, payload.pin);
 	let refundAmount = 0;
+	let returnedRevenue = 0;
+	let returnedPartsCost = 0;
+	let returnedPartsSales = 0;
+	let returnedLaborAmount = 0;
 	let previousInvoiceSnapshot = null;
 	let nextInvoiceSnapshot = null;
 	let previousRepairStatus = null;
@@ -10232,6 +11258,11 @@ export const refundRepairPayment = async (id, payload = {}) => {
 			},
 			include: {
 				invoice: true,
+				parts: {
+					include: {
+						inventoryItem: true,
+					},
+				},
 			},
 		});
 		if (!existingRepair) {
@@ -10248,9 +11279,6 @@ export const refundRepairPayment = async (id, payload = {}) => {
 			throw new Error("Cannot refund a void invoice.");
 		}
 		const currentAmountPaid = Math.max(0, toNumber(invoice.amountPaid, 0));
-		if (currentAmountPaid <= 0) {
-			throw new Error("No paid amount is available to refund.");
-		}
 
 		const hasAmountInPayload =
 			payload.amount !== undefined &&
@@ -10259,26 +11287,186 @@ export const refundRepairPayment = async (id, payload = {}) => {
 		const requestedRefundAmount = hasAmountInPayload
 			? toNumber(payload.amount, Number.NaN)
 			: currentAmountPaid;
-		if (!Number.isFinite(requestedRefundAmount) || requestedRefundAmount <= 0) {
+		const explicitPartRequests = Array.isArray(payload.parts)
+			? payload.parts
+			: [];
+		const hasExplicitLaborAmount =
+			payload.laborAmount !== undefined &&
+			payload.laborAmount !== null &&
+			`${payload.laborAmount}`.trim() !== "";
+		const requestedLaborAmount = hasExplicitLaborAmount
+			? toNumber(payload.laborAmount, Number.NaN)
+			: null;
+		const isFullReturnRequest =
+			payload.fullReturn === true ||
+			(explicitPartRequests.length < 1 &&
+				!hasExplicitLaborAmount &&
+				currentAmountPaid > 0 &&
+				Math.abs(requestedRefundAmount - currentAmountPaid) < 0.0001);
+		const hasAccountingReturnRequest =
+			isFullReturnRequest ||
+			explicitPartRequests.length > 0 ||
+			hasExplicitLaborAmount;
+
+		if (
+			!Number.isFinite(requestedRefundAmount) ||
+			(requestedRefundAmount <= 0 && !hasAccountingReturnRequest)
+		) {
 			throw new Error("Refund amount must be greater than zero.");
 		}
 		if (requestedRefundAmount > currentAmountPaid + 0.0001) {
 			throw new Error("Refund amount cannot exceed amount paid.");
 		}
-		refundAmount = roundMoney(requestedRefundAmount);
+		if (currentAmountPaid <= 0 && !hasAccountingReturnRequest) {
+			throw new Error("No paid amount is available to refund.");
+		}
 
-		const nextAmountPaid = roundMoney(
+		const returnedQuantityRows = await tx.$queryRawUnsafe(
+			`SELECT "repairJobPartId" as repairJobPartId,
+			        COALESCE(SUM(quantity), 0) as returnedQuantity
+			 FROM "RepairPartReturn"
+			 WHERE "repairJobId" = ?
+			 GROUP BY "repairJobPartId"`,
+			existingRepair.id,
+		);
+		const returnedQuantityByPartId = new Map(
+			(returnedQuantityRows || []).map((row) => [
+				toNumber(row.repairJobPartId, 0),
+				toNumber(row.returnedQuantity, 0),
+			]),
+		);
+		const previousReturnRows = await tx.$queryRawUnsafe(
+			`SELECT COALESCE(SUM("returnedRevenue"), 0) as returnedRevenue,
+			        COALESCE(SUM("returnedPartsSales"), 0) as returnedPartsSales,
+			        COALESCE(SUM("returnedPartsCost"), 0) as returnedPartsCost,
+			        COALESCE(SUM("returnedLaborAmount"), 0) as returnedLaborAmount,
+			        COALESCE(SUM(CASE WHEN "returnType" = 'FULL' THEN 1 ELSE 0 END), 0) as fullReturns
+			 FROM "RepairReturn"
+			 WHERE "repairJobId" = ?`,
+			existingRepair.id,
+		);
+		const previousReturns = previousReturnRows?.[0] || {};
+		if (toNumber(previousReturns.fullReturns, 0) > 0) {
+			throw new Error("Cannot refund a repair invoice that was already fully returned.");
+		}
+
+		const total = Math.max(0, toNumber(invoice.total, 0));
+		const originalPartsSales = roundMoney(
+			(existingRepair.parts || []).reduce(
+				(sum, part) =>
+					sum +
+					toNumber(part.quantity, 0) * Math.max(0, toNumber(part.unitCost, 0)),
+				0,
+			),
+		);
+		const originalLaborAmount = roundMoney(
+			Math.max(0, total - originalPartsSales),
+		);
+		const remainingRevenueBeforeReturn = roundMoney(
+			Math.max(0, total - toNumber(previousReturns.returnedRevenue, 0)),
+		);
+		const remainingLaborBeforeReturn = roundMoney(
+			Math.max(
+				0,
+				originalLaborAmount - toNumber(previousReturns.returnedLaborAmount, 0),
+			),
+		);
+
+		const partsToReturn = [];
+		if (isFullReturnRequest) {
+			for (const part of existingRepair.parts || []) {
+				const usedQuantity = toPositiveInteger(part.quantity, "Part quantity");
+				const alreadyReturned = returnedQuantityByPartId.get(part.id) || 0;
+				const availableQuantity = Math.max(0, usedQuantity - alreadyReturned);
+				if (availableQuantity > 0) {
+					partsToReturn.push({ part, quantity: availableQuantity });
+				}
+			}
+		} else {
+			for (const request of explicitPartRequests) {
+				const repairJobPartId = toPositiveInteger(
+					request.repairJobPartId || request.id,
+					"Repair part id",
+				);
+				const quantity = toPositiveInteger(request.quantity, "Return quantity");
+				const part = (existingRepair.parts || []).find(
+					(candidate) => toNumber(candidate.id, 0) === repairJobPartId,
+				);
+				if (!part) {
+					throw new Error("validation.repairPartNotFound");
+				}
+				const alreadyReturned = returnedQuantityByPartId.get(part.id) || 0;
+				const availableQuantity = Math.max(
+					0,
+					toNumber(part.quantity, 0) - alreadyReturned,
+				);
+				if (quantity > availableQuantity) {
+					throw new Error("Repair return quantity exceeds the quantity used.");
+				}
+				partsToReturn.push({ part, quantity });
+			}
+		}
+
+		returnedPartsSales = roundMoney(
+			partsToReturn.reduce(
+				(sum, entry) =>
+					sum + entry.quantity * Math.max(0, toNumber(entry.part.unitCost, 0)),
+				0,
+			),
+		);
+		returnedPartsCost = roundMoney(
+			partsToReturn.reduce(
+				(sum, entry) =>
+					sum +
+					entry.quantity * Math.max(0, toNumber(entry.part.inventoryCost, 0)),
+				0,
+			),
+		);
+		returnedLaborAmount = roundMoney(
+			isFullReturnRequest
+				? remainingLaborBeforeReturn
+				: hasExplicitLaborAmount
+					? Math.min(
+							Math.max(0, requestedLaborAmount || 0),
+							remainingLaborBeforeReturn,
+						)
+					: explicitPartRequests.length > 0
+						? 0
+						: Math.min(
+								Math.max(0, requestedRefundAmount),
+								remainingLaborBeforeReturn,
+							),
+		);
+		returnedRevenue = roundMoney(
+			Math.min(
+				remainingRevenueBeforeReturn,
+				isFullReturnRequest
+					? remainingRevenueBeforeReturn
+					: returnedPartsSales + returnedLaborAmount,
+			),
+		);
+		if (returnedRevenue <= 0 && partsToReturn.length < 1) {
+			throw new Error("Refund amount must be greater than zero.");
+		}
+
+		refundAmount = roundMoney(Math.min(requestedRefundAmount, currentAmountPaid));
+		const nextTotal = roundMoney(Math.max(0, total - returnedRevenue));
+		const rawNextAmountPaid = roundMoney(
 			Math.max(0, currentAmountPaid - refundAmount),
 		);
-		const total = Math.max(0, toNumber(invoice.total, 0));
-		const isFullRefund = nextAmountPaid <= 0;
-		const partialAmountDue = roundMoney(Math.max(total - nextAmountPaid, 0));
+		const customerCreditAmount = roundMoney(
+			Math.max(0, rawNextAmountPaid - nextTotal),
+		);
+		const nextAmountPaid = roundMoney(Math.min(rawNextAmountPaid, nextTotal));
+		const nextAmountDue = roundMoney(Math.max(0, nextTotal - nextAmountPaid));
+		const isFullRefund = nextTotal <= 0.0001 || isFullReturnRequest;
 		const nextStatus = isFullRefund
 			? "VOID"
-			: partialAmountDue <= 0
+			: nextAmountDue <= 0
 				? "PAID"
-				: "PARTIAL";
-		const nextAmountDue = nextStatus === "VOID" ? 0 : partialAmountDue;
+				: nextAmountPaid > 0
+					? "PARTIAL"
+					: "SENT";
 		const nextPaidAt =
 			nextStatus === "PAID"
 				? invoice.paidAt || new Date()
@@ -10302,9 +11490,14 @@ export const refundRepairPayment = async (id, payload = {}) => {
 		const updatedInvoice = await tx.invoice.update({
 			where: { id: invoice.id },
 			data: {
+				subtotal: nextStatus === "VOID" ? invoice.subtotal : nextTotal,
+				taxAmount: nextStatus === "VOID" ? invoice.taxAmount : 0,
+				discountAmount:
+					nextStatus === "VOID" ? invoice.discountAmount : 0,
+				total: nextStatus === "VOID" ? invoice.total : nextTotal,
 				status: nextStatus,
 				amountPaid: nextAmountPaid,
-				amountDue: nextAmountDue,
+				amountDue: nextStatus === "VOID" ? 0 : nextAmountDue,
 				paidAt: nextPaidAt,
 				notes: nextNotes,
 			},
@@ -10318,15 +11511,20 @@ export const refundRepairPayment = async (id, payload = {}) => {
 			amountPaid: toNumber(updatedInvoice.amountPaid, 0),
 			amountDue: toNumber(updatedInvoice.amountDue, 0),
 			refundAmount,
+			returnedRevenue,
+			returnedPartsSales,
+			returnedPartsCost,
+			returnedLaborAmount,
+			customerCreditAmount,
 			reason,
 		};
-		await createRefundRecord(tx, {
+		const refundRecord = await createRefundRecord(tx, {
 			sourceType: "REPAIR",
 			repairJobId: existingRepair.id,
 			invoiceId: updatedInvoice.id,
 			customerId: existingRepair.customerId,
 			amount: refundAmount,
-			reason: reason || "Repair payment refund",
+			reason: reason || "Repair return",
 			paymentMethod: null,
 			oldAmountPaid: previousInvoiceSnapshot.amountPaid,
 			newAmountPaid: nextInvoiceSnapshot.amountPaid,
@@ -10337,8 +11535,73 @@ export const refundRepairPayment = async (id, payload = {}) => {
 			metadata: {
 				ticketNumber: existingRepair.ticketNumber,
 				invoiceNumber: updatedInvoice.invoiceNumber,
+				returnType: isFullRefund ? "FULL" : "PARTIAL",
+				cashRefundAmount: refundAmount,
+				returnedRevenue,
+				returnedPartsSales,
+				returnedPartsCost,
+				returnedLaborAmount,
+				customerCreditAmount,
 			},
 		});
+		await tx.$executeRawUnsafe(
+			`INSERT INTO "RepairReturn"
+			 ("repairJobId", "invoiceId", "refundRecordId", "returnType",
+			  "cashRefundAmount", "returnedRevenue", "returnedPartsSales",
+			  "returnedPartsCost", "returnedLaborAmount", "reason")
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			existingRepair.id,
+			updatedInvoice.id,
+			refundRecord.id || null,
+			isFullRefund ? "FULL" : "PARTIAL",
+			refundAmount,
+			returnedRevenue,
+			returnedPartsSales,
+			returnedPartsCost,
+			returnedLaborAmount,
+			reason || null,
+		);
+		const repairReturnRows = await tx.$queryRawUnsafe(
+			`SELECT last_insert_rowid() as id`,
+		);
+		const repairReturnId = toPositiveInteger(
+			repairReturnRows?.[0]?.id,
+			"Repair return id",
+		);
+		for (const entry of partsToReturn) {
+			const partInventoryItemId = toNumber(entry.part.inventoryItemId, 0);
+			await tx.$executeRawUnsafe(
+				`INSERT INTO "RepairPartReturn"
+				 ("repairReturnId", "repairJobPartId", "repairJobId", "invoiceId",
+				  "inventoryItemId", "quantity", "unitSalePrice", "unitInventoryCost")
+				 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+				repairReturnId,
+				entry.part.id,
+				existingRepair.id,
+				updatedInvoice.id,
+				partInventoryItemId > 0 ? partInventoryItemId : null,
+				entry.quantity,
+				roundMoney(Math.max(0, toNumber(entry.part.unitCost, 0))),
+				roundMoney(Math.max(0, toNumber(entry.part.inventoryCost, 0))),
+			);
+			if (partInventoryItemId > 0) {
+				await tx.inventoryItem.update({
+					where: { id: partInventoryItemId },
+					data: {
+						quantity: {
+							increment: entry.quantity,
+						},
+					},
+				});
+				await createStockAdjustment(tx, {
+					inventoryItemId: partInventoryItemId,
+					delta: entry.quantity,
+					reason: "RETURN",
+					note: `repair_return | مرتجع صيانة | invoice ${updatedInvoice.invoiceNumber} | ticket ${existingRepair.ticketNumber} | qty ${entry.quantity} | unit cost ${roundMoney(Math.max(0, toNumber(entry.part.inventoryCost, 0)))}`,
+					relatedRepairJobId: existingRepair.id,
+				});
+			}
+		}
 		if (nextStatus === "VOID" && existingRepair.status !== "CANCELLED") {
 			await tx.repairJob.update({
 				where: { id: existingRepair.id },
@@ -10354,6 +11617,25 @@ export const refundRepairPayment = async (id, payload = {}) => {
 			});
 			nextRepairStatus = "CANCELLED";
 			nextInvoiceSnapshot.repairStatus = nextRepairStatus;
+		}
+		if (nextStatus === "VOID") {
+			await settleInvoiceLinkedDebts(tx, updatedInvoice.id, "repair return");
+		} else {
+			await tx.$executeRawUnsafe(
+				`UPDATE "Debt"
+				 SET "remaining_amount" = ?,
+				     "status" = ?,
+				     "paid_at" = NULL,
+				     "updated_at" = CURRENT_TIMESTAMP,
+				     "notes" = COALESCE("notes", '') || ?
+				 WHERE "debt_type" = 'OWED_TO_ME'
+				   AND "status" NOT IN ('PAID', 'CANCELLED')
+				   AND "notes" LIKE ?`,
+				Math.max(0, nextAmountDue),
+				nextAmountDue > 0 ? (nextAmountPaid > 0 ? "PARTIAL" : "OPEN") : "PAID",
+				`\n[Adjusted by repair return for invoice ${updatedInvoice.id}]`,
+				`%AUTO_DEBT|invoiceId=${updatedInvoice.id}%`,
+			);
 		}
 
 		return tx.repairJob.findFirst({
@@ -10453,36 +11735,80 @@ export const getExpenses = async (filters = {}) => {
 	const { page, pageSize, skip, take } = toPageInput(filters);
 	const search = normalizeText(filters.search);
 	const { from, to } = toDateRange(filters);
-	const where = withNotDeletedWhere({
-		...(search
-			? {
-					OR: [
-						{ description: { contains: search } },
-						{ notes: { contains: search } },
-					],
-				}
-			: {}),
-		...(filters.category ? { category: filters.category } : {}),
-		...(from || to
-			? {
-					paidAt: {
-						...(from ? { gte: from } : {}),
-						...(to ? { lte: to } : {}),
-					},
-				}
-			: {}),
-	});
-
-	const [total, rows] = await Promise.all([
-		prisma.expense.count({ where }),
-		prisma.expense.findMany({
-			where,
-			skip,
+	const params = [];
+	const whereParts = [`e."deletedAt" IS NULL`];
+	if (search) {
+		whereParts.push(
+			`(LOWER(COALESCE(e."description", '')) LIKE ? OR LOWER(COALESCE(e."notes", '')) LIKE ?)`,
+		);
+		params.push(`%${search.toLowerCase()}%`, `%${search.toLowerCase()}%`);
+	}
+	if (normalizeText(filters.category)) {
+		whereParts.push(`TRIM(COALESCE(e."category", '')) = ?`);
+		params.push(normalizeText(filters.category));
+	}
+	if (from) {
+		whereParts.push(`e."paidAt" >= ?`);
+		params.push(from.toISOString());
+	}
+	if (to) {
+		whereParts.push(`e."paidAt" <= ?`);
+		params.push(to.toISOString());
+	}
+	const whereSql = `WHERE ${whereParts.join(" AND ")}`;
+	const expenseSortColumns = {
+		paidAt: `e."paidAt"`,
+		amount: `e."amount"`,
+		createdAt: `e."createdAt"`,
+	};
+	const sortBy = normalizeText(filters.sortBy);
+	const sortColumn = expenseSortColumns[sortBy] || expenseSortColumns.paidAt;
+	const sortOrder =
+		normalizeText(filters.sortOrder).toLowerCase() === "asc" ? "ASC" : "DESC";
+	const [countRows, rows] = await Promise.all([
+		prisma.$queryRawUnsafe(
+			`SELECT COUNT(*) as total
+			 FROM "Expense" e
+			 ${whereSql};`,
+			...params,
+		),
+		prisma.$queryRawUnsafe(
+			`SELECT
+				 e.id,
+				 e."description",
+				 e."amount",
+				 e."category",
+				 e."paidAt",
+				 e."notes",
+				 e."receiptPath",
+				 e."createdAt",
+				 e."updatedAt"
+			 FROM "Expense" e
+			 ${whereSql}
+			 ORDER BY ${sortColumn} ${sortOrder}
+			 LIMIT ? OFFSET ?;`,
+			...params,
 			take,
-			orderBy: sortObject(filters, ["paidAt", "amount", "createdAt"], "paidAt"),
-		}),
+			skip,
+		),
 	]);
-	return toListResult(rows, total, page, pageSize);
+	const mappedRows = toPlain(rows || []).map((row) => ({
+		id: toNumber(row.id, 0),
+		description: normalizeText(row.description),
+		amount: toNumber(row.amount, 0),
+		category: normalizeText(row.category),
+		paidAt: row.paidAt,
+		notes: row.notes ?? null,
+		receiptPath: row.receiptPath ?? null,
+		createdAt: row.createdAt,
+		updatedAt: row.updatedAt,
+	}));
+	return toListResult(
+		mappedRows,
+		toNumber(countRows?.[0]?.total, 0),
+		page,
+		pageSize,
+	);
 };
 
 export const createExpense = async (payload) => {
@@ -10491,24 +11817,65 @@ export const createExpense = async (payload) => {
 	if (!description) {
 		throw new Error("Expense description is required.");
 	}
-	const expense = await prisma.expense.create({
-		data: {
-			description,
-			amount: toNumber(payload.amount, 0),
-			category: payload.category || "OTHER",
-			paidAt: asNullableDate(payload.paidAt) || new Date(),
-			notes: asNullableText(payload.notes),
-			receiptPath: asNullableText(payload.receiptPath),
+	const category = await resolveExpenseCategoryForWrite(
+		prisma,
+		payload.category,
+		{
+			fallbackToDefault: true,
 		},
+	);
+	const amount = toNumber(payload.amount, 0);
+	if (amount <= 0) {
+		throw new Error("Amount must be greater than zero.");
+	}
+	const paidAt = asNullableDate(payload.paidAt) || new Date();
+	const notes = asNullableText(payload.notes);
+	const receiptPath = asNullableText(payload.receiptPath);
+	const expense = await prisma.$transaction(async (tx) => {
+		await tx.$executeRawUnsafe(
+			`INSERT INTO "Expense"
+			 ("description", "amount", "category", "paidAt", "notes", "receiptPath", "createdAt", "updatedAt")
+			 VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);`,
+			description,
+			amount,
+			category,
+			paidAt.toISOString(),
+			notes,
+			receiptPath,
+		);
+		const idRows = await tx.$queryRawUnsafe(
+			`SELECT last_insert_rowid() as id;`,
+		);
+		const insertedId = toNumber(idRows?.[0]?.id, 0);
+		const insertedRows = await tx.$queryRawUnsafe(
+			`SELECT
+				 id,
+				 "description",
+				 "amount",
+				 "category",
+				 "paidAt",
+				 "notes",
+				 "receiptPath",
+				 "createdAt",
+				 "updatedAt"
+			 FROM "Expense"
+			 WHERE id = ?
+			 LIMIT 1;`,
+			insertedId,
+		);
+		return toPlain(insertedRows?.[0] || null);
 	});
+	if (!expense) {
+		throw new Error("Failed to create expense.");
+	}
 	await logDomainAction(prisma, {
 		action: "EXPENSE_CREATED",
 		module: "Expenses",
 		entityType: "expense",
-		entityId: expense.id,
-		entityLabel: expense.description,
+		entityId: toNumber(expense.id, 0),
+		entityLabel: normalizeText(expense.description),
 		newValue: toPlain(expense),
-		details: `Expense "${expense.description}" created.`,
+		details: `Expense "${normalizeText(expense.description)}" created.`,
 	});
 	return toPlain(expense);
 };
@@ -10516,46 +11883,102 @@ export const createExpense = async (payload) => {
 export const updateExpense = async (id, payload) => {
 	const prisma = await getPrismaClient();
 	const expenseId = toPositiveInteger(id, "Expense id");
-	const existing = await prisma.expense.findFirst({
-		where: {
-			id: expenseId,
-			deletedAt: null,
-		},
-	});
+	const existingRows = await prisma.$queryRawUnsafe(
+		`SELECT
+			 id,
+			 "description",
+			 "amount",
+			 "category",
+			 "paidAt",
+			 "notes",
+			 "receiptPath",
+			 "createdAt",
+			 "updatedAt"
+		 FROM "Expense"
+		 WHERE id = ?
+		   AND "deletedAt" IS NULL
+		 LIMIT 1;`,
+		expenseId,
+	);
+	const existing = toPlain(existingRows?.[0] || null);
 	if (!existing) {
 		throw new Error("Expense not found.");
 	}
-	const expense = await prisma.expense.update({
-		where: { id: expenseId },
-		data: {
-			description:
-				payload.description !== undefined
-					? normalizeText(payload.description)
-					: undefined,
-			amount:
-				payload.amount !== undefined ? toNumber(payload.amount, 0) : undefined,
-			category: payload.category !== undefined ? payload.category : undefined,
-			paidAt:
-				payload.paidAt !== undefined
-					? asNullableDate(payload.paidAt)
-					: undefined,
-			notes:
-				payload.notes !== undefined ? asNullableText(payload.notes) : undefined,
-			receiptPath:
-				payload.receiptPath !== undefined
-					? asNullableText(payload.receiptPath)
-					: undefined,
-		},
-	});
+	const nextDescription =
+		payload.description !== undefined
+			? normalizeText(payload.description)
+			: normalizeText(existing.description);
+	if (!nextDescription) {
+		throw new Error("Expense description is required.");
+	}
+	const nextAmount =
+		payload.amount !== undefined
+			? toNumber(payload.amount, 0)
+			: toNumber(existing.amount, 0);
+	if (nextAmount <= 0) {
+		throw new Error("Amount must be greater than zero.");
+	}
+	const nextCategory =
+		payload.category !== undefined
+			? await resolveExpenseCategoryForWrite(prisma, payload.category, {
+					fallbackToDefault: true,
+				})
+			: normalizeText(existing.category);
+	const nextPaidAt =
+		payload.paidAt !== undefined
+			? asNullableDate(payload.paidAt) || asNullableDate(existing.paidAt)
+			: asNullableDate(existing.paidAt);
+	await prisma.$executeRawUnsafe(
+		`UPDATE "Expense"
+		 SET "description" = ?,
+		     "amount" = ?,
+		     "category" = ?,
+		     "paidAt" = ?,
+		     "notes" = ?,
+		     "receiptPath" = ?,
+		     "updatedAt" = CURRENT_TIMESTAMP
+		 WHERE id = ?;`,
+		nextDescription,
+		nextAmount,
+		nextCategory,
+		(nextPaidAt || new Date()).toISOString(),
+		payload.notes !== undefined
+			? asNullableText(payload.notes)
+			: (existing.notes ?? null),
+		payload.receiptPath !== undefined
+			? asNullableText(payload.receiptPath)
+			: (existing.receiptPath ?? null),
+		expenseId,
+	);
+	const updatedRows = await prisma.$queryRawUnsafe(
+		`SELECT
+			 id,
+			 "description",
+			 "amount",
+			 "category",
+			 "paidAt",
+			 "notes",
+			 "receiptPath",
+			 "createdAt",
+			 "updatedAt"
+		 FROM "Expense"
+		 WHERE id = ?
+		 LIMIT 1;`,
+		expenseId,
+	);
+	const expense = toPlain(updatedRows?.[0] || null);
+	if (!expense) {
+		throw new Error("Expense not found.");
+	}
 	await logDomainAction(prisma, {
 		action: "EXPENSE_UPDATED",
 		module: "Expenses",
 		entityType: "expense",
-		entityId: expense.id,
-		entityLabel: expense.description,
+		entityId: toNumber(expense.id, 0),
+		entityLabel: normalizeText(expense.description),
 		oldValue: toPlain(existing),
 		newValue: toPlain(expense),
-		details: `Expense "${expense.description}" updated.`,
+		details: `Expense "${normalizeText(expense.description)}" updated.`,
 	});
 	return toPlain(expense);
 };
@@ -10563,31 +11986,893 @@ export const updateExpense = async (id, payload) => {
 export const deleteExpense = async (id) => {
 	const prisma = await getPrismaClient();
 	const expenseId = toPositiveInteger(id, "Expense id");
-	const existing = await prisma.expense.findFirst({
-		where: {
-			id: expenseId,
-			deletedAt: null,
-		},
-	});
+	const existingRows = await prisma.$queryRawUnsafe(
+		`SELECT
+			 id,
+			 "description",
+			 "amount",
+			 "category",
+			 "paidAt",
+			 "notes",
+			 "receiptPath",
+			 "createdAt",
+			 "updatedAt"
+		 FROM "Expense"
+		 WHERE id = ?
+		   AND "deletedAt" IS NULL
+		 LIMIT 1;`,
+		expenseId,
+	);
+	const existing = toPlain(existingRows?.[0] || null);
 	if (!existing) {
 		throw new Error("Expense not found.");
 	}
-	const expense = await prisma.expense.update({
-		where: { id: expenseId },
-		data: { deletedAt: new Date() },
-	});
+	await prisma.$executeRawUnsafe(
+		`UPDATE "Expense"
+		 SET "deletedAt" = CURRENT_TIMESTAMP,
+		     "updatedAt" = CURRENT_TIMESTAMP
+		 WHERE id = ?;`,
+		expenseId,
+	);
 	await logDomainAction(prisma, {
 		action: "EXPENSE_DELETED",
 		module: "Expenses",
 		entityType: "expense",
-		entityId: expense.id,
-		entityLabel: expense.description,
+		entityId: toNumber(existing.id, 0),
+		entityLabel: normalizeText(existing.description),
 		oldValue: toPlain(existing),
-		newValue: toPlain(expense),
-		details: `Expense "${expense.description}" soft deleted.`,
+		newValue: null,
+		details: `Expense "${normalizeText(existing.description)}" soft deleted.`,
 		isSuspicious: true,
 	});
 	return { ok: true };
+};
+
+const normalizeDebtType = (value, fallback = null) => {
+	const normalized = normalizeText(value).toUpperCase();
+	if (!normalized) {
+		return fallback;
+	}
+	if (!APP_ENUMS.debtType.includes(normalized)) {
+		throw new Error("Invalid debt type.");
+	}
+	return normalized;
+};
+
+const normalizeDebtStatus = (value, fallback = null) => {
+	const normalized = normalizeText(value).toUpperCase();
+	if (!normalized) {
+		return fallback;
+	}
+	if (!APP_ENUMS.debtStatus.includes(normalized)) {
+		throw new Error("Invalid debt status.");
+	}
+	return normalized;
+};
+
+const mapDebtRow = (row = {}) => ({
+	id: toNumber(row.id, 0),
+	title: normalizeText(row.title),
+	personName: normalizeText(row.person_name),
+	debtType: normalizeDebtType(row.debt_type, "OWE"),
+	totalAmount: roundMoney(row.total_amount),
+	remainingAmount: roundMoney(row.remaining_amount),
+	createdAt: row.created_at || null,
+	dueDate: row.due_date || null,
+	status: normalizeDebtStatus(row.status, "OPEN"),
+	notes: row.notes || null,
+	cancelledAt: row.cancelled_at || null,
+	paidAt: row.paid_at || null,
+	updatedAt: row.updated_at || null,
+});
+
+const mapDebtPaymentRow = (row = {}) => ({
+	id: toNumber(row.id, 0),
+	debtId: toNumber(row.debt_id, 0),
+	paymentAmount: roundMoney(row.payment_amount),
+	paymentDate: row.payment_date || null,
+	notes: row.notes || null,
+	createdAt: row.created_at || null,
+});
+
+const getDebtByIdInternal = async (prisma, debtId) => {
+	const [debtRows, paymentRows] = await Promise.all([
+		prisma.$queryRawUnsafe(
+			`SELECT d.*
+			 FROM "Debt" d
+			 WHERE d.id = ?
+			 LIMIT 1`,
+			debtId,
+		),
+		prisma.$queryRawUnsafe(
+			`SELECT p.*
+			 FROM "DebtPayment" p
+			 WHERE p.debt_id = ?
+			 ORDER BY p.payment_date ASC, p.id ASC`,
+			debtId,
+		),
+	]);
+	const debt = debtRows?.[0];
+	if (!debt) {
+		return null;
+	}
+	const mappedDebt = mapDebtRow(debt);
+	return {
+		...mappedDebt,
+		paidAmount: roundMoney(mappedDebt.totalAmount - mappedDebt.remainingAmount),
+		payments: (paymentRows || []).map((row) => mapDebtPaymentRow(row)),
+	};
+};
+
+const buildDebtSummary = async (prisma, upcomingDays = 7) => {
+	const safeUpcomingDays = Math.min(
+		365,
+		Math.max(1, Number.parseInt(`${upcomingDays ?? 7}`, 10) || 7),
+	);
+	const summaryRows = await prisma.$queryRawUnsafe(
+		`SELECT
+		   COALESCE(SUM(CASE WHEN d.status IN ('OPEN', 'PARTIAL') THEN d.remaining_amount ELSE 0 END), 0) as total_remaining,
+		   COALESCE(SUM(CASE WHEN d.status IN ('OPEN', 'PARTIAL') AND d.debt_type = 'OWED_TO_ME' THEN d.remaining_amount ELSE 0 END), 0) as total_owed_to_me,
+		   COALESCE(SUM(CASE WHEN d.status IN ('OPEN', 'PARTIAL') AND d.debt_type = 'OWE' THEN d.remaining_amount ELSE 0 END), 0) as total_owe,
+		   COALESCE(SUM(CASE WHEN d.status IN ('OPEN', 'PARTIAL') AND d.debt_type = 'OWED_TO_ME' THEN 1 ELSE 0 END), 0) as count_owed_to_me,
+		   COALESCE(SUM(CASE WHEN d.status IN ('OPEN', 'PARTIAL') AND d.debt_type = 'OWE' THEN 1 ELSE 0 END), 0) as count_owe,
+		   COALESCE(SUM(CASE WHEN d.status IN ('OPEN', 'PARTIAL')
+		                      AND DATE(d.due_date) >= DATE('now', 'localtime')
+		                      AND DATE(d.due_date) <= DATE('now', 'localtime', '+' || ? || ' days')
+		                     THEN d.remaining_amount ELSE 0 END), 0) as upcoming_remaining,
+		   COALESCE(SUM(CASE WHEN d.status IN ('OPEN', 'PARTIAL')
+		                      AND DATE(d.due_date) < DATE('now', 'localtime')
+		                     THEN d.remaining_amount ELSE 0 END), 0) as overdue_remaining,
+		   COALESCE(SUM(CASE WHEN d.status IN ('OPEN', 'PARTIAL')
+		                      AND DATE(d.due_date) >= DATE('now', 'localtime')
+		                      AND DATE(d.due_date) <= DATE('now', 'localtime', '+' || ? || ' days')
+		                     THEN 1 ELSE 0 END), 0) as upcoming_count,
+		   COALESCE(SUM(CASE WHEN d.status IN ('OPEN', 'PARTIAL')
+		                      AND DATE(d.due_date) < DATE('now', 'localtime')
+		                     THEN 1 ELSE 0 END), 0) as overdue_count
+		 FROM "Debt" d`,
+		safeUpcomingDays,
+		safeUpcomingDays,
+	);
+	const row = summaryRows?.[0] || {};
+	return {
+		totalRemaining: roundMoney(row.total_remaining),
+		totalOwedToMeRemaining: roundMoney(row.total_owed_to_me),
+		totalOweRemaining: roundMoney(row.total_owe),
+		owedToMeCount: toNumber(row.count_owed_to_me, 0),
+		oweCount: toNumber(row.count_owe, 0),
+		upcomingRemaining: roundMoney(row.upcoming_remaining),
+		overdueRemaining: roundMoney(row.overdue_remaining),
+		upcomingCount: toNumber(row.upcoming_count, 0),
+		overdueCount: toNumber(row.overdue_count, 0),
+		upcomingDays: safeUpcomingDays,
+	};
+};
+
+const normalizeDebtScope = (value) => {
+	const normalized = normalizeText(value).toUpperCase();
+	if (!normalized) {
+		return null;
+	}
+	if (["UPCOMING", "OVERDUE", "ACTIVE", "ALL"].includes(normalized)) {
+		return normalized;
+	}
+	throw new Error("Invalid debt scope.");
+};
+
+export const getDebts = async (filters = {}) => {
+	const prisma = await getPrismaClient();
+	const { page, pageSize, skip, take } = toPageInput(filters);
+	const search = normalizeText(filters.search).toLowerCase();
+	const debtTypeFilter = normalizeDebtType(filters.debtType, null);
+	const statusFilter = normalizeDebtStatus(filters.status, null);
+	const scope = normalizeDebtScope(filters.scope);
+	const safeUpcomingDays = Math.min(
+		365,
+		Math.max(1, Number.parseInt(`${filters.upcomingDays ?? 7}`, 10) || 7),
+	);
+	const whereParts = [];
+	const params = [];
+
+	if (search) {
+		whereParts.push(
+			`(LOWER(COALESCE(d.title, '')) LIKE ? OR LOWER(COALESCE(d.person_name, '')) LIKE ? OR LOWER(COALESCE(d.notes, '')) LIKE ?)`,
+		);
+		params.push(`%${search}%`, `%${search}%`, `%${search}%`);
+	}
+	if (debtTypeFilter) {
+		whereParts.push(`d.debt_type = ?`);
+		params.push(debtTypeFilter);
+	}
+	if (statusFilter) {
+		whereParts.push(`d.status = ?`);
+		params.push(statusFilter);
+	}
+	if (scope === "ACTIVE") {
+		whereParts.push(`d.status IN ('OPEN', 'PARTIAL')`);
+	}
+	if (scope === "UPCOMING") {
+		whereParts.push(
+			`d.status IN ('OPEN', 'PARTIAL')
+			 AND DATE(d.due_date) >= DATE('now', 'localtime')
+			 AND DATE(d.due_date) <= DATE('now', 'localtime', '+' || ? || ' days')`,
+		);
+		params.push(safeUpcomingDays);
+	}
+	if (scope === "OVERDUE") {
+		whereParts.push(
+			`d.status IN ('OPEN', 'PARTIAL')
+			 AND DATE(d.due_date) < DATE('now', 'localtime')`,
+		);
+	}
+	const whereSql =
+		whereParts.length > 0 ? `WHERE ${whereParts.join(" AND ")}` : "";
+
+	const [countRows, rows, summary] = await Promise.all([
+		prisma.$queryRawUnsafe(
+			`SELECT COUNT(*) as total
+			 FROM "Debt" d
+			 ${whereSql}`,
+			...params,
+		),
+		prisma.$queryRawUnsafe(
+			`SELECT d.*
+			 FROM "Debt" d
+			 ${whereSql}
+			 ORDER BY d.created_at DESC, d.id DESC
+			 LIMIT ? OFFSET ?`,
+			...params,
+			take,
+			skip,
+		),
+		buildDebtSummary(prisma, safeUpcomingDays),
+	]);
+
+	return {
+		...toListResult(
+			(rows || []).map((row) => ({
+				...mapDebtRow(row),
+				paidAmount: roundMoney(
+					toNumber(row.total_amount, 0) - toNumber(row.remaining_amount, 0),
+				),
+			})),
+			toNumber(countRows?.[0]?.total, 0),
+			page,
+			pageSize,
+		),
+		summary,
+	};
+};
+
+export const getDebtById = async (id) => {
+	const prisma = await getPrismaClient();
+	const debtId = toPositiveInteger(id, "Debt id");
+	const debt = await getDebtByIdInternal(prisma, debtId);
+	if (!debt) {
+		throw new Error("Debt not found.");
+	}
+	return debt;
+};
+
+export const createDebt = async (payload = {}) => {
+	const prisma = await getPrismaClient();
+	const title = normalizeText(payload.title || payload.description);
+	const personName = normalizeText(payload.personName || payload.person_name);
+	const debtType = normalizeDebtType(payload.debtType || payload.debt_type);
+	const totalAmount = roundMoney(
+		toNumber(payload.totalAmount ?? payload.total_amount, 0),
+	);
+	const createdAt =
+		asNullableDate(payload.createdAt || payload.created_at) || new Date();
+	const dueDate = asNullableDate(payload.dueDate || payload.due_date);
+	const notes = asNullableText(payload.notes);
+
+	if (!title) {
+		throw new Error("Debt title is required.");
+	}
+	if (!personName) {
+		throw new Error("Person or company name is required.");
+	}
+	if (!debtType) {
+		throw new Error("Debt type is required.");
+	}
+	if (!(totalAmount > 0)) {
+		throw new Error("Debt amount must be greater than zero.");
+	}
+	if (!dueDate) {
+		throw new Error("Due date is required.");
+	}
+	if (dueDate.getTime() < createdAt.getTime()) {
+		throw new Error("Due date cannot be before creation date.");
+	}
+
+	const createdDebtId = await prisma.$transaction(async (tx) => {
+		await tx.$executeRawUnsafe(
+			`INSERT INTO "Debt" (
+				 "title", "person_name", "debt_type", "total_amount", "remaining_amount",
+				 "created_at", "due_date", "status", "notes", "updated_at"
+			 )
+			 VALUES (?, ?, ?, ?, ?, ?, ?, 'OPEN', ?, CURRENT_TIMESTAMP)`,
+			title,
+			personName,
+			debtType,
+			totalAmount,
+			totalAmount,
+			createdAt.toISOString(),
+			dueDate.toISOString(),
+			notes,
+		);
+		const idRows = await tx.$queryRawUnsafe(
+			`SELECT id
+			 FROM "Debt"
+			 ORDER BY id DESC
+			 LIMIT 1`,
+		);
+		return toPositiveInteger(idRows?.[0]?.id, "Debt id");
+	});
+
+	const debt = await getDebtByIdInternal(prisma, createdDebtId);
+	if (!debt) {
+		throw new Error("Debt created but could not be loaded.");
+	}
+	await logDomainAction(prisma, {
+		action: "DEBT_CREATED",
+		module: "Debts",
+		entityType: "debt",
+		entityId: debt.id,
+		entityLabel: debt.title,
+		newValue: debt,
+		details: `Debt "${debt.title}" created for "${debt.personName}".`,
+	});
+	return debt;
+};
+
+export const updateDebt = async (id, payload = {}) => {
+	const prisma = await getPrismaClient();
+	const debtId = toPositiveInteger(id, "Debt id");
+	const existingRows = await prisma.$queryRawUnsafe(
+		`SELECT *
+		 FROM "Debt"
+		 WHERE id = ?
+		 LIMIT 1`,
+		debtId,
+	);
+	const existingRow = existingRows?.[0];
+	if (!existingRow) {
+		throw new Error("Debt not found.");
+	}
+	const existing = mapDebtRow(existingRow);
+	const paidAmount = roundMoney(
+		existing.totalAmount - existing.remainingAmount,
+	);
+
+	const nextTitle =
+		payload.title !== undefined || payload.description !== undefined
+			? normalizeText(payload.title || payload.description)
+			: existing.title;
+	const nextPersonName =
+		payload.personName !== undefined || payload.person_name !== undefined
+			? normalizeText(payload.personName || payload.person_name)
+			: existing.personName;
+	const nextDebtType =
+		payload.debtType !== undefined || payload.debt_type !== undefined
+			? normalizeDebtType(payload.debtType || payload.debt_type)
+			: existing.debtType;
+	const hasTotalOverride =
+		payload.totalAmount !== undefined || payload.total_amount !== undefined;
+	const nextTotalAmount = hasTotalOverride
+		? roundMoney(toNumber(payload.totalAmount ?? payload.total_amount, 0))
+		: existing.totalAmount;
+	const nextCreatedAt =
+		payload.createdAt !== undefined || payload.created_at !== undefined
+			? asNullableDate(payload.createdAt || payload.created_at)
+			: new Date(existing.createdAt);
+	const nextDueDate =
+		payload.dueDate !== undefined || payload.due_date !== undefined
+			? asNullableDate(payload.dueDate || payload.due_date)
+			: new Date(existing.dueDate);
+	const nextNotes =
+		payload.notes !== undefined
+			? asNullableText(payload.notes)
+			: existing.notes;
+
+	if (!nextTitle) {
+		throw new Error("Debt title is required.");
+	}
+	if (!nextPersonName) {
+		throw new Error("Person or company name is required.");
+	}
+	if (!(nextTotalAmount > 0)) {
+		throw new Error("Debt amount must be greater than zero.");
+	}
+	if (!nextCreatedAt || Number.isNaN(nextCreatedAt.getTime())) {
+		throw new Error("Creation date is required.");
+	}
+	if (!nextDueDate || Number.isNaN(nextDueDate.getTime())) {
+		throw new Error("Due date is required.");
+	}
+	if (nextDueDate.getTime() < nextCreatedAt.getTime()) {
+		throw new Error("Due date cannot be before creation date.");
+	}
+	if (nextTotalAmount < paidAmount) {
+		throw new Error("Total amount cannot be less than already paid amount.");
+	}
+
+	let nextRemainingAmount = roundMoney(nextTotalAmount - paidAmount);
+	let nextStatus = existing.status;
+	let nextPaidAt = existing.paidAt;
+	if (existing.status !== "CANCELLED") {
+		if (nextRemainingAmount <= 0) {
+			nextRemainingAmount = 0;
+			nextStatus = "PAID";
+			nextPaidAt = existing.paidAt || new Date().toISOString();
+		} else if (paidAmount > 0) {
+			nextStatus = "PARTIAL";
+			nextPaidAt = null;
+		} else {
+			nextStatus = "OPEN";
+			nextPaidAt = null;
+		}
+	}
+
+	await prisma.$executeRawUnsafe(
+		`UPDATE "Debt"
+		 SET "title" = ?,
+		     "person_name" = ?,
+		     "debt_type" = ?,
+		     "total_amount" = ?,
+		     "remaining_amount" = ?,
+		     "created_at" = ?,
+		     "due_date" = ?,
+		     "status" = ?,
+		     "notes" = ?,
+		     "paid_at" = ?,
+		     "updated_at" = CURRENT_TIMESTAMP
+		 WHERE id = ?`,
+		nextTitle,
+		nextPersonName,
+		nextDebtType,
+		nextTotalAmount,
+		nextRemainingAmount,
+		nextCreatedAt.toISOString(),
+		nextDueDate.toISOString(),
+		nextStatus,
+		nextNotes,
+		nextPaidAt ? new Date(nextPaidAt).toISOString() : null,
+		debtId,
+	);
+
+	const updated = await getDebtByIdInternal(prisma, debtId);
+	if (!updated) {
+		throw new Error("Debt updated but could not be loaded.");
+	}
+	await logDomainAction(prisma, {
+		action: "DEBT_UPDATED",
+		module: "Debts",
+		entityType: "debt",
+		entityId: updated.id,
+		entityLabel: updated.title,
+		oldValue: existing,
+		newValue: updated,
+		details: `Debt "${updated.title}" updated.`,
+	});
+	return updated;
+};
+
+export const cancelDebt = async (id, payload = {}) => {
+	const prisma = await getPrismaClient();
+	const debtId = toPositiveInteger(id, "Debt id");
+	const existing = await getDebtByIdInternal(prisma, debtId);
+	if (!existing) {
+		throw new Error("Debt not found.");
+	}
+	if (existing.status === "CANCELLED") {
+		return existing;
+	}
+	if (existing.status === "PAID") {
+		throw new Error("Cannot cancel a fully paid debt.");
+	}
+	const notesSuffix = asNullableText(payload?.reason || payload?.notes);
+	const nextNotes =
+		[existing.notes, notesSuffix].filter(Boolean).join("\n") || null;
+	await prisma.$executeRawUnsafe(
+		`UPDATE "Debt"
+		 SET "status" = 'CANCELLED',
+		     "cancelled_at" = CURRENT_TIMESTAMP,
+		     "notes" = ?,
+		     "updated_at" = CURRENT_TIMESTAMP
+		 WHERE id = ?`,
+		nextNotes,
+		debtId,
+	);
+	const updated = await getDebtByIdInternal(prisma, debtId);
+	if (!updated) {
+		throw new Error("Debt cancelled but could not be loaded.");
+	}
+	await logDomainAction(prisma, {
+		action: "DEBT_CANCELLED",
+		module: "Debts",
+		entityType: "debt",
+		entityId: updated.id,
+		entityLabel: updated.title,
+		oldValue: existing,
+		newValue: updated,
+		details: `Debt "${updated.title}" cancelled.`,
+		isSuspicious: true,
+	});
+	return updated;
+};
+
+const parseAutoDebtLink = (notes) => {
+	const text = normalizeText(notes);
+	if (!text.includes("AUTO_DEBT|")) {
+		return null;
+	}
+	const invoiceMatch = text.match(/invoiceId=(\d+)/i);
+	const saleMatch = text.match(/saleId=(\d+)/i);
+	const customerMatch = text.match(/customerId=(\d+)/i);
+	const invoiceId = invoiceMatch ? toNumber(invoiceMatch[1], 0) : 0;
+	if (invoiceId < 1) {
+		return null;
+	}
+	return {
+		invoiceId,
+		saleId: saleMatch ? toNumber(saleMatch[1], 0) : 0,
+		customerId: customerMatch ? toNumber(customerMatch[1], 0) : 0,
+	};
+};
+
+const settleInvoiceLinkedDebts = async (
+	tx,
+	invoiceId,
+	reason = "Invoice fully returned or voided",
+) => {
+	const debts = await tx.$queryRawUnsafe(
+		`SELECT id, title FROM "Debt"
+		 WHERE "status" NOT IN ('PAID', 'CANCELLED')
+		   AND ("notes" LIKE ? OR "notes" LIKE ? OR "notes" LIKE ?)`,
+		`%invoiceId=${invoiceId}%`,
+		`%|invoiceId=${invoiceId}|%`,
+		`%invoiceId=${invoiceId}|%`,
+	);
+
+	if (debts && Array.isArray(debts) && debts.length > 0) {
+		const now = new Date().toISOString();
+		for (const d of debts) {
+			await tx.$executeRawUnsafe(
+				`UPDATE "Debt"
+				 SET "status" = 'PAID',
+				     "remaining_amount" = 0,
+				     "paid_at" = ?,
+				     "updated_at" = ?,
+				     "notes" = COALESCE("notes", '') || ?
+				 WHERE id = ?`,
+				now,
+				now,
+				`\n[Settled: ${reason} at ${now}]`,
+				d.id,
+			);
+			await logDomainAction(tx, {
+				action: "DEBT_MARKED_PAID",
+				module: "Debts",
+				entityType: "debt",
+				entityId: d.id,
+				entityLabel: d.title,
+				details: `Debt "${d.title}" automatically settled because linked invoice #${invoiceId} was ${reason}.`,
+			});
+		}
+	}
+};
+
+const syncLinkedDebtForInvoice = async (
+	tx,
+	invoice,
+	effectivePaymentDate = new Date(),
+) => {
+	const invoiceId = toNumber(invoice?.id, 0);
+	if (invoiceId < 1) {
+		return;
+	}
+	const debtRows = await tx.$queryRawUnsafe(
+		`SELECT *
+		 FROM "Debt"
+		 WHERE notes LIKE ?
+		 ORDER BY id DESC
+		 LIMIT 1`,
+		`%AUTO_DEBT|invoiceId=${invoiceId}%`,
+	);
+	const debtRow = debtRows?.[0];
+	if (!debtRow) {
+		return;
+	}
+	const debt = mapDebtRow(debtRow);
+	if (debt.status === "CANCELLED") {
+		return;
+	}
+	const invoiceAmountDue = roundMoney(
+		Math.max(0, toNumber(invoice.amountDue, 0)),
+	);
+	const isSettled = invoiceAmountDue <= 0.0001;
+	if (isSettled) {
+		const remaining = Math.max(0, toNumber(debt.remainingAmount, 0));
+		if (remaining > 0.0001) {
+			await tx.$executeRawUnsafe(
+				`INSERT INTO "DebtPayment" ("debt_id", "payment_amount", "payment_date", "notes")
+				 VALUES (?, ?, ?, ?)`,
+				debt.id,
+				roundMoney(remaining),
+				(effectivePaymentDate || new Date()).toISOString(),
+				`Auto-closed from invoice ${invoiceId} settlement.`,
+			);
+		}
+		await tx.$executeRawUnsafe(
+			`UPDATE "Debt"
+			 SET "remaining_amount" = 0,
+			     "status" = 'PAID',
+			     "paid_at" = ?,
+			     "updated_at" = CURRENT_TIMESTAMP
+			 WHERE id = ?`,
+			(invoice.paidAt || effectivePaymentDate || new Date()).toISOString(),
+			debt.id,
+		);
+		return;
+	}
+	await tx.$executeRawUnsafe(
+		`UPDATE "Debt"
+		 SET "remaining_amount" = ?,
+		     "status" = ?,
+		     "paid_at" = NULL,
+		     "updated_at" = CURRENT_TIMESTAMP
+		 WHERE id = ?`,
+		invoiceAmountDue,
+		toNumber(invoice.amountPaid, 0) > 0 ? "PARTIAL" : "OPEN",
+		debt.id,
+	);
+};
+
+const syncLinkedInvoiceForDebtPayment = async (
+	tx,
+	debtNotes,
+	paymentAmount,
+	paymentDate,
+	paymentMethod = "CASH",
+	sourceDebtPaymentId = null,
+) => {
+	const link = parseAutoDebtLink(debtNotes);
+	if (!link?.invoiceId) {
+		return;
+	}
+	const invoice = await tx.invoice.findUnique({
+		where: { id: link.invoiceId },
+	});
+	if (!invoice || invoice.status === "VOID") {
+		return;
+	}
+	const total = Math.max(0, toNumber(invoice.total, 0));
+	const currentPaid = Math.max(0, toNumber(invoice.amountPaid, 0));
+	const nextPaid = roundMoney(Math.min(total, currentPaid + paymentAmount));
+	const nextDue = roundMoney(Math.max(total - nextPaid, 0));
+	const nextStatus = nextDue <= 0 ? "PAID" : nextPaid > 0 ? "PARTIAL" : "SENT";
+	const updatedInvoice = await tx.invoice.update({
+		where: { id: invoice.id },
+		data: {
+			amountPaid: nextPaid,
+			amountDue: nextDue,
+			status: nextStatus,
+			paidAt:
+				nextStatus === "PAID" ? paymentDate : invoice.paidAt || paymentDate,
+		},
+	});
+	if (updatedInvoice.saleId) {
+		const paymentReference =
+			toNumber(sourceDebtPaymentId, 0) > 0
+				? `Debt payment: debtPayment ${toNumber(sourceDebtPaymentId, 0)} invoice ${invoice.id}`
+				: `Debt payment: invoice ${invoice.id}`;
+		await tx.sale.update({
+			where: { id: updatedInvoice.saleId },
+			data: {
+				paidAt:
+					updatedInvoice.status === "PAID"
+						? updatedInvoice.paidAt || paymentDate
+						: invoice.paidAt || paymentDate,
+			},
+		});
+		await tx.salePayment.create({
+			data: {
+				saleId: updatedInvoice.saleId,
+				method: normalizePaymentMethod(paymentMethod),
+				amount: roundMoney(paymentAmount),
+				reference: paymentReference,
+				createdAt: paymentDate,
+			},
+		});
+	}
+	await syncLinkedDebtForInvoice(tx, updatedInvoice, paymentDate);
+};
+
+export const addDebtPayment = async (debtIdValue, payload = {}) => {
+	const prisma = await getPrismaClient();
+	const debtId = toPositiveInteger(debtIdValue, "Debt id");
+	const paymentAmount = roundMoney(
+		toNumber(payload.paymentAmount ?? payload.payment_amount, 0),
+	);
+	const paymentDate =
+		asNullableDate(payload.paymentDate || payload.payment_date) || new Date();
+	const paymentMethod = normalizePaymentMethod(payload.paymentMethod || "CASH");
+	const paymentNotes = asNullableText(payload.notes);
+	if (!(paymentAmount > 0)) {
+		throw new Error("Payment amount must be greater than zero.");
+	}
+
+	await prisma.$transaction(async (tx) => {
+		const debtRows = await tx.$queryRawUnsafe(
+			`SELECT *
+			 FROM "Debt"
+			 WHERE id = ?
+			 LIMIT 1`,
+			debtId,
+		);
+		const debtRow = debtRows?.[0];
+		if (!debtRow) {
+			throw new Error("Debt not found.");
+		}
+		const debt = mapDebtRow(debtRow);
+		if (debt.status === "PAID") {
+			throw new Error("Debt is already fully paid.");
+		}
+		if (debt.status === "CANCELLED") {
+			throw new Error("Cannot add payment to a cancelled debt.");
+		}
+		if (paymentAmount > debt.remainingAmount) {
+			throw new Error(
+				`Payment amount exceeds remaining balance (${debt.remainingAmount}).`,
+			);
+		}
+
+		await tx.$executeRawUnsafe(
+			`INSERT INTO "DebtPayment" ("debt_id", "payment_amount", "payment_date", "notes")
+			 VALUES (?, ?, ?, ?)`,
+			debtId,
+			paymentAmount,
+			paymentDate.toISOString(),
+			paymentNotes,
+		);
+		const createdPaymentRows = await tx.$queryRawUnsafe(
+			`SELECT last_insert_rowid() as id;`,
+		);
+		const createdDebtPaymentId = toNumber(createdPaymentRows?.[0]?.id, 0);
+
+		const nextRemainingAmount = roundMoney(
+			debt.remainingAmount - paymentAmount,
+		);
+		const settled = nextRemainingAmount <= 0;
+		await tx.$executeRawUnsafe(
+			`UPDATE "Debt"
+			 SET "remaining_amount" = ?,
+			     "status" = ?,
+			     "paid_at" = ?,
+			     "updated_at" = CURRENT_TIMESTAMP
+			 WHERE id = ?`,
+			settled ? 0 : nextRemainingAmount,
+			settled ? "PAID" : "PARTIAL",
+			settled ? paymentDate.toISOString() : null,
+			debtId,
+		);
+		await syncLinkedInvoiceForDebtPayment(
+			tx,
+			debt.notes,
+			paymentAmount,
+			paymentDate,
+			paymentMethod,
+			createdDebtPaymentId,
+		);
+	});
+
+	const updated = await getDebtByIdInternal(prisma, debtId);
+	if (!updated) {
+		throw new Error("Debt payment added but debt could not be loaded.");
+	}
+	await logDomainAction(prisma, {
+		action: "DEBT_PAYMENT_ADDED",
+		module: "Debts",
+		entityType: "debt",
+		entityId: updated.id,
+		entityLabel: updated.title,
+		newValue: {
+			debtId: updated.id,
+			paymentAmount,
+			paymentDate: paymentDate.toISOString(),
+			remainingAmount: updated.remainingAmount,
+		},
+		details: `Payment ${paymentAmount} added to debt "${updated.title}".`,
+	});
+	return updated;
+};
+
+export const markDebtAsPaid = async (debtIdValue, payload = {}) => {
+	const prisma = await getPrismaClient();
+	const debtId = toPositiveInteger(debtIdValue, "Debt id");
+	const markPaidDate =
+		asNullableDate(payload.paymentDate || payload.payment_date) || new Date();
+	const paymentMethod = normalizePaymentMethod(payload.paymentMethod || "CASH");
+	const markPaidNotes = asNullableText(payload.notes);
+	const createBalancingPayment =
+		payload.createBalancingPayment === undefined
+			? true
+			: Boolean(payload.createBalancingPayment);
+
+	await prisma.$transaction(async (tx) => {
+		const debtRows = await tx.$queryRawUnsafe(
+			`SELECT *
+			 FROM "Debt"
+			 WHERE id = ?
+			 LIMIT 1`,
+			debtId,
+		);
+		const debtRow = debtRows?.[0];
+		if (!debtRow) {
+			throw new Error("Debt not found.");
+		}
+		const debt = mapDebtRow(debtRow);
+		if (debt.status === "CANCELLED") {
+			throw new Error("Cannot mark a cancelled debt as paid.");
+		}
+		if (debt.status === "PAID") {
+			return;
+		}
+
+		if (createBalancingPayment && debt.remainingAmount > 0) {
+			await tx.$executeRawUnsafe(
+				`INSERT INTO "DebtPayment" ("debt_id", "payment_amount", "payment_date", "notes")
+				 VALUES (?, ?, ?, ?)`,
+				debtId,
+				debt.remainingAmount,
+				markPaidDate.toISOString(),
+				markPaidNotes || "Manual mark as fully paid.",
+			);
+		}
+		const createdPaymentRows =
+			createBalancingPayment && debt.remainingAmount > 0
+				? await tx.$queryRawUnsafe(`SELECT last_insert_rowid() as id;`)
+				: [];
+		const createdDebtPaymentId = toNumber(createdPaymentRows?.[0]?.id, 0);
+		if (debt.remainingAmount > 0) {
+			await syncLinkedInvoiceForDebtPayment(
+				tx,
+				debt.notes,
+				debt.remainingAmount,
+				markPaidDate,
+				paymentMethod,
+				createdDebtPaymentId,
+			);
+		}
+
+		await tx.$executeRawUnsafe(
+			`UPDATE "Debt"
+			 SET "remaining_amount" = 0,
+			     "status" = 'PAID',
+			     "paid_at" = ?,
+			     "updated_at" = CURRENT_TIMESTAMP
+			 WHERE id = ?`,
+			markPaidDate.toISOString(),
+			debtId,
+		);
+	});
+
+	const updated = await getDebtByIdInternal(prisma, debtId);
+	if (!updated) {
+		throw new Error("Debt marked as paid but could not be loaded.");
+	}
+	await logDomainAction(prisma, {
+		action: "DEBT_MARKED_PAID",
+		module: "Debts",
+		entityType: "debt",
+		entityId: updated.id,
+		entityLabel: updated.title,
+		newValue: updated,
+		details: `Debt "${updated.title}" marked as fully paid.`,
+	});
+	return updated;
 };
 
 const buildAuditWhereClause = (filters = {}) => {
@@ -10921,13 +13206,19 @@ export const getReportExportPayload = async (type, dateRange) => {
 
 export const getBootstrapData = async () => {
 	const prisma = await getPrismaClient();
-	const [settings, dashboard, lowStockItems, inventoryCategories] =
-		await Promise.all([
-			getSettings(),
-			buildDashboardOverview(prisma),
-			getLowStockItems(),
-			getInventoryCategoryNames(prisma),
-		]);
+	const [
+		settings,
+		dashboard,
+		lowStockItems,
+		inventoryCategories,
+		expenseCategories,
+	] = await Promise.all([
+		getSettings(),
+		buildDashboardOverview(prisma),
+		getLowStockItems(),
+		getInventoryCategoryNames(prisma),
+		getExpenseCategoryNames(prisma),
+	]);
 
 	return {
 		settings,
@@ -10937,6 +13228,7 @@ export const getBootstrapData = async () => {
 		enums: {
 			...APP_ENUMS,
 			inventoryCategory: inventoryCategories,
+			expenseCategory: expenseCategories,
 		},
 	};
 };

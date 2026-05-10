@@ -372,6 +372,65 @@ function RepairJobDetailPage() {
 		}, t("invoices.repairRefunded"));
 	};
 
+	const handleReturnRepairPart = (part: any) => {
+		if (!selectedRepair?.invoice) {
+			addToast("error", t("repairDetail.noInvoiceLinkedForRefund"));
+			return;
+		}
+		if (selectedRepair.invoice.status === "VOID") {
+			addToast("error", t("invoices.cannotRefundVoidInvoice"));
+			return;
+		}
+		const maxQuantity = Math.max(0, Math.round(toNumber(part.quantity, 0)));
+		const rawQuantity = window.prompt(
+			uiLanguage === "ar"
+				? `كمية القطعة المرتجعة؟ الحد الأقصى ${maxQuantity}`
+				: `Quantity to return? Max ${maxQuantity}`,
+			"1",
+		);
+		if (rawQuantity === null) {
+			return;
+		}
+		const quantity = Math.round(toNumber(rawQuantity, 0));
+		if (quantity < 1 || quantity > maxQuantity) {
+			addToast("error", t("invoices.refundAmountInvalid"));
+			return;
+		}
+		const refundAmount = quantity * Math.max(0, toNumber(part.unitCost, 0));
+		const partName =
+			part.inventoryItem?.name || part.partName || t("repairDetail.part");
+		void runTask(async () => {
+			const pin = await requestRefundPinIfRequired();
+			if (pin === "cancelled") {
+				return { cancelled: true } as const;
+			}
+			await api.repairs.refund(
+				selectedRepair.id,
+				Math.min(
+					refundAmount,
+					Math.max(0, toNumber(selectedRepair.invoice?.amountPaid, 0)),
+				),
+				uiLanguage === "ar"
+					? `مرتجع قطعة صيانة: ${partName}`
+					: `Repair part return: ${partName}`,
+				pin,
+				{
+					parts: [{ repairJobPartId: part.id, quantity }],
+					laborAmount: 0,
+				},
+			);
+			await Promise.all([
+				loadRepairDetail(selectedRepair.id),
+				loadRepairs(),
+				loadInvoices(),
+				loadInventory(500),
+				refreshLowStock(),
+				refreshBootstrap(),
+				loadReports(),
+			]);
+		}, uiLanguage === "ar" ? "تم إرجاع قطعة الصيانة." : "Repair part returned.");
+	};
+
 	return (
 		<div className="space-y-4 animate-page">
 			<div className="flex flex-wrap items-center gap-2 rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-4">
@@ -867,6 +926,13 @@ function RepairJobDetailPage() {
 								</div>
 								<button
 									type="button"
+									onClick={() => handleReturnRepairPart(part)}
+									className="ml-auto rounded border border-[#f59e0b]/60 px-2 py-1 text-[10px] text-[#fbbf24]"
+								>
+									{uiLanguage === "ar" ? "مرتجع" : "Return"}
+								</button>
+								<button
+									type="button"
 									onClick={() => {
 										if (!window.confirm(t("repairDetail.deletePartConfirm"))) {
 											return;
@@ -880,7 +946,7 @@ function RepairJobDetailPage() {
 											]);
 										}, t("repairDetail.partDeleted"));
 									}}
-									className="ml-auto rounded border border-[#ef4444]/50 px-2 py-1 text-[10px] text-[#ef4444]"
+									className="rounded border border-[#ef4444]/50 px-2 py-1 text-[10px] text-[#ef4444]"
 								>
 									{t("common.delete")}
 								</button>

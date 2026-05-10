@@ -17,16 +17,20 @@ import {
 import { autoUpdater } from "electron-updater";
 import Papa from "papaparse";
 import {
+	addDebtPayment,
 	addRepairPart,
 	addRepairPhoto,
 	adjustInventoryStock,
 	authenticateAppUser,
 	backupDatabaseTo,
+	cancelDebt,
 	changeAuthPassword,
 	closeDatabase,
 	createAuthUser,
 	createCustomer,
+	createDebt,
 	createExpense,
+	createExpenseCategory,
 	createInventoryCategory,
 	createInventoryItem,
 	createInvoice,
@@ -39,6 +43,7 @@ import {
 	deleteAuthUser,
 	deleteCustomer,
 	deleteExpense,
+	deleteExpenseCategory,
 	deleteInventoryCategory,
 	deleteInventoryItem,
 	deleteInvoice,
@@ -63,7 +68,10 @@ import {
 	getCustomers,
 	getDashboardData,
 	getDatabaseFilePath,
+	getDebtById,
+	getDebts,
 	getExpenseReport,
+	getExpenseCategories,
 	getExpenses,
 	getIncomeReport,
 	getInventory,
@@ -98,6 +106,7 @@ import {
 	importInventoryCsvRecords,
 	initializeDatabase,
 	logAuditAction,
+	markDebtAsPaid,
 	parkSale,
 	payPurchaseOrder,
 	receivePurchaseOrder,
@@ -111,7 +120,9 @@ import {
 	sendWhatsAppBroadcast,
 	updateAuthUser,
 	updateCustomer,
+	updateDebt,
 	updateExpense,
+	updateExpenseCategory,
 	updateInventoryCategory,
 	updateInventoryItem,
 	updateInvoice,
@@ -1710,6 +1721,9 @@ const registerHandlers = () => {
 				amount: payload.amount,
 				reason: payload.reason,
 				pin: payload.pin,
+				fullReturn: payload.fullReturn,
+				parts: payload.parts,
+				laborAmount: payload.laborAmount,
 			}),
 		{ roles: FRONT_OFFICE_ROLES },
 	);
@@ -2284,6 +2298,24 @@ const registerHandlers = () => {
 	register("api:expenses:getAll", (filters) => getExpenses(filters), {
 		roles: ADMIN_ONLY,
 	});
+	register("api:expenses:categories:getAll", () => getExpenseCategories(), {
+		roles: ALL_ROLES,
+	});
+	register(
+		"api:expenses:categories:create",
+		(payload) => createExpenseCategory(payload),
+		{ roles: ADMIN_ONLY },
+	);
+	register(
+		"api:expenses:categories:update",
+		(payload) => updateExpenseCategory(payload.id, payload.data),
+		{ roles: ADMIN_ONLY },
+	);
+	register(
+		"api:expenses:categories:delete",
+		(payload) => deleteExpenseCategory(payload.id),
+		{ roles: ADMIN_ONLY },
+	);
 	register(
 		"api:expenses:pickReceiptImage",
 		async () => {
@@ -2315,6 +2347,43 @@ const registerHandlers = () => {
 	register("api:expenses:delete", (payload) => deleteExpense(payload.id), {
 		roles: ADMIN_ONLY,
 	});
+	register("api:debts:getAll", (filters) => getDebts(filters || {}), {
+		roles: ALL_ROLES,
+	});
+	register("api:debts:getById", (payload) => getDebtById(payload.id), {
+		roles: ALL_ROLES,
+	});
+	register("api:debts:create", (payload) => createDebt(payload || {}), {
+		roles: ALL_ROLES,
+	});
+	register(
+		"api:debts:update",
+		(payload) => updateDebt(payload.id, payload.data || {}),
+		{
+			roles: ALL_ROLES,
+		},
+	);
+	register(
+		"api:debts:cancel",
+		(payload) => cancelDebt(payload.id, payload || {}),
+		{
+			roles: ALL_ROLES,
+		},
+	);
+	register(
+		"api:debts:addPayment",
+		(payload) => addDebtPayment(payload.id, payload || {}),
+		{
+			roles: ALL_ROLES,
+		},
+	);
+	register(
+		"api:debts:markPaid",
+		(payload) => markDebtAsPaid(payload.id, payload || {}),
+		{
+			roles: ALL_ROLES,
+		},
+	);
 
 	const toReportParams = (payload = {}) => ({
 		startDate:
@@ -2354,6 +2423,11 @@ const registerHandlers = () => {
 		"api:reports:getFinancialDashboard",
 		(payload, context) =>
 			runReportView("financial-dashboard", payload, context),
+		{ roles: ALL_ROLES, features: REPORT_LICENSE_FEATURES },
+	);
+	register(
+		"api:reports:getOperationalReport",
+		(payload, context) => reportService.getOperationalReport(payload, context),
 		{ roles: ALL_ROLES, features: REPORT_LICENSE_FEATURES },
 	);
 	register(

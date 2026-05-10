@@ -23,6 +23,7 @@ import { useShallow } from "zustand/react/shallow";
 import { cn } from "../../lib/utils";
 import type {
 	AppConfig,
+	ExpenseCategoryOption,
 	InventoryCategoryOption,
 	LicenseStatus,
 	SystemPrinter,
@@ -232,6 +233,9 @@ function SettingsPage() {
 	const [inventoryCategories, setInventoryCategories] = useState<
 		InventoryCategoryOption[]
 	>([]);
+	const [expenseCategories, setExpenseCategories] = useState<
+		ExpenseCategoryOption[]
+	>([]);
 	const [whatsAppDiagnostics, setWhatsAppDiagnostics] =
 		useState<WhatsAppDiagnostics | null>(null);
 	const [licenseStatus, setLicenseStatus] = useState<LicenseStatus | null>(
@@ -242,8 +246,14 @@ function SettingsPage() {
 	const [editingInventoryCategoryId, setEditingInventoryCategoryId] = useState<
 		number | null
 	>(null);
+	const [expenseCategoryDraftName, setExpenseCategoryDraftName] = useState("");
+	const [editingExpenseCategoryId, setEditingExpenseCategoryId] = useState<
+		number | null
+	>(null);
 	const [isUserModalOpen, setIsUserModalOpen] = useState(false);
 	const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
+	const [isExpenseCategoryModalOpen, setIsExpenseCategoryModalOpen] =
+		useState(false);
 	const [isResetDbModalOpen, setIsResetDbModalOpen] = useState(false);
 	const [resetDbPin, setResetDbPin] = useState("");
 	const [isClearLicenseModalOpen, setIsClearLicenseModalOpen] = useState(false);
@@ -283,6 +293,11 @@ function SettingsPage() {
 		setEditingInventoryCategoryId(null);
 	};
 
+	const resetExpenseCategoryDraft = () => {
+		setExpenseCategoryDraftName("");
+		setEditingExpenseCategoryId(null);
+	};
+
 	const reloadInventoryCategories = async () => {
 		if (!isAdmin) {
 			setInventoryCategories([]);
@@ -290,6 +305,15 @@ function SettingsPage() {
 		}
 		const rows = await api.inventory.categories.getAll();
 		setInventoryCategories(rows || []);
+	};
+
+	const reloadExpenseCategories = async () => {
+		if (!isAdmin) {
+			setExpenseCategories([]);
+			return;
+		}
+		const rows = await api.expenses.categories.getAll();
+		setExpenseCategories(rows || []);
 	};
 
 	const reloadWhatsAppDiagnostics = async () => {
@@ -473,6 +497,69 @@ function SettingsPage() {
 		}, t("settings.categoryDeleted"));
 	};
 
+	const submitExpenseCategory = () => {
+		void runTask(
+			async () => {
+				if (!isAdmin) {
+					throw new Error("settings.onlyAdminCanManageCategories");
+				}
+				const name = expenseCategoryDraftName.trim();
+				if (!name) {
+					throw new Error("settings.categoryNameRequired");
+				}
+				if (editingExpenseCategoryId) {
+					await api.expenses.categories.update(editingExpenseCategoryId, {
+						name,
+					});
+				} else {
+					await api.expenses.categories.create({ name });
+				}
+				resetExpenseCategoryDraft();
+				await Promise.all([
+					reloadExpenseCategories(),
+					refreshBootstrap(),
+					loadSettingsLists(),
+				]);
+			},
+			editingExpenseCategoryId
+				? t("settings.categoryUpdated")
+				: t("settings.categoryCreated"),
+		);
+	};
+
+	const beginEditExpenseCategory = (category: ExpenseCategoryOption) => {
+		if (!isAdmin) {
+			return;
+		}
+		setEditingExpenseCategoryId(category.id);
+		setExpenseCategoryDraftName(category.name);
+		setIsExpenseCategoryModalOpen(true);
+	};
+
+	const removeExpenseCategory = (category: ExpenseCategoryOption) => {
+		if (!isAdmin) {
+			return;
+		}
+		if (
+			!window.confirm(
+				`${t("settings.deleteCategoryConfirm")} "${category.name}"?`,
+			)
+		) {
+			return;
+		}
+		void runTask(async () => {
+			await api.expenses.categories.delete(category.id);
+			if (editingExpenseCategoryId === category.id) {
+				resetExpenseCategoryDraft();
+			}
+			await Promise.all([
+				reloadExpenseCategories(),
+				refreshBootstrap(),
+				loadSettingsLists(),
+			]);
+		}, t("settings.categoryDeleted"));
+	};
+
 	useEffect(() => {
 		const requestedTab = resolveSettingsTabFromSearch(location.search);
 		if (!requestedTab) {
@@ -538,19 +625,23 @@ function SettingsPage() {
 			return;
 		}
 		let active = true;
-		void api.inventory.categories
-			.getAll()
-			.then((rows: InventoryCategoryOption[]) => {
+		void Promise.all([
+			api.inventory.categories.getAll(),
+			api.expenses.categories.getAll(),
+		])
+			.then(([inventoryRows, expenseRows]) => {
 				if (!active) {
 					return;
 				}
-				setInventoryCategories(rows || []);
+				setInventoryCategories(inventoryRows || []);
+				setExpenseCategories(expenseRows || []);
 			})
 			.catch(() => {
 				if (!active) {
 					return;
 				}
 				setInventoryCategories([]);
+				setExpenseCategories([]);
 			});
 		return () => {
 			active = false;
@@ -706,7 +797,7 @@ function SettingsPage() {
 							: licenseStatus?.reasonKey === "validation.licenseClockRollback"
 								? t("license.reason.clockRollback")
 								: t("license.reason.validationFailed");
-
+	const localText = (en: string, ar: string) => (uiLanguage === "ar" ? ar : en);
 	return (
 		<div className="settings-readable animate-page">
 			<div className="grid grid-cols-1 gap-4 md:grid-cols-[360px_minmax(0,1fr)]">
@@ -2622,196 +2713,200 @@ function SettingsPage() {
 								)}
 
 								<div className="space-y-3 text-xs">
-								<div className="rounded border border-[#2a2a35] bg-[#0f0f10] p-3 space-y-2">
-									<div className="flex items-center justify-between gap-2">
-										<h4 className="text-lg! font-semibold text-[#f1f1f3]">
-											{t("license.statusSummary")}
-										</h4>
-										<button
-											type="button"
-											onClick={() =>
-												void runTask(
-													reloadLicenseStatus,
-													t("license.toast.statusRefreshed"),
-												)
-											}
-											className="rounded border border-[#2a2a35] px-2 py-1 text-sm! flex gap-2 items-center bg-yellow-400 text-black"
-										>
-											<RefreshCw className="size-4" />
-											{t("license.refreshStatus")}
-										</button>
-									</div>
-									{licenseStatus ? (
-										<div className="grid grid-cols-1 gap-2 text-[11px] md:grid-cols-2">
-											<label className="space-y-1 mb-2 md:col-span-2">
-												<p className="text-md!">
-													{t("license.activationCode")}
-												</p>
-												<input
-													value={licenseActivationCode}
-													onChange={(event) =>
-														setLicenseActivationCode(event.target.value)
-													}
-													placeholder={t("license.activationCodePlaceholder")}
-													className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-[11px]"
-												/>
-											</label>
-											<label className="space-y-1 mb-4 md:col-span-2">
-												<p className="text-md!">
-													{t("license.activationEndpoint")}
-												</p>
-												<input
-													value={licenseActivationEndpoint}
-													onChange={(event) =>
-														setLicenseActivationEndpoint(event.target.value)
-													}
-													placeholder={t(
-														"license.activationEndpointPlaceholder",
-													)}
-													className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-[11px]"
-												/>
-											</label>
-											<div className="flex flex-wrap gap-2 md:col-span-2 mb-8">
-												<button
-													type="button"
-													onClick={activateLicenseOnline}
-													className="rounded border border-[#2a2a35] px-2 py-1 text-md! flex items-center gap-2 bg-main text-white"
-												>
-													{t("license.activateOnline")}
-													<GlobeIcon className="size-5" />
-												</button>
-												<button
-													type="button"
-													onClick={saveLicenseChallenge}
-													className="rounded border border-[#2a2a35] px-2 py-1 text-md! flex items-center gap-2 bg-red-500 text-white"
-												>
-													{t("license.saveOfflineChallenge")}
-													<GlobeOff className="size-5" />
-												</button>
-												<button
-													type="button"
-													onClick={importLicenseFile}
-													className="rounded border border-[#2a2a35] px-2 py-1 text-md! flex items-center gap-2 bg-green-500 text-white"
-												>
-													{t("license.importLicenseFile")}
-													<Import className="size-5" />
-												</button>
-											</div>
-											<p className="">
-												{t("common.status")}:{" "}
-												<span className="text-[#f1f1f3]">
-													{licenseStateLabel}
-												</span>
-											</p>
-											<p className="">
-												{t("license.appUsable")}:{" "}
-												<span className="text-[#f1f1f3]">
-													{licenseStatus.appUsable
-														? t("license.yes")
-														: t("license.no")}
-												</span>
-											</p>
-											<p className=" md:col-span-2">
-												{t("license.reasonLabel")}:{" "}
-												<span className="text-[#f1f1f3]">{licenseReason}</span>
-											</p>
-											<p className="">
-												{t("license.customer")}:{" "}
-												<span className="text-[#f1f1f3]">
-													{licenseStatus.license?.customerName || "-"}
-												</span>
-											</p>
-											<p className="">
-												{t("license.licenseId")}:{" "}
-												<span className="font-mono text-[#f1f1f3]">
-													{licenseStatus.license?.licenseId || "-"}
-												</span>
-											</p>
-											<p className="">
-												{t("license.expires")}:{" "}
-												<span className="text-red-700 font-bold">
-													{formatLicenseDate(licenseStatus.license?.expiresAt)}
-												</span>
-											</p>
-											<p className="">
-												{t("license.graceEnds")}:{" "}
-												<span className="text-red-700 font-bold">
-													{formatLicenseDate(licenseStatus.graceEndsAt)}
-												</span>
-											</p>
-											<p className="">
-												{t("license.daysRemaining")}:{" "}
-												<span className="text-[#f1f1f3]">
-													{licenseStatus.daysRemaining &&
-													licenseStatus.daysRemaining > 0 ? (
-														<span className="text-green-600 font-bold">
-															{licenseStatus.daysRemaining}
-														</span>
-													) : (
-														"-"
-													)}
-												</span>
-											</p>
-											<p className=" md:col-span-2">
-												{t("license.features")}:{" "}
-												<span className="text-[#f1f1f3]">
-													{(licenseStatus.enabledFeatures || []).join(", ") ||
-														"-"}
-												</span>
-											</p>
-											<p className="">
-												{t("license.machine")}:{" "}
-												<span className="text-[#f1f1f3]">
-													{licenseStatus.machineLabel || "-"}
-												</span>
-											</p>
-											<p className=" md:col-span-2">
-												{t("license.machineHash")}:{" "}
-												<span className="break-all font-mono text-[#f1f1f3]">
-													{licenseStatus.machineHash || "-"}
-												</span>
-											</p>
-											<p className=" md:col-span-2">
-												{t("license.activationEndpointLabel")}:{" "}
-												<span className="break-all text-[#f1f1f3]">
-													{licenseStatus.activationEndpoint || "-"}
-												</span>
-											</p>
-											<p className=" md:col-span-2">
-												{t("license.checkedAt")}:{" "}
-												<span className="text-[#f1f1f3]">
-													{formatLicenseDate(licenseStatus.checkedAt)}
-												</span>
-											</p>
+									<div className="rounded border border-[#2a2a35] bg-[#0f0f10] p-3 space-y-2">
+										<div className="flex items-center justify-between gap-2">
+											<h4 className="text-lg! font-semibold text-[#f1f1f3]">
+												{t("license.statusSummary")}
+											</h4>
+											<button
+												type="button"
+												onClick={() =>
+													void runTask(
+														reloadLicenseStatus,
+														t("license.toast.statusRefreshed"),
+													)
+												}
+												className="rounded border border-[#2a2a35] px-2 py-1 text-sm! flex gap-2 items-center bg-yellow-400 text-black"
+											>
+												<RefreshCw className="size-4" />
+												{t("license.refreshStatus")}
+											</button>
 										</div>
-									) : (
-										<p className="">{t("license.notAvailable")}</p>
-									)}
-								</div>
-								{/* ── Clear License (danger zone) ── */}
-								{isAdmin ? (
-									<div className="rounded border border-red-800/60 bg-[#0f0f10] p-3 space-y-3 mt-4">
-										<span className="text-red-500 font-semibold text-sm">
-											{settingsText("⚠ Clear License", "⚠ مسح الترخيص")}
-										</span>
-										<p className="text-[11px] text-[#9ca3af]">
-											{settingsText(
-												"Remove the installed license from this device. The app will require re-activation. Use this before transferring the license to a new machine.",
-												"إزالة الترخيص المثبت من هذا الجهاز. سيطلب التطبيق إعادة التفعيل. استخدم هذا قبل نقل الترخيص إلى جهاز جديد.",
-											)}
-										</p>
-										<button
-											type="button"
-											onClick={() => {
-												setClearLicensePin("");
-												setIsClearLicenseModalOpen(true);
-											}}
-											className="rounded-md border border-red-700 bg-red-700/20 px-3 py-1 text-xs text-red-400 hover:bg-red-700/40 transition-colors"
-										>
-											{settingsText("Delete License", "حذف الترخيص")}
-										</button>
+										{licenseStatus ? (
+											<div className="grid grid-cols-1 gap-2 text-[11px] md:grid-cols-2">
+												<label className="space-y-1 mb-2 md:col-span-2">
+													<p className="text-md!">
+														{t("license.activationCode")}
+													</p>
+													<input
+														value={licenseActivationCode}
+														onChange={(event) =>
+															setLicenseActivationCode(event.target.value)
+														}
+														placeholder={t("license.activationCodePlaceholder")}
+														className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-[11px]"
+													/>
+												</label>
+												<label className="space-y-1 mb-4 md:col-span-2">
+													<p className="text-md!">
+														{t("license.activationEndpoint")}
+													</p>
+													<input
+														value={licenseActivationEndpoint}
+														onChange={(event) =>
+															setLicenseActivationEndpoint(event.target.value)
+														}
+														placeholder={t(
+															"license.activationEndpointPlaceholder",
+														)}
+														className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-[11px]"
+													/>
+												</label>
+												<div className="flex flex-wrap gap-2 md:col-span-2 mb-8">
+													<button
+														type="button"
+														onClick={activateLicenseOnline}
+														className="rounded border border-[#2a2a35] px-2 py-1 text-md! flex items-center gap-2 bg-main text-white"
+													>
+														{t("license.activateOnline")}
+														<GlobeIcon className="size-5" />
+													</button>
+													<button
+														type="button"
+														onClick={saveLicenseChallenge}
+														className="rounded border border-[#2a2a35] px-2 py-1 text-md! flex items-center gap-2 bg-red-500 text-white"
+													>
+														{t("license.saveOfflineChallenge")}
+														<GlobeOff className="size-5" />
+													</button>
+													<button
+														type="button"
+														onClick={importLicenseFile}
+														className="rounded border border-[#2a2a35] px-2 py-1 text-md! flex items-center gap-2 bg-green-500 text-white"
+													>
+														{t("license.importLicenseFile")}
+														<Import className="size-5" />
+													</button>
+												</div>
+												<p className="">
+													{t("common.status")}:{" "}
+													<span className="text-[#f1f1f3]">
+														{licenseStateLabel}
+													</span>
+												</p>
+												<p className="">
+													{t("license.appUsable")}:{" "}
+													<span className="text-[#f1f1f3]">
+														{licenseStatus.appUsable
+															? t("license.yes")
+															: t("license.no")}
+													</span>
+												</p>
+												<p className=" md:col-span-2">
+													{t("license.reasonLabel")}:{" "}
+													<span className="text-[#f1f1f3]">
+														{licenseReason}
+													</span>
+												</p>
+												<p className="">
+													{t("license.customer")}:{" "}
+													<span className="text-[#f1f1f3]">
+														{licenseStatus.license?.customerName || "-"}
+													</span>
+												</p>
+												<p className="">
+													{t("license.licenseId")}:{" "}
+													<span className="font-mono text-[#f1f1f3]">
+														{licenseStatus.license?.licenseId || "-"}
+													</span>
+												</p>
+												<p className="">
+													{t("license.expires")}:{" "}
+													<span className="text-red-700 font-bold">
+														{formatLicenseDate(
+															licenseStatus.license?.expiresAt,
+														)}
+													</span>
+												</p>
+												<p className="">
+													{t("license.graceEnds")}:{" "}
+													<span className="text-red-700 font-bold">
+														{formatLicenseDate(licenseStatus.graceEndsAt)}
+													</span>
+												</p>
+												<p className="">
+													{t("license.daysRemaining")}:{" "}
+													<span className="text-[#f1f1f3]">
+														{licenseStatus.daysRemaining &&
+														licenseStatus.daysRemaining > 0 ? (
+															<span className="text-green-600 font-bold">
+																{licenseStatus.daysRemaining}
+															</span>
+														) : (
+															"-"
+														)}
+													</span>
+												</p>
+												<p className=" md:col-span-2">
+													{t("license.features")}:{" "}
+													<span className="text-[#f1f1f3]">
+														{(licenseStatus.enabledFeatures || []).join(", ") ||
+															"-"}
+													</span>
+												</p>
+												<p className="">
+													{t("license.machine")}:{" "}
+													<span className="text-[#f1f1f3]">
+														{licenseStatus.machineLabel || "-"}
+													</span>
+												</p>
+												<p className=" md:col-span-2">
+													{t("license.machineHash")}:{" "}
+													<span className="break-all font-mono text-[#f1f1f3]">
+														{licenseStatus.machineHash || "-"}
+													</span>
+												</p>
+												<p className=" md:col-span-2">
+													{t("license.activationEndpointLabel")}:{" "}
+													<span className="break-all text-[#f1f1f3]">
+														{licenseStatus.activationEndpoint || "-"}
+													</span>
+												</p>
+												<p className=" md:col-span-2">
+													{t("license.checkedAt")}:{" "}
+													<span className="text-[#f1f1f3]">
+														{formatLicenseDate(licenseStatus.checkedAt)}
+													</span>
+												</p>
+											</div>
+										) : (
+											<p className="">{t("license.notAvailable")}</p>
+										)}
 									</div>
-								) : null}
+									{/* ── Clear License (danger zone) ── */}
+									{isAdmin ? (
+										<div className="rounded border border-red-800/60 bg-[#0f0f10] p-3 space-y-3 mt-4">
+											<span className="text-red-500 font-semibold text-sm">
+												{settingsText("⚠ Clear License", "⚠ مسح الترخيص")}
+											</span>
+											<p className="text-[11px] text-[#9ca3af]">
+												{settingsText(
+													"Remove the installed license from this device. The app will require re-activation. Use this before transferring the license to a new machine.",
+													"إزالة الترخيص المثبت من هذا الجهاز. سيطلب التطبيق إعادة التفعيل. استخدم هذا قبل نقل الترخيص إلى جهاز جديد.",
+												)}
+											</p>
+											<button
+												type="button"
+												onClick={() => {
+													setClearLicensePin("");
+													setIsClearLicenseModalOpen(true);
+												}}
+												className="rounded-md border border-red-700 bg-red-700/20 px-3 py-1 text-xs text-red-400 hover:bg-red-700/40 transition-colors"
+											>
+												{settingsText("Delete License", "حذف الترخيص")}
+											</button>
+										</div>
+									) : null}
 								</div>
 							</div>
 						) : null}
@@ -3151,6 +3246,104 @@ function SettingsPage() {
 								<p className="text-[11px] ">
 									{t("settings.cannotDeleteCategoryWithProducts")}
 								</p>
+								<div className="mt-8 space-y-3">
+									<div className="flex items-center justify-between">
+										<h3 className="text-lg font-semibold text-[#f1f1f3]">
+											{localText("expenses", "تصنيفات")}{" "}
+											{localText("categories", "المصاريف")}
+										</h3>
+										<button
+											type="button"
+											onClick={() => {
+												resetExpenseCategoryDraft();
+												setIsExpenseCategoryModalOpen(true);
+											}}
+											className="flex items-center gap-1 rounded-md bg-[#6366f1] px-3 py-1.5 text-xs font-medium text-white"
+										>
+											<Plus className="size-3.5" />
+											{t("settings.addCategory")}
+										</button>
+									</div>
+
+									<Modal
+										title={
+											editingExpenseCategoryId
+												? t("settings.updateCategory")
+												: t("settings.addCategory")
+										}
+										open={isExpenseCategoryModalOpen}
+										onClose={() => {
+											setIsExpenseCategoryModalOpen(false);
+											resetExpenseCategoryDraft();
+										}}
+									>
+										<div className="grid grid-cols-1 gap-3">
+											<label className="space-y-1">
+												<span className="text-[11px] text-[#9ca3af]">
+													{localText("expense category", "فئة المصاريف")}
+												</span>
+												<input
+													value={expenseCategoryDraftName}
+													onChange={(e) =>
+														setExpenseCategoryDraftName(e.target.value)
+													}
+													placeholder={localText("rent expense", "مصاريف كذا")}
+													className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+												/>
+											</label>
+											<button
+												type="button"
+												onClick={() => {
+													submitExpenseCategory();
+													setIsExpenseCategoryModalOpen(false);
+												}}
+												className="rounded-md bg-[#6366f1] px-3 py-2 text-sm font-medium text-white"
+											>
+												{editingExpenseCategoryId
+													? t("settings.updateCategory")
+													: t("settings.addCategory")}
+											</button>
+										</div>
+									</Modal>
+									<div className="text-xs grid xl:grid-cols-4 md:grid-cols-2 sm:grid-cols-2 grid-cols-1 gap-4 my-10">
+										{expenseCategories.map((category) => (
+											<div
+												key={category.id}
+												className="flex flex-col gap-4 text-center items-center justify-between rounded-lg border border-[#2a2a35] bg-[#0f0f10] px-3 py-6"
+											>
+												<div>
+													<p className="text-[#f1f1f3] font-bold">
+														{category.name}
+													</p>
+													<p className="font-bold">
+														{category.expenseCount}{" "}
+														<span className="text-gray-400 text-md!">
+															{category.expenseCount === 1
+																? localText("expense", "مصاريف")
+																: localText("expenses", "مصاريف")}
+														</span>
+													</p>
+												</div>
+												<div className="flex gap-2">
+													<button
+														type="button"
+														onClick={() => beginEditExpenseCategory(category)}
+														className="rounded text-white border border-[#2a2a35] px-2 py-1 text-md! bg-main"
+													>
+														<Edit className="size-5" />
+													</button>
+													<button
+														type="button"
+														onClick={() => removeExpenseCategory(category)}
+														className="rounded border dark:bg-red-900 bg-red-700 text-white border-[#ef4444]/50 px-2 py-1 text-md!"
+													>
+														<Trash2 className="size-5" />
+													</button>
+												</div>
+											</div>
+										))}
+									</div>
+								</div>
 							</div>
 						) : null}
 

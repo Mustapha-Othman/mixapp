@@ -1,8 +1,7 @@
 import { CircleX, X } from "lucide-react";
-import { type ReactNode, useMemo } from "react";
+import { type ReactNode, useEffect, useMemo, useRef } from "react";
 import { createTranslator } from "../../lib/lang";
 import { cn } from "../../lib/utils";
-import { useEffect, useRef } from "react";
 import { useUiStore } from "../stores/uiStore";
 
 type ModalProps = {
@@ -148,11 +147,11 @@ export default function Modal({
 	return (
 		<div
 			ref={containerRef}
-			className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4"
+			className="modal-overlay fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4"
 		>
 			<div
 				className={cn(
-					"w-full max-w-3xl rounded-xl border border-[#2a2a35] bg-[#1a1a1f] shadow-2xl overflow-hidden",
+					"modal-panel w-full max-w-3xl rounded-xl border border-[#2a2a35] bg-[#1a1a1f] overflow-hidden",
 					size,
 				)}
 			>
@@ -169,9 +168,11 @@ export default function Modal({
 						</button>
 					) : null}
 				</div>
-				<div className="max-h-[70vh] overflow-auto p-5">{children}</div>
+				<div className="modal-scroll-area max-h-[70vh] overflow-auto p-5">
+					{children}
+				</div>
 				{footer && (
-					<div className="sticky w-full bg-white dark:bg-main-black bottom-0 left-0 p-5 rounded-b-xl">
+					<div className="modal-footer w-full bg-white dark:bg-main-black p-5 rounded-b-xl">
 						{footer}
 					</div>
 				)}

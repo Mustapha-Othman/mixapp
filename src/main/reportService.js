@@ -286,10 +286,10 @@ export class ReportService {
 				this._fetchSalesOverview(prisma, yesterdayStart, yesterdayEnd, {
 					cashierScope: this._resolveCashierScope(context?.user),
 				}),
-				this._fetchRepairAccrualOverview(prisma, todayStart, todayEnd, {
+				this._fetchRepairInvoiceAccounting(prisma, todayStart, todayEnd, {
 					cashierScope: this._resolveCashierScope(context?.user),
 				}),
-				this._fetchRepairAccrualOverview(prisma, yesterdayStart, yesterdayEnd, {
+				this._fetchRepairInvoiceAccounting(prisma, yesterdayStart, yesterdayEnd, {
 					cashierScope: this._resolveCashierScope(context?.user),
 				}),
 			]);
@@ -305,31 +305,115 @@ export class ReportService {
 				`SELECT COALESCE(SUM("amount"), 0) as total
 				 FROM "Expense"
 				 WHERE "deletedAt" IS NULL
-				   AND "paidAt" >= ?
-				   AND "paidAt" <= ?`,
+				   AND datetime("paidAt") >= datetime(?)
+				   AND datetime("paidAt") <= datetime(?)`,
 				todayStart.toISOString(),
 				todayEnd.toISOString(),
 			),
 			prisma.$queryRawUnsafe(
-				`SELECT COALESCE(SUM(si.quantity * COALESCE(si."unitCost", ii."costPrice")), 0) as total
-				 FROM "SaleItem" si
-				 JOIN "Sale" s ON s.id = si."saleId"
-				 JOIN "InventoryItem" ii ON ii.id = si."inventoryItemId"
-				 WHERE s.status = 'COMPLETED'
-				   AND s."paidAt" >= ?
-				   AND s."paidAt" <= ?`,
+				`SELECT COALESCE(SUM(cogs_to_recognize), 0) as total
+				 FROM (
+				   SELECT
+				     p.amount,
+				     s."finalAmount",
+				     CASE
+				       -- Proportional COGS recognition: (Payment / FinalAmount) * TotalCost
+				       WHEN s."finalAmount" > 0 THEN
+				         p.amount * (
+				           (SELECT COALESCE(SUM(si.quantity * COALESCE(si."unitCost", ii."costPrice")), 0)
+				            FROM "SaleItem" si
+				            JOIN "InventoryItem" ii ON ii.id = si."inventoryItemId"
+				            WHERE si."saleId" = s.id) * 1.0 / s."finalAmount"
+				         )
+				       ELSE 0
+				     END as cogs_to_recognize
+				   FROM (
+				     SELECT
+				       saleId,
+				       amount,
+				       payment_date,
+				       SUM(amount) OVER (PARTITION BY saleId ORDER BY payment_date, id) as running_total
+				     FROM (
+				       -- POS Payments (Exclude those that are synced from DebtPayment to avoid double counting)
+				       SELECT sp."saleId" as saleId, sp.id, sp.amount, sp."createdAt" as payment_date
+				       FROM "SalePayment" sp
+				       WHERE COALESCE(sp.reference, '') NOT LIKE 'Debt payment%'
+
+				       UNION ALL
+
+				       -- Debt Payments linked to Sales
+				       SELECT inv."saleId" as saleId, dp.id, dp.payment_amount as amount, dp.payment_date as payment_date
+				       FROM "DebtPayment" dp
+				       JOIN "Debt" d ON d.id = dp.debt_id
+				       JOIN "Invoice" inv ON (d.notes LIKE '%Invoice: #' || inv.invoiceNumber || '%' OR d.notes LIKE '%invoiceId=' || inv.id || '%')
+				     ) all_payments
+				   ) p
+				   JOIN "Sale" s ON s.id = p.saleId
+				   WHERE s.status = 'COMPLETED'
+				     AND datetime(p.payment_date) >= datetime(?)
+				     AND datetime(p.payment_date) <= datetime(?)
+				 )`,
 				todayStart.toISOString(),
 				todayEnd.toISOString(),
 			),
 			prisma.$queryRawUnsafe(
-				`SELECT COALESCE(SUM(rjp.quantity * COALESCE(ii."costPrice", 0)), 0) as total
-				 FROM "RepairJobPart" rjp
-				 LEFT JOIN "InventoryItem" ii ON ii.id = rjp."inventoryItemId"
-				 JOIN "RepairJob" rj ON rj.id = rjp."repairJobId"
-				 WHERE rj."deletedAt" IS NULL
-				   AND rj.status IN ('DELIVERED', 'COMPLETED')
-				   AND COALESCE(rj."deliveredAt", rj."completedAt", rj."createdAt") >= ?
-				   AND COALESCE(rj."deliveredAt", rj."completedAt", rj."createdAt") <= ?`,
+				`SELECT COALESCE(SUM(cogs_to_recognize), 0) as total
+				 FROM (
+				    SELECT
+				        p.amount,
+				        rj."finalCost",
+				        CASE
+				            -- Proportional COGS recognition: (Payment / FinalCost) * PartsCost
+				            WHEN rj."finalCost" > 0 THEN
+				                p.amount * (
+				                    (SELECT COALESCE(SUM(rjp.quantity * rjp."inventoryCost"), 0)
+				                     FROM "RepairJobPart" rjp
+				                     WHERE rjp."repairJobId" = rj.id) * 1.0 / rj."finalCost"
+				                )
+				            ELSE 0
+				        END as cogs_to_recognize
+				    FROM (
+				        SELECT
+				            rj_id,
+				            amount,
+				            payment_date,
+				            SUM(amount) OVER (PARTITION BY rj_id ORDER BY payment_date, sort_order) as running_total
+				        FROM (
+				            -- 1. Deposits
+				            SELECT rj.id as rj_id, rj.deposit as amount, rj.receivedAt as payment_date, 1 as sort_order
+				            FROM "RepairJob" rj
+				            WHERE rj."deletedAt" IS NULL AND rj.deposit > 0
+
+				            UNION ALL
+
+				            -- 2. Debt Payments
+				            SELECT rj.id as rj_id, dp.payment_amount as amount, dp.payment_date as payment_date, 2 as sort_order
+				            FROM "DebtPayment" dp
+				            JOIN "Debt" d ON d.id = dp.debt_id
+				            JOIN "Invoice" inv ON (d.notes LIKE '%Invoice: #' || inv.invoiceNumber || '%' OR d.notes LIKE '%invoiceId=' || inv.id || '%')
+				            JOIN "RepairJob" rj ON rj.id = inv.repairJobId
+				            WHERE d.debt_type = 'OWED_TO_ME' AND inv.saleId IS NULL
+
+				            UNION ALL
+
+				            -- 3. Balance at delivery
+				            SELECT rj.id as rj_id, (rj."finalCost" - rj."deposit") as amount, rj.deliveredAt as payment_date, 3 as sort_order
+				            FROM "RepairJob" rj
+				            LEFT JOIN "Invoice" inv ON inv."repairJobId" = rj.id
+				            WHERE rj.status = 'DELIVERED' AND rj."deletedAt" IS NULL
+				              AND (inv.id IS NULL OR inv.status = 'PAID')
+				              AND (rj."finalCost" - rj."deposit") > 0
+				              AND inv.saleId IS NULL
+				              AND NOT EXISTS (
+				                  SELECT 1 FROM "Debt" d2
+				                  JOIN "DebtPayment" dp2 ON dp2.debt_id = d2.id
+				                  WHERE (d2.notes LIKE '%Invoice: #' || inv.invoiceNumber || '%' OR d2.notes LIKE '%invoiceId=' || inv.id || '%')
+				              )
+				        ) all_p
+				    ) p
+				    JOIN "RepairJob" rj ON rj.id = p.rj_id
+				    WHERE datetime(p.payment_date) >= datetime(?) AND datetime(p.payment_date) <= datetime(?)
+				 )`,
 				todayStart.toISOString(),
 				todayEnd.toISOString(),
 			),
@@ -339,8 +423,10 @@ export class ReportService {
 				 JOIN "Return" r ON r.id = ri."returnId"
 				 JOIN "SaleItem" si ON si.id = ri."saleItemId"
 				 JOIN "InventoryItem" ii ON ii.id = si."inventoryItemId"
-				 WHERE r."createdAt" >= ?
-				   AND r."createdAt" <= ?`,
+				 JOIN "Sale" s ON s.id = si."saleId"
+				 WHERE datetime(r."createdAt") >= datetime(?)
+				   AND datetime(r."createdAt") <= datetime(?)
+				   AND s.status NOT IN ('VOIDED', 'CANCELLED')`,
 				todayStart.toISOString(),
 				todayEnd.toISOString(),
 			),
@@ -348,25 +434,30 @@ export class ReportService {
 				`SELECT COALESCE(SUM(CASE WHEN type = 'EARN' THEN amount WHEN type = 'CLAWBACK' THEN -amount ELSE 0 END), 0) as amount
 				 FROM "EmployeeLedger"
 				 WHERE type IN ('EARN', 'CLAWBACK')
-				   AND "createdAt" >= ?
-				   AND "createdAt" <= ?`,
+				   AND datetime("createdAt") >= datetime(?)
+				   AND datetime("createdAt") <= datetime(?)`,
 				todayStart.toISOString(),
 				todayEnd.toISOString(),
 			),
 		]);
 
+		const salesCogs = toNumber(todayOverview.totalCost, 0);
+		const repairCogs = toNumber(todayRepairs.cost, 0);
+		const expenses = toNumber(todayExpenseRows?.[0]?.total, 0);
+		const commissions = toNumber(commissionRows?.[0]?.amount, 0);
+
 		const todayRevenue = roundMoney(
-			todayOverview.netRevenueAfterRefunds + todayRepairs.revenue,
+			toNumber(todayOverview.netRevenueAfterRefunds, 0) +
+				toNumber(todayRepairs.revenue, 0),
 		);
-		const netSalesCogs =
-			toNumber(todaySalesCogsRows?.[0]?.total, 0) -
-			toNumber(returnedCogsRows?.[0]?.returnedCost, 0);
+		const todayTax = roundMoney(toNumber(todayOverview.totalTaxCollected, 0));
 		const todayProfit = roundMoney(
 			todayRevenue -
-				toNumber(todayExpenseRows?.[0]?.total, 0) -
-				toNumber(commissionRows?.[0]?.amount, 0) -
-				netSalesCogs -
-				toNumber(todayRepairCogsRows?.[0]?.total, 0),
+				todayTax -
+				expenses -
+				commissions -
+				salesCogs -
+				repairCogs,
 		);
 
 		const yesterdayRevenue = roundMoney(
@@ -408,14 +499,27 @@ export class ReportService {
 			prisma.$queryRawUnsafe(
 				`SELECT ii.name as productName,
 					        ii.sku as sku,
-					        SUM(si.quantity) as unitsSold,
-					        SUM(si.subtotal) as revenue
+					        SUM(
+					          CASE
+					            WHEN COALESCE(s."finalAmount", 0) > 0
+					              THEN si.quantity * (sp.amount / s."finalAmount")
+					            ELSE 0
+					          END
+					        ) as unitsSold,
+					        SUM(
+					          CASE
+					            WHEN COALESCE(s."finalAmount", 0) > 0
+					              THEN (si.subtotal - (COALESCE(s."discountAmount", 0) * (si.subtotal / NULLIF(s."totalAmount", 0)))) * (sp.amount / s."finalAmount")
+					            ELSE 0
+					          END
+					        ) as revenue
 					 FROM "SaleItem" si
 					 JOIN "Sale" s ON s.id = si."saleId"
+					 JOIN "SalePayment" sp ON sp."saleId" = s.id
 					 JOIN "InventoryItem" ii ON ii.id = si."inventoryItemId"
 					 WHERE s.status = 'COMPLETED'
-					   AND s."paidAt" >= ?
-					   AND s."paidAt" <= ?
+					   AND datetime(sp."createdAt") >= datetime(?)
+					   AND datetime(sp."createdAt") <= datetime(?)
 					 GROUP BY ii.id, ii.name, ii.sku
 					 ORDER BY unitsSold DESC
 					 LIMIT 5`,
@@ -475,12 +579,14 @@ export class ReportService {
 				`SELECT s.id as saleId,
 					        s."saleNumber" as saleNumber,
 					        s."paidAt" as paidAt,
-					        s."finalAmount" as finalAmount,
+					        COALESCE(SUM(sp.amount), 0) as paidAmount,
 					        COALESCE(c.name, 'Walk-in') as customerName,
 					        COALESCE(NULLIF(TRIM(s."cashierName"), ''), 'Unknown') as cashierName
 					 FROM "Sale" s
+					 LEFT JOIN "SalePayment" sp ON sp."saleId" = s.id
 					 LEFT JOIN "Customer" c ON c.id = s."customerId"
 					 WHERE s.status = 'COMPLETED'
+					 GROUP BY s.id, s."saleNumber", s."paidAt", c.name, s."cashierName"
 					 ORDER BY s."paidAt" DESC
 					 LIMIT 5`,
 			),
@@ -508,14 +614,16 @@ export class ReportService {
 			},
 		);
 
-		return {
+		const payload = {
 			reportType: "financial-dashboard",
 			period: {
 				startDate: todayStart.toISOString(),
 				endDate: todayEnd.toISOString(),
 			},
 			totalInventoryValueCost: roundMoney(lowStockRows?.[0]?.totalCost || 0),
-			totalInventoryValueRetail: roundMoney(lowStockRows?.[0]?.totalRetail || 0),
+			totalInventoryValueRetail: roundMoney(
+				lowStockRows?.[0]?.totalRetail || 0,
+			),
 			statusTrend7Days,
 			topRow: {
 				todayRevenue,
@@ -550,10 +658,11 @@ export class ReportService {
 					paidAt: row.paidAt,
 					customerName: row.customerName,
 					cashierName: row.cashierName,
-					amount: roundMoney(row.finalAmount),
+					amount: roundMoney(row.paidAmount),
 				})),
 			},
 		};
+		return payload;
 	}
 
 	async getDailySalesSummary(params = {}, context = {}) {
@@ -572,7 +681,7 @@ export class ReportService {
 				cashierScope,
 			},
 		);
-		const repairCollections = await this._fetchRepairAccrualOverview(
+		const repairCollections = await this._fetchRepairInvoiceAccounting(
 			prisma,
 			range.start,
 			range.end,
@@ -618,12 +727,26 @@ export class ReportService {
 			prisma.$queryRawUnsafe(
 				`SELECT ii.name as productName,
 				        ii.sku as sku,
-				        SUM(si.quantity) as quantity,
+				        SUM(MAX(si.quantity - COALESCE(returned.returnedQuantity, 0), 0)) as quantity,
 				        AVG(si."unitPrice") as unitPrice,
-				        SUM(si.subtotal) as total
+				        SUM(
+				          (MAX(si.quantity - COALESCE(returned.returnedQuantity, 0), 0) * si."unitPrice")
+				          - CASE
+				              WHEN s."totalAmount" > 0 THEN
+				                COALESCE(s."discountAmount", 0)
+				                * ((MAX(si.quantity - COALESCE(returned.returnedQuantity, 0), 0) * si."unitPrice") / s."totalAmount")
+				              ELSE 0
+				            END
+				        ) as total,
+				        SUM(MAX(si.quantity - COALESCE(returned.returnedQuantity, 0), 0) * COALESCE(si."unitCost", ii."costPrice")) as cost
 				 FROM "SaleItem" si
 				 JOIN "Sale" s ON s.id = si."saleId"
 				 JOIN "InventoryItem" ii ON ii.id = si."inventoryItemId"
+				 LEFT JOIN (
+				   SELECT ri."saleItemId", COALESCE(SUM(ri.quantity), 0) as returnedQuantity
+				   FROM "ReturnItem" ri
+				   GROUP BY ri."saleItemId"
+				 ) returned ON returned."saleItemId" = si.id
 				 WHERE s.status = 'COMPLETED'
 				   AND s."paidAt" >= ?
 				   AND s."paidAt" <= ?
@@ -681,12 +804,13 @@ export class ReportService {
 			),
 			prisma.$queryRawUnsafe(
 				`SELECT CAST(strftime('%H', "paidAt") AS INTEGER) as hour,
-				        COUNT(*) as transactions,
-				        COALESCE(SUM("finalAmount"), 0) as revenue
-				 FROM "Sale"
-				 WHERE status = 'COMPLETED'
-				   AND "paidAt" >= ?
-				   AND "paidAt" <= ?
+				        COUNT(DISTINCT s.id) as transactions,
+				        COALESCE(SUM(sp.amount), 0) as revenue
+				 FROM "Sale" s
+				 JOIN "SalePayment" sp ON sp."saleId" = s.id
+				 WHERE s.status = 'COMPLETED'
+				   AND s."paidAt" >= ?
+				   AND s."paidAt" <= ?
 				   ${cashierFilterSqlDirect}
 				 GROUP BY hour
 				 ORDER BY hour ASC`,
@@ -696,13 +820,14 @@ export class ReportService {
 			),
 			prisma.$queryRawUnsafe(
 				`SELECT COALESCE(NULLIF(TRIM("cashierName"), ''), 'Unknown') as cashier,
-				        SUM(CASE WHEN status = 'COMPLETED' THEN 1 ELSE 0 END) as transactions,
-				        SUM(CASE WHEN status = 'COMPLETED' THEN "finalAmount" ELSE 0 END) as revenue,
-				        SUM(CASE WHEN status = 'COMPLETED' THEN "discountAmount" ELSE 0 END) as discounts,
-				        SUM(CASE WHEN status = 'VOIDED' THEN 1 ELSE 0 END) as refunds
-				 FROM "Sale"
-				 WHERE "paidAt" >= ?
-				   AND "paidAt" <= ?
+				        SUM(CASE WHEN s.status = 'COMPLETED' THEN 1 ELSE 0 END) as transactions,
+				        COALESCE(SUM(CASE WHEN s.status = 'COMPLETED' THEN sp.amount ELSE 0 END), 0) as revenue,
+				        SUM(CASE WHEN s.status = 'COMPLETED' THEN s."discountAmount" ELSE 0 END) as discounts,
+				        SUM(CASE WHEN s.status = 'VOIDED' THEN 1 ELSE 0 END) as refunds
+				 FROM "Sale" s
+				 LEFT JOIN "SalePayment" sp ON sp."saleId" = s.id
+				 WHERE s."paidAt" >= ?
+				   AND s."paidAt" <= ?
 				   ${cashierFilterSqlDirect}
 				 GROUP BY cashier
 				 ORDER BY revenue DESC`,
@@ -716,8 +841,8 @@ export class ReportService {
 				 FROM "SalePayment" sp
 				 JOIN "Sale" s ON s.id = sp."saleId"
 				 WHERE s.status = 'COMPLETED'
-				   AND s."paidAt" >= ?
-				   AND s."paidAt" <= ?
+				   AND sp."createdAt" >= ?
+				   AND sp."createdAt" <= ?
 				   ${cashierFilterSql}
 				 GROUP BY sp.method`,
 				range.start.toISOString(),
@@ -731,8 +856,8 @@ export class ReportService {
 				   FROM "SalePayment" sp
 				   JOIN "Sale" s ON s.id = sp."saleId"
 				   WHERE s.status = 'COMPLETED'
-				     AND s."paidAt" >= ?
-				     AND s."paidAt" <= ?
+				     AND sp."createdAt" >= ?
+				     AND sp."createdAt" <= ?
 				     ${cashierFilterSql}
 				   GROUP BY sp."saleId"
 				   HAVING COUNT(*) > 1
@@ -747,8 +872,8 @@ export class ReportService {
 				 JOIN "Sale" s ON s.id = sp."saleId"
 				 WHERE s.status = 'VOIDED'
 				   AND sp.method = 'CASH'
-				   AND s."paidAt" >= ?
-				   AND s."paidAt" <= ?
+				   AND sp."createdAt" >= ?
+				   AND sp."createdAt" <= ?
 				   ${cashierFilterSql}`,
 				range.start.toISOString(),
 				range.end.toISOString(),
@@ -783,7 +908,13 @@ export class ReportService {
 				netRevenue: roundMoney(
 					previous.netRevenue + toNumber(row.netRevenue, 0),
 				),
+				cost: roundMoney(previous.cost + toNumber(row.cost, 0)),
 			};
+			next.grossProfit = roundMoney(next.netRevenue - next.cost);
+			next.marginPercent =
+				next.netRevenue > 0
+					? roundMoney((next.grossProfit / next.netRevenue) * 100)
+					: 0;
 			categoryIndex.set(bucket, next);
 		}
 		const categoryTable = CATEGORY_BUCKETS.map((bucket) =>
@@ -799,8 +930,19 @@ export class ReportService {
 				netRevenue: roundMoney(
 					accumulator.netRevenue + toNumber(row.netRevenue, 0),
 				),
+				cost: roundMoney(accumulator.cost + toNumber(row.cost, 0)),
+				grossProfit: roundMoney(
+					accumulator.grossProfit + toNumber(row.grossProfit, 0),
+				),
 			}),
-			{ unitsSold: 0, gross: 0, discounts: 0, netRevenue: 0 },
+			{
+				unitsSold: 0,
+				gross: 0,
+				discounts: 0,
+				netRevenue: 0,
+				cost: 0,
+				grossProfit: 0,
+			},
 		);
 
 		const paymentBreakdown = {
@@ -863,22 +1005,41 @@ export class ReportService {
 				},
 		);
 
-		return {
+		const header = await this._buildHeader(
+			prisma,
+			getReportTitle("daily-sales-summary"),
+			context,
+		);
+
+		const cashRegisterReconciliation = {
+			openingFloat,
+			cashSalesToday: paymentBreakdown.cashCollected,
+			cashRefundsToday: cashRefunds,
+			expectedCashInDrawer,
+			actualCashCounted,
+			cashDifference,
+			isBalanced:
+				cashDifference === null ? null : Math.abs(cashDifference) < 0.009,
+		};
+
+		const payload = {
 			reportType: "daily-sales-summary",
 			period: {
 				startDate: range.start.toISOString(),
 				endDate: range.end.toISOString(),
 			},
-			header: await this._buildHeader(
-				prisma,
-				getReportTitle("daily-sales-summary"),
-				context,
-			),
+			header,
 			salesOverview: {
 				transactionsCount: toNumber(overview.transactionsCount, 0),
 				grossSales: roundMoney(overview.grossSales),
 				totalDiscounts: roundMoney(overview.totalDiscounts),
 				netSales: roundMoney(overview.netSales),
+				totalCost: roundMoney(overview.totalCost + repairCollections.cost),
+				totalProfit: roundMoney(
+					overview.netRevenue +
+						repairCollections.revenue -
+						(overview.totalCost + repairCollections.cost),
+				),
 				totalTaxCollected: roundMoney(overview.totalTaxCollected),
 				netRevenue: roundMoney(overview.netRevenue),
 				totalRefundsIssued: roundMoney(overview.totalRefundsIssued),
@@ -892,16 +1053,7 @@ export class ReportService {
 					toNumber(repairCollections.transactions, 0),
 			},
 			paymentBreakdown,
-			cashRegisterReconciliation: {
-				openingFloat,
-				cashSalesToday: paymentBreakdown.cashCollected,
-				cashRefundsToday: cashRefunds,
-				expectedCashInDrawer,
-				actualCashCounted,
-				cashDifference,
-				isBalanced:
-					cashDifference === null ? null : Math.abs(cashDifference) < 0.009,
-			},
+			cashRegisterReconciliation,
 			salesByCategory: {
 				rows: categoryTable,
 				total: {
@@ -934,6 +1086,7 @@ export class ReportService {
 				refunds: toNumber(row.refunds, 0),
 			})),
 		};
+		return payload;
 	}
 
 	async getWeeklyReport(params = {}, context = {}) {
@@ -958,14 +1111,15 @@ export class ReportService {
 				        COALESCE(SUM(transactions), 0) as transactions,
 				        COALESCE(SUM(revenue), 0) as revenue
 				 FROM (
-				   SELECT DATE("paidAt") as day,
-				          COUNT(*) as transactions,
-				          COALESCE(SUM("finalAmount"), 0) as revenue
-				   FROM "Sale"
-				   WHERE status = 'COMPLETED'
-				     AND "paidAt" >= ?
-				     AND "paidAt" <= ?
-				   GROUP BY DATE("paidAt")
+				   SELECT DATE(sp."createdAt") as day,
+				          COUNT(DISTINCT s.id) as transactions,
+				          COALESCE(SUM(sp.amount), 0) as revenue
+				   FROM "SalePayment" sp
+				   JOIN "Sale" s ON s.id = sp."saleId"
+				   WHERE s.status = 'COMPLETED'
+				     AND sp."createdAt" >= ?
+				     AND sp."createdAt" <= ?
+				   GROUP BY DATE(sp."createdAt")
 				   UNION ALL
 				   SELECT DATE(COALESCE(rj."deliveredAt", rj."completedAt", rj."createdAt")) as day,
 				          COUNT(*) as transactions,
@@ -995,8 +1149,8 @@ export class ReportService {
 				),
 				prisma.$queryRawUnsafe(
 					`SELECT
-				  (SELECT COUNT(*) FROM "RepairJob" WHERE "deletedAt" IS NULL AND "receivedAt" >= ? AND "receivedAt" <= ?) as opened,
-				  (SELECT COUNT(*) FROM "RepairJob" WHERE "deletedAt" IS NULL AND status = 'DELIVERED' AND COALESCE("deliveredAt", "completedAt") >= ? AND COALESCE("deliveredAt", "completedAt") <= ?) as completed`,
+				  (SELECT COUNT(*) FROM "RepairJob" WHERE "deletedAt" IS NULL AND datetime("receivedAt") >= datetime(?) AND datetime("receivedAt") <= datetime(?)) as opened,
+				  (SELECT COUNT(*) FROM "RepairJob" WHERE "deletedAt" IS NULL AND status = 'DELIVERED' AND datetime(COALESCE("deliveredAt", "completedAt")) >= datetime(?) AND datetime(COALESCE("deliveredAt", "completedAt")) <= datetime(?)) as completed`,
 					range.start.toISOString(),
 					range.end.toISOString(),
 					range.start.toISOString(),
@@ -1015,7 +1169,7 @@ export class ReportService {
 			previousStart,
 			previousEnd,
 		);
-		const previousRepairCollections = await this._fetchRepairAccrualOverview(
+		const previousRepairCollections = await this._fetchRepairInvoiceAccounting(
 			prisma,
 			previousStart,
 			previousEnd,
@@ -1204,6 +1358,7 @@ export class ReportService {
 			cashSalesRows,
 			repairInflowsRows,
 			refundRows,
+			repairRefundRows,
 			expenseRows,
 			purchaseRows,
 			paymentFlowRows,
@@ -1245,6 +1400,17 @@ export class ReportService {
 				   AND sp.method = 'CASH'
 				   AND s."paidAt" >= ?
 				   AND s."paidAt" <= ?
+				 GROUP BY day`,
+				startIso,
+				endIso,
+			),
+			prisma.$queryRawUnsafe(
+				`SELECT DATE("createdAt") as day,
+				        COALESCE(SUM("cashRefundAmount"), 0) as amount
+				 FROM "RepairReturn"
+				 WHERE "cashRefundAmount" > 0
+				   AND datetime("createdAt") >= datetime(?)
+				   AND datetime("createdAt") <= datetime(?)
 				 GROUP BY day`,
 				startIso,
 				endIso,
@@ -1304,6 +1470,12 @@ export class ReportService {
 		const refundMap = new Map(
 			(refundRows || []).map((row) => [row.day, roundMoney(row.amount)]),
 		);
+		const repairRefundMap = new Map(
+			(repairRefundRows || []).map((row) => [
+				row.day,
+				roundMoney(row.amount),
+			]),
+		);
 		const expenseMap = new Map(
 			(expenseRows || []).map((row) => [row.day, roundMoney(row.amount)]),
 		);
@@ -1321,7 +1493,9 @@ export class ReportService {
 			const cashFromSales = cashSalesMap.get(day) || 0;
 			const cashFromRepairs = repairInflowsMap.get(day) || 0;
 			const otherCashReceived = 0;
-			const cashRefunds = refundMap.get(day) || 0;
+			const cashRefunds = roundMoney(
+				(refundMap.get(day) || 0) + (repairRefundMap.get(day) || 0),
+			);
 			const expensesPaid = expenseMap.get(day) || 0;
 			const stockPurchasesPaid = purchaseMap.get(day) || 0;
 			const inflow = roundMoney(
@@ -1470,10 +1644,16 @@ export class ReportService {
 			 FROM "Sale" s
 			 LEFT JOIN "Invoice" i ON i."saleId" = s.id AND i."deletedAt" IS NULL
 			 LEFT JOIN "Customer" c ON c.id = s."customerId"
-			 LEFT JOIN (
-			   SELECT "saleId", SUM(quantity) as itemsCount
-			   FROM "SaleItem"
-			   GROUP BY "saleId"
+				LEFT JOIN (
+			   SELECT si."saleId",
+			          SUM(MAX(si.quantity - COALESCE(returned.returnedQuantity, 0), 0)) as itemsCount
+			   FROM "SaleItem" si
+			   LEFT JOIN (
+			     SELECT ri."saleItemId", COALESCE(SUM(ri.quantity), 0) as returnedQuantity
+			     FROM "ReturnItem" ri
+			     GROUP BY ri."saleItemId"
+			   ) returned ON returned."saleItemId" = si.id
+			   GROUP BY si."saleId"
 			 ) itemStat ON itemStat."saleId" = s.id
 			 WHERE ${whereSql}
 			 ORDER BY s."paidAt" DESC`,
@@ -1489,16 +1669,23 @@ export class ReportService {
 			const placeholders = saleIds.map(() => "?").join(", ");
 			const [itemRows, paymentRows] = await Promise.all([
 				prisma.$queryRawUnsafe(
-					`SELECT si."saleId" as saleId,
-					        ii.name as product,
-					        ii.sku as sku,
-					        si.quantity as quantity,
-					        si."unitPrice" as unitPrice,
-					        si.subtotal as subtotal
-					 FROM "SaleItem" si
-					 JOIN "InventoryItem" ii ON ii.id = si."inventoryItemId"
-					 WHERE si."saleId" IN (${placeholders})
-					 ORDER BY si.id ASC`,
+						`SELECT si."saleId" as saleId,
+						        ii.name as product,
+						        ii.sku as sku,
+						        si.quantity as originalQuantity,
+						        MAX(si.quantity - COALESCE(returned.returnedQuantity, 0), 0) as quantity,
+						        COALESCE(returned.returnedQuantity, 0) as returnedQuantity,
+						        si."unitPrice" as unitPrice,
+						        MAX(si.quantity - COALESCE(returned.returnedQuantity, 0), 0) * si."unitPrice" as subtotal
+						 FROM "SaleItem" si
+						 JOIN "InventoryItem" ii ON ii.id = si."inventoryItemId"
+						 LEFT JOIN (
+						   SELECT ri."saleItemId", COALESCE(SUM(ri.quantity), 0) as returnedQuantity
+						   FROM "ReturnItem" ri
+						   GROUP BY ri."saleItemId"
+						 ) returned ON returned."saleItemId" = si.id
+						 WHERE si."saleId" IN (${placeholders})
+						 ORDER BY si.id ASC`,
 					...saleIds,
 				),
 				prisma.$queryRawUnsafe(
@@ -1516,11 +1703,13 @@ export class ReportService {
 				const collection = itemsBySaleId.get(key) || [];
 				collection.push({
 					product: item.product,
-					sku: item.sku,
-					quantity: toNumber(item.quantity, 0),
-					unitPrice: roundMoney(item.unitPrice),
-					subtotal: roundMoney(item.subtotal),
-				});
+						sku: item.sku,
+						quantity: toNumber(item.quantity, 0),
+						originalQuantity: toNumber(item.originalQuantity, 0),
+						returnedQuantity: toNumber(item.returnedQuantity, 0),
+						unitPrice: roundMoney(item.unitPrice),
+						subtotal: roundMoney(item.subtotal),
+					});
 				itemsBySaleId.set(key, collection);
 			}
 			paymentMethodsBySaleId = new Map(
@@ -1587,21 +1776,59 @@ export class ReportService {
 		});
 		const prisma = await getPrismaClient();
 		const rows = await prisma.$queryRawUnsafe(
-			`SELECT ii.id as productId,
-			        ii.name as productName,
-			        ii.sku as sku,
-			        ii.category as category,
-			        ii.quantity as stockRemaining,
-			        ii."costPrice" as costPrice,
-			        ii."sellPrice" as sellPrice,
-			        COALESCE(SUM(CASE WHEN s.status = 'COMPLETED' AND s."paidAt" >= ? AND s."paidAt" <= ? THEN si.quantity ELSE 0 END), 0) as unitsSold,
-			        COALESCE(SUM(CASE WHEN s.status = 'COMPLETED' AND s."paidAt" >= ? AND s."paidAt" <= ? THEN si.subtotal ELSE 0 END), 0) as revenue
-			 FROM "InventoryItem" ii
-			 LEFT JOIN "SaleItem" si ON si."inventoryItemId" = ii.id
-			 LEFT JOIN "Sale" s ON s.id = si."saleId"
-			 WHERE ii."deletedAt" IS NULL
+				`SELECT ii.id as productId,
+				        ii.name as productName,
+				        ii.sku as sku,
+				        ii.category as category,
+				        ii.quantity as stockRemaining,
+				        ii."costPrice" as costPrice,
+				        ii."sellPrice" as sellPrice,
+				        COALESCE(SUM(
+				          CASE
+				            WHEN s.status = 'COMPLETED'
+				             AND s."paidAt" >= ?
+				             AND s."paidAt" <= ?
+				              THEN MAX(si.quantity - COALESCE(returned.returnedQuantity, 0), 0)
+				            ELSE 0
+				          END
+				        ), 0) as unitsSold,
+				        COALESCE(SUM(
+				          CASE
+				            WHEN s.status = 'COMPLETED'
+				             AND s."paidAt" >= ?
+				             AND s."paidAt" <= ?
+				              THEN (MAX(si.quantity - COALESCE(returned.returnedQuantity, 0), 0) * si."unitPrice")
+				                - CASE
+				                    WHEN s."totalAmount" > 0 THEN
+				                      COALESCE(s."discountAmount", 0)
+				                      * ((MAX(si.quantity - COALESCE(returned.returnedQuantity, 0), 0) * si."unitPrice") / s."totalAmount")
+				                    ELSE 0
+				                  END
+				            ELSE 0
+				          END
+				        ), 0) as revenue,
+				        COALESCE(SUM(
+				          CASE
+				            WHEN s.status = 'COMPLETED'
+				             AND s."paidAt" >= ?
+				             AND s."paidAt" <= ? THEN
+				              MAX(si.quantity - COALESCE(returned.returnedQuantity, 0), 0) * COALESCE(si."unitCost", ii."costPrice")
+				            ELSE 0
+				          END
+				        ), 0) as cost
+				 FROM "InventoryItem" ii
+				 LEFT JOIN "SaleItem" si ON si."inventoryItemId" = ii.id
+				 LEFT JOIN "Sale" s ON s.id = si."saleId"
+				 LEFT JOIN (
+				   SELECT ri."saleItemId", COALESCE(SUM(ri.quantity), 0) as returnedQuantity
+				   FROM "ReturnItem" ri
+				   GROUP BY ri."saleItemId"
+				 ) returned ON returned."saleItemId" = si.id
+				 WHERE ii."deletedAt" IS NULL
 			 GROUP BY ii.id, ii.name, ii.sku, ii.category, ii.quantity, ii."costPrice", ii."sellPrice"
 			 ORDER BY ii.name ASC`,
+			range.start.toISOString(),
+			range.end.toISOString(),
 			range.start.toISOString(),
 			range.end.toISOString(),
 			range.start.toISOString(),
@@ -1612,7 +1839,7 @@ export class ReportService {
 			const unitsSold = toNumber(row.unitsSold, 0);
 			const costPerUnit = toNumber(row.costPrice, 0);
 			const revenue = roundMoney(row.revenue);
-			const cost = roundMoney(unitsSold * costPerUnit);
+			const cost = roundMoney(row.cost);
 			const grossProfit = roundMoney(revenue - cost);
 			const marginPercent =
 				revenue > 0 ? roundMoney((grossProfit / revenue) * 100) : 0;
@@ -1704,8 +1931,8 @@ export class ReportService {
 		const prisma = await getPrismaClient();
 		const clauses = [
 			`rj."deletedAt" IS NULL`,
-			`COALESCE(rj."deliveredAt", rj."completedAt", rj."createdAt") >= ?`,
-			`COALESCE(rj."deliveredAt", rj."completedAt", rj."createdAt") <= ?`,
+			`COALESCE(inv."createdAt", rj."deliveredAt", rj."completedAt", rj."createdAt") >= ?`,
+			`COALESCE(inv."createdAt", rj."deliveredAt", rj."completedAt", rj."createdAt") <= ?`,
 		];
 		const queryParams = [range.start.toISOString(), range.end.toISOString()];
 
@@ -1721,8 +1948,10 @@ export class ReportService {
 		}
 
 		const rows = await prisma.$queryRawUnsafe(
-			`SELECT rj.id as repairId,
+				`SELECT rj.id as repairId,
 			        rj."ticketNumber" as ticketNumber,
+			        inv."invoiceNumber" as invoiceNumber,
+			        COALESCE(inv."createdAt", rj."deliveredAt", rj."completedAt", rj."createdAt") as invoiceDate,
 			        COALESCE(c.name, 'Unknown') as customer,
 			        (COALESCE(rj."deviceBrand", '') || ' ' || COALESCE(rj."deviceModel", '')) as device,
 			        COALESCE(t.name, 'Unassigned') as technician,
@@ -1730,16 +1959,44 @@ export class ReportService {
 			        COALESCE(rj."deliveredAt", rj."completedAt") as completedAt,
 			        rj.status as status,
 			        COALESCE(parts.partsCost, 0) as partsCost,
+			        COALESCE(parts.partsSales, 0) as partsSales,
+			        COALESCE(parts.partsProfit, 0) as partsProfit,
+			        COALESCE(parts.partsDetails, '') as partsDetails,
 			        COALESCE(commissions.commissionCost, 0) as commissionCost,
 			        COALESCE(rj."laborCost", 0) as laborCharge,
-			        COALESCE(rj."finalCost", 0) as totalCharged
+			        COALESCE(inv.total, rj."finalCost", 0) as totalCharged,
+			        COALESCE(inv."amountPaid", 0) as amountPaid,
+			        COALESCE(inv."amountDue", 0) as amountDue,
+			        COALESCE(inv.status, rj.status) as invoiceStatus,
+			        CASE
+			          WHEN inv.id IS NULL THEN 'NO_INVOICE'
+			          WHEN COALESCE(inv."amountDue", 0) > 0 AND COALESCE(inv."amountPaid", 0) > 0 THEN 'PARTIAL'
+			          WHEN COALESCE(inv."amountDue", 0) > 0 THEN 'CREDIT'
+			          ELSE 'PAID'
+			        END as paymentMethod
 			 FROM "RepairJob" rj
 			 LEFT JOIN "Customer" c ON c.id = rj."customerId"
 			 LEFT JOIN "Technician" t ON t.id = rj."assignedTechnicianId"
+			 LEFT JOIN "Invoice" inv ON inv."repairJobId" = rj.id AND inv."deletedAt" IS NULL AND inv.status != 'VOID'
 			 LEFT JOIN (
-			   SELECT rjp."repairJobId", COALESCE(SUM(rjp.quantity * COALESCE(ii."costPrice", 0)), 0) as partsCost
+			   SELECT rjp."repairJobId",
+			          COALESCE(SUM(MAX(rjp.quantity - COALESCE(returned.returnedQuantity, 0), 0) * rjp."inventoryCost"), 0) as partsCost,
+			          COALESCE(SUM(MAX(rjp.quantity - COALESCE(returned.returnedQuantity, 0), 0) * rjp."unitCost"), 0) as partsSales,
+			          COALESCE(SUM(MAX(rjp.quantity - COALESCE(returned.returnedQuantity, 0), 0) * (rjp."unitCost" - rjp."inventoryCost")), 0) as partsProfit,
+			          GROUP_CONCAT(
+			            COALESCE(ii.name, rjp."partName", 'Part') || ' x' || MAX(rjp.quantity - COALESCE(returned.returnedQuantity, 0), 0) ||
+			            ' | sell ' || ROUND(rjp."unitCost", 2) ||
+			            ' | cost ' || ROUND(rjp."inventoryCost", 2) ||
+			            ' | profit ' || ROUND((rjp."unitCost" - rjp."inventoryCost") * MAX(rjp.quantity - COALESCE(returned.returnedQuantity, 0), 0), 2),
+			            '; '
+			          ) as partsDetails
 			   FROM "RepairJobPart" rjp
 			   LEFT JOIN "InventoryItem" ii ON ii.id = rjp."inventoryItemId"
+			   LEFT JOIN (
+			     SELECT "repairJobPartId", COALESCE(SUM(quantity), 0) as returnedQuantity
+			     FROM "RepairPartReturn"
+			     GROUP BY "repairJobPartId"
+			   ) returned ON returned."repairJobPartId" = rjp.id
 			   GROUP BY rjp."repairJobId"
 			 ) parts ON parts."repairJobId" = rj.id
 			 LEFT JOIN (
@@ -1755,10 +2012,13 @@ export class ReportService {
 		const tableRows = (rows || []).map((row) => {
 			const partsCost = roundMoney(row.partsCost);
 			const commissionCost = roundMoney(row.commissionCost);
-			const laborCharge = roundMoney(row.laborCharge);
 			const totalCharged = roundMoney(row.totalCharged);
-			// Gross Profit from Job = Revenue - Direct Costs (Parts + Tech Commission)
-			const profit = roundMoney(totalCharged - partsCost - commissionCost);
+			const partsSales = roundMoney(row.partsSales);
+			const partsProfit = roundMoney(row.partsProfit);
+			const laborCharge = roundMoney(
+				Math.max(0, totalCharged - partsSales),
+			);
+			const profit = roundMoney(totalCharged - partsCost);
 			const openedAt = row.openedAt;
 			const completedAt = row.completedAt;
 			const completionHours =
@@ -1771,15 +2031,24 @@ export class ReportService {
 			return {
 				repairId: toNumber(row.repairId, 0),
 				ticketNumber: row.ticketNumber,
+				invoiceNumber: row.invoiceNumber || row.ticketNumber,
+				invoiceDate: row.invoiceDate,
 				customer: row.customer,
 				device: row.device,
 				technician: row.technician,
 				openedAt,
 				completedAt,
 				partsCost,
+				partsSales,
+				partsProfit,
+				partsUsed: row.partsDetails || "-",
 				commissionCost,
 				laborCharge,
 				totalCharged,
+				amountPaid: roundMoney(row.amountPaid),
+				amountDue: roundMoney(row.amountDue),
+				paymentMethod: row.paymentMethod,
+				invoiceStatus: row.invoiceStatus,
 				profit,
 				status: row.status,
 				completionHours,
@@ -1795,6 +2064,15 @@ export class ReportService {
 		);
 		const totalPartsCost = roundMoney(
 			tableRows.reduce((sum, row) => sum + row.partsCost, 0),
+		);
+		const totalPartsSales = roundMoney(
+			tableRows.reduce((sum, row) => sum + row.partsSales, 0),
+		);
+		const totalPartsProfit = roundMoney(
+			tableRows.reduce((sum, row) => sum + row.partsProfit, 0),
+		);
+		const totalLaborProfit = roundMoney(
+			tableRows.reduce((sum, row) => sum + row.laborCharge, 0),
 		);
 		const totalCommissionCost = roundMoney(
 			tableRows.reduce((sum, row) => sum + row.commissionCost, 0),
@@ -1860,6 +2138,9 @@ export class ReportService {
 				totalJobsCompleted: completedJobs,
 				totalRepairRevenue,
 				totalPartsCostUsed: totalPartsCost,
+				totalPartsSales,
+				totalPartsProfit,
+				totalLaborProfit,
 				totalCommissionCost,
 				grossProfitFromRepairs: totalProfit,
 				averageProfitPerJob,
@@ -2085,8 +2366,13 @@ export class ReportService {
 			),
 			prisma.$queryRawUnsafe(
 				`SELECT
-				  (SELECT COALESCE(SUM("finalAmount"), 0) FROM "Sale" WHERE status = 'COMPLETED' AND "paidAt" >= ? AND "paidAt" <= ?) as salesRevenue,
-				  (SELECT COALESCE(SUM("amountPaid"), 0) FROM "Invoice" WHERE "saleId" IS NULL AND "deletedAt" IS NULL AND status IN ('PAID', 'PARTIAL') AND COALESCE("amountPaid", 0) > 0 AND COALESCE("paidAt", "createdAt") >= ? AND COALESCE("paidAt", "createdAt") <= ?) as repairRevenue`,
+				  (SELECT COALESCE(SUM(sp."amount"), 0)
+				     FROM "SalePayment" sp
+				     JOIN "Sale" s ON s.id = sp."saleId"
+				    WHERE s.status = 'COMPLETED'
+				      AND datetime(sp."createdAt") >= datetime(?)
+				      AND datetime(sp."createdAt") <= datetime(?)) as salesRevenue,
+				  (SELECT COALESCE(SUM("amountPaid"), 0) FROM "Invoice" WHERE "saleId" IS NULL AND "deletedAt" IS NULL AND status IN ('PAID', 'PARTIAL') AND COALESCE("amountPaid", 0) > 0 AND datetime(COALESCE("paidAt", "createdAt")) >= datetime(?) AND datetime(COALESCE("paidAt", "createdAt")) <= datetime(?)) as repairRevenue`,
 				range.start.toISOString(),
 				range.end.toISOString(),
 				range.start.toISOString(),
@@ -2415,14 +2701,15 @@ export class ReportService {
 			await Promise.all([
 				prisma.$queryRawUnsafe(
 					`SELECT s."customerId" as customerId,
-				        COUNT(*) as transactions,
-				        COALESCE(SUM(s."finalAmount"), 0) as totalSpent,
+				        COUNT(DISTINCT s.id) as transactions,
+				        COALESCE(SUM(sp.amount), 0) as totalSpent,
 				        MAX(s."paidAt") as lastVisit
 				 FROM "Sale" s
+				 JOIN "SalePayment" sp ON sp."saleId" = s.id
 				 WHERE s.status = 'COMPLETED'
 				   AND s."customerId" IS NOT NULL
-				   AND s."paidAt" >= ?
-				   AND s."paidAt" <= ?
+				   AND sp."createdAt" >= ?
+				   AND sp."createdAt" <= ?
 				 GROUP BY s."customerId"`,
 					range.start.toISOString(),
 					range.end.toISOString(),
@@ -2473,9 +2760,10 @@ export class ReportService {
 				        COUNT(*) as lifetimeTransactions,
 				        COALESCE(SUM(amount), 0) as lifetimeRevenue
 				 FROM (
-				   SELECT "customerId" as customerId, "finalAmount" as amount
-				   FROM "Sale"
-				   WHERE status = 'COMPLETED' AND "customerId" IS NOT NULL
+				   SELECT s."customerId" as customerId, sp."amount" as amount
+				   FROM "SalePayment" sp
+				   JOIN "Sale" s ON s.id = sp."saleId"
+				   WHERE s.status = 'COMPLETED' AND s."customerId" IS NOT NULL
 				   UNION ALL
 				   SELECT "customerId" as customerId, "amountPaid" as amount
 				   FROM "Invoice"
@@ -2714,13 +3002,14 @@ export class ReportService {
 				        COALESCE(NULLIF(TRIM("cashierName"), ''), 'Unknown') as cashier,
 				        MIN("paidAt") as shiftOpenTime,
 				        MAX("paidAt") as shiftCloseTime,
-				        COUNT(*) as transactions,
-				        COALESCE(SUM("discountAmount"), 0) as discountAmount,
-				        COALESCE(SUM("finalAmount"), 0) as revenue,
-				        SUM(CASE WHEN status = 'VOIDED' THEN 1 ELSE 0 END) as refunds
-				 FROM "Sale"
-				 WHERE "paidAt" >= ?
-				   AND "paidAt" <= ?
+				        COUNT(DISTINCT s.id) as transactions,
+				        COALESCE(SUM(s."discountAmount"), 0) as discountAmount,
+				        COALESCE(SUM(sp.amount), 0) as revenue,
+				        SUM(CASE WHEN s.status = 'VOIDED' THEN 1 ELSE 0 END) as refunds
+				 FROM "Sale" s
+				 LEFT JOIN "SalePayment" sp ON sp."saleId" = s.id
+				 WHERE s."paidAt" >= ?
+				   AND s."paidAt" <= ?
 				   ${fallbackCashierFilterSql}
 				 GROUP BY shiftDate, cashier
 				 ORDER BY shiftDate DESC`,
@@ -2944,6 +3233,572 @@ export class ReportService {
 				totalCustomersServed: toNumber(customerServedRows?.[0]?.total, 0),
 				totalRepairsCompleted: toNumber(repairsCompletedRows?.[0]?.total, 0),
 				totalUnitsSold: toNumber(totalUnitsSoldRows?.[0]?.units, 0),
+			},
+		};
+	}
+
+	async getOperationalReport(params = {}, context = {}) {
+		const prisma = await getPrismaClient();
+		const range = toPeriodRange(params, {
+			startDate: startOfDay(new Date()),
+			endDate: endOfDay(new Date()),
+		});
+		const includeDetails = params.includeDetails !== false;
+		const requestedDetailKeys = Array.isArray(params.detailKeys)
+			? new Set(params.detailKeys.map((key) => `${key}`))
+			: null;
+		const shouldIncludeDetail = (key) =>
+			includeDetails && (!requestedDetailKeys || requestedDetailKeys.has(key));
+		const startIso = range.start.toISOString();
+		const endIso = range.end.toISOString();
+
+		const [
+			salesSummaryRows,
+			returnSummaryRows,
+			repairAccounting,
+				expenseRows,
+				collectionRows,
+				cashRows,
+				purchaseCashRows,
+				receivableRows,
+				supplierDebtRows,
+				purchaseSupplierDebtRows,
+				inventorySummaryRows,
+				saleRows,
+			returnRows,
+			expenseDetailRows,
+			purchaseRows,
+			debtRows,
+			inventoryRows,
+			cashMovementRows,
+		] = await Promise.all([
+			prisma.$queryRawUnsafe(
+				`SELECT
+				    COALESCE(SUM(itemStats.gross), 0) as grossSales,
+				    COALESCE(SUM(itemStats.cogs), 0) as grossCogs,
+				    COALESCE(SUM(
+				      MAX(
+				        COALESCE(s."discountAmount", 0),
+				        COALESCE(itemStats.gross, 0) - COALESCE(saleReturns.refunds, 0) - COALESCE(s."finalAmount", 0)
+				      )
+				    ), 0) as discounts,
+				    COALESCE(SUM(CASE WHEN COALESCE(i."amountDue", 0) > 0 THEN COALESCE(i.total, s."finalAmount", 0) ELSE 0 END), 0) as creditSales,
+				    COALESCE(SUM(COALESCE(i."amountPaid", paid.paidAmount, 0)), 0) as paidOnSales,
+				    COALESCE(SUM(COALESCE(i."amountDue", 0)), 0) as remainingOnSales
+				 FROM "Sale" s
+				 LEFT JOIN "Invoice" i ON i."saleId" = s.id AND i."deletedAt" IS NULL
+				 LEFT JOIN (
+				   SELECT "saleId", COALESCE(SUM(amount), 0) as paidAmount
+				   FROM "SalePayment"
+				   WHERE amount > 0
+				   GROUP BY "saleId"
+				 ) paid ON paid."saleId" = s.id
+				 LEFT JOIN (
+				   SELECT si."saleId",
+				          COALESCE(SUM(si.subtotal), 0) as gross,
+				          COALESCE(SUM(si.quantity * COALESCE(si."unitCost", ii."costPrice")), 0) as cogs
+				   FROM "SaleItem" si
+				   JOIN "InventoryItem" ii ON ii.id = si."inventoryItemId"
+				   GROUP BY si."saleId"
+				 ) itemStats ON itemStats."saleId" = s.id
+				 LEFT JOIN (
+				   SELECT "saleId", COALESCE(SUM("amountRefunded"), 0) as refunds
+				   FROM "Return"
+				   GROUP BY "saleId"
+				 ) saleReturns ON saleReturns."saleId" = s.id
+				 WHERE s.status = 'COMPLETED'
+				   AND datetime(s."paidAt") >= datetime(?)
+				   AND datetime(s."paidAt") <= datetime(?)`,
+				startIso,
+				endIso,
+			),
+			prisma.$queryRawUnsafe(
+				`SELECT
+				    COALESCE(SUM(r."amountRefunded"), 0) as returnsValue,
+				    COALESCE(SUM(ri.quantity * COALESCE(si."unitCost", ii."costPrice")), 0) as returnedCost
+				 FROM "Return" r
+				 JOIN "ReturnItem" ri ON ri."returnId" = r.id
+				 JOIN "SaleItem" si ON si.id = ri."saleItemId"
+				 JOIN "InventoryItem" ii ON ii.id = si."inventoryItemId"
+				 JOIN "Sale" s ON s.id = r."saleId"
+				 WHERE s.status NOT IN ('VOIDED', 'CANCELLED')
+				   AND datetime(r."createdAt") >= datetime(?)
+				   AND datetime(r."createdAt") <= datetime(?)`,
+				startIso,
+				endIso,
+			),
+			this._fetchRepairInvoiceAccounting(prisma, range.start, range.end),
+			prisma.$queryRawUnsafe(
+				`SELECT COALESCE(SUM("amount"), 0) as expenses
+				 FROM "Expense"
+				 WHERE "deletedAt" IS NULL
+				   AND datetime("paidAt") >= datetime(?)
+				   AND datetime("paidAt") <= datetime(?)`,
+				startIso,
+				endIso,
+			),
+			prisma.$queryRawUnsafe(
+				`SELECT COALESCE(SUM(amount), 0) as collected
+				 FROM "SalePayment"
+				 WHERE amount > 0
+				   AND datetime("createdAt") >= datetime(?)
+				   AND datetime("createdAt") <= datetime(?)`,
+				startIso,
+				endIso,
+			),
+			prisma.$queryRawUnsafe(
+				`SELECT
+				    COALESCE(SUM(CASE WHEN amount > 0 AND UPPER(method) = 'CASH' THEN amount ELSE 0 END), 0) as cashIn,
+				    ABS(COALESCE(SUM(CASE WHEN amount < 0 AND UPPER(method) = 'CASH' THEN amount ELSE 0 END), 0)) as cashRefunds
+				 FROM "SalePayment"
+				 WHERE datetime("createdAt") >= datetime(?)
+				   AND datetime("createdAt") <= datetime(?)`,
+				startIso,
+				endIso,
+			),
+			prisma.$queryRawUnsafe(
+				`SELECT COALESCE(SUM("amountPaid"), 0) as paid
+				 FROM "PurchaseOrder"
+				 WHERE datetime(COALESCE(paid_at, "receivedAt", "createdAt")) >= datetime(?)
+				   AND datetime(COALESCE(paid_at, "receivedAt", "createdAt")) <= datetime(?)`,
+				startIso,
+				endIso,
+			),
+			prisma.$queryRawUnsafe(
+				`SELECT COALESCE(SUM("remaining_amount"), 0) as remaining
+				 FROM "Debt"
+				 WHERE debt_type = 'OWED_TO_ME'
+				   AND status NOT IN ('PAID', 'CANCELLED')`,
+			),
+			prisma.$queryRawUnsafe(
+				`SELECT COALESCE(SUM("remaining_amount"), 0) as remaining
+				 FROM "Debt"
+				 WHERE debt_type = 'OWE'
+				   AND status NOT IN ('PAID', 'CANCELLED')`,
+			),
+			prisma.$queryRawUnsafe(
+				`SELECT COALESCE(SUM(MAX(COALESCE(itemTotals.totalCost, 0) - COALESCE(po."amountPaid", 0), 0)), 0) as remaining
+				 FROM "PurchaseOrder" po
+				 LEFT JOIN (
+				   SELECT "purchaseOrderId", COALESCE(SUM(quantity * "unitCost"), 0) as totalCost
+				   FROM "PurchaseOrderItem"
+				   GROUP BY "purchaseOrderId"
+				 ) itemTotals ON itemTotals."purchaseOrderId" = po.id
+				 WHERE po.status != 'CANCELLED'
+				   AND po."paymentStatus" IN ('UNPAID', 'PARTIAL')`,
+			),
+			prisma.$queryRawUnsafe(
+				`SELECT
+				    COALESCE(SUM(quantity * "costPrice"), 0) as stockCostValue,
+				    COALESCE(SUM(quantity * "sellPrice"), 0) as expectedSaleValue
+				 FROM "InventoryItem"
+				 WHERE "deletedAt" IS NULL`,
+			),
+			shouldIncludeDetail("salesInvoices")
+				? prisma.$queryRawUnsafe(
+				`SELECT s.id as saleId,
+				        s."saleNumber" as saleNumber,
+				        s."paidAt" as date,
+				        COALESCE(c.name, 'Walk-in') as customer,
+				        COALESCE(i.total, s."finalAmount", 0) as invoiceTotal,
+				        COALESCE(s."discountAmount", 0) as discount,
+				        COALESCE(i."amountPaid", paid.paidAmount, 0) as paid,
+				        COALESCE(i."amountDue", 0) as remaining,
+				        COALESCE(i.status, s.status) as status,
+				        COALESCE(returned.refundAmount, 0) as returnedAmount,
+				        COALESCE(itemStats.cogs, 0) - COALESCE(returned.returnedCost, 0) as cogs
+				 FROM "Sale" s
+				 LEFT JOIN "Customer" c ON c.id = s."customerId"
+				 LEFT JOIN "Invoice" i ON i."saleId" = s.id AND i."deletedAt" IS NULL
+				 LEFT JOIN (
+				   SELECT "saleId", COALESCE(SUM(amount), 0) as paidAmount
+				   FROM "SalePayment"
+				   WHERE amount > 0
+				   GROUP BY "saleId"
+				 ) paid ON paid."saleId" = s.id
+				 LEFT JOIN (
+				   SELECT "saleId", COALESCE(SUM(quantity * COALESCE("unitCost", 0)), 0) as cogs
+				   FROM "SaleItem"
+				   GROUP BY "saleId"
+				 ) itemStats ON itemStats."saleId" = s.id
+				 LEFT JOIN (
+				   SELECT r."saleId",
+				          COALESCE(SUM(r."amountRefunded"), 0) as refundAmount,
+				          COALESCE(SUM(ri.quantity * COALESCE(si."unitCost", 0)), 0) as returnedCost
+				   FROM "Return" r
+				   JOIN "ReturnItem" ri ON ri."returnId" = r.id
+				   JOIN "SaleItem" si ON si.id = ri."saleItemId"
+				   GROUP BY r."saleId"
+				 ) returned ON returned."saleId" = s.id
+				 WHERE s.status = 'COMPLETED'
+				   AND datetime(s."paidAt") >= datetime(?)
+				   AND datetime(s."paidAt") <= datetime(?)
+				 ORDER BY s."paidAt" DESC
+				 LIMIT 500`,
+				startIso,
+				endIso,
+			)
+				: Promise.resolve([]),
+			shouldIncludeDetail("returns")
+				? prisma.$queryRawUnsafe(
+				`SELECT r.id as returnId,
+				        r."createdAt" as date,
+				        s."saleNumber" as saleNumber,
+				        ii.name as product,
+				        ri.quantity as quantity,
+				        ri.quantity * si."unitPrice" as returnValue,
+				        ri.quantity * COALESCE(si."unitCost", ii."costPrice") as returnedCost,
+				        r."amountRefunded" as refundDocumentAmount,
+				        CASE WHEN ri.quantity >= si.quantity THEN 'FULL' ELSE 'PARTIAL' END as returnType,
+				        CASE WHEN COALESCE(sp.cashRefund, 0) > 0 THEN sp.cashRefund ELSE 0 END as cashRefund
+				 FROM "Return" r
+				 JOIN "Sale" s ON s.id = r."saleId"
+				 JOIN "ReturnItem" ri ON ri."returnId" = r.id
+				 JOIN "SaleItem" si ON si.id = ri."saleItemId"
+				 JOIN "InventoryItem" ii ON ii.id = si."inventoryItemId"
+				 LEFT JOIN (
+				   SELECT "saleId", ABS(COALESCE(SUM(amount), 0)) as cashRefund
+				   FROM "SalePayment"
+				   WHERE amount < 0
+				   GROUP BY "saleId"
+				 ) sp ON sp."saleId" = s.id
+				 WHERE datetime(r."createdAt") >= datetime(?)
+				   AND datetime(r."createdAt") <= datetime(?)
+				 ORDER BY r."createdAt" DESC
+				 LIMIT 500`,
+				startIso,
+				endIso,
+			)
+				: Promise.resolve([]),
+			shouldIncludeDetail("expenses")
+				? prisma.$queryRawUnsafe(
+				`SELECT "paidAt" as date, category, description, amount, notes
+				 FROM "Expense"
+				 WHERE "deletedAt" IS NULL
+				   AND datetime("paidAt") >= datetime(?)
+				   AND datetime("paidAt") <= datetime(?)
+				 ORDER BY "paidAt" DESC
+				 LIMIT 500`,
+				startIso,
+				endIso,
+			)
+				: Promise.resolve([]),
+			shouldIncludeDetail("purchases")
+				? prisma.$queryRawUnsafe(
+				`SELECT po.id as purchaseOrderId,
+				        po.poNumber,
+				        COALESCE(s.name, 'Unknown') as supplier,
+				        po."createdAt" as date,
+				        itemTotals.products as products,
+				        COALESCE(itemTotals.quantity, 0) as quantity,
+				        COALESCE(itemTotals.purchaseCost, 0) as purchaseCost,
+				        COALESCE(po."amountPaid", 0) as paid,
+				        MAX(COALESCE(itemTotals.purchaseCost, 0) - COALESCE(po."amountPaid", 0), 0) as remaining,
+				        po.status,
+				        po."paymentStatus" as paymentStatus
+				 FROM "PurchaseOrder" po
+				 LEFT JOIN "Supplier" s ON s.id = po."supplierId"
+				 LEFT JOIN (
+				   SELECT poi."purchaseOrderId",
+				          GROUP_CONCAT(ii.name || ' x' || poi.quantity, ', ') as products,
+				          COALESCE(SUM(poi.quantity), 0) as quantity,
+				          COALESCE(SUM(poi.quantity * poi."unitCost"), 0) as purchaseCost
+				   FROM "PurchaseOrderItem" poi
+				   LEFT JOIN "InventoryItem" ii ON ii.id = poi."inventoryItemId"
+				   GROUP BY poi."purchaseOrderId"
+				 ) itemTotals ON itemTotals."purchaseOrderId" = po.id
+				 WHERE datetime(po."createdAt") >= datetime(?)
+				   AND datetime(po."createdAt") <= datetime(?)
+				 ORDER BY po."createdAt" DESC
+				 LIMIT 500`,
+				startIso,
+				endIso,
+			)
+				: Promise.resolve([]),
+			shouldIncludeDetail("debts")
+				? prisma.$queryRawUnsafe(
+				`SELECT d.id as debtId,
+				        d.title,
+				        d.person_name as personName,
+				        d.debt_type as debtType,
+				        d.total_amount as totalAmount,
+				        d.remaining_amount as remainingAmount,
+				        COALESCE(payments.paidInPeriod, 0) as paidInPeriod,
+				        d.status,
+				        d.due_date as dueDate
+				 FROM "Debt" d
+				 LEFT JOIN (
+				   SELECT debt_id, COALESCE(SUM(payment_amount), 0) as paidInPeriod
+				   FROM "DebtPayment"
+				   WHERE datetime(payment_date) >= datetime(?)
+				     AND datetime(payment_date) <= datetime(?)
+				   GROUP BY debt_id
+				 ) payments ON payments.debt_id = d.id
+				 WHERE datetime(d.created_at) <= datetime(?)
+				 ORDER BY d.due_date ASC
+				 LIMIT 500`,
+				startIso,
+				endIso,
+				endIso,
+			)
+				: Promise.resolve([]),
+			shouldIncludeDetail("inventoryMovements")
+				? prisma.$queryRawUnsafe(
+				`SELECT sal."createdAt" as date,
+				        ii.name as product,
+				        CASE
+				          WHEN LOWER(COALESCE(sal.note, '')) LIKE 'repair_return%' THEN 'repair_return'
+				          ELSE sal.reason
+				        END as reason,
+				        sal.delta,
+				        ii."costPrice" as unitCost,
+				        ABS(sal.delta) * ii."costPrice" as affectedValue,
+				        sal.note
+				 FROM "StockAdjustmentLog" sal
+				 JOIN "InventoryItem" ii ON ii.id = sal."inventoryItemId"
+				 WHERE datetime(sal."createdAt") >= datetime(?)
+				   AND datetime(sal."createdAt") <= datetime(?)
+				 ORDER BY sal."createdAt" DESC
+				 LIMIT 500`,
+				startIso,
+				endIso,
+			)
+				: Promise.resolve([]),
+			shouldIncludeDetail("cashMovements")
+				? prisma.$queryRawUnsafe(
+				`SELECT "createdAt" as date,
+				        CASE WHEN amount >= 0 THEN 'IN' ELSE 'OUT' END as direction,
+				        CASE WHEN amount >= 0 THEN 'SALE_OR_DEBT_COLLECTION' ELSE 'CUSTOMER_REFUND' END as source,
+				        method,
+				        ABS(amount) as amount,
+				        reference
+				 FROM "SalePayment"
+				 WHERE UPPER(method) = 'CASH'
+				   AND datetime("createdAt") >= datetime(?)
+				   AND datetime("createdAt") <= datetime(?)
+				 UNION ALL
+				 SELECT "paidAt" as date, 'OUT' as direction, 'EXPENSE' as source, 'CASH' as method, amount, description as reference
+				 FROM "Expense"
+				 WHERE "deletedAt" IS NULL
+				   AND datetime("paidAt") >= datetime(?)
+				   AND datetime("paidAt") <= datetime(?)
+				 UNION ALL
+				 SELECT rr."createdAt" as date,
+				        'OUT' as direction,
+				        'REPAIR_RETURN' as source,
+				        'CASH' as method,
+				        rr."cashRefundAmount" as amount,
+				        COALESCE(i."invoiceNumber", rj."ticketNumber", 'Repair return') as reference
+				 FROM "RepairReturn" rr
+				 LEFT JOIN "Invoice" i ON i.id = rr."invoiceId"
+				 LEFT JOIN "RepairJob" rj ON rj.id = rr."repairJobId"
+				 WHERE rr."cashRefundAmount" > 0
+				   AND datetime(rr."createdAt") >= datetime(?)
+				   AND datetime(rr."createdAt") <= datetime(?)
+				 ORDER BY date DESC
+				 LIMIT 500`,
+				startIso,
+				endIso,
+				startIso,
+				endIso,
+				startIso,
+				endIso,
+			)
+				: Promise.resolve([]),
+		]);
+
+		const grossSales = roundMoney(salesSummaryRows?.[0]?.grossSales || 0);
+		const discounts = roundMoney(salesSummaryRows?.[0]?.discounts || 0);
+		const returnsValue = roundMoney(returnSummaryRows?.[0]?.returnsValue || 0);
+		const salesRevenue = roundMoney(grossSales - discounts - returnsValue);
+		const serviceRevenue = roundMoney(repairAccounting.serviceRevenue);
+		const repairRefunds = roundMoney(repairAccounting.refundedAmount);
+		const repairNetRevenue = roundMoney(repairAccounting.netServiceRevenue);
+		const totalRevenue = roundMoney(salesRevenue + repairNetRevenue);
+		const salesCogs = roundMoney(
+			toNumber(salesSummaryRows?.[0]?.grossCogs, 0) -
+				toNumber(returnSummaryRows?.[0]?.returnedCost, 0),
+		);
+		const repairPartsCost = roundMoney(repairAccounting.repairPartsCost);
+		const netCogs = roundMoney(salesCogs + repairPartsCost);
+		const grossProfit = roundMoney(totalRevenue - netCogs);
+		const expenses = roundMoney(expenseRows?.[0]?.expenses || 0);
+		const netProfit = roundMoney(grossProfit - expenses);
+		const cashIn = roundMoney(
+			toNumber(cashRows?.[0]?.cashIn, 0) +
+				toNumber(repairAccounting.paidAmount, 0),
+		);
+		const cashOut = roundMoney(
+			toNumber(cashRows?.[0]?.cashRefunds, 0) +
+				toNumber(repairAccounting.cashRefundAmount, 0) +
+				expenses +
+				toNumber(purchaseCashRows?.[0]?.paid, 0),
+		);
+		const stockCostValue = roundMoney(
+			inventorySummaryRows?.[0]?.stockCostValue || 0,
+		);
+		const expectedSaleValue = roundMoney(
+			inventorySummaryRows?.[0]?.expectedSaleValue || 0,
+		);
+
+		return {
+			reportType: "operational-report",
+			period: {
+				startDate: range.start.toISOString(),
+				endDate: range.end.toISOString(),
+			},
+			header: await this._buildHeader(
+				prisma,
+				tReport("reportsTabs.dailySummary", context?.language || "en"),
+				context,
+			),
+			summary: {
+				grossSales,
+				discounts,
+				returns: returnsValue,
+				salesRevenue,
+				serviceRevenue,
+				repairRefunds,
+				repairNetRevenue,
+				totalRevenue,
+				netRevenue: totalRevenue,
+				salesCogs: Math.max(0, salesCogs),
+				repairPartsCost,
+				netCogs: Math.max(0, netCogs),
+				repairPartsSales: roundMoney(repairAccounting.repairPartsSales),
+				repairPartsProfit: roundMoney(repairAccounting.repairPartsProfit),
+				repairLaborProfit: roundMoney(repairAccounting.repairLaborProfit),
+				totalRepairProfit: roundMoney(repairAccounting.totalRepairProfit),
+				grossProfit,
+				expenses,
+				netProfit,
+				creditSales: roundMoney(salesSummaryRows?.[0]?.creditSales || 0),
+				customerCollections: roundMoney(
+					toNumber(collectionRows?.[0]?.collected, 0) +
+						toNumber(repairAccounting.paidAmount, 0),
+				),
+				customerReceivables: roundMoney(
+					toNumber(receivableRows?.[0]?.remaining, 0) > 0
+						? receivableRows?.[0]?.remaining
+						: toNumber(salesSummaryRows?.[0]?.remainingOnSales, 0) +
+								toNumber(repairAccounting.remainingAmount, 0),
+				),
+				supplierDebts: roundMoney(supplierDebtRows?.[0]?.remaining || 0),
+				supplierPurchaseDebts: roundMoney(
+					purchaseSupplierDebtRows?.[0]?.remaining || 0,
+				),
+				totalSupplierDebts: roundMoney(
+					toNumber(supplierDebtRows?.[0]?.remaining, 0) +
+						toNumber(purchaseSupplierDebtRows?.[0]?.remaining, 0),
+				),
+				cashFlow: roundMoney(cashIn - cashOut),
+				cashIn,
+				cashOut,
+				stockCostValue,
+				expectedSaleValue,
+				expectedInventoryProfit: roundMoney(
+					expectedSaleValue - stockCostValue,
+				),
+			},
+			details: {
+				salesInvoices: (saleRows || []).map((row) => {
+					const paid = roundMoney(row.paid);
+					const remaining = roundMoney(row.remaining);
+					const total = roundMoney(row.invoiceTotal);
+					const returnedAmount = roundMoney(row.returnedAmount);
+					const cogs = roundMoney(row.cogs);
+					return {
+						invoiceNumber: row.saleNumber,
+						date: row.date,
+						customer: row.customer,
+						paymentType:
+							remaining > 0 && paid > 0
+								? "PARTIAL"
+								: remaining > 0
+									? "CREDIT"
+									: "PAID",
+						total,
+						discount: roundMoney(row.discount),
+						paid,
+						remaining,
+						status: row.status,
+						expectedProfit: roundMoney(total - returnedAmount - cogs),
+						returnedAmount,
+					};
+				}),
+				returns: (returnRows || []).map((row) => ({
+					saleNumber: row.saleNumber,
+					date: row.date,
+					product: row.product,
+					quantity: toNumber(row.quantity, 0),
+					returnValue: roundMoney(row.returnValue),
+					returnedCost: roundMoney(row.returnedCost),
+					profitImpact: roundMoney(
+						toNumber(row.returnedCost, 0) - toNumber(row.returnValue, 0),
+					),
+					returnType: row.returnType,
+					cashRefund: roundMoney(row.cashRefund),
+					debtReduction: roundMoney(
+						Math.max(0, toNumber(row.refundDocumentAmount, 0) - toNumber(row.cashRefund, 0)),
+					),
+				})),
+				expenses: (expenseDetailRows || []).map((row) => ({
+					date: row.date,
+					category: row.category,
+					description: row.description,
+					amount: roundMoney(row.amount),
+					paymentMethod: "CASH",
+					notes: row.notes || "",
+				})),
+				purchases: (purchaseRows || []).map((row) => ({
+					poNumber: row.poNumber,
+					supplier: row.supplier,
+					date: row.date,
+					products: row.products || "",
+					quantity: toNumber(row.quantity, 0),
+					purchaseCost: roundMoney(row.purchaseCost),
+					paid: roundMoney(row.paid),
+					remaining: roundMoney(row.remaining),
+					status: row.status,
+					paymentStatus: row.paymentStatus,
+					inventoryImpact: toNumber(row.quantity, 0),
+				})),
+				debts: (debtRows || []).map((row) => ({
+					debtId: toNumber(row.debtId, 0),
+					title: row.title,
+					personName: row.personName,
+					debtType: row.debtType,
+					totalAmount: roundMoney(row.totalAmount),
+					paidInPeriod: roundMoney(row.paidInPeriod),
+					remainingAmount: roundMoney(row.remainingAmount),
+					status: row.status,
+					dueDate: row.dueDate,
+				})),
+				inventoryMovements: (inventoryRows || []).map((row) => ({
+					date: row.date,
+					product: row.product,
+					movementType: row.reason,
+					quantityBefore: null,
+					quantityAfter: null,
+					delta: toNumber(row.delta, 0),
+					unitCost: roundMoney(row.unitCost),
+					affectedValue: roundMoney(row.affectedValue),
+					note: row.note || "",
+				})),
+				cashMovements: (cashMovementRows || []).map((row) => ({
+					date: row.date,
+					direction: row.direction,
+					source: row.source,
+					method: row.method,
+					amount: roundMoney(row.amount),
+					reference: row.reference || "",
+				})),
+			},
+			notes: {
+				cashVsRevenue:
+					"Cash movement is actual money in and out. Revenue is sales earned.",
+				inventoryMovementLimitation:
+					"StockAdjustmentLog stores delta but not historical quantity before/after.",
 			},
 		};
 	}
@@ -3257,8 +4112,11 @@ export class ReportService {
 </html>`;
 
 		// Use Chromium printToPDF for full Unicode/RTL support
-		const isThermalReport = (appConfig?.printerMode || "STANDARD") === "THERMAL";
-		const thermalReportSize = (appConfig?.thermalPaperSize || "80mm").toLowerCase();
+		const isThermalReport =
+			(appConfig?.printerMode || "STANDARD") === "THERMAL";
+		const thermalReportSize = (
+			appConfig?.thermalPaperSize || "80mm"
+		).toLowerCase();
 		const thermalReportWidthPx = thermalReportSize.includes("58mm") ? 220 : 302;
 
 		const printWindow = new BrowserWindow({
@@ -3285,7 +4143,8 @@ export class ReportService {
 					height: document.documentElement.scrollHeight || document.body.scrollHeight
 				})`);
 
-				const dynamicHeightMicrons = Math.ceil(dimensions.height * 352.77) + 8000;
+				const dynamicHeightMicrons =
+					Math.ceil(dimensions.height * 352.77) + 8000;
 				pageSize = {
 					width: widthMm * 1000,
 					height: dynamicHeightMicrons,
@@ -3339,20 +4198,57 @@ export class ReportService {
 				: "";
 
 		const rows = await prisma.$queryRawUnsafe(
-			`SELECT COALESCE(COUNT(DISTINCT rj.id), 0) as transactions,
-			        COALESCE(SUM(rj."laborCost"), 0) + COALESCE((
-			            SELECT SUM(rjp.quantity * rjp."unitCost")
-			            FROM "RepairJobPart" rjp
-			            WHERE rjp."repairJobId" = rj.id
-			        ), 0) as revenue
-			 FROM "RepairJob" rj
+			`SELECT rj.id,
+			        SUM(combined.revenue) as revenue,
+			        (
+			          SELECT COALESCE(SUM(rjp.quantity * rjp."inventoryCost"), 0)
+			          FROM "RepairJobPart" rjp
+			          WHERE rjp."repairJobId" = rj.id
+			        ) * 1.0 * (SUM(combined.revenue) * 1.0 / NULLIF(rj."finalCost", 0)) as cost
+			 FROM (
+			    -- Repair Deposit
+			    SELECT rj.id, rj.deposit as revenue
+			    FROM "RepairJob" rj
+			    WHERE rj."deletedAt" IS NULL AND rj.deposit > 0
+			      AND datetime(rj.receivedAt) >= datetime(?) AND datetime(rj.receivedAt) <= datetime(?)
+
+			    UNION ALL
+
+			    -- Debt Payments for repairs
+			    SELECT rj.id, dp.payment_amount as revenue
+			    FROM "DebtPayment" dp
+			    JOIN "Debt" d ON d.id = dp.debt_id
+			    JOIN "Invoice" inv ON (d.notes LIKE '%Invoice: #' || inv.invoiceNumber || '%' OR d.notes LIKE '%invoiceId=' || inv.id || '%')
+			    JOIN "RepairJob" rj ON rj.id = inv.repairJobId
+			    WHERE d.debt_type = 'OWED_TO_ME'
+			      AND inv.saleId IS NULL
+			      AND datetime(dp.payment_date) >= datetime(?) AND datetime(dp.payment_date) <= datetime(?)
+
+			    UNION ALL
+
+			    -- Balance at delivery (only for repairs without debt payments and NOT paid via POS sale to avoid double counting)
+			    SELECT rj.id, (rj."finalCost" - rj."deposit") as revenue
+			    FROM "RepairJob" rj
+			    LEFT JOIN "Invoice" inv ON inv."repairJobId" = rj.id
+			    WHERE rj.status = 'DELIVERED' AND rj."deletedAt" IS NULL
+			      AND (inv.id IS NULL OR inv.status = 'PAID')
+			      AND (rj."finalCost" - rj."deposit") > 0
+			      AND inv.saleId IS NULL
+			      AND NOT EXISTS (
+			          SELECT 1 FROM "Debt" d2
+			          JOIN "DebtPayment" dp2 ON dp2.debt_id = d2.id
+			          WHERE (d2.notes LIKE '%Invoice: #' || inv.invoiceNumber || '%' OR d2.notes LIKE '%invoiceId=' || inv.id || '%')
+			      )
+			      AND datetime(rj.deliveredAt) >= datetime(?) AND datetime(rj.deliveredAt) <= datetime(?)
+			 ) combined
+			 JOIN "RepairJob" rj ON rj.id = combined.id
 			 LEFT JOIN "Invoice" inv ON inv."repairJobId" = rj.id
-			 WHERE rj."deletedAt" IS NULL
-			   AND rj.status IN ('DELIVERED', 'COMPLETED')
-			   AND COALESCE(rj."deliveredAt", rj."completedAt", rj."createdAt") >= ?
-			   AND COALESCE(rj."deliveredAt", rj."completedAt", rj."createdAt") <= ?
-			   ${cashierFilterSql}
+			 WHERE 1=1 ${cashierFilterSql}
 			 GROUP BY rj.id`,
+			start.toISOString(),
+			end.toISOString(),
+			start.toISOString(),
+			end.toISOString(),
 			start.toISOString(),
 			end.toISOString(),
 			...cashierScope,
@@ -3362,11 +4258,16 @@ export class ReportService {
 			(sum, row) => sum + toNumber(row.revenue, 0),
 			0,
 		);
+		const totalCost = (rows || []).reduce(
+			(sum, row) => sum + toNumber(row.cost, 0),
+			0,
+		);
 		const totalTransactions = (rows || []).length;
 
 		return {
 			transactions: totalTransactions,
 			revenue: roundMoney(totalRevenue),
+			cost: roundMoney(totalCost),
 		};
 	}
 
@@ -3406,8 +4307,144 @@ export class ReportService {
 		};
 	}
 
+	async _fetchRepairInvoiceAccounting(prisma, start, end, options = {}) {
+		const cashierScope = Array.isArray(options.cashierScope)
+			? options.cashierScope.filter(Boolean)
+			: [];
+		const cashierFilterSql =
+			cashierScope.length > 0
+				? ` AND LOWER(COALESCE(NULLIF(TRIM(i."cashierName"), ''), '')) IN (${cashierScope
+						.map(() => "?")
+						.join(", ")})`
+				: "";
+		const startIso = start.toISOString();
+		const endIso = end.toISOString();
+
+		const [summaryRows, outOfPeriodReturnRows] = await Promise.all([
+			prisma.$queryRawUnsafe(
+				`SELECT
+				    COALESCE(COUNT(DISTINCT i.id), 0) as transactions,
+				    COALESCE(SUM(MAX(0, invoiceBase.originalRevenue - COALESCE(periodReturns.returnedRevenue, 0))), 0) as serviceRevenue,
+				    COALESCE(SUM(i."amountPaid"), 0) as paidAmount,
+				    COALESCE(SUM(i."amountDue"), 0) as remainingAmount,
+				    COALESCE(SUM(MAX(0, COALESCE(parts.partsSales, 0) - COALESCE(periodReturns.returnedPartsSales, 0))), 0) as repairPartsSales,
+				    COALESCE(SUM(MAX(0, COALESCE(parts.partsCost, 0) - COALESCE(periodReturns.returnedPartsCost, 0))), 0) as repairPartsCost,
+				    COALESCE(SUM(MAX(0, invoiceBase.originalRevenue - COALESCE(parts.partsSales, 0) - COALESCE(periodReturns.returnedLaborAmount, 0))), 0) as repairLaborProfit
+				 FROM "Invoice" i
+				 JOIN "RepairJob" rj ON rj.id = i."repairJobId"
+				 LEFT JOIN (
+				   SELECT "repairJobId",
+				          COALESCE(SUM(quantity * "unitCost"), 0) as partsSales,
+				          COALESCE(SUM(quantity * "inventoryCost"), 0) as partsCost
+				   FROM "RepairJobPart"
+				   GROUP BY "repairJobId"
+				 ) parts ON parts."repairJobId" = rj.id
+				 LEFT JOIN (
+				   SELECT "invoiceId",
+				          COALESCE(SUM("returnedRevenue"), 0) as returnedRevenue
+				   FROM "RepairReturn"
+				   GROUP BY "invoiceId"
+				 ) allReturns ON allReturns."invoiceId" = i.id
+				 LEFT JOIN (
+				   SELECT "invoiceId",
+				          COALESCE(SUM("returnedRevenue"), 0) as returnedRevenue,
+				          COALESCE(SUM("returnedPartsSales"), 0) as returnedPartsSales,
+				          COALESCE(SUM("returnedPartsCost"), 0) as returnedPartsCost,
+				          COALESCE(SUM("returnedLaborAmount"), 0) as returnedLaborAmount
+				   FROM "RepairReturn"
+				   WHERE datetime("createdAt") >= datetime(?)
+				     AND datetime("createdAt") <= datetime(?)
+				   GROUP BY "invoiceId"
+				 ) periodReturns ON periodReturns."invoiceId" = i.id
+				 LEFT JOIN (
+				   SELECT i2.id as invoiceId,
+				          CASE
+				            WHEN i2.status = 'VOID' THEN COALESCE(i2.total, 0)
+				            ELSE COALESCE(i2.total, 0) + COALESCE(allReturns2.returnedRevenue, 0)
+				          END as originalRevenue
+				   FROM "Invoice" i2
+				   LEFT JOIN (
+				     SELECT "invoiceId", COALESCE(SUM("returnedRevenue"), 0) as returnedRevenue
+				     FROM "RepairReturn"
+				     GROUP BY "invoiceId"
+				   ) allReturns2 ON allReturns2."invoiceId" = i2.id
+				 ) invoiceBase ON invoiceBase.invoiceId = i.id
+				 WHERE i."repairJobId" IS NOT NULL
+				   AND i."saleId" IS NULL
+				   AND i."deletedAt" IS NULL
+				   AND (i.status != 'VOID' OR COALESCE(allReturns.returnedRevenue, 0) > 0)
+				   AND rj."deletedAt" IS NULL
+				   AND datetime(i."createdAt") >= datetime(?)
+				   AND datetime(i."createdAt") <= datetime(?)
+				   ${cashierFilterSql}`,
+				startIso,
+				endIso,
+				startIso,
+				endIso,
+				...cashierScope,
+			),
+			prisma.$queryRawUnsafe(
+				`SELECT COALESCE(SUM(rr."returnedRevenue"), 0) as returnedRevenue,
+				        COALESCE(SUM(rr."returnedPartsSales"), 0) as returnedPartsSales,
+				        COALESCE(SUM(rr."returnedPartsCost"), 0) as returnedPartsCost,
+				        COALESCE(SUM(rr."returnedLaborAmount"), 0) as returnedLaborAmount,
+				        COALESCE(SUM(rr."cashRefundAmount"), 0) as cashRefundAmount
+				 FROM "RepairReturn" rr
+				 LEFT JOIN "Invoice" i ON i.id = rr."invoiceId"
+				 WHERE datetime(rr."createdAt") >= datetime(?)
+				   AND datetime(rr."createdAt") <= datetime(?)
+				   AND (i.id IS NULL OR datetime(i."createdAt") < datetime(?) OR datetime(i."createdAt") > datetime(?))`,
+				startIso,
+				endIso,
+				startIso,
+				endIso,
+			),
+		]);
+
+		const row = summaryRows?.[0] || {};
+		const outReturns = outOfPeriodReturnRows?.[0] || {};
+		const refundedAmount = roundMoney(outReturns.returnedRevenue || 0);
+		const serviceRevenue = roundMoney(row.serviceRevenue);
+		const netServiceRevenue = roundMoney(serviceRevenue - refundedAmount);
+		const repairPartsSales = roundMoney(
+			toNumber(row.repairPartsSales, 0) -
+				toNumber(outReturns.returnedPartsSales, 0),
+		);
+		const repairPartsCost = roundMoney(
+			toNumber(row.repairPartsCost, 0) -
+				toNumber(outReturns.returnedPartsCost, 0),
+		);
+		const repairPartsProfit = roundMoney(repairPartsSales - repairPartsCost);
+		const repairLaborProfit = roundMoney(
+			toNumber(row.repairLaborProfit, 0) -
+				toNumber(outReturns.returnedLaborAmount, 0),
+		);
+		const totalRepairProfit = roundMoney(netServiceRevenue - repairPartsCost);
+
+		return {
+			transactions: toNumber(row.transactions, 0),
+			serviceRevenue,
+			refundedAmount,
+			netServiceRevenue,
+			paidAmount: roundMoney(row.paidAmount),
+			cashRefundAmount: roundMoney(outReturns.cashRefundAmount),
+			remainingAmount: roundMoney(row.remainingAmount),
+			repairPartsSales,
+			repairPartsCost,
+			repairPartsProfit,
+			repairLaborProfit,
+			totalRepairProfit,
+			cost: repairPartsCost,
+			revenue: netServiceRevenue,
+		};
+	}
+
 	async _fetchSalesOverview(prisma, start, end, options = {}) {
-		const clauses = [`s."paidAt" >= ?`, `s."paidAt" <= ?`];
+		const clauses = [
+			`s.status = 'COMPLETED'`,
+			`s."paidAt" >= ?`,
+			`s."paidAt" <= ?`,
+		];
 		const params = [start.toISOString(), end.toISOString()];
 		const cashierScope = Array.isArray(options.cashierScope)
 			? options.cashierScope.filter(Boolean)
@@ -3420,32 +4457,32 @@ export class ReportService {
 			);
 			params.push(...cashierScope);
 		}
-		const invoiceCashierFilterSql =
-			cashierScope.length > 0
-				? ` AND LOWER(COALESCE(NULLIF(TRIM(s."cashierName"), ''), '')) IN (${cashierScope
-						.map(() => "?")
-						.join(", ")})`
-				: "";
-
 		const whereSql = clauses.join(" AND ");
-		const returnClauses = [`r."createdAt" >= ?`, `r."createdAt" <= ?`];
-		if (cashierScope.length > 0) {
-			returnClauses.push(
-				`LOWER(COALESCE(NULLIF(TRIM(s."cashierName"), ''), '')) IN (${cashierScope
-					.map(() => "?")
-					.join(", ")})`,
-			);
-		}
-		const returnWhereSql = returnClauses.join(" AND ");
 
 		const [salesRows, returnRows, taxRows] = await Promise.all([
 			prisma.$queryRawUnsafe(
 				`SELECT
-				  COALESCE(SUM(CASE WHEN s.status = 'COMPLETED' THEN 1 ELSE 0 END), 0) as transactions,
-				  COALESCE(SUM(CASE WHEN s.status = 'COMPLETED' THEN s."totalAmount" ELSE 0 END), 0) as grossSales,
-				  COALESCE(SUM(CASE WHEN s.status = 'COMPLETED' THEN s."discountAmount" ELSE 0 END), 0) as discounts,
-				  COALESCE(SUM(CASE WHEN s.status = 'COMPLETED' THEN s."finalAmount" ELSE 0 END), 0) as netRevenue
+				    COALESCE(COUNT(DISTINCT s.id), 0) as transactions,
+				    COALESCE(SUM(s."totalAmount"), 0) as grossSales,
+				    COALESCE(SUM(s."discountAmount"), 0) as discounts,
+				    COALESCE(SUM(s."finalAmount"), 0) as netRevenue,
+				    COALESCE(SUM(itemCosts.cost), 0) as cost
 				 FROM "Sale" s
+				 LEFT JOIN (
+				   SELECT si."saleId",
+				          COALESCE(SUM(
+				            MAX(si.quantity - COALESCE(returned.returnedQuantity, 0), 0)
+				            * COALESCE(si."unitCost", ii."costPrice")
+				          ), 0) as cost
+				   FROM "SaleItem" si
+				   JOIN "InventoryItem" ii ON ii.id = si."inventoryItemId"
+				   LEFT JOIN (
+				     SELECT ri."saleItemId", COALESCE(SUM(ri.quantity), 0) as returnedQuantity
+				     FROM "ReturnItem" ri
+				     GROUP BY ri."saleItemId"
+				   ) returned ON returned."saleItemId" = si.id
+				   GROUP BY si."saleId"
+				 ) itemCosts ON itemCosts."saleId" = s.id
 				 WHERE ${whereSql}`,
 				...params,
 			),
@@ -3453,8 +4490,18 @@ export class ReportService {
 				`SELECT COALESCE(SUM(r."amountRefunded"), 0) as refunds
 				 FROM "Return" r
 				 JOIN "Sale" s ON s.id = r."saleId"
-				 WHERE ${returnWhereSql}`,
-				...params,
+				 WHERE datetime(r."createdAt") >= datetime(?) AND datetime(r."createdAt") <= datetime(?)
+				   ${
+							cashierScope.length > 0
+								? ` AND LOWER(COALESCE(NULLIF(TRIM(s."cashierName"), ''), '')) IN (${cashierScope
+										.map(() => "?")
+										.join(", ")})`
+								: ""
+							}
+				   AND s.status NOT IN ('VOIDED', 'CANCELLED')`,
+				start.toISOString(),
+				end.toISOString(),
+				...cashierScope,
 			),
 			prisma.$queryRawUnsafe(
 				`SELECT COALESCE(SUM(i."taxAmount"), 0) as tax
@@ -3462,32 +4509,38 @@ export class ReportService {
 				 JOIN "Sale" s ON s.id = i."saleId"
 				 WHERE i."deletedAt" IS NULL
 				   AND i.status != 'VOID'
-				   AND s.status = 'COMPLETED'
-				   AND s."paidAt" >= ?
-				   AND s."paidAt" <= ?
-				   ${invoiceCashierFilterSql}`,
-				start.toISOString(),
-				end.toISOString(),
-				...cashierScope,
+				   AND ${whereSql}
+				   ${
+							cashierScope.length > 0
+								? ""
+								: ""
+						}`,
+				...params,
 			),
 		]);
 
 		const grossSales = roundMoney(salesRows?.[0]?.grossSales || 0);
 		const totalDiscounts = roundMoney(salesRows?.[0]?.discounts || 0);
 		const netSales = roundMoney(grossSales - totalDiscounts);
-		const totalTaxCollected = roundMoney(taxRows?.[0]?.tax || 0);
 		const netRevenue = roundMoney(salesRows?.[0]?.netRevenue || 0);
+		const totalCost = roundMoney(salesRows?.[0]?.cost || 0);
+		const totalTaxCollected = roundMoney(
+			taxRows?.[0]?.tax && toNumber(netRevenue, 0) > 0
+				? toNumber(taxRows?.[0]?.tax, 0)
+				: 0,
+		);
 		const totalRefundsIssued = roundMoney(returnRows?.[0]?.refunds || 0);
-
+		const netRevenueAfterRefunds = netRevenue;
 		return {
 			transactionsCount: toNumber(salesRows?.[0]?.transactions, 0),
 			grossSales,
 			totalDiscounts,
 			netSales,
+			totalCost,
 			totalTaxCollected,
 			netRevenue,
 			totalRefundsIssued,
-			netRevenueAfterRefunds: roundMoney(netRevenue - totalRefundsIssued),
+			netRevenueAfterRefunds,
 		};
 	}
 
@@ -3513,78 +4566,135 @@ export class ReportService {
 		// 1. POS Sales
 		const salesCategoryRows = await prisma.$queryRawUnsafe(
 			`SELECT ii.category as category,
-			        COALESCE(SUM(si.quantity), 0) as unitsSold,
-			        COALESCE(SUM(si.subtotal), 0) as gross,
-			        COALESCE(SUM(CASE WHEN s."totalAmount" > 0 THEN (s."discountAmount" * (si.subtotal / s."totalAmount")) ELSE 0 END), 0) as discounts,
-			        COALESCE(SUM(si.subtotal - CASE WHEN s."totalAmount" > 0 THEN (s."discountAmount" * (si.subtotal / s."totalAmount")) ELSE 0 END), 0) as netRevenue,
-			        COALESCE(SUM(si.quantity * COALESCE(si."unitCost", ii."costPrice")), 0) as cost
-			 FROM "SaleItem" si
-			 JOIN "Sale" s ON s.id = si."saleId"
-			 JOIN "InventoryItem" ii ON ii.id = si."inventoryItemId"
-			 WHERE ${clauses.join(" AND ")}
+			        COALESCE(SUM(line.netQuantity), 0) as unitsSold,
+			        COALESCE(SUM(line.gross), 0) as gross,
+			        COALESCE(SUM(line.discounts), 0) as discounts,
+			        COALESCE(SUM(line.netRevenue), 0) as netRevenue,
+			        COALESCE(SUM(line.cost), 0) as cost
+			 FROM (
+			   SELECT
+			       si."inventoryItemId",
+			       MAX(si.quantity - COALESCE(returned.returnedQuantity, 0), 0) as netQuantity,
+			       MAX(si.quantity - COALESCE(returned.returnedQuantity, 0), 0) * si."unitPrice" as gross,
+			       CASE
+			         WHEN s."totalAmount" > 0 THEN
+			           COALESCE(s."discountAmount", 0)
+			           * ((MAX(si.quantity - COALESCE(returned.returnedQuantity, 0), 0) * si."unitPrice") / s."totalAmount")
+			         ELSE 0
+			       END as discounts,
+			       CASE
+			         WHEN s."totalAmount" > 0 THEN
+			           (MAX(si.quantity - COALESCE(returned.returnedQuantity, 0), 0) * si."unitPrice")
+			           - (
+			             COALESCE(s."discountAmount", 0)
+			             * ((MAX(si.quantity - COALESCE(returned.returnedQuantity, 0), 0) * si."unitPrice") / s."totalAmount")
+			           )
+			         ELSE COALESCE(s."finalAmount", 0)
+			       END as netRevenue,
+			       MAX(si.quantity - COALESCE(returned.returnedQuantity, 0), 0)
+			         * COALESCE(si."unitCost", ii."costPrice") as cost
+			   FROM "SaleItem" si
+			   JOIN "Sale" s ON s.id = si."saleId"
+			   JOIN "InventoryItem" ii ON ii.id = si."inventoryItemId"
+			   LEFT JOIN (
+			     SELECT ri."saleItemId", COALESCE(SUM(ri.quantity), 0) as returnedQuantity
+			     FROM "ReturnItem" ri
+			     GROUP BY ri."saleItemId"
+			   ) returned ON returned."saleItemId" = si.id
+			   WHERE ${clauses.join(" AND ")}
+			 ) line
+			 JOIN "InventoryItem" ii ON ii.id = line."inventoryItemId"
 			 GROUP BY ii.category`,
 			...params,
 		);
 
-		// 2. Repair Jobs - Labor (Accrual)
-		const repairLaborRows = await prisma.$queryRawUnsafe(
-			`SELECT 'Repair Services' as category,
-			        COALESCE(COUNT(*), 0) as unitsSold,
-			        COALESCE(SUM(rj."laborCost"), 0) as gross,
-			        0 as discounts,
-			        COALESCE(SUM(rj."laborCost"), 0) as netRevenue,
-			        0 as cost
-			 FROM "RepairJob" rj
-			 WHERE rj."deletedAt" IS NULL
-			   AND rj.status IN ('DELIVERED', 'COMPLETED')
-			   AND COALESCE(rj."deliveredAt", rj."completedAt", rj."createdAt") >= ?
-			   AND COALESCE(rj."deliveredAt", rj."completedAt", rj."createdAt") <= ?`,
-			start.toISOString(),
-			end.toISOString(),
-		);
+		// 2. Repair Jobs - Payments (Labor and Parts split proportionally)
+		const repairPaymentRows = await prisma.$queryRawUnsafe(
+			`SELECT
+			    CASE WHEN is_labor = 1 THEN 'Repair Services' ELSE category END as category,
+			    SUM(unitsSold) as unitsSold,
+			    SUM(gross) as gross,
+			    0 as discounts,
+			    SUM(gross) as netRevenue,
+			    SUM(cost) as cost
+			 FROM (
+			    SELECT
+			        ii.category as category,
+			        0 as is_labor,
+			        rjp.quantity * (CombinedPayment.amount * 1.0 / inv.total) as unitsSold,
+			        (rjp.quantity * rjp."unitCost") * (CombinedPayment.amount * 1.0 / inv.total) as gross,
+			        (rjp.quantity * rjp."inventoryCost") * (CombinedPayment.amount * 1.0 / inv.total) as cost
+			    FROM "RepairJobPart" rjp
+			    JOIN "RepairJob" rj ON rj.id = rjp."repairJobId"
+			    LEFT JOIN "InventoryItem" ii ON ii.id = rjp."inventoryItemId"
+			    JOIN "Invoice" inv ON inv."repairJobId" = rj.id
+			    JOIN (
+			        -- Combine deposits, debt payments and balance at delivery
+			        SELECT id as repairJobId, deposit as amount, receivedAt as payment_date FROM "RepairJob" WHERE deposit > 0
+			        UNION ALL
+			        SELECT rj.id as repairJobId, dp.payment_amount as amount, dp.payment_date
+			        FROM "DebtPayment" dp
+			        JOIN "Debt" d ON d.id = dp.debt_id
+			        JOIN "Invoice" inv ON (d.notes LIKE '%Invoice: #' || inv.invoiceNumber || '%' OR d.notes LIKE '%invoiceId=' || inv.id || '%')
+			        JOIN "RepairJob" rj ON rj.id = inv.repairJobId
+			        WHERE inv.saleId IS NULL
+			        UNION ALL
+			        SELECT rj.id as repairJobId, (rj."finalCost" - rj."deposit") as amount, rj.deliveredAt as payment_date
+			        FROM "RepairJob" rj
+			        LEFT JOIN "Invoice" inv ON inv."repairJobId" = rj.id
+			        WHERE rj.status = 'DELIVERED' AND (inv.id IS NULL OR inv.status = 'PAID') AND (rj."finalCost" - rj."deposit") > 0
+			          AND inv.saleId IS NULL
+			          AND NOT EXISTS (
+			              SELECT 1 FROM "Debt" d2
+			              JOIN "DebtPayment" dp2 ON dp2.debt_id = d2.id
+			              WHERE (d2.notes LIKE '%Invoice: #' || inv.invoiceNumber || '%' OR d2.notes LIKE '%invoiceId=' || inv.id || '%')
+			          )
+			    ) CombinedPayment ON CombinedPayment.repairJobId = rj.id
+			    WHERE rj."deletedAt" IS NULL
+			      AND datetime(CombinedPayment.payment_date) >= datetime(?)
+			      AND datetime(CombinedPayment.payment_date) <= datetime(?)
 
-		// 3. Repair Jobs - Parts (Accrual)
-		const repairPartsRows = await prisma.$queryRawUnsafe(
-			`SELECT COALESCE(ii.category, 'Repair Parts') as category,
-			        COALESCE(SUM(rjp.quantity), 0) as unitsSold,
-			        COALESCE(SUM(rjp.quantity * rjp."unitCost"), 0) as gross,
-			        0 as discounts,
-			        COALESCE(SUM(rjp.quantity * rjp."unitCost"), 0) as netRevenue,
-			        COALESCE(SUM(rjp.quantity * COALESCE(ii."costPrice", 0)), 0) as cost
-			 FROM "RepairJobPart" rjp
-			 JOIN "RepairJob" rj ON rj.id = rjp."repairJobId"
-			 LEFT JOIN "InventoryItem" ii ON ii.id = rjp."inventoryItemId"
-			 WHERE rj."deletedAt" IS NULL
-			   AND rj.status IN ('DELIVERED', 'COMPLETED')
-			   AND COALESCE(rj."deliveredAt", rj."completedAt", rj."createdAt") >= ?
-			   AND COALESCE(rj."deliveredAt", rj."completedAt", rj."createdAt") <= ?
+			    UNION ALL
+
+			    SELECT
+			        'Repair Services' as category,
+			        1 as is_labor,
+			        (CombinedPayment.amount * 1.0 / inv.total) as unitsSold,
+			        rj."laborCost" * (CombinedPayment.amount * 1.0 / inv.total) as gross,
+			        0 as cost
+			    FROM "RepairJob" rj
+			    JOIN "Invoice" inv ON inv."repairJobId" = rj.id
+			    JOIN (
+			        -- Same combined payments
+			        SELECT id as repairJobId, deposit as amount, receivedAt as payment_date FROM "RepairJob" WHERE deposit > 0
+			        UNION ALL
+			        SELECT rj.id as repairJobId, dp.payment_amount as amount, dp.payment_date
+			        FROM "DebtPayment" dp
+			        JOIN "Debt" d ON d.id = dp.debt_id
+			        JOIN "Invoice" inv ON (d.notes LIKE '%Invoice: #' || inv.invoiceNumber || '%' OR d.notes LIKE '%invoiceId=' || inv.id || '%')
+			        JOIN "RepairJob" rj ON rj.id = inv.repairJobId
+			        WHERE inv.saleId IS NULL
+			        UNION ALL
+			        SELECT rj.id as repairJobId, (rj."finalCost" - rj."deposit") as amount, rj.deliveredAt as payment_date
+			        FROM "RepairJob" rj
+			        LEFT JOIN "Invoice" inv ON inv."repairJobId" = rj.id
+			        WHERE rj.status = 'DELIVERED' AND (inv.id IS NULL OR inv.status = 'PAID') AND (rj."finalCost" - rj."deposit") > 0
+			          AND inv.saleId IS NULL
+			          AND NOT EXISTS (
+			              SELECT 1 FROM "Debt" d2
+			              JOIN "DebtPayment" dp2 ON dp2.debt_id = d2.id
+			              WHERE (d2.notes LIKE '%Invoice: #' || inv.invoiceNumber || '%' OR d2.notes LIKE '%invoiceId=' || inv.id || '%')
+			          )
+			    ) CombinedPayment ON CombinedPayment.repairJobId = rj.id
+			    WHERE rj."deletedAt" IS NULL
+			      AND datetime(CombinedPayment.payment_date) >= datetime(?)
+			      AND datetime(CombinedPayment.payment_date) <= datetime(?)
+			 ) sub
 			 GROUP BY category`,
 			start.toISOString(),
 			end.toISOString(),
-		);
-
-		const returnClauses = [`r."createdAt" >= ?`, `r."createdAt" <= ?`];
-		if (cashierScope.length > 0) {
-			returnClauses.push(
-				`LOWER(COALESCE(NULLIF(TRIM(s."cashierName"), ''), '')) IN (${cashierScope
-					.map(() => "?")
-					.join(", ")})`,
-			);
-		}
-		const returnWhereSql = returnClauses.join(" AND ");
-
-		const returnsCategoryRows = await prisma.$queryRawUnsafe(
-			`SELECT ii.category as category,
-			        COALESCE(SUM(ri.quantity), 0) as returnedUnits,
-			        COALESCE(SUM(ri.quantity * COALESCE(si."unitCost", ii."costPrice")), 0) as returnedCost
-			 FROM "ReturnItem" ri
-			 JOIN "Return" r ON r.id = ri."returnId"
-			 JOIN "SaleItem" si ON si.id = ri."saleItemId"
-			 JOIN "Sale" s ON s.id = r."saleId"
-			 JOIN "InventoryItem" ii ON ii.id = si."inventoryItemId"
-			 WHERE ${returnWhereSql}
-			 GROUP BY ii.category`,
-			...params,
+			start.toISOString(),
+			end.toISOString(),
 		);
 
 		const merged = new Map();
@@ -3606,41 +4716,30 @@ export class ReportService {
 		};
 
 		salesCategoryRows.forEach(addToMerged);
-		repairLaborRows.forEach(addToMerged);
-		repairPartsRows.forEach(addToMerged);
-
-		for (const row of returnsCategoryRows) {
-			const existing = merged.get(row.category);
-			if (existing) {
-				existing.unitsSold = Math.max(
-					0,
-					toNumber(existing.unitsSold) - toNumber(row.returnedUnits),
-				);
-				existing.cost = Math.max(
-					0,
-					toNumber(existing.cost) - toNumber(row.returnedCost),
-				);
-				// Note: netRevenue already accounts for returns in some views,
-				// but here we are reducing cost to maintain margin accuracy.
-				merged.set(row.category, existing);
-			}
-		}
+		repairPaymentRows.forEach(addToMerged);
 
 		return Array.from(merged.values());
 	}
 
 	async _buildProfitLossStatement(prisma, start, end) {
-		const [salesCategories, salesOverview, expensesRows, commissionRows] =
+		const [
+			salesCategories,
+			salesOverview,
+			repairAccounting,
+			expensesRows,
+			commissionRows,
+		] =
 			await Promise.all([
 				this._fetchSalesCategoryBreakdown(prisma, start, end),
 				this._fetchSalesOverview(prisma, start, end),
+				this._fetchRepairInvoiceAccounting(prisma, start, end),
 				prisma.$queryRawUnsafe(
 					`SELECT category,
 					        COALESCE(SUM("amount"), 0) as amount
 					 FROM "Expense"
 					 WHERE "deletedAt" IS NULL
-					   AND "paidAt" >= ?
-					   AND "paidAt" <= ?
+					   AND datetime("paidAt") >= datetime(?)
+					   AND datetime("paidAt") <= datetime(?)
 					 GROUP BY category
 					 ORDER BY amount DESC`,
 					start.toISOString(),
@@ -3650,8 +4749,8 @@ export class ReportService {
 					`SELECT COALESCE(SUM(CASE WHEN type = 'EARN' THEN amount WHEN type = 'CLAWBACK' THEN -amount ELSE 0 END), 0) as amount
 					 FROM "EmployeeLedger"
 					 WHERE type IN ('EARN', 'CLAWBACK')
-					   AND "createdAt" >= ?
-					   AND "createdAt" <= ?`,
+					   AND datetime("createdAt") >= datetime(?)
+					   AND datetime("createdAt") <= datetime(?)`,
 					start.toISOString(),
 					end.toISOString(),
 				),
@@ -3687,26 +4786,22 @@ export class ReportService {
 			discounts: 0,
 			cost: 0,
 		};
-		const repairServices = categoryTotals.get("Repair Services") || {
-			revenue: 0,
-			discounts: 0,
-			cost: 0,
-		};
-
 		const grossRevenue = roundMoney(
-			accessories.revenue + repairParts.revenue + repairServices.revenue,
+			accessories.revenue +
+				repairParts.revenue +
+				repairAccounting.serviceRevenue,
 		);
-		const discountsGiven = roundMoney(
-			salesOverview.totalDiscounts + repairServices.discounts,
+		const discountsGiven = roundMoney(salesOverview.totalDiscounts);
+		const refundsIssued = roundMoney(
+			salesOverview.totalRefundsIssued + repairAccounting.refundedAmount,
 		);
-		const refundsIssued = roundMoney(salesOverview.totalRefundsIssued);
-		const netRevenue = roundMoney(
-			grossRevenue - discountsGiven - refundsIssued,
-		);
+		const netRevenue = roundMoney(grossRevenue - discountsGiven - refundsIssued);
 
 		const costOfAccessoriesSold = roundMoney(accessories.cost);
 		const costOfRepairPartsSold = roundMoney(repairParts.cost);
-		const costOfPartsUsedInRepairs = roundMoney(repairServices.cost);
+		const costOfPartsUsedInRepairs = roundMoney(
+			repairAccounting.repairPartsCost,
+		);
 		const totalCogs = roundMoney(
 			costOfAccessoriesSold + costOfRepairPartsSold + costOfPartsUsedInRepairs,
 		);
@@ -3736,7 +4831,11 @@ export class ReportService {
 			income: {
 				accessoriesSalesRevenue: roundMoney(accessories.revenue),
 				repairPartsSalesRevenue: roundMoney(repairParts.revenue),
-				repairServicesRevenue: roundMoney(repairServices.revenue),
+				repairServicesRevenue: roundMoney(repairAccounting.serviceRevenue),
+				repairServicesRefunds: roundMoney(repairAccounting.refundedAmount),
+				repairServicesNetRevenue: roundMoney(
+					repairAccounting.netServiceRevenue,
+				),
 				grossRevenue,
 				discountsGiven,
 				refundsIssued,
@@ -3747,6 +4846,13 @@ export class ReportService {
 				costOfRepairPartsSold,
 				costOfPartsUsedInRepairs,
 				totalCogs,
+			},
+			repairs: {
+				serviceRevenue: roundMoney(repairAccounting.serviceRevenue),
+				repairPartsCost: roundMoney(repairAccounting.repairPartsCost),
+				repairPartsProfit: roundMoney(repairAccounting.repairPartsProfit),
+				repairLaborProfit: roundMoney(repairAccounting.repairLaborProfit),
+				totalRepairProfit: roundMoney(repairAccounting.totalRepairProfit),
 			},
 			grossProfit,
 			grossMarginPercent,
@@ -3785,23 +4891,25 @@ export class ReportService {
 		const [thisSalesRows, lastSalesRows, thisRepairRows, lastRepairRows] =
 			await Promise.all([
 				prisma.$queryRawUnsafe(
-					`SELECT CAST(strftime('%d', "paidAt", 'localtime') AS INTEGER) as day,
-					        COALESCE(SUM("finalAmount"), 0) as revenue
-					 FROM "Sale"
-					 WHERE status = 'COMPLETED'
-					   AND "paidAt" >= ?
-					   AND "paidAt" <= ?
+					`SELECT CAST(strftime('%d', sp."createdAt", 'localtime') AS INTEGER) as day,
+					        COALESCE(SUM(sp."amount"), 0) as revenue
+					 FROM "SalePayment" sp
+					 JOIN "Sale" s ON s.id = sp."saleId"
+					 WHERE s.status = 'COMPLETED'
+					   AND sp."createdAt" >= ?
+					   AND sp."createdAt" <= ?
 					 GROUP BY day`,
 					thisMonthStart.toISOString(),
 					thisMonthEnd.toISOString(),
 				),
 				prisma.$queryRawUnsafe(
-					`SELECT CAST(strftime('%d', "paidAt", 'localtime') AS INTEGER) as day,
-					        COALESCE(SUM("finalAmount"), 0) as revenue
-					 FROM "Sale"
-					 WHERE status = 'COMPLETED'
-					   AND "paidAt" >= ?
-					   AND "paidAt" <= ?
+					`SELECT CAST(strftime('%d', sp."createdAt", 'localtime') AS INTEGER) as day,
+					        COALESCE(SUM(sp."amount"), 0) as revenue
+					 FROM "SalePayment" sp
+					 JOIN "Sale" s ON s.id = sp."saleId"
+					 WHERE s.status = 'COMPLETED'
+					   AND sp."createdAt" >= ?
+					   AND sp."createdAt" <= ?
 					 GROUP BY day`,
 					lastMonthStart.toISOString(),
 					lastMonthEnd.toISOString(),
@@ -4353,71 +5461,16 @@ export class ReportService {
 	}
 
 	async _computePeriodMetrics(prisma, start, end) {
-		const [
-			revenueRows,
-			cogsRows,
-			expenseRows,
-			transactionRows,
-			commissionRows,
-			returnsRows,
-		] = await Promise.all([
-			prisma.$queryRawUnsafe(
-				`SELECT
-				  (SELECT COALESCE(SUM("finalAmount"), 0) FROM "Sale" WHERE status = 'COMPLETED' AND "paidAt" >= ? AND "paidAt" <= ?) as salesRevenue,
-				  (SELECT COALESCE(SUM(rj."finalCost"), 0) FROM "RepairJob" rj WHERE rj."deletedAt" IS NULL AND rj.status IN ('DELIVERED', 'COMPLETED')
-				     AND COALESCE(rj."deliveredAt", rj."completedAt", rj."createdAt") >= ?
-				     AND COALESCE(rj."deliveredAt", rj."completedAt", rj."createdAt") <= ?) as repairRevenue`,
-				start.toISOString(),
-				end.toISOString(),
-				start.toISOString(),
-				end.toISOString(),
-			),
-			prisma.$queryRawUnsafe(
-				`SELECT
-				  (SELECT COALESCE(SUM(si.quantity * COALESCE(si."unitCost", ii."costPrice")), 0)
-				   FROM "SaleItem" si
-				   JOIN "Sale" s ON s.id = si."saleId"
-				   JOIN "InventoryItem" ii ON ii.id = si."inventoryItemId"
-				   WHERE s.status = 'COMPLETED'
-				     AND s."paidAt" >= ?
-				     AND s."paidAt" <= ?) as saleCogs,
-				  (SELECT COALESCE(SUM(rjp.quantity * COALESCE(ii."costPrice", 0)), 0)
-				   FROM "RepairJobPart" rjp
-				   LEFT JOIN "InventoryItem" ii ON ii.id = rjp."inventoryItemId"
-				   JOIN "RepairJob" rj ON rj.id = rjp."repairJobId"
-				   WHERE rj."deletedAt" IS NULL
-				     AND rj.status IN ('DELIVERED', 'COMPLETED')
-				     AND COALESCE(rj."deliveredAt", rj."completedAt", rj."createdAt") >= ?
-				     AND COALESCE(rj."deliveredAt", rj."completedAt", rj."createdAt") <= ?) as repairCogs`,
-				start.toISOString(),
-				end.toISOString(),
-				start.toISOString(),
-				end.toISOString(),
-			),
+		const [salesOverview, repairOverview, expenseRows, commissionRows] =
+			await Promise.all([
+				this._fetchSalesOverview(prisma, start, end),
+				this._fetchRepairInvoiceAccounting(prisma, start, end),
 			prisma.$queryRawUnsafe(
 				`SELECT COALESCE(SUM("amount"), 0) as expenses
 				 FROM "Expense"
 				 WHERE "deletedAt" IS NULL
 				   AND "paidAt" >= ?
 				   AND "paidAt" <= ?`,
-				start.toISOString(),
-				end.toISOString(),
-			),
-			prisma.$queryRawUnsafe(
-				`SELECT
-				  (SELECT COALESCE(COUNT(*), 0)
-				   FROM "Sale"
-				   WHERE status = 'COMPLETED'
-				     AND "paidAt" >= ?
-				     AND "paidAt" <= ?) as saleTransactions,
-				  (SELECT COALESCE(COUNT(*), 0)
-				   FROM "RepairJob"
-				   WHERE "deletedAt" IS NULL
-				     AND status IN ('DELIVERED', 'COMPLETED')
-				     AND COALESCE("deliveredAt", "completedAt", "createdAt") >= ?
-				     AND COALESCE("deliveredAt", "completedAt", "createdAt") <= ?) as repairTransactions`,
-				start.toISOString(),
-				end.toISOString(),
 				start.toISOString(),
 				end.toISOString(),
 			),
@@ -4430,47 +5483,27 @@ export class ReportService {
 				start.toISOString(),
 				end.toISOString(),
 			),
-			prisma.$queryRawUnsafe(
-				`SELECT
-				  (SELECT COALESCE(SUM(r."amountRefunded"), 0) FROM "Return" r WHERE r."createdAt" >= ? AND r."createdAt" <= ?) as totalRefundsIssued,
-				  (SELECT COALESCE(SUM(ri.quantity * COALESCE(si."unitCost", ii."costPrice")), 0)
-				   FROM "ReturnItem" ri
-				   JOIN "Return" r ON r.id = ri."returnId"
-				   JOIN "SaleItem" si ON si.id = ri."saleItemId"
-				   JOIN "InventoryItem" ii ON ii.id = si."inventoryItemId"
-				   WHERE r."createdAt" >= ? AND r."createdAt" <= ?) as returnedCost`,
-				start.toISOString(),
-				end.toISOString(),
-				start.toISOString(),
-				end.toISOString(),
-			),
 		]);
 
-		const revenue = Math.max(
-			0,
-			roundMoney(
-				toNumber(revenueRows?.[0]?.salesRevenue, 0) +
-					toNumber(revenueRows?.[0]?.repairRevenue, 0) -
-					toNumber(returnsRows?.[0]?.totalRefundsIssued, 0),
-			),
+		const revenue = roundMoney(
+			toNumber(salesOverview.netRevenueAfterRefunds, 0) +
+				toNumber(repairOverview.revenue, 0),
 		);
-		const cogs = Math.max(
-			0,
-			roundMoney(
-				toNumber(cogsRows?.[0]?.saleCogs, 0) -
-					toNumber(returnsRows?.[0]?.returnedCost, 0) +
-					toNumber(cogsRows?.[0]?.repairCogs, 0),
-			),
+		const revenueForProfit = roundMoney(
+			revenue - toNumber(salesOverview.totalTaxCollected, 0),
+		);
+		const cogs = roundMoney(
+			toNumber(salesOverview.totalCost, 0) + toNumber(repairOverview.cost, 0),
 		);
 		const expenses = roundMoney(
 			toNumber(expenseRows?.[0]?.expenses, 0) +
 				toNumber(commissionRows?.[0]?.amount, 0),
 		);
-		const grossProfit = roundMoney(revenue - cogs);
+		const grossProfit = roundMoney(revenueForProfit - cogs);
 		const profit = roundMoney(grossProfit - expenses);
 		const transactions =
-			toNumber(transactionRows?.[0]?.saleTransactions, 0) +
-			toNumber(transactionRows?.[0]?.repairTransactions, 0);
+			toNumber(salesOverview.transactionsCount, 0) +
+			toNumber(repairOverview.transactions, 0);
 		return {
 			revenue,
 			cogs,

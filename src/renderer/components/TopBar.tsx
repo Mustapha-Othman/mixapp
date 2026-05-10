@@ -43,6 +43,7 @@ const NAV_COLORS: Record<string, string> = {
 	invoices: "#0e7490",
 	refunds: "#7f1d1d",
 	expenses: "#7c2d12",
+	debts: "#0f766e",
 	reports: "#1e3a8a",
 	settings: "#334155",
 };
@@ -254,7 +255,7 @@ function TopBar({
 				</div>
 			</aside>
 			<header className="sticky flex flex-col gap-5 top-0 z-20 border-b border-[#2a2a35] bg-[#0f0f10]/95 pt-3 backdrop-blur">
-				<div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-10 px-6">
+				<div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-11 px-6">
 					{items.map((item) => {
 						const buttonColor = getNavColor(item.key);
 						const textColor = getReadableTextColor(buttonColor);
@@ -266,7 +267,7 @@ function TopBar({
 								type="button"
 								onClick={() => onSelect(item.key)}
 								className={cx(
-									"relative flex flex-col w-full justify-center items-center gap-2 rounded-xl border px-3 shadow-sm shadow-black/70 text-center font-medium transition-all duration-150 py-4",
+									"relative flex flex-col w-full justify-center items-center gap-2 rounded-2xl border px-3 drop-shadow-xs drop-shadow-black/40 text-center font-medium transition-all duration-150 py-4",
 									activePage === item.key
 										? "bg-black! dark:bg-main-black/90! dark:border-gray-600! border-main-black!"
 										: "hover:brightness-110 bg-main",

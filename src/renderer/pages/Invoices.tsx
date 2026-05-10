@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import { memo, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
-import { ReactionPayload } from "../../../agent/skills/whatsapp-cloud-api/assets/boilerplate/nodejs/src/types";
+import { ReactionPayload } from "../../../.agents/skills/whatsapp-cloud-api/assets/boilerplate/nodejs/src/types";
 import { localizeErrorMessage } from "../../lib/lang";
 import { invoicestatus } from "../../lib/utils";
 import Modal from "../components/Modal";
@@ -218,6 +218,16 @@ function InvoicesPage() {
 		(invoice?.sale?.items || []).some(
 			(item: any) => getReturnedQuantityForSaleItem(invoice, item.id) > 0,
 		);
+	const isDebitLinkedInvoice = (invoice: any) =>
+		Boolean(invoice?.saleId) &&
+		`${invoice?.notes || ""}`.includes("DEBIT_LINKED");
+	const debitBadge = (invoice: any) => {
+		if (!isDebitLinkedInvoice(invoice)) {
+			return null;
+		}
+		const settled = invoice?.status === "PAID" || Number(invoice?.amountDue || 0) <= 0;
+		return settled ? "Debit Settled" : "Debit Open";
+	};
 	const getItemRefundPreview = (invoice: any) => {
 		if (!invoice?.sale?.items?.length) {
 			return {
@@ -602,6 +612,17 @@ function InvoicesPage() {
 													textsize={"text-lg!"}
 													value={invoicestatus(invoice.status, t)}
 												/>
+												{debitBadge(invoice) ? (
+													<p
+														className={`mt-1 inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+															debitBadge(invoice) === "Debit Settled"
+																? "bg-green-500/20 text-green-300 border border-green-500/40"
+																: "bg-amber-500/20 text-amber-200 border border-amber-500/40"
+														}`}
+													>
+														{debitBadge(invoice)}
+													</p>
+												) : null}
 											</td>
 											<td className="px-3 py-2 text-[#9ca3af]">
 												{safeDateLabel(invoice.createdAt)}
@@ -721,6 +742,17 @@ function InvoicesPage() {
 								<p className="text-[#f1f1f3] font-extrabold text-4xl">
 									{selectedInvoice.invoiceNumber}
 								</p>
+								{debitBadge(selectedInvoice) ? (
+									<p
+										className={`inline-flex w-fit rounded-full px-3 py-1 text-sm font-semibold ${
+											debitBadge(selectedInvoice) === "Debit Settled"
+												? "bg-green-500/20 text-green-300 border border-green-500/40"
+												: "bg-amber-500/20 text-amber-200 border border-amber-500/40"
+										}`}
+									>
+										{debitBadge(selectedInvoice)}
+									</p>
+								) : null}
 								<p className="text-[#9ca3af]">
 									{t("common.customer")}: {selectedInvoice.customer?.name}
 								</p>

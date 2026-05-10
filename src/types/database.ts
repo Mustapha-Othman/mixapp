@@ -20,14 +20,7 @@ export type SaleStatus = "COMPLETED" | "VOIDED";
 
 export type InvoiceStatus = "DRAFT" | "SENT" | "PAID" | "PARTIAL" | "VOID";
 
-export type ExpenseCategory =
-	| "RENT"
-	| "UTILITIES"
-	| "SUPPLIES"
-	| "SALARY"
-	| "EQUIPMENT"
-	| "MARKETING"
-	| "OTHER";
+export type ExpenseCategory = string;
 
 export type StockAdjustmentReason =
 	| "RECEIVED_SHIPMENT"
@@ -38,6 +31,8 @@ export type StockAdjustmentReason =
 	| "MANUAL_CORRECTION";
 
 export type UserRole = "ADMIN" | "CASHIER" | "TECHNICIAN";
+export type DebtType = "OWE" | "OWED_TO_ME";
+export type DebtStatus = "OPEN" | "PARTIAL" | "PAID" | "CANCELLED";
 
 export type AuthUser = {
 	id: number;
@@ -195,6 +190,15 @@ export type InventoryCategoryOption = {
 	name: string;
 	nameKey: string;
 	itemCount: number;
+	createdAt: string;
+	updatedAt: string;
+};
+
+export type ExpenseCategoryOption = {
+	id: number;
+	name: string;
+	nameKey: string;
+	expenseCount: number;
 	createdAt: string;
 	updatedAt: string;
 };
@@ -571,6 +575,48 @@ export type Expense = {
 	updatedAt: string;
 };
 
+export type DebtPayment = {
+	id: number;
+	debtId: number;
+	paymentAmount: Numeric;
+	paymentDate: string;
+	notes: string | null;
+	createdAt: string;
+};
+
+export type Debt = {
+	id: number;
+	title: string;
+	personName: string;
+	debtType: DebtType;
+	totalAmount: Numeric;
+	remainingAmount: Numeric;
+	paidAmount?: Numeric;
+	createdAt: string;
+	dueDate: string;
+	status: DebtStatus;
+	notes: string | null;
+	cancelledAt: string | null;
+	paidAt: string | null;
+	updatedAt: string;
+	payments?: DebtPayment[];
+};
+
+export type DebtListResult = ApiListResult<Debt> & {
+	summary: {
+		totalRemaining: number;
+		totalOwedToMeRemaining: number;
+		totalOweRemaining: number;
+		owedToMeCount: number;
+		oweCount: number;
+		upcomingRemaining: number;
+		overdueRemaining: number;
+		upcomingCount: number;
+		overdueCount: number;
+		upcomingDays: number;
+	};
+};
+
 export type StockAdjustment = {
 	id: number;
 	inventoryItemId: number;
@@ -783,6 +829,8 @@ export type BootstrapPayload = {
 		invoiceStatus: InvoiceStatus[];
 		expenseCategory: ExpenseCategory[];
 		stockAdjustmentReason: StockAdjustmentReason[];
+		debtType: DebtType[];
+		debtStatus: DebtStatus[];
 		userRole: UserRole[];
 	};
 };
@@ -923,6 +971,11 @@ export type UnoLiteSystemApi = {
 			amount?: Numeric | null,
 			reason?: string | null,
 			pin?: string | null,
+			options?: {
+				fullReturn?: boolean;
+				laborAmount?: Numeric | null;
+				parts?: Array<{ id?: number; repairJobPartId?: number; quantity: number }>;
+			},
 		) => Promise<RepairJob>;
 		revealPin: (
 			id: number,
@@ -1060,10 +1113,93 @@ export type UnoLiteSystemApi = {
 	};
 	expenses: {
 		getAll: (filters?: Filters) => Promise<ApiListResult<Expense>>;
+		categories: {
+			getAll: () => Promise<ExpenseCategoryOption[]>;
+			create: (data: {
+				name: string;
+			}) => Promise<ExpenseCategoryOption | null>;
+			update: (
+				id: number,
+				data: {
+					name: string;
+				},
+			) => Promise<ExpenseCategoryOption | null>;
+			delete: (id: number) => Promise<{ ok: boolean }>;
+		};
 		pickReceiptImage: () => Promise<{ cancelled: boolean; path?: string }>;
 		create: (data: Record<string, unknown>) => Promise<Expense>;
 		update: (id: number, data: Record<string, unknown>) => Promise<Expense>;
 		delete: (id: number) => Promise<{ ok: boolean }>;
+	};
+	debts: {
+		getAll: (
+			filters?: Filters & {
+				scope?: "ALL" | "ACTIVE" | "UPCOMING" | "OVERDUE";
+				debtType?: DebtType;
+				status?: DebtStatus;
+				upcomingDays?: number;
+			},
+		) => Promise<DebtListResult>;
+		getById: (id: number) => Promise<Debt>;
+		create: (data: {
+			title: string;
+			description?: string;
+			personName?: string;
+			person_name?: string;
+			debtType?: DebtType;
+			debt_type?: DebtType;
+			totalAmount?: Numeric;
+			total_amount?: Numeric;
+			createdAt?: string;
+			created_at?: string;
+			dueDate?: string;
+			due_date?: string;
+			notes?: string | null;
+		}) => Promise<Debt>;
+		update: (
+			id: number,
+			data: Partial<{
+				title: string;
+				description: string;
+				personName: string;
+				person_name: string;
+				debtType: DebtType;
+				debt_type: DebtType;
+				totalAmount: Numeric;
+				total_amount: Numeric;
+				createdAt: string;
+				created_at: string;
+				dueDate: string;
+				due_date: string;
+				notes: string | null;
+			}>,
+		) => Promise<Debt>;
+		cancel: (
+			id: number,
+			payload?: {
+				reason?: string;
+				notes?: string;
+			},
+		) => Promise<Debt>;
+		addPayment: (
+			id: number,
+			payload: {
+				paymentAmount?: Numeric;
+				payment_amount?: Numeric;
+				paymentDate?: string;
+				payment_date?: string;
+				notes?: string | null;
+			},
+		) => Promise<Debt>;
+		markPaid: (
+			id: number,
+			payload?: {
+				paymentDate?: string;
+				payment_date?: string;
+				notes?: string | null;
+				createBalancingPayment?: boolean;
+			},
+		) => Promise<Debt>;
 	};
 	purchaseOrders: {
 		getAll: (filters?: Filters) => Promise<ApiListResult<PurchaseOrder>>;
@@ -1084,6 +1220,9 @@ export type UnoLiteSystemApi = {
 	};
 	reports: {
 		getFinancialDashboard: (
+			payload?: ReportRequestPayload,
+		) => Promise<Record<string, unknown>>;
+		getOperationalReport: (
 			payload?: ReportRequestPayload,
 		) => Promise<Record<string, unknown>>;
 		getDailySalesSummary: (

@@ -738,13 +738,18 @@ const KNOWN_DEVICE_BRANDS = [
 ];
 
 function AppRepairModal() {
+	const isRepairModalOpen = useUiStore((state) => state.isRepairModalOpen);
+
+	if (!isRepairModalOpen) {
+		return null;
+	}
+
+	return <AppRepairModalContent />;
+}
+
+function AppRepairModalContent() {
 	const { t, uiLanguage } = useLang();
-	const { isRepairModalOpen, setIsRepairModalOpen } = useUiStore(
-		useShallow((state) => ({
-			isRepairModalOpen: state.isRepairModalOpen,
-			setIsRepairModalOpen: state.setIsRepairModalOpen,
-		})),
-	);
+	const setIsRepairModalOpen = useUiStore((state) => state.setIsRepairModalOpen);
 
 	const {
 		repairForm,
@@ -1035,7 +1040,7 @@ function AppRepairModal() {
 					? t("repairModal.editRepair")
 					: t("repairModal.newRepair")
 			}
-			open={isRepairModalOpen}
+			open={true}
 			onClose={closeRepairModal}
 			footer={
 				<button

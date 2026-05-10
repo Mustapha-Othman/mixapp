@@ -91,6 +91,18 @@ enum LedgerType {
   PAYOUT
 }
 
+enum DebtType {
+  OWE
+  OWED_TO_ME
+}
+
+enum DebtStatus {
+  OPEN
+  PARTIAL
+  PAID
+  CANCELLED
+}
+
 model Customer {
   id               Int                  @id @default(autoincrement())
   name             String
@@ -501,4 +513,37 @@ model ReturnItem {
 
   return     Return          @relation(fields: [returnId], references: [id], onDelete: Cascade)
   saleItem   SaleItem        @relation(fields: [saleItemId], references: [id], onDelete: Restrict)
+}
+
+model Debt {
+  id              Int           @id @default(autoincrement())
+  title           String
+  personName      String        @map("person_name")
+  debtType        DebtType      @map("debt_type")
+  totalAmount     Decimal       @map("total_amount")
+  remainingAmount Decimal       @map("remaining_amount")
+  createdAt       DateTime      @default(now()) @map("created_at")
+  dueDate         DateTime      @map("due_date")
+  status          DebtStatus
+  notes           String?
+  cancelledAt     DateTime?     @map("cancelled_at")
+  paidAt          DateTime?     @map("paid_at")
+  updatedAt       DateTime      @updatedAt @map("updated_at")
+  payments        DebtPayment[]
+
+  @@index([status, dueDate])
+  @@index([personName])
+}
+
+model DebtPayment {
+  id            Int      @id @default(autoincrement())
+  debtId         Int      @map("debt_id")
+  paymentAmount  Decimal   @map("payment_amount")
+  paymentDate    DateTime  @map("payment_date")
+  notes          String?
+  createdAt      DateTime  @default(now()) @map("created_at")
+  debt           Debt      @relation(fields: [debtId], references: [id], onDelete: Restrict)
+
+  @@index([debtId])
+  @@index([paymentDate])
 }

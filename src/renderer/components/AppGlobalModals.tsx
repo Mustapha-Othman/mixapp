@@ -3,7 +3,7 @@ import {
 	type IScannerControls,
 } from "@zxing/browser";
 import { BarcodeFormat, DecodeHintType } from "@zxing/library";
-import { CheckIcon, ThumbsUpIcon } from "lucide-react";
+import { CheckIcon, Play, PlaySquare, ThumbsUpIcon, X } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Select, { type MultiValue } from "react-select";
 import { useShallow } from "zustand/react/shallow";
@@ -416,6 +416,9 @@ function AppGlobalModals() {
 		cashTendered,
 		splitPayments,
 		posNotes,
+		posDebitEnabled,
+		posDebitPaidAmount,
+		posDebitDueDate,
 		isPosFinalizeModalOpen,
 		setIsPosFinalizeModalOpen,
 		isPosPostSaleModalOpen,
@@ -433,6 +436,9 @@ function AppGlobalModals() {
 		setCashTendered,
 		setSplitPayments,
 		setPosNotes,
+		setPosDebitEnabled,
+		setPosDebitPaidAmount,
+		setPosDebitDueDate,
 		setCart,
 		setPosBarcodeInput,
 	} = usePosStore(
@@ -447,6 +453,9 @@ function AppGlobalModals() {
 			cashTendered: state.cashTendered,
 			splitPayments: state.splitPayments,
 			posNotes: state.posNotes,
+			posDebitEnabled: state.posDebitEnabled,
+			posDebitPaidAmount: state.posDebitPaidAmount,
+			posDebitDueDate: state.posDebitDueDate,
 			isPosFinalizeModalOpen: state.isPosFinalizeModalOpen,
 			setIsPosFinalizeModalOpen: state.setIsPosFinalizeModalOpen,
 			isPosPostSaleModalOpen: state.isPosPostSaleModalOpen,
@@ -464,6 +473,9 @@ function AppGlobalModals() {
 			setCashTendered: state.setCashTendered,
 			setSplitPayments: state.setSplitPayments,
 			setPosNotes: state.setPosNotes,
+			setPosDebitEnabled: state.setPosDebitEnabled,
+			setPosDebitPaidAmount: state.setPosDebitPaidAmount,
+			setPosDebitDueDate: state.setPosDebitDueDate,
 			setCart: state.setCart,
 			setPosBarcodeInput: state.setPosBarcodeInput,
 		})),
@@ -1277,7 +1289,12 @@ function AppGlobalModals() {
 					await api.inventory.create(payload);
 				}
 				closeInventoryModal();
-				await Promise.all([loadInventory(), refreshLowStock()]);
+				await Promise.all([
+					loadInventory(),
+					refreshLowStock(),
+					refreshBootstrap(),
+					loadReports(true),
+				]);
 			},
 			editingInventoryId
 				? t("inventory.inventoryItemUpdated")
@@ -1295,6 +1312,8 @@ function AppGlobalModals() {
 		closeInventoryModal,
 		loadInventory,
 		refreshLowStock,
+		refreshBootstrap,
+		loadReports,
 	]);
 
 	const submitExpenseForm = useCallback(() => {
@@ -1309,15 +1328,25 @@ function AppGlobalModals() {
 		if (Object.keys(errors).length > 0) {
 			return;
 		}
+		const availableExpenseCategories = bootstrap?.enums.expenseCategory || [];
+		const selectedCategory = availableExpenseCategories.includes(
+			expenseForm.category,
+		)
+			? expenseForm.category
+			: availableExpenseCategories[0] || expenseForm.category || "OTHER";
 
 		void runTask(async () => {
 			await api.expenses.create({
 				...expenseForm,
+				category: selectedCategory,
 				amount: Number(expenseForm.amount),
 				paidAt: expenseForm.paidAt || null,
 				receiptPath: expenseForm.receiptPath?.trim() || null,
 			});
-			setExpenseForm({ ...INITIAL_EXPENSE_FORM });
+			setExpenseForm({
+				...INITIAL_EXPENSE_FORM,
+				category: availableExpenseCategories[0] || "OTHER",
+			});
 			setIsExpenseModalOpen(false);
 			await loadExpenses();
 			await refreshBootstrap();
@@ -1332,6 +1361,7 @@ function AppGlobalModals() {
 		setIsExpenseModalOpen,
 		loadExpenses,
 		refreshBootstrap,
+		bootstrap,
 	]);
 
 	const submitInvoiceForm = useCallback(() => {
@@ -1491,6 +1521,11 @@ function AppGlobalModals() {
 				Math.floor(Number(loyaltyRedeemPoints || 0)),
 			);
 			const validRedeemPoints = Math.min(redeemPoints, customerLoyaltyPoints);
+			const debitPaidAmount = Math.max(
+				0,
+				Number(posDebitEnabled ? posDebitPaidAmount || 0 : cartFinal),
+			);
+			const maxPayableNow = Math.max(0, cartFinal);
 			const normalizedPayments =
 				posPaymentMethod === "OTHER"
 					? splitPayments
@@ -1505,8 +1540,8 @@ function AppGlobalModals() {
 								method: posPaymentMethod,
 								amount:
 									posPaymentMethod === "CASH" && Number(cashTendered) > 0
-										? Number(cashTendered)
-										: cartFinal,
+										? Math.min(Number(cashTendered), maxPayableNow)
+										: Math.min(debitPaidAmount, maxPayableNow),
 								reference: null,
 							},
 						];
@@ -1518,6 +1553,8 @@ function AppGlobalModals() {
 				taxRate: Number(posTaxRate || 0),
 				discountAmount: computedDiscount,
 				loyaltyRedeemedPoints: validRedeemPoints,
+				debitEnabled: Boolean(posDebitEnabled),
+				debitDueDate: posDebitDueDate || null,
 				notes: posNotes,
 				items: cart.map((item) => ({
 					inventoryItemId: item.inventoryItemId,
@@ -1542,6 +1579,9 @@ function AppGlobalModals() {
 			setPosBarcodeInput("");
 			setSplitPayments([]);
 			setCashTendered("");
+			setPosDebitEnabled(false);
+			setPosDebitPaidAmount("");
+			setPosDebitDueDate("");
 			setLoyaltyRedeemPoints("0");
 			await Promise.all([
 				loadSales(),
@@ -1564,6 +1604,9 @@ function AppGlobalModals() {
 		cart,
 		cashTendered,
 		splitPayments,
+		posDebitEnabled,
+		posDebitPaidAmount,
+		posDebitDueDate,
 		customerLoyaltyPoints,
 		loyaltyRedeemPoints,
 		cartFinal,
@@ -1574,6 +1617,9 @@ function AppGlobalModals() {
 		setPosBarcodeInput,
 		setSplitPayments,
 		setCashTendered,
+		setPosDebitEnabled,
+		setPosDebitPaidAmount,
+		setPosDebitDueDate,
 		loadSales,
 		loadInventory,
 		loadInvoices,
@@ -1655,7 +1701,8 @@ function AppGlobalModals() {
 
 	return (
 		<>
-			<Modal
+			{isPosFinalizeModalOpen ? (
+				<Modal
 				title={t("sales.finalizeSale")}
 				open={isPosFinalizeModalOpen}
 				onClose={() => setIsPosFinalizeModalOpen(false)}
@@ -1730,6 +1777,24 @@ function AppGlobalModals() {
 									{money(Math.max(0, Number(cashTendered) - cartFinal))}
 								</p>
 							) : null}
+							{posDebitEnabled ? (
+								<>
+									<p className="text-[#9ca3af]">
+										Paid now:{" "}
+										{money(Math.max(0, Number(posDebitPaidAmount || 0)))}
+									</p>
+									<p className="text-[#9ca3af]">
+										Due:{" "}
+										{money(
+											Math.max(
+												0,
+												cartFinal - Math.max(0, Number(posDebitPaidAmount || 0)),
+											),
+										)}
+										{posDebitDueDate ? ` • ${posDebitDueDate}` : ""}
+									</p>
+								</>
+							) : null}
 							{posPaymentMethod === "OTHER" ? (
 								<div className="mt-2 rounded border border-[#2a2a35] bg-[#1a1a1f] p-2">
 									<p className="text-[#9ca3af]">{t("sales.splitPayments")}</p>
@@ -1784,9 +1849,11 @@ function AppGlobalModals() {
 						</button>
 					</div>
 				</div>
-			</Modal>
+				</Modal>
+			) : null}
 
-			<Modal
+			{isPosPostSaleModalOpen ? (
+				<Modal
 				title={t("sales.saleCompleted")}
 				open={isPosPostSaleModalOpen}
 				onClose={() => setIsPosPostSaleModalOpen(false)}
@@ -1820,9 +1887,11 @@ function AppGlobalModals() {
 						</button>
 					</div>
 				</div>
-			</Modal>
+				</Modal>
+			) : null}
 
-			<Modal
+			{isPosHoldListModalOpen ? (
+				<Modal
 				title={t("sales.heldSales")}
 				open={isPosHoldListModalOpen}
 				onClose={() => setIsPosHoldListModalOpen(false)}
@@ -1839,20 +1908,28 @@ function AppGlobalModals() {
 								className="rounded border border-[#2a2a35] bg-[#0f0f10] p-2"
 							>
 								<div className="flex items-center justify-between gap-2">
-									<div>
-										<p className="text-[#f1f1f3]">{parkedSale.reference}</p>
+									<div className="text-md!">
+										<p className="text-[#f1f1f3] font-bold! text-lg!">
+											{parkedSale.reference}
+										</p>
 										<p className="text-[#9ca3af]">
-											{parkedSale.customerName || t("sales.walkInCustomer")} •{" "}
-											{(parkedSale.cart || []).length} {t("sales.items")}
+											<span className="text-main">
+												{parkedSale.customerName || t("sales.walkInCustomer")}
+											</span>{" "}
+											•{" "}
+											<span className="font-bold text-black dark:text-white">
+												{(parkedSale.cart || []).length} {t("sales.items")}
+											</span>
 										</p>
 									</div>
-									<div className="flex gap-1">
+									<div className="flex gap-2">
 										<button
 											type="button"
 											onClick={() => onResumeParkedSale(parkedSale)}
-											className="rounded border border-[#2a2a35] px-2 py-1 text-[11px]"
+											className="rounded-lg border border-[#2a2a35] px-2 py-1 text-[11px] flex gap-1 items-center bg-main text-white font-bold!"
 										>
 											{t("sales.resume")}
+											<Play className="stroke-2" />
 										</button>
 										<button
 											type="button"
@@ -1864,9 +1941,10 @@ function AppGlobalModals() {
 													);
 												}, t("sales.heldSaleRemoved"))
 											}
-											className="rounded border border-[#ef4444]/50 px-2 py-1 text-[11px] text-[#ef4444]"
+											className="rounded-lg border border-[#ef4444]/50 px-2 py-1 text-[11px] bg-[#ef4444] text-white"
 										>
-											{t("common.delete")}
+											<X className="stroke-3" />
+											{/* {t("common.delete")} */}
 										</button>
 									</div>
 								</div>
@@ -1874,9 +1952,11 @@ function AppGlobalModals() {
 						))
 					)}
 				</div>
-			</Modal>
+				</Modal>
+			) : null}
 
-			<Modal
+			{isCustomerModalOpen ? (
+				<Modal
 				title={
 					editingCustomerId ? t("customers.editCustomer") : t("new.customer")
 				}
@@ -2002,9 +2082,11 @@ function AppGlobalModals() {
 							: t("customers.createCustomer")}
 					</button>
 				</div>
-			</Modal>
+				</Modal>
+			) : null}
 
-			<Modal
+			{isInventoryModalOpen ? (
+				<Modal
 				title={
 					editingInventoryId
 						? t("inventory.editInventoryItem")
@@ -2697,9 +2779,11 @@ function AppGlobalModals() {
 						</div>
 					) : null}
 				</div>
-			</Modal>
+				</Modal>
+			) : null}
 
-			<Modal
+			{isExpenseModalOpen ? (
+				<Modal
 				title={t("expenses.addExpense")}
 				open={isExpenseModalOpen}
 				onClose={() => setIsExpenseModalOpen(false)}
@@ -2851,9 +2935,11 @@ function AppGlobalModals() {
 						{t("expenses.saveExpense")}
 					</button>
 				</div>
-			</Modal>
+				</Modal>
+			) : null}
 
-			<Modal
+			{isInvoiceModalOpen ? (
+				<Modal
 				title={
 					editingInvoiceId
 						? t("invoices.editInvoice")
@@ -3054,9 +3140,11 @@ function AppGlobalModals() {
 							: t("invoices.createInvoice")}
 					</button>
 				</div>
-			</Modal>
+				</Modal>
+			) : null}
 
-			<Modal
+			{isTechnicianModalOpen ? (
+				<Modal
 				title={
 					editingTechnicianId
 						? t("settings.editTechnician")
@@ -3129,9 +3217,11 @@ function AppGlobalModals() {
 						{editingTechnicianId ? t("common.save") : t("common.create")}
 					</button>
 				</div>
-			</Modal>
+				</Modal>
+			) : null}
 
-			<Modal
+			{isSupplierModalOpen ? (
+				<Modal
 				title={
 					editingSupplierId ? t("settings.editSupplier") : t("add.supplier")
 				}
@@ -3237,9 +3327,11 @@ function AppGlobalModals() {
 						{editingSupplierId ? t("common.save") : t("common.create")}
 					</button>
 				</div>
-			</Modal>
+				</Modal>
+			) : null}
 
-			<Modal
+			{isSetupWizardOpen ? (
+				<Modal
 				title={t("settings.firstLaunchSetup")}
 				open={isSetupWizardOpen}
 				onClose={() => {}}
@@ -3371,7 +3463,8 @@ function AppGlobalModals() {
 						{t("settings.finishSetup")}
 					</button>
 				</div>
-			</Modal>
+				</Modal>
+			) : null}
 		</>
 	);
 }

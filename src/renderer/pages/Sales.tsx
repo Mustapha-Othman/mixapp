@@ -72,6 +72,19 @@ const POS_PRODUCT_VIEW_MODE_KEY = "unoliteSystem.pos.productViewMode";
 const POS_PRODUCTS_PAGE_SIZE = 32;
 const POS_SHOW_ALL_PAGE_SIZE = 100;
 
+/**
+ * Normalize Arabic-Indic and Extended Arabic-Indic digits to ASCII digits.
+ * This ensures barcode values are always standard ASCII regardless of the
+ * active OS keyboard/input language (e.g. Arabic layout on Windows/macOS).
+ *
+ * Arabic-Indic:          \u0660–\u0669  (٠١٢٣٤٥٦٧٨٩)
+ * Extended Arabic-Indic: \u06F0–\u06F9  (۰۱۲۳۴۵۶۷۸۹)
+ */
+const normalizeDigits = (str: string): string =>
+	str
+		.replace(/[\u0660-\u0669]/g, (c) => String(c.charCodeAt(0) - 0x0660))
+		.replace(/[\u06f0-\u06f9]/g, (c) => String(c.charCodeAt(0) - 0x06f0));
+
 const stockBadgeClass = (quantity: number) => {
 	if (quantity <= 0) {
 		return "bg-[#ef4444]/20 text-[#ef4444]";
@@ -155,6 +168,12 @@ function SalesPage() {
 		setSplitPayments,
 		posNotes,
 		setPosNotes,
+		posDebitEnabled,
+		setPosDebitEnabled,
+		posDebitPaidAmount,
+		setPosDebitPaidAmount,
+		posDebitDueDate,
+		setPosDebitDueDate,
 		cart,
 		posProductsRefreshKey,
 		isPosScannerModalOpen,
@@ -189,6 +208,12 @@ function SalesPage() {
 			setSplitPayments: state.setSplitPayments,
 			posNotes: state.posNotes,
 			setPosNotes: state.setPosNotes,
+			posDebitEnabled: state.posDebitEnabled,
+			setPosDebitEnabled: state.setPosDebitEnabled,
+			posDebitPaidAmount: state.posDebitPaidAmount,
+			setPosDebitPaidAmount: state.setPosDebitPaidAmount,
+			posDebitDueDate: state.posDebitDueDate,
+			setPosDebitDueDate: state.setPosDebitDueDate,
 			cart: state.cart,
 			posProductsRefreshKey: state.posProductsRefreshKey,
 			isPosScannerModalOpen: state.isPosScannerModalOpen,
@@ -292,6 +317,7 @@ function SalesPage() {
 		updateCartUnitPrice,
 		updateCartItemDiscount,
 		cartSubtotal,
+		cartProfit,
 		computedDiscount,
 		computedTax,
 		cartFinal,
@@ -312,6 +338,7 @@ function SalesPage() {
 			updateCartUnitPrice: state.actions.updateCartUnitPrice,
 			updateCartItemDiscount: state.actions.updateCartItemDiscount,
 			cartSubtotal: state.actions.cartSubtotal,
+			cartProfit: state.actions.cartProfit,
 			computedDiscount: state.actions.computedDiscount,
 			computedTax: state.actions.computedTax,
 			cartFinal: state.actions.cartFinal,
@@ -531,7 +558,8 @@ function SalesPage() {
 			hidScannerLastInputAtRef.current = now;
 
 			if (event.key === "Enter" || event.key === "Tab") {
-				const scannedCode = hidScannerBufferRef.current.trim();
+				// Normalize Arabic-Indic digits to ASCII before product lookup
+				const scannedCode = normalizeDigits(hidScannerBufferRef.current.trim());
 				hidScannerBufferRef.current = "";
 				if (scannedCode.length < HID_SCANNER_MIN_LENGTH) {
 					return;
@@ -544,7 +572,8 @@ function SalesPage() {
 			if (event.key.length !== 1) {
 				return;
 			}
-			hidScannerBufferRef.current += event.key;
+			// Normalize each character before buffering so Arabic digits become ASCII
+			hidScannerBufferRef.current += normalizeDigits(event.key);
 			if (hidScannerBufferRef.current.length > HID_SCANNER_MAX_LENGTH) {
 				hidScannerBufferRef.current = hidScannerBufferRef.current.slice(
 					-HID_SCANNER_MAX_LENGTH,
@@ -617,7 +646,8 @@ function SalesPage() {
 											return;
 										}
 										event.preventDefault();
-										addProductByBarcode(posBarcodeInput);
+										// Normalize Arabic-Indic digits typed into the barcode input field
+										addProductByBarcode(normalizeDigits(posBarcodeInput));
 										setPosBarcodeInput("");
 									}}
 									placeholder={t("sales.scanBarcodeThenPressEnter")}
@@ -1375,6 +1405,67 @@ function SalesPage() {
 								</div>
 							</div>
 						) : null}
+						<div className="space-y-2 rounded-md border border-[#2a2a35] bg-[#0f0f10] p-2">
+							<label className="flex items-center gap-2 text-md! text-[#f1f1f3]">
+								<input
+									type="checkbox"
+									checked={posDebitEnabled}
+									onChange={(event) => {
+										const enabled = event.target.checked;
+										setPosDebitEnabled(enabled);
+										if (enabled && !posDebitPaidAmount) {
+											setPosDebitPaidAmount(`${cartFinal}`);
+										}
+									}}
+								/>
+								Debit sale (pay now, pay later)
+							</label>
+							{posDebitEnabled ? (
+								<div className="grid grid-cols-2 gap-2">
+									<input
+										type="number"
+										step="0.01"
+										min={0}
+										value={posDebitPaidAmount}
+										onChange={(event) =>
+											setPosDebitPaidAmount(event.target.value)
+										}
+										placeholder="Amount paid now"
+										className="w-full rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-md!"
+									/>
+									<input
+										type="date"
+										value={posDebitDueDate}
+										onChange={(event) => setPosDebitDueDate(event.target.value)}
+										className="w-full rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-md!"
+									/>
+									<div className="col-span-2 flex gap-1">
+										<button
+											type="button"
+											onClick={() =>
+												setPosDebitPaidAmount(
+													`${Math.round(cartFinal * 0.5 * 100) / 100}`,
+												)
+											}
+											className="rounded border border-[#2a2a35] px-2 py-1 text-xs text-[#9ca3af]"
+										>
+											Half
+										</button>
+										<button
+											type="button"
+											onClick={() =>
+												setPosDebitPaidAmount(
+													`${Math.round(cartFinal * 0.25 * 100) / 100}`,
+												)
+											}
+											className="rounded border border-[#2a2a35] px-2 py-1 text-xs text-[#9ca3af]"
+										>
+											Quarter
+										</button>
+									</div>
+								</div>
+							) : null}
+						</div>
 
 						<div className="grid grid-cols-2 gap-2">
 							<label className="space-y-1 flex">
@@ -1457,6 +1548,9 @@ function SalesPage() {
 							</p>
 							<p className="text-[#9ca3af]">
 								{t("sales.tax")}: {money(computedTax)}
+							</p>
+							<p className="text-[#9ca3af]">
+								Profit: <span className="text-green-400 font-bold">{money(cartProfit)}</span>
 							</p>
 							<p className="font-semibold text-[#f1f1f3]">
 								{t("sales.total")}:{" "}

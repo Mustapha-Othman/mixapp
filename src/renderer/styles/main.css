@@ -134,29 +134,18 @@ button:active {
 	animation: none;
 }
 
-.page-fade {
-	opacity: 1;
+.page-swap {
+	animation: page-swap-in 90ms ease-out;
 }
 
-.page-fade-idle {
-	opacity: 1;
-}
-
-.page-fade-out {
-	opacity: 0;
-	transition: opacity 50ms ease;
-}
-
-.page-fade-in {
-	animation: page-fade-in 50ms ease;
-}
-
-@keyframes page-fade-in {
+@keyframes page-swap-in {
 	from {
-		opacity: 0;
+		opacity: 0.92;
+		transform: translateY(2px);
 	}
 	to {
 		opacity: 1;
+		transform: translateY(0);
 	}
 }
 
@@ -188,6 +177,31 @@ button:active {
 	scroll-behavior: smooth !important;
 	-webkit-overflow-scrolling: touch;
 	scrollbar-gutter: stable;
+}
+
+.modal-overlay {
+	isolation: isolate;
+}
+
+.modal-panel {
+	contain: layout paint;
+	box-shadow: 0 18px 40px rgb(0 0 0 / 0.28);
+}
+
+.modal-scroll-area {
+	contain: layout paint;
+	overscroll-behavior: contain;
+	scroll-behavior: auto !important;
+	will-change: scroll-position;
+	transform: translateZ(0);
+}
+
+.modal-scroll-area * {
+	scroll-behavior: auto !important;
+}
+
+.modal-footer {
+	border-top: 1px solid var(--border);
 }
 
 html[data-theme="light"] .bg-\[\#0f0f10\] {

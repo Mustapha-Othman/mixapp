@@ -17,6 +17,7 @@ type CartItem = {
 	imagePath: string | null;
 	quantity: number;
 	unitPrice: number;
+	costPrice: number;
 	discountMode: "fixed" | "percent";
 	discountValue: number;
 	available: number;
@@ -76,6 +77,9 @@ export type PosStoreState = {
 	posTaxEnabled: boolean;
 	posTaxRate: string;
 	posNotes: string;
+	posDebitEnabled: boolean;
+	posDebitPaidAmount: string;
+	posDebitDueDate: string;
 	posBarcodeInput: string;
 	isPosBarcodeMode: boolean;
 	isPosScannerModalOpen: boolean;
@@ -97,6 +101,9 @@ export type PosStoreState = {
 	setPosTaxEnabled: (nextValue: StateUpdater<boolean>) => void;
 	setPosTaxRate: (nextValue: StateUpdater<string>) => void;
 	setPosNotes: (nextValue: StateUpdater<string>) => void;
+	setPosDebitEnabled: (nextValue: StateUpdater<boolean>) => void;
+	setPosDebitPaidAmount: (nextValue: StateUpdater<string>) => void;
+	setPosDebitDueDate: (nextValue: StateUpdater<string>) => void;
 	setPosBarcodeInput: (nextValue: StateUpdater<string>) => void;
 	setIsPosBarcodeMode: (nextValue: StateUpdater<boolean>) => void;
 	setIsPosScannerModalOpen: (nextValue: StateUpdater<boolean>) => void;
@@ -122,6 +129,9 @@ export const usePosStore = create<PosStoreState>((set) => ({
 	posTaxEnabled: false,
 	posTaxRate: "0",
 	posNotes: "",
+	posDebitEnabled: false,
+	posDebitPaidAmount: "",
+	posDebitDueDate: "",
 	posBarcodeInput: "",
 	isPosBarcodeMode: false,
 	isPosScannerModalOpen: false,
@@ -171,6 +181,18 @@ export const usePosStore = create<PosStoreState>((set) => ({
 		})),
 	setPosNotes: (nextValue) =>
 		set((state) => ({ posNotes: withUpdater(nextValue, state.posNotes) })),
+	setPosDebitEnabled: (nextValue) =>
+		set((state) => ({
+			posDebitEnabled: withUpdater(nextValue, state.posDebitEnabled),
+		})),
+	setPosDebitPaidAmount: (nextValue) =>
+		set((state) => ({
+			posDebitPaidAmount: withUpdater(nextValue, state.posDebitPaidAmount),
+		})),
+	setPosDebitDueDate: (nextValue) =>
+		set((state) => ({
+			posDebitDueDate: withUpdater(nextValue, state.posDebitDueDate),
+		})),
 	setPosBarcodeInput: (nextValue) =>
 		set((state) => ({
 			posBarcodeInput: withUpdater(nextValue, state.posBarcodeInput),
@@ -230,6 +252,9 @@ export const usePosStore = create<PosStoreState>((set) => ({
 				posTaxEnabled: false,
 				posTaxRate: "0",
 				posNotes: "",
+				posDebitEnabled: false,
+				posDebitPaidAmount: "",
+				posDebitDueDate: "",
 				posBarcodeInput: "",
 				isPosBarcodeMode: false,
 				isPosScannerModalOpen: false,

@@ -58,3 +58,4 @@ replace.mjs
 #random files
 scripts/seed.mjs
 agent
+.agents

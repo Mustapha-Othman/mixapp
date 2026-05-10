@@ -192,11 +192,15 @@ function ExpensesPage() {
 				</div>
 				<div className="rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-4">
 					<h3 className="mb-2 text-sm font-semibold text-[#f1f1f3]">
-						{t("expenses.monthlyCategoryTotals")}
+						{expenseQuery.from || expenseQuery.to
+							? t("expenses.categoryTotals")
+							: t("expenses.monthlyCategoryTotals")}
 					</h3>
 					{Object.keys(expensesByCategory).length < 1 ? (
 						<p className="text-xs text-[#6b7280]">
-							{t("expenses.noExpenseDataCurrentMonth")}
+							{expenseQuery.from || expenseQuery.to
+								? t("expenses.noExpenseDataFilter")
+								: t("expenses.noExpenseDataCurrentMonth")}
 						</p>
 					) : (
 						<Doughnut

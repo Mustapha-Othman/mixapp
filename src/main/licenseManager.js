@@ -1,5 +1,5 @@
-import crypto from "node:crypto";
 import { spawnSync } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -12,7 +12,9 @@ const OFFLINE_CHALLENGE_TYPE = "UNOLITESYSTEM_OFFLINE_CHALLENGE";
 const normalizeText = (value) => `${value ?? ""}`.trim();
 
 const normalizeArray = (value) =>
-	Array.isArray(value) ? value.map((item) => normalizeText(item)).filter(Boolean) : [];
+	Array.isArray(value)
+		? value.map((item) => normalizeText(item)).filter(Boolean)
+		: [];
 
 const normalizeJsonForSignature = (value) => {
 	if (Array.isArray(value)) {
@@ -29,7 +31,8 @@ const normalizeJsonForSignature = (value) => {
 	return value;
 };
 
-const stableStringify = (value) => JSON.stringify(normalizeJsonForSignature(value));
+const stableStringify = (value) =>
+	JSON.stringify(normalizeJsonForSignature(value));
 
 const asIsoDate = (value) => {
 	const raw = normalizeText(value);
@@ -157,9 +160,10 @@ const buildDeviceFingerprint = async () => {
 		.update(fingerprintSource || `${os.platform()}|${os.arch()}|fallback`)
 		.digest("hex");
 
-	const labelParts = [normalizeText(os.hostname()), `${os.platform()}-${os.arch()}`].filter(
-		Boolean,
-	);
+	const labelParts = [
+		normalizeText(os.hostname()),
+		`${os.platform()}-${os.arch()}`,
+	].filter(Boolean);
 	const deviceLabel = labelParts.join(" ").trim() || "unknown-device";
 
 	return {
@@ -172,15 +176,16 @@ const buildDeviceFingerprint = async () => {
 };
 
 const resolvePublicKeyPem = async () => {
-	const inlinePem = normalizeText(process.env.UNOLITESYSTEM_LICENSE_PUBLIC_KEY).replace(
-		/\\n/g,
-		"\n",
-	);
+	const inlinePem = normalizeText(
+		process.env.UNOLITESYSTEM_LICENSE_PUBLIC_KEY,
+	).replace(/\\n/g, "\n");
 	if (inlinePem) {
 		return inlinePem;
 	}
 
-	const base64Pem = normalizeText(process.env.UNOLITESYSTEM_LICENSE_PUBLIC_KEY_B64);
+	const base64Pem = normalizeText(
+		process.env.UNOLITESYSTEM_LICENSE_PUBLIC_KEY_B64,
+	);
 	if (base64Pem) {
 		try {
 			return Buffer.from(base64Pem, "base64").toString("utf8");
@@ -229,7 +234,9 @@ const resolvePublicKeyPem = async () => {
 };
 
 const resolveActivationEndpoint = () => {
-	const endpoint = normalizeText(process.env.UNOLITESYSTEM_LICENSE_ACTIVATION_ENDPOINT);
+	const endpoint = normalizeText(
+		process.env.UNOLITESYSTEM_LICENSE_ACTIVATION_ENDPOINT,
+	);
 	return endpoint || "";
 };
 
@@ -321,7 +328,12 @@ const verifyEnvelopeSignature = (envelope, publicKeyPem) => {
 	const verifyAlgorithm = ["ed25519", "ed448"].includes(keyType)
 		? null
 		: "sha256";
-	return crypto.verify(verifyAlgorithm, payloadBuffer, keyObject, signatureBuffer);
+	return crypto.verify(
+		verifyAlgorithm,
+		payloadBuffer,
+		keyObject,
+		signatureBuffer,
+	);
 };
 
 const redactDeviceHash = (value) => {
@@ -381,7 +393,11 @@ class LicenseManager {
 
 	async initialize() {
 		this.machine = await buildDeviceFingerprint();
-		this.storePath = path.join(app.getPath("userData"), "security", LICENSE_FILE_NAME);
+		this.storePath = path.join(
+			app.getPath("userData"),
+			"security",
+			LICENSE_FILE_NAME,
+		);
 		this.publicKeyPem = await resolvePublicKeyPem();
 		await this.loadInstalledLicense();
 
@@ -490,18 +506,31 @@ class LicenseManager {
 	refreshStatus() {
 		const machineHash = this.machine?.deviceHash || "";
 		const machineLabel = this.machine?.deviceLabel || "unknown-device";
-		const checkedAt = new Date(Date.now() + this.networkTimeOffset).toISOString();
+		const checkedAt = new Date(
+			Date.now() + this.networkTimeOffset,
+		).toISOString();
 		const nowTime = new Date(checkedAt).getTime();
 
-		// Clock Rollback Detection
-		const lastSeenTime = this.lastSeenAt ? new Date(this.lastSeenAt).getTime() : 0;
-		if (lastSeenTime > 0 && nowTime < lastSeenTime - 60 * 60 * 1000) {
+		// Enforce rollback checks only after network time is successfully synced.
+		// This keeps active licenses usable while the device is offline.
+		const shouldEnforceClockRollback = this.isSynced;
+
+		const lastSeenTime = this.lastSeenAt
+			? new Date(this.lastSeenAt).getTime()
+			: 0;
+		if (
+			shouldEnforceClockRollback &&
+			lastSeenTime > 0 &&
+			nowTime < lastSeenTime - 60 * 60 * 1000
+		) {
 			this.status = {
 				state: "INVALID",
 				appUsable: false,
 				machineHash,
 				machineLabel,
-				license: this.currentEnvelope ? toPublicLicenseSummary(this.currentEnvelope.payload) : null,
+				license: this.currentEnvelope
+					? toPublicLicenseSummary(this.currentEnvelope.payload)
+					: null,
 				reasonKey: "validation.licenseClockRollback",
 				daysRemaining: null,
 				graceEndsAt: null,
@@ -562,7 +591,10 @@ class LicenseManager {
 		const payload = this.currentEnvelope.payload;
 		let signatureValid = false;
 		try {
-			signatureValid = verifyEnvelopeSignature(this.currentEnvelope, this.publicKeyPem);
+			signatureValid = verifyEnvelopeSignature(
+				this.currentEnvelope,
+				this.publicKeyPem,
+			);
 		} catch {
 			signatureValid = false;
 		}
@@ -601,8 +633,12 @@ class LicenseManager {
 		const nowIso = checkedAt;
 		const notBeforeTime = new Date(payload.notBefore).getTime();
 		const expiresTime = new Date(payload.expiresAt).getTime();
-		const gracePeriodDays = Math.max(0, asPositiveInteger(payload.gracePeriodDays, 0));
-		const graceEndsAt = gracePeriodDays > 0 ? addDays(payload.expiresAt, gracePeriodDays) : null;
+		const gracePeriodDays = Math.max(
+			0,
+			asPositiveInteger(payload.gracePeriodDays, 0),
+		);
+		const graceEndsAt =
+			gracePeriodDays > 0 ? addDays(payload.expiresAt, gracePeriodDays) : null;
 
 		if (Number.isNaN(notBeforeTime) || Number.isNaN(expiresTime)) {
 			this.status = {
@@ -652,8 +688,14 @@ class LicenseManager {
 			return this.status;
 		}
 
-		const graceEndsTime = graceEndsAt ? new Date(graceEndsAt).getTime() : Number.NaN;
-		if (graceEndsAt && !Number.isNaN(graceEndsTime) && nowTime <= graceEndsTime) {
+		const graceEndsTime = graceEndsAt
+			? new Date(graceEndsAt).getTime()
+			: Number.NaN;
+		if (
+			graceEndsAt &&
+			!Number.isNaN(graceEndsTime) &&
+			nowTime <= graceEndsTime
+		) {
 			this.status = {
 				state: "GRACE",
 				appUsable: true,
@@ -683,7 +725,11 @@ class LicenseManager {
 		};
 
 		// Update lastSeenAt if app is usable or was recently usable
-		if (this.status.appUsable || this.status.state === "EXPIRED" || this.status.state === "GRACE") {
+		if (
+			this.status.appUsable ||
+			this.status.state === "EXPIRED" ||
+			this.status.state === "GRACE"
+		) {
 			if (nowTime > lastSeenTime) {
 				this.maybePersistLastSeen(nowIso);
 			}
@@ -696,7 +742,9 @@ class LicenseManager {
 		if (safeStorage.isEncryptionAvailable()) {
 			return {
 				algorithm: "safeStorage",
-				data: Buffer.from(safeStorage.encryptString(plainText)).toString("base64"),
+				data: Buffer.from(safeStorage.encryptString(plainText)).toString(
+					"base64",
+				),
 			};
 		}
 		if (app.isPackaged) {
@@ -744,7 +792,10 @@ class LicenseManager {
 			return;
 		}
 		const parsedStore = parseJson(content);
-		if (!parsedStore || asPositiveInteger(parsedStore.version, 0) !== LICENSE_STORE_VERSION) {
+		if (
+			!parsedStore ||
+			asPositiveInteger(parsedStore.version, 0) !== LICENSE_STORE_VERSION
+		) {
 			return;
 		}
 
@@ -765,7 +816,9 @@ class LicenseManager {
 			return;
 		}
 		await fs.mkdir(path.dirname(this.storePath), { recursive: true });
-		const encrypted = this.encryptForStore(JSON.stringify(this.currentEnvelope));
+		const encrypted = this.encryptForStore(
+			JSON.stringify(this.currentEnvelope),
+		);
 		const data = {
 			version: LICENSE_STORE_VERSION,
 			envelope: encrypted,
@@ -777,7 +830,9 @@ class LicenseManager {
 
 	maybePersistLastSeen(nowIso) {
 		const nowTime = new Date(nowIso).getTime();
-		const lastSeenTime = this.lastSeenAt ? new Date(this.lastSeenAt).getTime() : 0;
+		const lastSeenTime = this.lastSeenAt
+			? new Date(this.lastSeenAt).getTime()
+			: 0;
 
 		// Persist every 5 minutes at most to avoid excessive disk I/O
 		if (nowTime > lastSeenTime + 5 * 60 * 1000) {
@@ -800,8 +855,13 @@ class LicenseManager {
 		if (!verifyEnvelopeSignature(envelope, this.publicKeyPem)) {
 			throw new Error("validation.licenseInvalid");
 		}
-		const currentMachineHash = normalizeText(this.machine?.deviceHash).toLowerCase();
-		if (normalizeText(envelope.payload.deviceHash).toLowerCase() !== currentMachineHash) {
+		const currentMachineHash = normalizeText(
+			this.machine?.deviceHash,
+		).toLowerCase();
+		if (
+			normalizeText(envelope.payload.deviceHash).toLowerCase() !==
+			currentMachineHash
+		) {
 			throw new Error("validation.licenseMachineMismatch");
 		}
 		const expiresAt = asIsoDate(envelope.payload.expiresAt);
@@ -867,20 +927,28 @@ class LicenseManager {
 		return this.installLicenseEnvelope(licenseText);
 	}
 
-	async activateOnline({ activationCode, endpoint = "", timeoutMs = 12000 } = {}) {
+	async activateOnline({
+		activationCode,
+		endpoint = "",
+		timeoutMs = 12000,
+	} = {}) {
 		const trimmedCode = normalizeText(activationCode);
 		if (!trimmedCode) {
 			throw new Error("validation.licenseActivationCodeRequired");
 		}
 
-		const activationEndpoint = normalizeText(endpoint) || this.activationEndpoint;
+		const activationEndpoint =
+			normalizeText(endpoint) || this.activationEndpoint;
 		if (!activationEndpoint) {
 			throw new Error("validation.licenseServerNotConfigured");
 		}
 
 		const { challenge } = this.buildChallenge(trimmedCode);
 		const controller = new AbortController();
-		const timeout = setTimeout(() => controller.abort(), Math.max(1000, timeoutMs));
+		const timeout = setTimeout(
+			() => controller.abort(),
+			Math.max(1000, timeoutMs),
+		);
 		try {
 			const response = await fetch(activationEndpoint, {
 				method: "POST",

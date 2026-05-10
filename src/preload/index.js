@@ -76,8 +76,8 @@ contextBridge.exposeInMainWorld("api", {
 				invoke("api:repairs:deletePart", { repairPartId }),
 			addPhoto: (payload) => invoke("api:repairs:addPhoto", payload),
 			deletePhoto: (photoId) => invoke("api:repairs:deletePhoto", { photoId }),
-		refund: (id, amount = null, reason = null, pin = null) =>
-			invoke("api:repairs:refund", { id, amount, reason, pin }),
+		refund: (id, amount = null, reason = null, pin = null, options = {}) =>
+			invoke("api:repairs:refund", { id, amount, reason, pin, ...options }),
 		revealPin: (id) => invoke("api:repairs:revealPin", { id }),
 		generateTicketPdf: (id) => invoke("api:repairs:generateTicketPdf", { id }),
 	},
@@ -151,10 +151,28 @@ contextBridge.exposeInMainWorld("api", {
 	},
 	expenses: {
 		getAll: (filters = {}) => invoke("api:expenses:getAll", filters),
+		categories: {
+			getAll: () => invoke("api:expenses:categories:getAll"),
+			create: (data) => invoke("api:expenses:categories:create", data),
+			update: (id, data) =>
+				invoke("api:expenses:categories:update", { id, data }),
+			delete: (id) => invoke("api:expenses:categories:delete", { id }),
+		},
 		pickReceiptImage: () => invoke("api:expenses:pickReceiptImage"),
 		create: (data) => invoke("api:expenses:create", data),
 		update: (id, data) => invoke("api:expenses:update", { id, data }),
 		delete: (id) => invoke("api:expenses:delete", { id }),
+	},
+	debts: {
+		getAll: (filters = {}) => invoke("api:debts:getAll", filters),
+		getById: (id) => invoke("api:debts:getById", { id }),
+		create: (data) => invoke("api:debts:create", data),
+		update: (id, data) => invoke("api:debts:update", { id, data }),
+		cancel: (id, payload = {}) => invoke("api:debts:cancel", { id, ...payload }),
+		addPayment: (id, payload = {}) =>
+			invoke("api:debts:addPayment", { id, ...payload }),
+		markPaid: (id, payload = {}) =>
+			invoke("api:debts:markPaid", { id, ...payload }),
 	},
 	purchaseOrders: {
 		getAll: (filters = {}) => invoke("api:purchaseOrders:getAll", filters),
@@ -166,6 +184,8 @@ contextBridge.exposeInMainWorld("api", {
 	reports: {
 		getFinancialDashboard: (payload = {}) =>
 			invoke("api:reports:getFinancialDashboard", payload),
+		getOperationalReport: (payload = {}) =>
+			invoke("api:reports:getOperationalReport", payload),
 		getDailySalesSummary: (payload = {}) =>
 			invoke("api:reports:getDailySalesSummary", payload),
 		getWeeklyReport: (payload = {}) => invoke("api:reports:getWeeklyReport", payload),
