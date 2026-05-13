@@ -29,6 +29,22 @@ import { translateExpenseCategory } from "../utils/expenseCategoryLabel";
 import { toFileImageSrc } from "../utils/fileImageSrc";
 import { translateInventoryType } from "../utils/inventoryTypeLabel";
 import Modal from "./Modal";
+import ComboBox from "./ComboBox";
+
+const formatDateInputValue = (date: Date) => {
+	const year = date.getFullYear();
+	const month = `${date.getMonth() + 1}`.padStart(2, "0");
+	const day = `${date.getDate()}`.padStart(2, "0");
+	return `${year}-${month}-${day}`;
+};
+
+const getDefaultDebitDueDate = () => {
+	const date = new Date();
+	date.setDate(date.getDate() + 7);
+	return formatDateInputValue(date);
+};
+
+const DEFAULT_INVENTORY_PRICE_CHANGE_REASON = "تغير سعر";
 
 const INITIAL_CUSTOMER_FORM = {
 	name: "",
@@ -1232,15 +1248,13 @@ function AppGlobalModals() {
 			Boolean(inventoryInitialPrices) &&
 			(costPrice !== (inventoryInitialPrices?.costPrice ?? costPrice) ||
 				sellPrice !== (inventoryInitialPrices?.sellPrice ?? sellPrice));
-		const priceChangeReason = inventoryPriceChangeReason.trim();
+		const priceChangeReason =
+			inventoryPriceChangeReason.trim() || DEFAULT_INVENTORY_PRICE_CHANGE_REASON;
 		if (!Number.isInteger(quantity) || quantity < 0) {
 			errors.quantity = t("validation.quantityWholeNumberZeroOrGreater");
 		}
 		if (!Number.isInteger(minQuantity) || minQuantity < 1) {
 			errors.minQuantity = t("validation.minQuantityWholeNumberAtLeastOne");
-		}
-		if (hasPriceChanged && !priceChangeReason) {
-			errors.priceChangeReason = t("validation.priceChangeReasonRequired");
 		}
 		setInventoryErrors(errors);
 		if (Object.keys(errors).length > 0) {
@@ -1554,7 +1568,9 @@ function AppGlobalModals() {
 				discountAmount: computedDiscount,
 				loyaltyRedeemedPoints: validRedeemPoints,
 				debitEnabled: Boolean(posDebitEnabled),
-				debitDueDate: posDebitDueDate || null,
+				debitDueDate: posDebitEnabled
+					? posDebitDueDate || getDefaultDebitDueDate()
+					: null,
 				notes: posNotes,
 				items: cart.map((item) => ({
 					inventoryItemId: item.inventoryItemId,
@@ -1780,11 +1796,11 @@ function AppGlobalModals() {
 							{posDebitEnabled ? (
 								<>
 									<p className="text-[#9ca3af]">
-										Paid now:{" "}
+										{t("sales.debitPaidNow")}:{" "}
 										{money(Math.max(0, Number(posDebitPaidAmount || 0)))}
 									</p>
 									<p className="text-[#9ca3af]">
-										Due:{" "}
+										{t("sales.debitDue")}:{" "}
 										{money(
 											Math.max(
 												0,
@@ -2107,10 +2123,25 @@ function AppGlobalModals() {
 					</button>
 				}
 			>
-				<div className="grid grid-cols-1 gap-2 md:grid-cols-2 relative">
+				<div className="space-y-4">
+					<div className="rounded-lg border border-slate-200 bg-slate-50 p-3 dark:border-[#2a2a35] dark:bg-[#111114]">
+						<div className="mb-3 flex items-center justify-between gap-3">
+							<div>
+								<p className="text-xs font-black uppercase text-slate-500 dark:text-[#9ca3af]">
+									{t("inventory.addInventoryItem")}
+								</p>
+								<p className="text-sm font-semibold text-slate-500 dark:text-[#9ca3af]">
+									{uiLanguage === "ar"
+										? "ابدأ بالبيانات المطلوبة للحفظ ثم أكمل التفاصيل الاختيارية."
+										: "Start with required save fields, then complete optional details."}
+								</p>
+							</div>
+						</div>
+						<div className="grid grid-cols-1 gap-3 md:grid-cols-2">
 					<label className="space-y-1 col-span-1">
-						<span className="text-[11px] text-[#9ca3af]">
+						<span className="text-xs font-bold text-slate-600 dark:text-[#9ca3af]">
 							{t("common.name")}
+							<span className="text-[#ef4444]"> *</span>
 						</span>
 						<input
 							aria-label={t("common.name")}
@@ -2126,14 +2157,15 @@ function AppGlobalModals() {
 								}));
 							}}
 							placeholder={t("common.name")}
-							className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+							autoFocus={!editingInventoryId}
+							className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm font-semibold outline-none focus:border-[#6366f1] focus:ring-2 focus:ring-[#6366f1]/20 dark:border-[#2a2a35] dark:bg-[#0f0f10]"
 						/>
 						{inventoryErrors.name ? (
 							<p className="text-xs text-[#ef4444]">{inventoryErrors.name}</p>
 						) : null}
 					</label>
 					<label className="space-y-1 col-span-1">
-						<span className="text-[11px] text-[#9ca3af]">
+						<span className="text-xs font-bold text-slate-600 dark:text-[#9ca3af]">
 							{t("common.sku")}
 						</span>
 						<input
@@ -2145,14 +2177,285 @@ function AppGlobalModals() {
 								setInventoryForm((prev) => ({ ...prev, sku: nextSku }));
 							}}
 							placeholder={t("common.sku")}
-							className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+							className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm font-semibold outline-none focus:border-[#6366f1] focus:ring-2 focus:ring-[#6366f1]/20 dark:border-[#2a2a35] dark:bg-[#0f0f10]"
 						/>
 						{inventoryErrors.sku ? (
 							<p className="text-xs text-[#ef4444]">{inventoryErrors.sku}</p>
 						) : null}
 					</label>
+					<label className="space-y-1">
+						<span className="text-xs font-bold text-slate-600 dark:text-[#9ca3af]">
+							{t("inventory.quantity")}
+							<span className="text-[#ef4444]"> *</span>
+						</span>
+						<input
+							aria-label={t("inventory.quantity")}
+							type="number"
+							value={inventoryForm.quantity}
+							onChange={(event) =>
+								setInventoryForm((prev) => ({
+									...prev,
+									quantity: event.target.value,
+								}))
+							}
+							placeholder={t("inventory.quantity")}
+							className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm font-semibold outline-none focus:border-[#6366f1] focus:ring-2 focus:ring-[#6366f1]/20 dark:border-[#2a2a35] dark:bg-[#0f0f10]"
+						/>
+						{inventoryErrors.quantity ? (
+							<p className="text-xs text-[#ef4444]">
+								{inventoryErrors.quantity}
+							</p>
+						) : null}
+					</label>
 
-					<div className="md:col-span-2 space-y-2">
+					<label className="space-y-1">
+						<span className="text-xs font-bold text-slate-600 dark:text-[#9ca3af]">
+							{t("inventory.minQuantity")}
+							<span className="text-[#ef4444]"> *</span>
+						</span>
+						<input
+							aria-label={t("inventory.minQuantity")}
+							type="number"
+							value={inventoryForm.minQuantity}
+							onChange={(event) =>
+								setInventoryForm((prev) => ({
+									...prev,
+									minQuantity: event.target.value,
+								}))
+							}
+							placeholder={t("inventory.minQuantity")}
+							className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm font-semibold outline-none focus:border-[#6366f1] focus:ring-2 focus:ring-[#6366f1]/20 dark:border-[#2a2a35] dark:bg-[#0f0f10]"
+						/>
+						{inventoryErrors.minQuantity ? (
+							<p className="text-xs text-[#ef4444]">
+								{inventoryErrors.minQuantity}
+							</p>
+						) : null}
+					</label>
+					<label className="space-y-1">
+						<span className="text-xs font-bold text-slate-600 dark:text-[#9ca3af]">
+							{t("inventory.costPrice")}
+						</span>
+						<input
+							aria-label={t("inventory.costPrice")}
+							type="number"
+							step="0.01"
+							value={inventoryForm.costPrice}
+							onChange={(event) =>
+								setInventoryForm((prev) => ({
+									...prev,
+									costPrice: event.target.value,
+								}))
+							}
+							placeholder={t("inventory.costPrice")}
+							className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm font-semibold outline-none focus:border-[#6366f1] focus:ring-2 focus:ring-[#6366f1]/20 dark:border-[#2a2a35] dark:bg-[#0f0f10]"
+						/>
+					</label>
+					<label className="space-y-1">
+						<span className="text-xs font-bold text-slate-600 dark:text-[#9ca3af]">
+							{t("inventory.retailPrice")}
+						</span>
+						<input
+							aria-label={t("inventory.retailPrice")}
+							type="number"
+							step="0.01"
+							value={inventoryForm.sellPrice}
+							onChange={(event) =>
+								setInventoryForm((prev) => ({
+									...prev,
+									sellPrice: event.target.value,
+								}))
+							}
+							placeholder={t("inventory.retailPrice")}
+							className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm font-semibold outline-none focus:border-[#6366f1] focus:ring-2 focus:ring-[#6366f1]/20 dark:border-[#2a2a35] dark:bg-[#0f0f10]"
+						/>
+					</label>
+						</div>
+					</div>
+
+					<div className="grid grid-cols-1 gap-3 rounded-lg border border-slate-200 bg-white p-3 dark:border-[#2a2a35] dark:bg-[#15161a] md:grid-cols-2">
+					<label className="space-y-1" htmlFor="categories">
+						<span className="text-xs font-bold text-slate-600 dark:text-[#9ca3af]">
+							{t("common.category")}
+						</span>
+						<Select
+							id="categories"
+							inputId="inventory-categories-select"
+							aria-label={t("common.category")}
+							isMulti
+							unstyled
+							closeMenuOnSelect={false}
+							hideSelectedOptions={false}
+							menuPosition="fixed"
+							placeholder={t("inventory.autoDefaultCategory")}
+							options={(bootstrap?.enums.inventoryCategory || []).map(
+								(category) => ({
+									value: category as InventoryCategory,
+									label: category,
+								}),
+							)}
+							value={(Array.isArray(inventoryForm.categories) &&
+							inventoryForm.categories.length > 0
+								? inventoryForm.categories
+								: inventoryForm.category
+									? [inventoryForm.category]
+									: []
+							).map((category) => ({
+								value: category as InventoryCategory,
+								label: category,
+							}))}
+							onChange={(
+								selectedOptions: MultiValue<{
+									value: InventoryCategory;
+									label: string;
+								}>,
+							) => {
+								const nextCategories = selectedOptions.map(
+									(option) => option.value as InventoryCategory,
+								);
+								setInventoryForm((prev) => ({
+									...prev,
+									category: (nextCategories[0] || "") as InventoryCategory,
+									categories: nextCategories,
+								}));
+							}}
+							noOptionsMessage={() =>
+								t("validation.noInventoryCategoriesConfigured")
+							}
+							menuPortalTarget={
+								typeof document !== "undefined" ? document.body : null
+							}
+							styles={{
+								menuPortal: (base) => ({ ...base, zIndex: 20000 }),
+								menu: (base) => ({ ...base, zIndex: 20000 }),
+							}}
+							classNames={{
+								control: (state) =>
+									cn(
+										"min-h-11! w-full rounded-md border px-2 py-1 text-md! transition-colors",
+										"border-[#2a2a35] bg-[#0f0f10] text-[#f1f1f3]",
+										"light:border-[#d7dce8] light:bg-white light:text-[#141924]",
+										state.isFocused
+											? "border-[#6366f1] ring-1 ring-[#6366f1]"
+											: "",
+									),
+								valueContainer: () => "gap-1",
+								placeholder: () => "text-[#6b7280] light:text-[#74809a]",
+								input: () => "!text-[#f1f1f3] text-md! light:!text-[#141924]",
+								indicatorsContainer: () => "gap-1",
+								indicatorSeparator: () =>
+									"mx-1 my-1 w-px bg-[#2a2a35] light:bg-[#d7dce8]",
+								dropdownIndicator: (state) =>
+									cn(
+										"p-1 text-[#9ca3af] light:text-[#74809a]",
+										state.isFocused
+											? "text-[#f1f1f3] light:text-[#141924]"
+											: "",
+									),
+								clearIndicator: () =>
+									"p-1 text-[#9ca3af] light:text-[#74809a] hover:text-[#f1f1f3] light:hover:text-[#141924]",
+								menuPortal: () => "z-[20000]",
+								menu: () =>
+									"mt-1 rounded-md border border-[#2a2a35] bg-[#111114] shadow-xl light:border-[#d7dce8] light:bg-white",
+								menuList: () => "max-h-56 overflow-auto py-1 text-sm!",
+								option: (state) =>
+									cn(
+										"cursor-pointer px-3 py-2 text-sm text-[#f1f1f3] light:text-[#141924]",
+										state.isFocused ? "bg-[#1f2937] light:bg-[#eef3ff]" : "",
+										state.isSelected ? "bg-[#374151] light:bg-[#dfe9ff]" : "",
+									),
+								noOptionsMessage: () =>
+									"px-3 py-2 text-sm text-[#9ca3af] light:text-[#74809a]",
+								multiValue: () =>
+									"rounded bg-[#1f2937] px-1 light:bg-[#e8edf9]",
+								multiValueLabel: () =>
+									"text-sm text-[#f1f1f3] light:text-[#141924]",
+								multiValueRemove: () =>
+									"cursor-pointer rounded text-[#f1f1f3] hover:bg-[#374151] light:text-[#141924] light:hover:bg-[#d7e2f7]",
+							}}
+						/>
+					</label>
+					<label className="space-y-1">
+						<span className="text-xs font-bold text-slate-600 dark:text-[#9ca3af]">{t("common.type")}</span>
+						<select
+							aria-label={t("common.type")}
+							value={normalizeInventoryType(`${inventoryForm.type ?? ""}`)}
+							onChange={(event) =>
+								setInventoryForm((prev) => ({
+									...prev,
+									type: normalizeInventoryType(event.target.value),
+								}))
+							}
+							className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm! font-semibold dark:border-[#2a2a35] dark:bg-[#0f0f10]"
+						>
+							{(bootstrap?.enums.inventoryType || []).map((type) => (
+								<option key={type} value={type}>
+									{translateInventoryType(type, t)}
+								</option>
+							))}
+						</select>
+					</label>
+					<label className="space-y-1">
+						<span className="text-xs font-bold text-slate-600 dark:text-[#9ca3af]">{t("common.brand")}</span>
+						<input
+							aria-label={t("common.brand")}
+							value={inventoryForm.brand}
+							onChange={(event) =>
+								setInventoryForm((prev) => ({
+									...prev,
+									brand: event.target.value,
+								}))
+							}
+							placeholder={t("common.brand")}
+							className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm font-semibold dark:border-[#2a2a35] dark:bg-[#0f0f10]"
+						/>
+					</label>
+					<label className="space-y-1">
+						<span className="text-xs font-bold text-slate-600 dark:text-[#9ca3af]">
+							{t("inventory.model")}
+						</span>
+						<input
+							aria-label={t("inventory.model")}
+							value={inventoryForm.model}
+							onChange={(event) =>
+								setInventoryForm((prev) => ({
+									...prev,
+									model: event.target.value,
+								}))
+							}
+							placeholder={t("inventory.model")}
+							className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm font-semibold dark:border-[#2a2a35] dark:bg-[#0f0f10]"
+						/>
+					</label>
+					<label className="space-y-1 md:col-span-2">
+						<span className="text-xs font-bold text-slate-600 dark:text-[#9ca3af]">
+							{t("common.supplier")}
+						</span>
+						<ComboBox
+							value={inventoryForm.supplierId}
+							onChange={(value) =>
+								setInventoryForm((prev) => ({
+									...prev,
+									supplierId: value,
+								}))
+							}
+							options={suppliers.rows.map((supplier) => ({
+								value: `${supplier.id}`,
+								label: supplier.name,
+								searchText: `${supplier.name} ${supplier.phone || ""} ${supplier.contactPerson || ""}`,
+							}))}
+							placeholder={t("inventory.supplierOptional")}
+							allowCustomValue={false}
+							emptyText={t("inventory.supplierOptional")}
+						/>
+					</label>
+					</div>
+
+					<div className="rounded-lg border border-slate-200 bg-white p-3 dark:border-[#2a2a35] dark:bg-[#15161a]">
+						<p className="mb-3 text-sm font-black text-slate-700 dark:text-[#f1f1f3]">
+							{uiLanguage === "ar" ? "الباركود والصورة" : "Barcode and media"}
+						</p>
+					<div className="space-y-2">
 						<div className="space-y-1">
 							<p className="text-[11px] text-[#9ca3af]">
 								{t("inventory.barcode")}
@@ -2387,301 +2690,7 @@ function AppGlobalModals() {
 							)}
 						</div>
 					</div>
-					<label className="space-y-1" htmlFor="categories">
-						<span className="text-md! text-[#9ca3af]">
-							{t("common.category")}
-						</span>
-						<Select
-							id="categories"
-							inputId="inventory-categories-select"
-							aria-label={t("common.category")}
-							isMulti
-							unstyled
-							closeMenuOnSelect={false}
-							hideSelectedOptions={false}
-							menuPosition="fixed"
-							placeholder={t("inventory.autoDefaultCategory")}
-							options={(bootstrap?.enums.inventoryCategory || []).map(
-								(category) => ({
-									value: category as InventoryCategory,
-									label: category,
-								}),
-							)}
-							value={(Array.isArray(inventoryForm.categories) &&
-							inventoryForm.categories.length > 0
-								? inventoryForm.categories
-								: inventoryForm.category
-									? [inventoryForm.category]
-									: []
-							).map((category) => ({
-								value: category as InventoryCategory,
-								label: category,
-							}))}
-							onChange={(
-								selectedOptions: MultiValue<{
-									value: InventoryCategory;
-									label: string;
-								}>,
-							) => {
-								const nextCategories = selectedOptions.map(
-									(option) => option.value as InventoryCategory,
-								);
-								setInventoryForm((prev) => ({
-									...prev,
-									category: (nextCategories[0] || "") as InventoryCategory,
-									categories: nextCategories,
-								}));
-							}}
-							noOptionsMessage={() =>
-								t("validation.noInventoryCategoriesConfigured")
-							}
-							menuPortalTarget={
-								typeof document !== "undefined" ? document.body : null
-							}
-							styles={{
-								menuPortal: (base) => ({ ...base, zIndex: 20000 }),
-								menu: (base) => ({ ...base, zIndex: 20000 }),
-							}}
-							classNames={{
-								control: (state) =>
-									cn(
-										"min-h-11! w-full rounded-md border px-2 py-1 text-md! transition-colors",
-										"border-[#2a2a35] bg-[#0f0f10] text-[#f1f1f3]",
-										"light:border-[#d7dce8] light:bg-white light:text-[#141924]",
-										state.isFocused
-											? "border-[#6366f1] ring-1 ring-[#6366f1]"
-											: "",
-									),
-								valueContainer: () => "gap-1",
-								placeholder: () => "text-[#6b7280] light:text-[#74809a]",
-								input: () => "!text-[#f1f1f3] text-md! light:!text-[#141924]",
-								indicatorsContainer: () => "gap-1",
-								indicatorSeparator: () =>
-									"mx-1 my-1 w-px bg-[#2a2a35] light:bg-[#d7dce8]",
-								dropdownIndicator: (state) =>
-									cn(
-										"p-1 text-[#9ca3af] light:text-[#74809a]",
-										state.isFocused
-											? "text-[#f1f1f3] light:text-[#141924]"
-											: "",
-									),
-								clearIndicator: () =>
-									"p-1 text-[#9ca3af] light:text-[#74809a] hover:text-[#f1f1f3] light:hover:text-[#141924]",
-								menuPortal: () => "z-[20000]",
-								menu: () =>
-									"mt-1 rounded-md border border-[#2a2a35] bg-[#111114] shadow-xl light:border-[#d7dce8] light:bg-white",
-								menuList: () => "max-h-56 overflow-auto py-1 text-sm!",
-								option: (state) =>
-									cn(
-										"cursor-pointer px-3 py-2 text-sm text-[#f1f1f3] light:text-[#141924]",
-										state.isFocused ? "bg-[#1f2937] light:bg-[#eef3ff]" : "",
-										state.isSelected ? "bg-[#374151] light:bg-[#dfe9ff]" : "",
-									),
-								noOptionsMessage: () =>
-									"px-3 py-2 text-sm text-[#9ca3af] light:text-[#74809a]",
-								multiValue: () =>
-									"rounded bg-[#1f2937] px-1 light:bg-[#e8edf9]",
-								multiValueLabel: () =>
-									"text-sm text-[#f1f1f3] light:text-[#141924]",
-								multiValueRemove: () =>
-									"cursor-pointer rounded text-[#f1f1f3] hover:bg-[#374151] light:text-[#141924] light:hover:bg-[#d7e2f7]",
-							}}
-						/>
-					</label>
-					<label className="space-y-1">
-						<span className="text-md! text-[#9ca3af]">{t("common.type")}</span>
-						<select
-							aria-label={t("common.type")}
-							value={normalizeInventoryType(`${inventoryForm.type ?? ""}`)}
-							onChange={(event) =>
-								setInventoryForm((prev) => ({
-									...prev,
-									type: normalizeInventoryType(event.target.value),
-								}))
-							}
-							className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm!"
-						>
-							{(bootstrap?.enums.inventoryType || []).map((type) => (
-								<option key={type} value={type}>
-									{translateInventoryType(type, t)}
-								</option>
-							))}
-						</select>
-					</label>
-					<label className="space-y-1">
-						<span className="text-md! text-[#9ca3af]">{t("common.brand")}</span>
-						<input
-							aria-label={t("common.brand")}
-							value={inventoryForm.brand}
-							onChange={(event) =>
-								setInventoryForm((prev) => ({
-									...prev,
-									brand: event.target.value,
-								}))
-							}
-							placeholder={t("common.brand")}
-							className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
-						/>
-					</label>
-					<label className="space-y-1">
-						<span className="text-md! text-[#9ca3af]">
-							{t("inventory.model")}
-						</span>
-						<input
-							aria-label={t("inventory.model")}
-							value={inventoryForm.model}
-							onChange={(event) =>
-								setInventoryForm((prev) => ({
-									...prev,
-									model: event.target.value,
-								}))
-							}
-							placeholder={t("inventory.model")}
-							className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
-						/>
-					</label>
-					<label className="space-y-1">
-						<span className="text-md! text-[#9ca3af]">
-							{t("inventory.quantity")}
-						</span>
-						<input
-							aria-label={t("inventory.quantity")}
-							type="number"
-							value={inventoryForm.quantity}
-							onChange={(event) =>
-								setInventoryForm((prev) => ({
-									...prev,
-									quantity: event.target.value,
-								}))
-							}
-							placeholder={t("inventory.quantity")}
-							className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
-						/>
-						{inventoryErrors.quantity ? (
-							<p className="text-xs text-[#ef4444]">
-								{inventoryErrors.quantity}
-							</p>
-						) : null}
-					</label>
-
-					<label className="space-y-1">
-						<span className="text-md! text-[#9ca3af]">
-							{t("inventory.minQuantity")}
-						</span>
-						<input
-							aria-label={t("inventory.minQuantity")}
-							type="number"
-							value={inventoryForm.minQuantity}
-							onChange={(event) =>
-								setInventoryForm((prev) => ({
-									...prev,
-									minQuantity: event.target.value,
-								}))
-							}
-							placeholder={t("inventory.minQuantity")}
-							className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
-						/>
-						{inventoryErrors.minQuantity ? (
-							<p className="text-xs text-[#ef4444]">
-								{inventoryErrors.minQuantity}
-							</p>
-						) : null}
-					</label>
-
-					<label className="space-y-1">
-						<span className="text-md! text-[#9ca3af]">
-							{t("inventory.costPrice")}
-						</span>
-						<input
-							aria-label={t("inventory.costPrice")}
-							type="number"
-							step="0.01"
-							value={inventoryForm.costPrice}
-							onChange={(event) =>
-								setInventoryForm((prev) => ({
-									...prev,
-									costPrice: event.target.value,
-								}))
-							}
-							placeholder={t("inventory.costPrice")}
-							className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
-						/>
-					</label>
-					<label className="space-y-1">
-						<span className="text-md! text-[#9ca3af]">
-							{t("inventory.retailPrice")}
-						</span>
-						<input
-							aria-label={t("inventory.retailPrice")}
-							type="number"
-							step="0.01"
-							value={inventoryForm.sellPrice}
-							onChange={(event) =>
-								setInventoryForm((prev) => ({
-									...prev,
-									sellPrice: event.target.value,
-								}))
-							}
-							placeholder={t("inventory.retailPrice")}
-							className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
-						/>
-					</label>
-					{editingInventoryId && hasInventoryPriceChanged ? (
-						<label className="space-y-1 md:col-span-2">
-							<span className="text-md! text-[#9ca3af]">
-								{t("inventory.priceChangeReason")}
-							</span>
-							<input
-								aria-label={t("inventory.priceChangeReason")}
-								value={inventoryPriceChangeReason}
-								onChange={(event) => {
-									const nextReason = event.target.value;
-									setInventoryPriceChangeReason(nextReason);
-									setInventoryErrors((previous) => {
-										if (!previous.priceChangeReason) {
-											return previous;
-										}
-										const nextErrors = { ...previous };
-										delete nextErrors.priceChangeReason;
-										return nextErrors;
-									});
-								}}
-								placeholder={t("inventory.priceChangeReason")}
-								className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
-							/>
-							<p className="text-[11px] text-[#9ca3af]">
-								{t("inventory.priceChangeReasonHint")}
-							</p>
-							{inventoryErrors.priceChangeReason ? (
-								<p className="text-xs text-[#ef4444]">
-									{inventoryErrors.priceChangeReason}
-								</p>
-							) : null}
-						</label>
-					) : null}
-					<label className="space-y-1">
-						<span className="text-md! text-[#9ca3af]">
-							{t("common.supplier")}
-						</span>
-						<select
-							aria-label={t("common.supplier")}
-							value={inventoryForm.supplierId}
-							onChange={(event) =>
-								setInventoryForm((prev) => ({
-									...prev,
-									supplierId: event.target.value,
-								}))
-							}
-							className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-md!"
-						>
-							<option value="">{t("inventory.supplierOptional")}</option>
-							{suppliers.rows.map((supplier) => (
-								<option key={supplier.id} value={supplier.id}>
-									{supplier.name}
-								</option>
-							))}
-						</select>
-					</label>
+					</div>
 					{editingInventoryId ? (
 						<div className="md:col-span-2 space-y-2 rounded-md border border-[#2a2a35] bg-[#0f0f10] p-3 mt-4">
 							<div className="flex flex-wrap items-center justify-between gap-2">
@@ -2949,77 +2958,62 @@ function AppGlobalModals() {
 				onClose={closeInvoiceModal}
 			>
 				<div className="grid grid-cols-1 gap-2 md:grid-cols-2">
-					<label className="space-y-1">
-						<span className="text-[11px] text-[#9ca3af]">
-							{t("common.customer")}
-						</span>
-						<select
-							aria-label={t("common.customer")}
-							value={invoiceForm.customerId}
-							onChange={(event) =>
-								setInvoiceForm((prev) => ({
-									...prev,
-									customerId: event.target.value,
-								}))
-							}
-							className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
-						>
-							<option value="">{t("invoices.customerOptionalIfLinked")}</option>
-							{customers.rows.map((customer) => (
-								<option key={customer.id} value={customer.id}>
-									{customer.name}
-								</option>
-							))}
-						</select>
-					</label>
-					<label className="space-y-1">
-						<span className="text-[11px] text-[#9ca3af]">
-							{t("invoices.repairOptional")}
-						</span>
-						<select
-							aria-label={t("invoices.repairOptional")}
-							value={invoiceForm.repairJobId}
-							onChange={(event) =>
-								setInvoiceForm((prev) => ({
-									...prev,
-									repairJobId: event.target.value,
-								}))
-							}
-							disabled={Boolean(editingInvoiceId)}
-							className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
-						>
-							<option value="">{t("invoices.repairOptional")}</option>
-							{repairs.rows.map((repair) => (
-								<option key={repair.id} value={repair.id}>
-									{repair.ticketNumber}
-								</option>
-							))}
-						</select>
-					</label>
-					<label className="space-y-1">
-						<span className="text-[11px] text-[#9ca3af]">
-							{t("invoices.saleOptional")}
-						</span>
-						<select
-							aria-label={t("invoices.saleOptional")}
-							value={invoiceForm.saleId}
-							onChange={(event) =>
-								setInvoiceForm((prev) => ({
-									...prev,
-									saleId: event.target.value,
-								}))
-							}
-							disabled={Boolean(editingInvoiceId)}
-							className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
-						>
-							<option value="">{t("invoices.saleOptional")}</option>
-							{sales.rows.map((sale: any) => (
-								<option key={sale.id} value={sale.id}>
-									{sale.saleNumber}
-								</option>
-							))}
-						</select>
-					</label>
+					<ComboBox
+						label={t("common.customer")}
+						ariaLabel={t("common.customer")}
+						placeholder={t("invoices.customerOptionalIfLinked")}
+						value={invoiceForm.customerId}
+						onChange={(nextValue) =>
+							setInvoiceForm((prev) => ({
+								...prev,
+								customerId: nextValue,
+							}))
+						}
+						options={customers.rows.map((customer) => ({
+							value: `${customer.id}`,
+							label: customer.name,
+							searchText: `${customer.id} ${customer.name} ${customer.phone || ""}`,
+						}))}
+						allowCustomValue={false}
+					/>
+					<ComboBox
+						label={t("invoices.repairOptional")}
+						ariaLabel={t("invoices.repairOptional")}
+						placeholder={t("invoices.repairOptional")}
+						value={invoiceForm.repairJobId}
+						onChange={(nextValue) =>
+							setInvoiceForm((prev) => ({
+								...prev,
+								repairJobId: nextValue,
+							}))
+						}
+						disabled={Boolean(editingInvoiceId)}
+						options={repairs.rows.map((repair) => ({
+							value: `${repair.id}`,
+							label: repair.ticketNumber,
+							searchText: `${repair.id} ${repair.ticketNumber} ${repair.customer?.name || ""}`,
+						}))}
+						allowCustomValue={false}
+					/>
+					<ComboBox
+						label={t("invoices.saleOptional")}
+						ariaLabel={t("invoices.saleOptional")}
+						placeholder={t("invoices.saleOptional")}
+						value={invoiceForm.saleId}
+						onChange={(nextValue) =>
+							setInvoiceForm((prev) => ({
+								...prev,
+								saleId: nextValue,
+							}))
+						}
+						disabled={Boolean(editingInvoiceId)}
+						options={sales.rows.map((sale: any) => ({
+							value: `${sale.id}`,
+							label: sale.saleNumber,
+							searchText: `${sale.id} ${sale.saleNumber} ${sale.customer?.name || ""}`,
+						}))}
+						allowCustomValue={false}
+					/>
 					<label className="space-y-1">
 						<span className="text-[11px] text-[#9ca3af]">
 							{t("invoices.subtotal")}

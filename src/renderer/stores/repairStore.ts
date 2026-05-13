@@ -10,6 +10,7 @@ export type RepairQueryState = {
 	status: string;
 	priority: string;
 	technicianId: string;
+	paymentState: string;
 	from: string;
 	to: string;
 	sortBy: string;
@@ -33,6 +34,7 @@ export const INITIAL_REPAIR_QUERY: RepairQueryState = {
 	status: "",
 	priority: "",
 	technicianId: "",
+	paymentState: "",
 	from: "",
 	to: "",
 	sortBy: "receivedAt",

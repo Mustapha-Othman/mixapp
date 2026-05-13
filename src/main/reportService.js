@@ -33,6 +33,8 @@ const REPORT_TITLE_KEYS = {
 	"repair-jobs-financial": "reportTitles.repairJobsFinancialReport",
 	"tax-report": "reportTitles.taxReport",
 	"inventory-valuation": "reportTitles.inventoryValuationReport",
+	"inventory-adjustments": "reportTitles.inventoryAdjustmentsReport",
+	"damaged-stock": "reportTitles.damagedStockReport",
 	"expense-report": "reportTitles.expenseReport",
 	"supplier-purchasing": "reportTitles.supplierAndPurchasingReport",
 	"supplier-debits": "reportTitles.supplierDebitsReport",
@@ -3551,8 +3553,10 @@ export class ReportService {
 				          ELSE sal.reason
 				        END as reason,
 				        sal.delta,
-				        ii."costPrice" as unitCost,
-				        ABS(sal.delta) * ii."costPrice" as affectedValue,
+				        sal."quantityBefore" as quantityBefore,
+				        sal."quantityAfter" as quantityAfter,
+				        COALESCE(sal."unitCost", ii."costPrice") as unitCost,
+				        COALESCE(sal."totalCost", ABS(sal.delta) * ii."costPrice") as affectedValue,
 				        sal.note
 				 FROM "StockAdjustmentLog" sal
 				 JOIN "InventoryItem" ii ON ii.id = sal."inventoryItemId"
@@ -3607,6 +3611,84 @@ export class ReportService {
 				: Promise.resolve([]),
 		]);
 
+		const [
+			inventoryShortageRows,
+			inventoryGainRows,
+			damagedLossRows,
+			inventoryAdjustmentRows,
+			damagedStockRows,
+		] = await Promise.all([
+			prisma.$queryRawUnsafe(
+				`SELECT COALESCE(SUM("totalCostImpact"), 0) as amount
+				 FROM "InventoryAdjustment"
+				 WHERE "adjustmentType" = 'decrease'
+				   AND datetime("createdAt") >= datetime(?)
+				   AND datetime("createdAt") <= datetime(?)`,
+				startIso,
+				endIso,
+			),
+			prisma.$queryRawUnsafe(
+				`SELECT COALESCE(SUM("totalCostImpact"), 0) as amount
+				 FROM "InventoryAdjustment"
+				 WHERE "adjustmentType" = 'increase'
+				   AND datetime("createdAt") >= datetime(?)
+				   AND datetime("createdAt") <= datetime(?)`,
+				startIso,
+				endIso,
+			),
+			prisma.$queryRawUnsafe(
+				`SELECT COALESCE(SUM("totalLoss"), 0) as amount
+				 FROM "DamagedStock"
+				 WHERE datetime("createdAt") >= datetime(?)
+				   AND datetime("createdAt") <= datetime(?)`,
+				startIso,
+				endIso,
+			),
+			shouldIncludeDetail("inventoryAdjustments")
+				? prisma.$queryRawUnsafe(
+					`SELECT ia."createdAt" as date,
+					        ii.name as product,
+					        ia."systemQuantityBefore" as quantityBefore,
+					        ia."actualQuantity" as actualQuantity,
+					        ia."differenceQuantity" as differenceQuantity,
+					        ia."adjustmentType" as adjustmentType,
+					        ia."unitCost" as unitCost,
+					        ia."totalCostImpact" as totalCostImpact,
+					        ia.reason,
+					        ia."userName" as userName,
+					        ia.notes
+					 FROM "InventoryAdjustment" ia
+					 JOIN "InventoryItem" ii ON ii.id = ia."inventoryItemId"
+					 WHERE datetime(ia."createdAt") >= datetime(?)
+					   AND datetime(ia."createdAt") <= datetime(?)
+					 ORDER BY ia."createdAt" DESC
+					 LIMIT 500`,
+					startIso,
+					endIso,
+				)
+				: Promise.resolve([]),
+			shouldIncludeDetail("damagedStock")
+				? prisma.$queryRawUnsafe(
+					`SELECT ds."createdAt" as date,
+					        ii.name as product,
+					        ds.quantity,
+					        ds."unitCost" as unitCost,
+					        ds."totalLoss" as totalLoss,
+					        ds.reason,
+					        ds."userName" as userName,
+					        ds.notes
+					 FROM "DamagedStock" ds
+					 JOIN "InventoryItem" ii ON ii.id = ds."inventoryItemId"
+					 WHERE datetime(ds."createdAt") >= datetime(?)
+					   AND datetime(ds."createdAt") <= datetime(?)
+					 ORDER BY ds."createdAt" DESC
+					 LIMIT 500`,
+					startIso,
+					endIso,
+				)
+				: Promise.resolve([]),
+		]);
+
 		const grossSales = roundMoney(salesSummaryRows?.[0]?.grossSales || 0);
 		const discounts = roundMoney(salesSummaryRows?.[0]?.discounts || 0);
 		const returnsValue = roundMoney(returnSummaryRows?.[0]?.returnsValue || 0);
@@ -3622,8 +3704,16 @@ export class ReportService {
 		const repairPartsCost = roundMoney(repairAccounting.repairPartsCost);
 		const netCogs = roundMoney(salesCogs + repairPartsCost);
 		const grossProfit = roundMoney(totalRevenue - netCogs);
+		const inventoryShortageLosses = roundMoney(
+			inventoryShortageRows?.[0]?.amount || 0,
+		);
+		const inventoryGainValue = roundMoney(inventoryGainRows?.[0]?.amount || 0);
+		const damagedStockLosses = roundMoney(damagedLossRows?.[0]?.amount || 0);
 		const expenses = roundMoney(expenseRows?.[0]?.expenses || 0);
-		const netProfit = roundMoney(grossProfit - expenses);
+		const inventoryLosses = roundMoney(
+			inventoryShortageLosses + damagedStockLosses,
+		);
+		const netProfit = roundMoney(grossProfit - expenses - inventoryLosses);
 		const cashIn = roundMoney(
 			toNumber(cashRows?.[0]?.cashIn, 0) +
 				toNumber(repairAccounting.paidAmount, 0),
@@ -3671,6 +3761,10 @@ export class ReportService {
 				totalRepairProfit: roundMoney(repairAccounting.totalRepairProfit),
 				grossProfit,
 				expenses,
+				inventoryShortageLosses,
+				damagedStockLosses,
+				inventoryLosses,
+				inventoryGainValue,
 				netProfit,
 				creditSales: roundMoney(salesSummaryRows?.[0]?.creditSales || 0),
 				customerCollections: roundMoney(
@@ -3778,12 +3872,37 @@ export class ReportService {
 					date: row.date,
 					product: row.product,
 					movementType: row.reason,
-					quantityBefore: null,
-					quantityAfter: null,
+					quantityBefore:
+						row.quantityBefore == null ? null : toNumber(row.quantityBefore, 0),
+					quantityAfter:
+						row.quantityAfter == null ? null : toNumber(row.quantityAfter, 0),
 					delta: toNumber(row.delta, 0),
 					unitCost: roundMoney(row.unitCost),
 					affectedValue: roundMoney(row.affectedValue),
 					note: row.note || "",
+				})),
+				inventoryAdjustments: (inventoryAdjustmentRows || []).map((row) => ({
+					date: row.date,
+					product: row.product,
+					quantityBefore: toNumber(row.quantityBefore, 0),
+					actualQuantity: toNumber(row.actualQuantity, 0),
+					difference: toNumber(row.differenceQuantity, 0),
+					adjustmentType: row.adjustmentType,
+					unitCost: roundMoney(row.unitCost),
+					financialImpact: roundMoney(row.totalCostImpact),
+					reason: row.reason,
+					user: row.userName || "",
+					notes: row.notes || "",
+				})),
+				damagedStock: (damagedStockRows || []).map((row) => ({
+					date: row.date,
+					product: row.product,
+					quantity: toNumber(row.quantity, 0),
+					unitCost: roundMoney(row.unitCost),
+					totalLoss: roundMoney(row.totalLoss),
+					reason: row.reason,
+					user: row.userName || "",
+					notes: row.notes || "",
 				})),
 				cashMovements: (cashMovementRows || []).map((row) => ({
 					date: row.date,
@@ -3798,7 +3917,7 @@ export class ReportService {
 				cashVsRevenue:
 					"Cash movement is actual money in and out. Revenue is sales earned.",
 				inventoryMovementLimitation:
-					"StockAdjustmentLog stores delta but not historical quantity before/after.",
+					"StockAdjustmentLog stores before/after quantities for new movements. Older movements may show blank before/after values.",
 			},
 		};
 	}
@@ -4728,6 +4847,7 @@ export class ReportService {
 			repairAccounting,
 			expensesRows,
 			commissionRows,
+			inventoryLossRows,
 		] =
 			await Promise.all([
 				this._fetchSalesCategoryBreakdown(prisma, start, end),
@@ -4751,6 +4871,23 @@ export class ReportService {
 					 WHERE type IN ('EARN', 'CLAWBACK')
 					   AND datetime("createdAt") >= datetime(?)
 					   AND datetime("createdAt") <= datetime(?)`,
+					start.toISOString(),
+					end.toISOString(),
+				),
+				prisma.$queryRawUnsafe(
+					`SELECT
+					    COALESCE((SELECT SUM("totalLoss")
+					              FROM "DamagedStock"
+					              WHERE datetime("createdAt") >= datetime(?)
+					                AND datetime("createdAt") <= datetime(?)), 0)
+					    +
+					    COALESCE((SELECT SUM("totalCostImpact")
+					              FROM "InventoryAdjustment"
+					              WHERE "adjustmentType" = 'decrease'
+					                AND datetime("createdAt") >= datetime(?)
+					                AND datetime("createdAt") <= datetime(?)), 0) as amount`,
+					start.toISOString(),
+					end.toISOString(),
 					start.toISOString(),
 					end.toISOString(),
 				),
@@ -4818,6 +4955,13 @@ export class ReportService {
 			expenseRowsMapped.push({
 				category: "Labor & Commissions",
 				amount: roundMoney(commissionExpense),
+			});
+		}
+		const inventoryLossExpense = toNumber(inventoryLossRows?.[0]?.amount, 0);
+		if (inventoryLossExpense > 0) {
+			expenseRowsMapped.push({
+				category: "Inventory Losses",
+				amount: roundMoney(inventoryLossExpense),
 			});
 		}
 		const totalOperatingExpenses = roundMoney(

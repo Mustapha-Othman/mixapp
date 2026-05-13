@@ -1,282 +1,301 @@
 import {
 	Activity,
 	AlertTriangle,
+	Banknote,
+	BarChart3,
+	BellRing,
+	Boxes,
+	CalendarClock,
+	CheckCircle2,
 	CircleDollarSign,
-	ClipboardList,
+	CreditCard,
+	FilePlus2,
+	FileText,
+	HandCoins,
+	LineChart as LineChartIcon,
+	PackagePlus,
+	ReceiptText,
+	ShoppingCart,
+	TrendingDown,
 	TrendingUp,
+	Users,
 	Wrench,
 } from "lucide-react";
-import { memo, useEffect, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
 	Bar,
 	BarChart,
 	CartesianGrid,
+	Cell,
 	Line,
 	LineChart,
+	Pie,
+	PieChart,
 	ResponsiveContainer,
 	Tooltip,
 	XAxis,
 	YAxis,
 } from "recharts";
 import { useShallow } from "zustand/react/shallow";
-import type { AppConfig } from "../../types/database";
+import type {
+	AppConfig,
+	DebtListResult,
+	InventoryItem,
+	Invoice,
+	RepairJob,
+	RepairStatus,
+} from "../../types/database";
 import { useLang } from "../hooks/useLang";
 import { useAppActionsStore } from "../stores/appActionsStore";
 import { useInventoryStore } from "../stores/inventoryStore";
 import { useOperationsStore } from "../stores/operationsStore";
 import { useUiStore } from "../stores/uiStore";
+import {
+	EmptyState,
+	MetricCard,
+	Section,
+	type DashboardIcon,
+} from "./dashboard/DashboardPrimitives";
 
 type BusinessStatusLevel = "critical" | "warning" | "healthy";
+type AlertLevel = "critical" | "warning" | "info" | "success";
+
+type DashboardFocusData = {
+	activeDebts: DebtListResult | null;
+	overdueDebts: DebtListResult | null;
+	upcomingDebts: DebtListResult | null;
+	openRepairs: RepairJob[];
+	recentInvoices: Invoice[];
+};
+
+const EMPTY_FOCUS_DATA: DashboardFocusData = {
+	activeDebts: null,
+	overdueDebts: null,
+	upcomingDebts: null,
+	openRepairs: [],
+	recentInvoices: [],
+};
+
+const REPAIR_STATUS_LABELS: Record<RepairStatus, { en: string; ar: string }> = {
+	RECEIVED: { en: "Received", ar: "تم الاستلام" },
+	DIAGNOSING: { en: "Diagnosing", ar: "قيد الفحص" },
+	WAITING_PARTS: { en: "Waiting parts", ar: "بانتظار قطع" },
+	IN_REPAIR: { en: "In repair", ar: "قيد الصيانة" },
+	READY: { en: "Ready", ar: "جاهز للتسليم" },
+	DELIVERED: { en: "Delivered", ar: "تم التسليم" },
+	CANCELLED: { en: "Cancelled", ar: "ملغي" },
+};
+
+const STATUS_COLORS: Record<BusinessStatusLevel, string> = {
+	critical: "#ef4444",
+	warning: "#f59e0b",
+	healthy: "#22c55e",
+};
+
+const PAGE_PATHS = {
+	pos: "/pos",
+	repairs: "/repairs",
+	inventory: "/inventory",
+	customers: "/customers",
+	reports: "/reports",
+	debts: "/debts",
+	invoices: "/invoices",
+} as const;
+
+const ALERT_STYLES: Record<AlertLevel, { icon: DashboardIcon; className: string }> =
+	{
+		critical: {
+			icon: AlertTriangle,
+			className:
+				"border-[#ef4444]/45 bg-[#ef4444]/10 text-[#991b1b] dark:text-[#fecaca]",
+		},
+		warning: {
+			icon: BellRing,
+			className:
+				"border-[#f59e0b]/45 bg-[#f59e0b]/10 text-[#92400e] dark:text-[#fde68a]",
+		},
+		info: {
+			icon: Activity,
+			className:
+				"border-[#3b82f6]/40 bg-[#3b82f6]/10 text-[#1d4ed8] dark:text-[#bfdbfe]",
+		},
+		success: {
+			icon: CheckCircle2,
+			className:
+				"border-[#22c55e]/40 bg-[#22c55e]/10 text-[#166534] dark:text-[#bbf7d0]",
+		},
+	};
+
+const toNumber = (value: unknown, fallback = 0) => {
+	const parsed = Number.parseFloat(`${value ?? ""}`);
+	return Number.isFinite(parsed) ? parsed : fallback;
+};
+
+const clampPercent = (value: number) => Math.max(0, Math.min(100, value));
+
+const sumRows = (rows: any[] | undefined, key: string) =>
+	(rows || []).reduce((total, row) => total + toNumber(row?.[key], 0), 0);
+
+const isPastDate = (value: string | null | undefined) => {
+	if (!value) {
+		return false;
+	}
+	const parsed = new Date(value);
+	if (Number.isNaN(parsed.getTime())) {
+		return false;
+	}
+	return parsed.getTime() < Date.now();
+};
 
 function DashboardPage() {
-	const { t, uiLanguage } = useLang();
+	const { uiLanguage } = useLang();
 	const navigate = useNavigate();
+	const text = useCallback(
+		(en: string, ar: string) => (uiLanguage === "ar" ? ar : en),
+		[uiLanguage],
+	);
 	const { dashboard, lowStockItems } = useOperationsStore(
 		useShallow((state) => ({
 			dashboard: state.dashboard,
 			lowStockItems: state.lowStockItems,
 		})),
 	);
-	const { setPage, setInventoryWorkspaceTab } = useUiStore(
+	const {
+		setPage,
+		setInventoryWorkspaceTab,
+		setIsExpenseModalOpen,
+	} = useUiStore(
 		useShallow((state) => ({
 			setPage: state.setPage,
 			setInventoryWorkspaceTab: state.setInventoryWorkspaceTab,
+			setIsExpenseModalOpen: state.setIsExpenseModalOpen,
 		})),
 	);
 	const setInventoryQuery = useInventoryStore(
 		(state) => state.setInventoryQuery,
 	);
-
-	const { money, safeDateLabel, api } = useAppActionsStore(
+	const {
+		money,
+		safeDateLabel,
+		api,
+		openCreateRepairModal,
+		openCreateInventoryModal,
+		openCreateInvoiceModal,
+	} = useAppActionsStore(
 		useShallow((state) => ({
 			money: state.actions.money,
 			safeDateLabel: state.actions.safeDateLabel,
 			api: state.actions.api,
+			openCreateRepairModal: state.actions.openCreateRepairModal,
+			openCreateInventoryModal: state.actions.openCreateInventoryModal,
+			openCreateInvoiceModal: state.actions.openCreateInvoiceModal,
 		})),
 	);
-	const localText = (en: string, ar: string) => (uiLanguage === "ar" ? ar : en);
 	const [appConfig, setAppConfig] = useState<AppConfig | null>(null);
+	const [focusData, setFocusData] =
+		useState<DashboardFocusData>(EMPTY_FOCUS_DATA);
 
 	useEffect(() => {
 		let active = true;
 		void api.appConfig
 			.get()
 			.then((payload: AppConfig) => {
-				if (!active) {
-					return;
+				if (active) {
+					setAppConfig(payload);
 				}
-				setAppConfig(payload);
 			})
 			.catch(() => {
-				if (!active) {
-					return;
+				if (active) {
+					setAppConfig(null);
 				}
-				setAppConfig(null);
 			});
 		return () => {
 			active = false;
 		};
 	}, [api]);
 
-	if (!dashboard) {
-		return null;
-	}
-
-	const topRow = (dashboard as any).topRow;
-	const middleRow = (dashboard as any).middleRow;
-	const bottomRow = (dashboard as any).bottomRow;
-	if (!topRow || !middleRow || !bottomRow) {
-		return null;
-	}
-	const cashPositionNow = Number(bottomRow.cashPositionNow || 0);
-	const outstandingRepairValue = Number(bottomRow.outstandingRepairValue || 0);
-	const lowStockCount = Number(bottomRow.lowStockAlerts?.count || 0);
-	const lowStockRiskValue = Number(bottomRow.lowStockAlerts?.valueAtRisk || 0);
-	const cashCriticalThreshold = Number(
-		appConfig?.dashboardCashCriticalAmount ?? 0,
-	);
-	const cashWarningThreshold = Math.max(
-		cashCriticalThreshold,
-		Number(appConfig?.dashboardCashWarningAmount ?? 1000),
-	);
-	const outstandingCriticalThreshold = Math.max(
-		0,
-		Number(appConfig?.dashboardOutstandingRepairCriticalAmount ?? 25000),
-	);
-	const outstandingWarningThreshold = Math.min(
-		outstandingCriticalThreshold,
-		Math.max(
-			0,
-			Number(appConfig?.dashboardOutstandingRepairWarningAmount ?? 10000),
-		),
-	);
-	const lowStockCountCriticalThreshold = Math.max(
-		0,
-		Math.round(Number(appConfig?.dashboardLowStockCountCritical ?? 10)),
-	);
-	const lowStockCountWarningThreshold = Math.min(
-		lowStockCountCriticalThreshold,
-		Math.max(
-			0,
-			Math.round(Number(appConfig?.dashboardLowStockCountWarning ?? 5)),
-		),
-	);
-	const lowStockValueCriticalThreshold = Math.max(
-		0,
-		Number(appConfig?.dashboardLowStockValueCriticalAmount ?? 20000),
-	);
-	const lowStockValueWarningThreshold = Math.min(
-		lowStockValueCriticalThreshold,
-		Math.max(
-			0,
-			Number(appConfig?.dashboardLowStockValueWarningAmount ?? 10000),
-		),
-	);
-
-	const cashLevel: BusinessStatusLevel =
-		cashPositionNow < cashCriticalThreshold
-			? "critical"
-			: cashPositionNow < cashWarningThreshold
-				? "warning"
-				: "healthy";
-	const outstandingLevel: BusinessStatusLevel =
-		outstandingCriticalThreshold > 0 &&
-		outstandingRepairValue >= outstandingCriticalThreshold
-			? "critical"
-			: outstandingWarningThreshold > 0 &&
-					outstandingRepairValue >= outstandingWarningThreshold
-				? "warning"
-				: "healthy";
-	const stockLevel: BusinessStatusLevel =
-		(lowStockCountCriticalThreshold > 0 &&
-			lowStockCount >= lowStockCountCriticalThreshold) ||
-		(lowStockValueCriticalThreshold > 0 &&
-			lowStockRiskValue >= lowStockValueCriticalThreshold)
-			? "critical"
-			: (lowStockCountWarningThreshold > 0 &&
-						lowStockCount >= lowStockCountWarningThreshold) ||
-					(lowStockValueWarningThreshold > 0 &&
-						lowStockRiskValue >= lowStockValueWarningThreshold)
-				? "warning"
-				: "healthy";
-
-	const businessStatusRows = [
-		{
-			key: "cash",
-			level: cashLevel,
-			title: t("dashboard.cashPositionNow"),
-			value: money(cashPositionNow),
-			helper:
-				cashLevel === "critical"
-					? t("dashboard.cashNegativeHint")
-					: cashLevel === "warning"
-						? t("dashboard.cashLowBufferHint")
-						: t("dashboard.cashHealthyHint"),
-		},
-		{
-			key: "repairs",
-			level: outstandingLevel,
-			title: t("dashboard.outstandingRepairValue"),
-			value: money(outstandingRepairValue),
-			helper:
-				outstandingLevel === "critical"
-					? t("dashboard.outstandingHighHint")
-					: outstandingLevel === "warning"
-						? t("dashboard.outstandingMonitorHint")
-						: t("dashboard.outstandingHealthyHint"),
-		},
-		{
-			key: "stock",
-			level: stockLevel,
-			title: t("dashboard.lowStockAlerts"),
-			value: `${lowStockCount}`,
-			helper:
-				stockLevel === "critical"
-					? t("dashboard.stockCriticalHint")
-					: stockLevel === "warning"
-						? t("dashboard.stockMonitorHint")
-						: t("dashboard.stockHealthyHint"),
-			subValue: `${t("dashboard.valueAtRisk")} ${money(lowStockRiskValue)}`,
-		},
-	].sort((left, right) => {
-		const rank: Record<BusinessStatusLevel, number> = {
-			critical: 0,
-			warning: 1,
-			healthy: 2,
+	useEffect(() => {
+		let active = true;
+		const loadFocusData = async () => {
+			const [activeDebts, overdueDebts, upcomingDebts, openRepairs, invoices] =
+				await Promise.allSettled([
+					api.debts?.getAll?.({
+						scope: "ACTIVE",
+						status: "OPEN",
+						remainingOnly: true,
+						page: 1,
+						pageSize: 6,
+						sortBy: "dueDate",
+						sortOrder: "asc",
+					}),
+					api.debts?.getAll?.({
+						scope: "OVERDUE",
+						remainingOnly: true,
+						page: 1,
+						pageSize: 6,
+						sortBy: "dueDate",
+						sortOrder: "asc",
+					}),
+					api.debts?.getAll?.({
+						scope: "UPCOMING",
+						upcomingDays: 7,
+						remainingOnly: true,
+						page: 1,
+						pageSize: 6,
+						sortBy: "dueDate",
+						sortOrder: "asc",
+					}),
+					api.repairs?.getAll?.({
+						page: 1,
+						pageSize: 8,
+						sortBy: "updatedAt",
+						sortOrder: "desc",
+					}),
+					api.invoices?.getAll?.({
+						page: 1,
+						pageSize: 6,
+						sortBy: "createdAt",
+						sortOrder: "desc",
+					}),
+				]);
+			if (!active) {
+				return;
+			}
+			setFocusData({
+				activeDebts:
+					activeDebts.status === "fulfilled" ? activeDebts.value || null : null,
+				overdueDebts:
+					overdueDebts.status === "fulfilled" ? overdueDebts.value || null : null,
+				upcomingDebts:
+					upcomingDebts.status === "fulfilled" ? upcomingDebts.value || null : null,
+				openRepairs:
+					openRepairs.status === "fulfilled"
+						? (openRepairs.value?.rows || []).filter(
+								(repair: RepairJob) =>
+									repair.status !== "DELIVERED" &&
+									repair.status !== "CANCELLED",
+							)
+						: [],
+				recentInvoices:
+					invoices.status === "fulfilled" ? invoices.value?.rows || [] : [],
+			});
 		};
-		return rank[left.level] - rank[right.level];
-	});
-	const businessStatusCounts = businessStatusRows.reduce(
-		(accumulator, row) => ({
-			...accumulator,
-			[row.level]: accumulator[row.level] + 1,
-		}),
-		{ critical: 0, warning: 0, healthy: 0 },
+		void loadFocusData();
+		return () => {
+			active = false;
+		};
+	}, [api]);
+
+	const openPage = useCallback(
+		(page: "pos" | "repairs" | "inventory" | "customers" | "reports" | "debts" | "invoices") => {
+			setPage(page);
+			navigate(PAGE_PATHS[page]);
+		},
+		[navigate, setPage],
 	);
-	const statusLabel = (level: BusinessStatusLevel) =>
-		level === "critical"
-			? t("dashboard.critical")
-			: level === "warning"
-				? t("dashboard.watch")
-				: t("dashboard.healthy");
-	const statusTone: Record<
-		BusinessStatusLevel,
-		{ card: string; badge: string }
-	> = {
-		critical: {
-			card: "border-[#ef4444]/50 bg-[#ef4444]/5",
-			badge: "border-[#ef4444]/50 bg-[#ef4444]/15 text-[#fca5a5]",
-		},
-		warning: {
-			card: "border-[#f59e0b]/50 bg-[#f59e0b]/5",
-			badge: "border-[#f59e0b]/50 bg-[#f59e0b]/15 text-[#fcd34d]",
-		},
-		healthy: {
-			card: "border-[#22c55e]/40 bg-[#22c55e]/5",
-			badge: "border-[#22c55e]/40 bg-[#22c55e]/15 text-[#86efac]",
-		},
-	};
-	const priorityActions = businessStatusRows
-		.filter((row) => row.level !== "healthy")
-		.map((row) => {
-			if (row.key === "cash") {
-				return t("dashboard.actionReviewCashFlow");
-			}
-			if (row.key === "repairs") {
-				return t("dashboard.actionFollowUpRepairs");
-			}
-			return t("dashboard.actionReorderStock");
-		});
-	const revenueLineRows = Array.isArray(middleRow.revenueThisMonthVsLastMonth)
-		? middleRow.revenueThisMonthVsLastMonth.map((row: any) => {
-				const thisMonthRaw =
-					typeof row?.thisMonth === "number"
-						? row.thisMonth
-						: row?.thisMonth?.revenue;
-				const lastMonthRaw =
-					typeof row?.lastMonth === "number"
-						? row.lastMonth
-						: row?.lastMonth?.revenue ?? row?.prevMonth?.revenue;
-				return {
-					day: Number(row?.day || 0),
-					thisMonth: Number(thisMonthRaw || 0),
-					lastMonth: Number(lastMonthRaw || 0),
-				};
-			})
-		: [];
-	const outOfStockActionItems = [...(lowStockItems || [])]
-		.filter((item: any) => Number(item.quantity) <= 0)
-		.sort(
-			(left: any, right: any) =>
-				Math.max(
-					0,
-					Number(right.minQuantity || 0) - Number(right.quantity || 0),
-				) -
-				Math.max(0, Number(left.minQuantity || 0) - Number(left.quantity || 0)),
-		)
-		.slice(0, 5);
-	const openRefillQueue = () => {
+
+	const openRefillQueue = useCallback(() => {
 		setInventoryWorkspaceTab("stock");
 		setInventoryQuery((prev: any) => ({
 			...prev,
@@ -285,483 +304,825 @@ function DashboardPage() {
 			sortBy: "quantity",
 			sortOrder: "asc",
 		}));
-		setPage("inventory");
-		navigate("/inventory?view=refill-queue");
-	};
-	const resolveTrendCounts = (
-		trendCashPosition: number,
-		trendOutstandingRepairValue: number,
-		trendLowStockCount: number,
-		trendLowStockValueAtRisk: number,
-	) => {
-		const trendCashLevel: BusinessStatusLevel =
-			trendCashPosition < cashCriticalThreshold
+		openPage("inventory");
+	}, [openPage, setInventoryQuery, setInventoryWorkspaceTab]);
+
+	const topRow = (dashboard as any)?.topRow;
+	const middleRow = (dashboard as any)?.middleRow;
+	const bottomRow = (dashboard as any)?.bottomRow;
+
+	const derived = useMemo(() => {
+		const revenueRows = Array.isArray(middleRow?.revenueThisMonthVsLastMonth)
+			? middleRow.revenueThisMonthVsLastMonth
+			: [];
+		const expenseRows = Array.isArray(middleRow?.expensesThisMonthVsLastMonth)
+			? middleRow.expensesThisMonthVsLastMonth
+			: [];
+		const monthRevenue = sumRows(revenueRows, "thisMonth");
+		const lastMonthRevenue = sumRows(revenueRows, "lastMonth");
+		const monthExpenses = sumRows(expenseRows, "thisMonth");
+		const lastMonthExpenses = sumRows(expenseRows, "lastMonth");
+		const monthProfit = monthRevenue - monthExpenses;
+		const lastMonthProfit = lastMonthRevenue - lastMonthExpenses;
+		const activeDebtsSummary = focusData.activeDebts?.summary;
+		const owedToMe = toNumber(activeDebtsSummary?.totalOwedToMeRemaining, 0);
+		const owe = toNumber(activeDebtsSummary?.totalOweRemaining, 0);
+		const openRepairs = toNumber(topRow?.activeRepairs, 0);
+		const readyRepairs = toNumber(topRow?.readyRepairsToday, 0);
+		const lowStockCount = toNumber(bottomRow?.lowStockAlerts?.count, 0);
+		const inventoryRetail = toNumber((dashboard as any)?.totalInventoryValueRetail, 0);
+		const inventoryCost = toNumber((dashboard as any)?.totalInventoryValueCost, 0);
+		const invoicesToday = toNumber(topRow?.todayTransactions, 0);
+		const overdueRepairs = focusData.openRepairs.filter((repair) =>
+			isPastDate(repair.estimatedCompletionDate),
+		);
+		const waitingParts = focusData.openRepairs.filter(
+			(repair) => repair.status === "WAITING_PARTS",
+		);
+
+		return {
+			revenueRows,
+			expenseRows,
+			monthRevenue,
+			lastMonthRevenue,
+			monthExpenses,
+			lastMonthExpenses,
+			monthProfit,
+			lastMonthProfit,
+			owedToMe,
+			owe,
+			openRepairs,
+			readyRepairs,
+			lowStockCount,
+			inventoryRetail,
+			inventoryCost,
+			invoicesToday,
+			overdueRepairs,
+			waitingParts,
+		};
+	}, [bottomRow, dashboard, focusData, middleRow, topRow]);
+
+	const statusRows = useMemo(() => {
+		const cashPositionNow = toNumber(bottomRow?.cashPositionNow, 0);
+		const outstandingRepairValue = toNumber(bottomRow?.outstandingRepairValue, 0);
+		const lowStockRiskValue = toNumber(bottomRow?.lowStockAlerts?.valueAtRisk, 0);
+		const cashCriticalThreshold = toNumber(
+			appConfig?.dashboardCashCriticalAmount,
+			0,
+		);
+		const cashWarningThreshold = Math.max(
+			cashCriticalThreshold,
+			toNumber(appConfig?.dashboardCashWarningAmount, 1000),
+		);
+		const outstandingCriticalThreshold = Math.max(
+			0,
+			toNumber(appConfig?.dashboardOutstandingRepairCriticalAmount, 25000),
+		);
+		const outstandingWarningThreshold = Math.min(
+			outstandingCriticalThreshold,
+			Math.max(
+				0,
+				toNumber(appConfig?.dashboardOutstandingRepairWarningAmount, 10000),
+			),
+		);
+		const lowStockCountCriticalThreshold = Math.max(
+			0,
+			Math.round(toNumber(appConfig?.dashboardLowStockCountCritical, 10)),
+		);
+		const lowStockCountWarningThreshold = Math.min(
+			lowStockCountCriticalThreshold,
+			Math.max(0, Math.round(toNumber(appConfig?.dashboardLowStockCountWarning, 5))),
+		);
+		const lowStockValueCriticalThreshold = Math.max(
+			0,
+			toNumber(appConfig?.dashboardLowStockValueCriticalAmount, 20000),
+		);
+		const lowStockValueWarningThreshold = Math.min(
+			lowStockValueCriticalThreshold,
+			Math.max(0, toNumber(appConfig?.dashboardLowStockValueWarningAmount, 10000)),
+		);
+		const cashLevel: BusinessStatusLevel =
+			cashPositionNow < cashCriticalThreshold
 				? "critical"
-				: trendCashPosition < cashWarningThreshold
+				: cashPositionNow < cashWarningThreshold
 					? "warning"
 					: "healthy";
-		const trendOutstandingLevel: BusinessStatusLevel =
+		const outstandingLevel: BusinessStatusLevel =
 			outstandingCriticalThreshold > 0 &&
-			trendOutstandingRepairValue >= outstandingCriticalThreshold
+			outstandingRepairValue >= outstandingCriticalThreshold
 				? "critical"
 				: outstandingWarningThreshold > 0 &&
-						trendOutstandingRepairValue >= outstandingWarningThreshold
+						outstandingRepairValue >= outstandingWarningThreshold
 					? "warning"
 					: "healthy";
-		const trendStockLevel: BusinessStatusLevel =
+		const stockLevel: BusinessStatusLevel =
 			(lowStockCountCriticalThreshold > 0 &&
-				trendLowStockCount >= lowStockCountCriticalThreshold) ||
+				derived.lowStockCount >= lowStockCountCriticalThreshold) ||
 			(lowStockValueCriticalThreshold > 0 &&
-				trendLowStockValueAtRisk >= lowStockValueCriticalThreshold)
+				lowStockRiskValue >= lowStockValueCriticalThreshold)
 				? "critical"
 				: (lowStockCountWarningThreshold > 0 &&
-							trendLowStockCount >= lowStockCountWarningThreshold) ||
+							derived.lowStockCount >= lowStockCountWarningThreshold) ||
 						(lowStockValueWarningThreshold > 0 &&
-							trendLowStockValueAtRisk >= lowStockValueWarningThreshold)
+							lowStockRiskValue >= lowStockValueWarningThreshold)
 					? "warning"
 					: "healthy";
-		const critical =
-			(trendCashLevel === "critical" ? 1 : 0) +
-			(trendOutstandingLevel === "critical" ? 1 : 0) +
-			(trendStockLevel === "critical" ? 1 : 0);
-		const warning =
-			(trendCashLevel === "warning" ? 1 : 0) +
-			(trendOutstandingLevel === "warning" ? 1 : 0) +
-			(trendStockLevel === "warning" ? 1 : 0);
-		const healthy = Math.max(0, 3 - critical - warning);
-		return {
-			critical,
-			warning,
-			healthy,
-		};
-	};
-	const serverStatusTrendRows = Array.isArray(
-		(dashboard as any).statusTrend7Days,
-	)
-		? (dashboard as any).statusTrend7Days
+		return [
+			{
+				key: "cash",
+				level: cashLevel,
+				title: text("Cash position", "وضع النقدية"),
+				value: money(cashPositionNow),
+				helper: text("Current register buffer", "رصيد الخزينة الحالي"),
+			},
+			{
+				key: "repairs",
+				level: outstandingLevel,
+				title: text("Open repair value", "قيمة الصيانة المفتوحة"),
+				value: money(outstandingRepairValue),
+				helper: text("Undelivered repair exposure", "قيمة أجهزة لم تغلق بعد"),
+			},
+			{
+				key: "stock",
+				level: stockLevel,
+				title: text("Stock alerts", "تنبيهات المخزون"),
+				value: `${derived.lowStockCount}`,
+				helper: `${text("Value at risk", "قيمة معرضة للخطر")} ${money(
+					lowStockRiskValue,
+				)}`,
+			},
+		].sort((left, right) => {
+			const rank: Record<BusinessStatusLevel, number> = {
+				critical: 0,
+				warning: 1,
+				healthy: 2,
+			};
+			return rank[left.level] - rank[right.level];
+		});
+	}, [appConfig, bottomRow, derived.lowStockCount, money, text]);
+
+	const metrics = useMemo(
+		() => [
+			{
+				title: text("Today revenue", "إيرادات اليوم"),
+				value: money(toNumber(topRow?.todayRevenue, 0)),
+				change: toNumber(topRow?.todayRevenueVsYesterday?.percent, 0),
+				icon: CircleDollarSign,
+				color: "#22c55e",
+				helper: text("vs yesterday", "مقارنة بالأمس"),
+			},
+			{
+				title: text("Month revenue", "إيرادات الشهر"),
+				value: money(derived.monthRevenue),
+				change:
+					derived.lastMonthRevenue > 0
+						? ((derived.monthRevenue - derived.lastMonthRevenue) /
+								derived.lastMonthRevenue) *
+							100
+						: null,
+				icon: TrendingUp,
+				color: "#3b82f6",
+				helper: text("current month", "الشهر الحالي"),
+			},
+			{
+				title: text("Gross profit", "إجمالي الأرباح"),
+				value: money(toNumber(topRow?.todayProfit, 0)),
+				change: toNumber(topRow?.todayProfitMarginPercent, 0),
+				icon: Banknote,
+				color: "#6366f1",
+				helper: text("today margin", "هامش اليوم"),
+			},
+			{
+				title: text("Expenses", "المصروفات"),
+				value: money(derived.monthExpenses),
+				change:
+					derived.lastMonthExpenses > 0
+						? ((derived.monthExpenses - derived.lastMonthExpenses) /
+								derived.lastMonthExpenses) *
+							100
+						: null,
+				icon: CreditCard,
+				color: "#f59e0b",
+				helper: text("month to date", "منذ بداية الشهر"),
+			},
+			{
+				title: text("Debts to collect", "ديون للتحصيل"),
+				value: money(derived.owedToMe),
+				change: null,
+				icon: HandCoins,
+				color: "#0ea5e9",
+				helper: text("active receivables", "مستحقات نشطة"),
+			},
+			{
+				title: text("Debts to pay", "ديون للسداد"),
+				value: money(derived.owe),
+				change: null,
+				icon: ReceiptText,
+				color: "#ef4444",
+				helper: text("active payables", "التزامات نشطة"),
+			},
+			{
+				title: text("Invoices today", "فواتير اليوم"),
+				value: derived.invoicesToday,
+				change: null,
+				icon: FileText,
+				color: "#14b8a6",
+				helper: text("sales and repair payments", "بيع وصيانة"),
+			},
+			{
+				title: text("Inventory value", "قيمة المخزون"),
+				value: money(derived.inventoryRetail || derived.inventoryCost),
+				change: null,
+				icon: Boxes,
+				color: "#8b5cf6",
+				helper: text("current retail value", "قيمة البيع الحالية"),
+			},
+		],
+		[derived, money, text, topRow],
+	);
+
+	const alerts = useMemo(() => {
+		const rows: Array<{
+			key: string;
+			level: AlertLevel;
+			title: string;
+			body: string;
+			actionLabel: string;
+			onClick: () => void;
+		}> = [];
+		const overdueDebtCount = toNumber(focusData.overdueDebts?.summary?.overdueCount, 0);
+		if (overdueDebtCount > 0) {
+			rows.push({
+				key: "overdue-debts",
+				level: "critical",
+				title: text("Overdue debt collection", "تحصيلات متأخرة"),
+				body: `${overdueDebtCount} ${text("overdue item(s)", "عنصر/عناصر متأخرة")} - ${money(
+					toNumber(focusData.overdueDebts?.summary?.overdueRemaining, 0),
+				)}`,
+				actionLabel: text("Open debts", "فتح الديون"),
+				onClick: () => openPage("debts"),
+			});
+		}
+		const upcomingDebtCount = toNumber(focusData.upcomingDebts?.summary?.upcomingCount, 0);
+		if (upcomingDebtCount > 0) {
+			rows.push({
+				key: "upcoming-debts",
+				level: "warning",
+				title: text("Upcoming debt due dates", "ديون اقترب موعدها"),
+				body: `${upcomingDebtCount} ${text("due within 7 days", "خلال 7 أيام")} - ${money(
+					toNumber(focusData.upcomingDebts?.summary?.upcomingRemaining, 0),
+				)}`,
+				actionLabel: text("Review", "مراجعة"),
+				onClick: () => openPage("debts"),
+			});
+		}
+		if (derived.lowStockCount > 0) {
+			rows.push({
+				key: "low-stock",
+				level: derived.lowStockCount > 5 ? "critical" : "warning",
+				title: text("Low stock products", "منتجات قاربت على النفاد"),
+				body: `${derived.lowStockCount} ${text("product(s) need restock", "منتج يحتاج إعادة تعبئة")}`,
+				actionLabel: text("Refill queue", "قائمة التعبئة"),
+				onClick: openRefillQueue,
+			});
+		}
+		if (derived.overdueRepairs.length > 0) {
+			rows.push({
+				key: "overdue-repairs",
+				level: "critical",
+				title: text("Delayed repair jobs", "عمليات صيانة متأخرة"),
+				body: `${derived.overdueRepairs.length} ${text("job(s) passed target date", "عملية تخطت موعدها")}`,
+				actionLabel: text("Open repairs", "فتح الصيانة"),
+				onClick: () => openPage("repairs"),
+			});
+		}
+		if (derived.waitingParts.length > 0) {
+			rows.push({
+				key: "waiting-parts",
+				level: "warning",
+				title: text("Repairs waiting for parts", "صيانة بانتظار قطع غيار"),
+				body: `${derived.waitingParts.length} ${text("job(s) blocked by parts", "عملية متوقفة بسبب قطع")}`,
+				actionLabel: text("Open repairs", "فتح الصيانة"),
+				onClick: () => openPage("repairs"),
+			});
+		}
+		if (toNumber(topRow?.todayProfit, 0) < 0) {
+			rows.push({
+				key: "negative-profit",
+				level: "critical",
+				title: text("Negative profit today", "أرباح سالبة اليوم"),
+				body: text(
+					"Expenses, cost, or refunds are higher than today's revenue.",
+					"المصروفات أو التكلفة أو المرتجعات أعلى من إيرادات اليوم.",
+				),
+				actionLabel: text("Open reports", "فتح التقارير"),
+				onClick: () => openPage("reports"),
+			});
+		}
+		if (rows.length === 0) {
+			rows.push({
+				key: "healthy",
+				level: "success",
+				title: text("No critical alerts", "لا توجد تنبيهات حرجة"),
+				body: text(
+					"Core finance, repairs, and stock indicators are currently stable.",
+					"المؤشرات الأساسية للمالية والصيانة والمخزون مستقرة حاليًا.",
+				),
+				actionLabel: text("Refresh", "تحديث"),
+				onClick: () => void api.dashboard?.getOverview?.(),
+			});
+		}
+		return rows.slice(0, 6);
+	}, [api, derived, focusData, money, openPage, openRefillQueue, text, topRow]);
+
+	if (!dashboard || !topRow || !middleRow || !bottomRow) {
+		return (
+			<div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-6 text-[var(--subtle)]">
+				{text("Dashboard data is loading.", "جاري تحميل بيانات لوحة التحكم.")}
+			</div>
+		);
+	}
+
+	const chartTextColor = "var(--subtle)";
+	const chartGridColor = "var(--border)";
+	const topSelling = Array.isArray(middleRow.topSellingProductsThisWeek)
+		? middleRow.topSellingProductsThisWeek
 		: [];
-	const statusTrendRows =
-		serverStatusTrendRows.length > 0
-			? serverStatusTrendRows.map((row: any) => {
-					const dayValue = `${row?.day ?? ""}`.trim();
-					const dayLabel =
-						dayValue.length >= 10 ? dayValue.slice(8, 10) : dayValue || "-";
-					return {
-						day: dayLabel,
-						...resolveTrendCounts(
-							Number(row?.cashPosition || 0),
-							Number(row?.outstandingRepairValue || 0),
-							Number(row?.lowStockCount || 0),
-							Number(row?.lowStockValueAtRisk || 0),
-						),
-					};
-				})
-			: (() => {
-					const revenueRows = Array.isArray(
-						middleRow.revenueThisMonthVsLastMonth,
-					)
-						? middleRow.revenueThisMonthVsLastMonth
-						: [];
-					const expenseRows = Array.isArray(
-						middleRow.expensesThisMonthVsLastMonth,
-					)
-						? middleRow.expensesThisMonthVsLastMonth
-						: [];
-					const revenueByDay = new Map<number, number>();
-					const expenseByDay = new Map<number, number>();
-					revenueRows.forEach((row: any) => {
-						const day = Number(row?.day || 0);
-						const thisMonthValue =
-							typeof row?.thisMonth === "number"
-								? row.thisMonth
-								: Number(row?.thisMonth?.revenue ?? 0);
-						if (day > 0) {
-							revenueByDay.set(day, Number(thisMonthValue || 0));
-						}
-					});
-					expenseRows.forEach((row: any) => {
-						const day = Number(row?.day || 0);
-						if (day > 0) {
-							expenseByDay.set(day, Number(row?.thisMonth || 0));
-						}
-					});
-					const todayDate = new Date();
-					const todayDay = todayDate.getDate();
-					let runningFutureNet = 0;
-					const estimatedRows = [];
-					for (let day = todayDay; day >= 1; day -= 1) {
-						const dayRevenue = revenueByDay.get(day) ?? 0;
-						const dayExpense = expenseByDay.get(day) ?? 0;
-						const dayNet = dayRevenue - dayExpense;
-						const estimatedCash = cashPositionNow - runningFutureNet;
-						estimatedRows.unshift({
-							day: `${day}`.padStart(2, "0"),
-							...resolveTrendCounts(
-								estimatedCash,
-								outstandingRepairValue,
-								lowStockCount,
-								lowStockRiskValue,
-							),
-						});
-						runningFutureNet += dayNet;
-					}
-					return estimatedRows.slice(-7);
-				})();
+	const recentTransactions = Array.isArray(bottomRow.recentTransactions)
+		? bottomRow.recentTransactions
+		: [];
+	const lowStockPreview = [...(lowStockItems || [])]
+		.sort(
+			(left: InventoryItem, right: InventoryItem) =>
+				toNumber(left.quantity, 0) - toNumber(right.quantity, 0),
+		)
+		.slice(0, 5);
+	const repairCounts = {
+		open: derived.openRepairs,
+		ready: derived.readyRepairs,
+		late: derived.overdueRepairs.length,
+		waiting: derived.waitingParts.length,
+	};
+	const repairMax = Math.max(...Object.values(repairCounts), 1);
+	const statusPieData = statusRows.map((row) => ({
+		name: row.title,
+		value: 1,
+		level: row.level,
+	}));
 
 	return (
-		<div className="space-y-5 animate-page">
-			<div className="grid grid-cols-1 gap-4 lg:grid-cols-4">
-				<div className="rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-4">
-					<div className="flex items-center justify-between text-[#6b7280]">
-						<span className="text-xl">{t("dashboard.todayRevenue")}</span>
-						<CircleDollarSign className="h-10 w-10 text-[#22c55e]" />
-					</div>
-					<div className="mt-2 text-3xl font-semibold text-[#f1f1f3]">
-						<b className="dark:text-yellow-400 text-indigo-700">
-							{money(topRow.todayRevenue)}
-						</b>
-					</div>
-					<p className="text-sm text-[#9ca3af]">
-						{t("dashboard.vsYesterday")}{" "}
-						<b
-							className={`${
-								topRow.todayRevenueVsYesterday?.amount >= 0
-									? "text-green-400"
-									: "text-red-400"
-							}`}
-						>
-							{topRow.todayRevenueVsYesterday?.amount >= 0 ? "↑" : "↓"}
-							{topRow.todayRevenueVsYesterday?.percent?.toFixed?.(2) || "0.00"}%
-						</b>
+		<div className="space-y-5 animate-page" dir={uiLanguage === "ar" ? "rtl" : "ltr"}>
+			<div className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
+				<div>
+					<p className="text-sm font-bold text-[#6366f1]">
+						{text("ERP command center", "مركز تحكم ERP")}
+					</p>
+					<h1 className="mt-1 text-2xl font-black text-[var(--text)]">
+						{text("Business Dashboard", "لوحة التحكم الرئيسية")}
+					</h1>
+					<p className="mt-1 max-w-3xl text-sm text-[var(--subtle)]">
+						{text(
+							"Live operational view for finance, sales, debts, repairs, stock, and activity.",
+							"عرض تشغيلي مباشر للمالية والمبيعات والديون والصيانة والمخزون والنشاط.",
+						)}
 					</p>
 				</div>
-				<div className="rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-4">
-					<div className="flex items-center justify-between text-[#6b7280]">
-						<span className="text-xl">{t("dashboard.todayProfit")}</span>
-						<TrendingUp className="h-10 w-10 text-[#6366f1]" />
-					</div>
-					<div className="mt-2 text-3xl font-semibold text-[#f1f1f3]">
-						<b className="dark:text-yellow-400 text-indigo-700">
-							{money(topRow.todayProfit)}
-						</b>
-					</div>
-					<p className="text-sm text-[#9ca3af]">
-						{t("dashboard.margin")}{" "}
-						<b className="dark:text-yellow-400 text-indigo-700">
-							{(topRow.todayProfitMarginPercent || 0).toFixed(2)}%
-						</b>
-					</p>
-				</div>
-				<div className="rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-4">
-					<div className="flex items-center justify-between text-[#6b7280]">
-						<span className="text-xl">{t("dashboard.transactions")}</span>
-						<Activity className="h-10 w-10 text-[#f59e0b]" />
-					</div>
-					<div className="mt-2 text-3xl font-semibold text-[#f1f1f3]">
-						{topRow.todayTransactions}
-					</div>
-					<p className="text-sm text-[#9ca3af]">
-						{t("dashboard.avg")} {money(topRow.averageTransactionValue)}{" "}
-						{t("dashboard.each")}
-					</p>
-				</div>
-				<div className="rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-4">
-					<div className="flex items-center justify-between text-[#6b7280]">
-						<span className="text-xl">{t("dashboard.activeRepairs")}</span>
-						<Wrench className="h-10 w-10 text-[#ef4444]" />
-					</div>
-					<div className="mt-2 text-3xl font-semibold text-[#f1f1f3]">
-						{topRow.activeRepairs}
-					</div>
-					<p className="text-sm text-[#9ca3af]">
-						{topRow.readyRepairsToday} {t("dashboard.readyToday")}
-					</p>
+				<div className="grid grid-cols-2 gap-2 sm:flex">
+					<button
+						type="button"
+						onClick={() => openPage("pos")}
+						className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#6366f1] px-3 py-2 text-sm! font-bold text-white shadow-sm"
+					>
+						<ShoppingCart className="h-4 w-4" />
+						{text("New sale", "بيع جديد")}
+					</button>
+					<button
+						type="button"
+						onClick={openCreateRepairModal}
+						className="inline-flex items-center justify-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm! font-bold text-[var(--text)]"
+					>
+						<Wrench className="h-4 w-4" />
+						{text("Repair", "صيانة")}
+					</button>
 				</div>
 			</div>
 
-			<div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
-				<div className="rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-4 xl:col-span-2 order-1">
-					<h3 className="mb-2 text-2xl font-semibold text-[#f1f1f3]">
-						{t("dashboard.revenueThisMonthVsLastMonth")}
-					</h3>
+			<div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+				{metrics.map((metric) => (
+					<MetricCard key={metric.title} {...metric} />
+				))}
+			</div>
+
+			<div className="grid grid-cols-1 gap-5 xl:grid-cols-[1.45fr_0.9fr]">
+				<Section
+					title={text("Revenue analytics", "تحليلات الإيرادات")}
+					subtitle={text("Current month against previous month", "الشهر الحالي مقارنة بالسابق")}
+					icon={LineChartIcon}
+				>
 					<div className="h-72">
 						<ResponsiveContainer width="100%" height="100%">
-							<LineChart data={revenueLineRows}>
-								<CartesianGrid strokeDasharray="3 3" stroke="#2a2a35" />
-								<XAxis dataKey="day" tick={{ fill: "#9ca3af", fontSize: 16 }} />
-								<YAxis tick={{ fill: "#9ca3af", fontSize: 16 }} />
+							<LineChart data={derived.revenueRows}>
+								<CartesianGrid strokeDasharray="3 3" stroke={chartGridColor} />
+								<XAxis dataKey="day" tick={{ fill: chartTextColor, fontSize: 12 }} />
+								<YAxis tick={{ fill: chartTextColor, fontSize: 12 }} width={48} />
 								<Tooltip />
 								<Line
 									type="monotone"
 									dataKey="thisMonth"
-									name={t("dashboard.thisMonth")}
+									name={text("This month", "هذا الشهر")}
 									stroke="#6366f1"
-									strokeWidth={5}
+									strokeWidth={3}
+									dot={false}
 								/>
 								<Line
 									type="monotone"
 									dataKey="lastMonth"
-									name={t("dashboard.lastMonth")}
+									name={text("Last month", "الشهر السابق")}
 									stroke="#22c55e"
-									strokeWidth={1}
+									strokeWidth={2}
+									dot={false}
 								/>
 							</LineChart>
 						</ResponsiveContainer>
 					</div>
-				</div>
-				<div className="rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-4 order-2">
-					<h3 className="mb-2 text-2xl font-semibold text-[#f1f1f3]">
-						{t("dashboard.recentTransactions")}
-					</h3>
+				</Section>
+
+				<Section
+					title={text("Smart alerts", "التنبيهات الذكية")}
+					subtitle={text("Sorted by urgency", "مرتبة حسب الأولوية")}
+					icon={BellRing}
+				>
 					<div className="space-y-2">
-						{(bottomRow.recentTransactions || []).map((row: any) => (
-							<div
-								key={row.saleId}
-								className="rounded-lg border border-[#2a2a35] bg-[#0f0f10] px-3 py-2"
-							>
-								<p className="text-lg font-medium text-[#f1f1f3]">
-									{row.saleNumber} - {row.customerName}
-								</p>
-								<p className="text-sm text-[#9ca3af]">
-									{row.cashierName} •{" "}
-									<b className="dark:text-yellow-400 text-indigo-700">
-										{money(row.amount)}
-									</b>{" "}
-									• {safeDateLabel(row.paidAt)}
-								</p>
-							</div>
-						))}
-						{(bottomRow.recentTransactions || []).length < 1 ? (
-							<p className="text-[11px] text-[#9ca3af]">
-								{t("dashboard.noTransactionsYet")}
-							</p>
-						) : null}
+						{alerts.map((alert) => {
+							const AlertIcon = ALERT_STYLES[alert.level].icon;
+							return (
+								<button
+									type="button"
+									key={alert.key}
+									onClick={alert.onClick}
+									className={`w-full rounded-lg border p-3 text-start transition hover:-translate-y-0.5 ${ALERT_STYLES[alert.level].className}`}
+								>
+									<div className="flex items-start gap-3">
+										<AlertIcon className="mt-0.5 h-5 w-5 shrink-0" />
+										<div className="min-w-0 flex-1">
+											<p className="text-sm font-black">{alert.title}</p>
+											<p className="mt-1 text-xs opacity-85">{alert.body}</p>
+										</div>
+										<span className="shrink-0 text-xs font-bold">
+											{alert.actionLabel}
+										</span>
+									</div>
+								</button>
+							);
+						})}
 					</div>
-				</div>
+				</Section>
 			</div>
 
 			<div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
-				<div className="space-y-5">
-					<div className="rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-4 min-h-full">
-						<h3 className="mb-2 text-2xl font-semibold text-[#f1f1f3]">
-							{t("dashboard.top5SellingProductsWeek")}
-						</h3>
-						<div className="space-y-2">
-							{(middleRow.topSellingProductsThisWeek || []).map((row: any) => (
-								<div
-									key={`${row.sku}-${row.productName}`}
-									className="rounded-lg border border-[#2a2a35] bg-[#0f0f10] px-3 py-2"
-								>
-									<p className="text-sm font-medium text-[#f1f1f3]">
-										{row.productName}
-									</p>
-									<p className="text-sm text-[#9ca3af]">
-										{row.sku} • {row.unitsSold} {t("dashboard.units")} •{" "}
-										<b className="dark:text-yellow-400 text-indigo-700">
-											{money(row.revenue)}
-										</b>
-									</p>
+				<Section
+					title={text("Repair overview", "ملخص الصيانة")}
+					subtitle={text("Open workload and delivery pressure", "العمل المفتوح وضغط التسليم")}
+					icon={Wrench}
+				>
+					<div className="grid grid-cols-2 gap-3">
+						{[
+							{ label: text("Under repair", "تحت الصيانة"), value: repairCounts.open, color: "#6366f1" },
+							{ label: text("Ready", "جاهز"), value: repairCounts.ready, color: "#22c55e" },
+							{ label: text("Late", "متأخر"), value: repairCounts.late, color: "#ef4444" },
+							{ label: text("Waiting parts", "بانتظار قطع"), value: repairCounts.waiting, color: "#f59e0b" },
+						].map((row) => (
+							<div key={row.label} className="rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3">
+								<p className="text-xs text-[var(--subtle)]">{row.label}</p>
+								<p className="mt-1 text-xl font-black text-[var(--text)]">{row.value}</p>
+								<div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--border)]">
+									<div
+										className="h-full rounded-full"
+										style={{
+											width: `${clampPercent((row.value / repairMax) * 100)}%`,
+											backgroundColor: row.color,
+										}}
+									/>
 								</div>
-							))}
-							{(middleRow.topSellingProductsThisWeek || []).length < 1 ? (
-								<p className="text-lg text-[#9ca3af] mt-4">
-									{t("dashboard.noSalesWeek")}
-								</p>
-							) : null}
-						</div>
-					</div>
-				</div>
-				<div className="rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-4 xl:col-span-2">
-					<h3 className="mb-2 text-2xl font-semibold text-[#f1f1f3]">
-						{t("dashboard.expensesThisMonthVsLastMonth")}
-					</h3>
-					<div className="h-72">
-						<ResponsiveContainer width="100%" height="100%">
-							<BarChart data={middleRow.expensesThisMonthVsLastMonth || []}>
-								<CartesianGrid strokeDasharray="3 3" stroke="#2a2a35" />
-								<XAxis dataKey="day" tick={{ fill: "#9ca3af", fontSize: 11 }} />
-								<YAxis tick={{ fill: "#9ca3af", fontSize: 11 }} />
-								<Tooltip />
-								<Bar
-									dataKey="thisMonth"
-									name={t("dashboard.thisMonth")}
-									fill="#f59e0b"
-								/>
-								<Bar
-									dataKey="lastMonth"
-									name={t("dashboard.lastMonth")}
-									fill="#22c55e"
-								/>
-							</BarChart>
-						</ResponsiveContainer>
-					</div>
-				</div>
-			</div>
-
-			<div className="grid grid-cols-3 gap-5">
-				<div className="rounded-xl border border-[#ef4444]/40 bg-red-400/20 p-4">
-					<p className="text-lg font-semibold text-[#f1f1f3]">
-						<AlertTriangle className="mr-2 inline-block h-5 w-5 text-[#f87171]" />
-						{localText("Action Needed: Refill", "إجراء مطلوب: إعادة تعبئة")}
-					</p>
-					<p className="mt-1 text-base text-[#9ca3af]">
-						{localText(
-							"Top out-of-stock items that need immediate restock.",
-							"أهم العناصر النافدة من المخزون التي تحتاج إعادة تعبئة فورية.",
-						)}
-					</p>
-					{outOfStockActionItems.length > 0 ? (
-						<div className="mt-3 space-y-2">
-							{outOfStockActionItems.map((item: any) => (
-								<div
-									key={item.id}
-									className="rounded border border-gray-300 dark:border-gray-800 bg-[#0f0f10] px-3 py-2"
-								>
-									<p className="text-sm font-medium text-[#f1f1f3]">
-										{item.name}
-									</p>
-									<p className="text-sm text-[#9ca3af]">
-										{item.sku} • {localText("Stock", "المخزون")}:{" "}
-										{item.quantity}
-										{" • "}
-										{localText("Min", "الحد الأدنى")}: {item.minQuantity}
-									</p>
-								</div>
-							))}
-						</div>
-					) : (
-						<p className="mt-3 text-base text-[#9ca3af]">
-							{localText(
-								"No out-of-stock items right now.",
-								"لا توجد عناصر نافدة المخزون حاليًا.",
-							)}
-						</p>
-					)}
-					<div className="mt-3">
-						<button
-							type="button"
-							onClick={openRefillQueue}
-							className="rounded-md bg-[#f59e0b] px-3 py-2 text-sm! font-semibold text-black"
-						>
-							{localText("Open Refill Queue", "افتح قائمة إعادة التعبئة")}
-						</button>
-					</div>
-				</div>
-				<div className="rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-4">
-					<h3 className="mb-2 text-2xl font-semibold text-[#f1f1f3]">
-						{t("dashboard.businessStatus")}
-					</h3>
-					<p className="mb-3 text-base text-[#9ca3af]">
-						{businessStatusCounts.critical} {t("dashboard.critical")} •{" "}
-						{businessStatusCounts.warning} {t("dashboard.watch")} •{" "}
-						{businessStatusCounts.healthy} {t("dashboard.healthy")} •{" "}
-						{t("dashboard.prioritySortedCriticalFirst")}
-					</p>
-					<div className="space-y-3 text-lg">
-						{businessStatusRows.map((row) => (
-							<div
-								key={row.key}
-								className={`rounded border p-3 ${statusTone[row.level].card}`}
-							>
-								<div className="flex items-start justify-between gap-2">
-									<p className="text-base text-[#9ca3af]">{row.title}</p>
-									<span
-										className={`rounded border px-2 py-0.5 text-sm font-semibold ${statusTone[row.level].badge}`}
-									>
-										{statusLabel(row.level)}
-									</span>
-								</div>
-								<p className="text-xl font-semibold text-[#f1f1f3]">
-									<b className="dark:text-yellow-400 text-indigo-700">
-										{row.value}
-									</b>
-								</p>
-								{row.subValue ? (
-									<p className="text-base text-[#9ca3af]">{row.subValue}</p>
-								) : null}
-								<p className="text-base text-[#9ca3af]">{row.helper}</p>
 							</div>
 						))}
 					</div>
-				</div>
+					<div className="mt-4 space-y-2">
+						{focusData.openRepairs.slice(0, 4).map((repair) => (
+							<button
+								type="button"
+								key={repair.id}
+								onClick={() => openPage("repairs")}
+								className="flex w-full items-center justify-between gap-3 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-start"
+							>
+								<span className="min-w-0">
+									<span className="block truncate text-sm font-bold text-[var(--text)]">
+										{repair.ticketNumber} - {repair.deviceBrand} {repair.deviceModel}
+									</span>
+									<span className="block truncate text-xs text-[var(--subtle)]">
+										{repair.customer?.name || text("Customer", "عميل")}
+									</span>
+								</span>
+								<span className="shrink-0 rounded-full bg-[#6366f1]/10 px-2 py-1 text-xs font-bold text-[#6366f1]">
+									{REPAIR_STATUS_LABELS[repair.status]?.[uiLanguage] || repair.status}
+								</span>
+							</button>
+						))}
+						{focusData.openRepairs.length < 1 ? (
+							<EmptyState text={text("No open repair sample loaded.", "لا توجد عينة صيانة مفتوحة.")} />
+						) : null}
+					</div>
+				</Section>
 
-				<div className="flex flex-col gap-5">
-					<div className="rounded-xl border border-dashed border-[#2a2a35] bg-[#1a1a1f] p-4">
-						<p className="text-lg font-semibold text-[#f1f1f3]">
-							<ClipboardList className="mr-2 inline-block h-5 w-5 text-[#f59e0b]" />
-							{t("dashboard.recommendedActions")}
-						</p>
-						{priorityActions.length > 0 ? (
-							<div className="mt-2 space-y-2">
-								{priorityActions.map((action, index) => (
-									<p
-										key={`${action}-${
-											// biome-ignore lint/suspicious/noArrayIndexKey: index key
-											index
-										}`}
-										className="text-base text-[#9ca3af]"
-									>
-										{index + 1}. {action}
+				<Section
+					title={text("Inventory status", "حالة المخزون")}
+					subtitle={text("Low stock, value, and top movers", "النواقص والقيمة والأعلى مبيعًا")}
+					icon={Boxes}
+					action={
+						<button
+							type="button"
+							onClick={openRefillQueue}
+							className="rounded-lg border border-[var(--border)] px-3 py-1.5 text-xs! font-bold text-[var(--text)]"
+						>
+							{text("Restock", "تعبئة")}
+						</button>
+					}
+				>
+					<div className="rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3">
+						<div className="flex items-center justify-between gap-3">
+							<p className="text-sm font-bold text-[var(--text)]">
+								{text("Current inventory value", "قيمة المخزون الحالية")}
+							</p>
+							<p className="text-sm font-black text-[#6366f1]">
+								{money(derived.inventoryRetail || derived.inventoryCost)}
+							</p>
+						</div>
+					</div>
+					<div className="mt-3 space-y-2">
+						{lowStockPreview.map((item) => (
+							<button
+								type="button"
+								key={item.id}
+								onClick={openRefillQueue}
+								className="flex w-full items-center justify-between gap-3 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-start"
+							>
+								<span className="min-w-0">
+									<span className="block truncate text-sm font-bold text-[var(--text)]">
+										{item.name}
+									</span>
+									<span className="block truncate text-xs text-[var(--subtle)]">
+										{item.sku} - {text("Min", "حد أدنى")} {item.minQuantity}
+									</span>
+								</span>
+								<span
+									className={`shrink-0 rounded-full px-2 py-1 text-xs font-black ${
+										toNumber(item.quantity, 0) <= 0
+											? "bg-[#ef4444]/10 text-[#ef4444]"
+											: "bg-[#f59e0b]/10 text-[#f59e0b]"
+									}`}
+								>
+									{item.quantity}
+								</span>
+							</button>
+						))}
+						{lowStockPreview.length < 1 ? (
+							<EmptyState text={text("No low-stock products right now.", "لا توجد نواقص مخزون حاليًا.")} />
+						) : null}
+					</div>
+				</Section>
+
+				<Section
+					title={text("Business health", "صحة العمل")}
+					subtitle={text("Cash, repair exposure, and stock risk", "النقدية ومخاطر الصيانة والمخزون")}
+					icon={BarChart3}
+				>
+					<div className="grid grid-cols-[120px_1fr] items-center gap-4">
+						<div className="h-32">
+							<ResponsiveContainer width="100%" height="100%">
+								<PieChart>
+									<Pie data={statusPieData} innerRadius={36} outerRadius={58} dataKey="value" stroke="none">
+										{statusPieData.map((entry) => (
+											<Cell key={entry.name} fill={STATUS_COLORS[entry.level]} />
+										))}
+									</Pie>
+								</PieChart>
+							</ResponsiveContainer>
+						</div>
+						<div className="space-y-2">
+							{statusRows.map((row) => (
+								<div key={row.key} className="rounded-lg border border-[var(--border)] bg-[var(--bg)] p-2">
+									<div className="flex items-center justify-between gap-2">
+										<p className="truncate text-xs font-bold text-[var(--subtle)]">{row.title}</p>
+										<span
+											className="h-2.5 w-2.5 shrink-0 rounded-full"
+											style={{ backgroundColor: STATUS_COLORS[row.level] }}
+										/>
+									</div>
+									<p className="mt-1 truncate text-sm font-black text-[var(--text)]">{row.value}</p>
+									<p className="truncate text-xs text-[var(--subtle)]">{row.helper}</p>
+								</div>
+							))}
+						</div>
+					</div>
+				</Section>
+			</div>
+
+			<div className="grid grid-cols-1 gap-5 xl:grid-cols-[1fr_1fr_0.8fr]">
+				<Section
+					title={text("Profit vs expenses", "الأرباح مقابل المصروفات")}
+					subtitle={text("Month-to-date operating signal", "مؤشر تشغيلي للشهر الحالي")}
+					icon={TrendingDown}
+				>
+					<div className="h-64">
+						<ResponsiveContainer width="100%" height="100%">
+							<BarChart
+								data={[
+									{
+										name: text("Current", "الحالي"),
+										profit: derived.monthProfit,
+										expenses: derived.monthExpenses,
+									},
+									{
+										name: text("Previous", "السابق"),
+										profit: derived.lastMonthProfit,
+										expenses: derived.lastMonthExpenses,
+									},
+								]}
+							>
+								<CartesianGrid strokeDasharray="3 3" stroke={chartGridColor} />
+								<XAxis dataKey="name" tick={{ fill: chartTextColor, fontSize: 12 }} />
+								<YAxis tick={{ fill: chartTextColor, fontSize: 12 }} width={48} />
+								<Tooltip />
+								<Bar dataKey="profit" name={text("Profit", "الأرباح")} fill="#22c55e" radius={[6, 6, 0, 0]} />
+								<Bar dataKey="expenses" name={text("Expenses", "المصروفات")} fill="#f59e0b" radius={[6, 6, 0, 0]} />
+							</BarChart>
+						</ResponsiveContainer>
+					</div>
+				</Section>
+
+				<Section
+					title={text("Top selling products", "المنتجات الأعلى مبيعًا")}
+					subtitle={text("Real sales data from this week", "بيانات بيع فعلية لهذا الأسبوع")}
+					icon={ShoppingCart}
+				>
+					<div className="space-y-2">
+						{topSelling.map((row: any, index: number) => (
+							<div key={`${row.sku}-${row.productName}`} className="rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3">
+								<div className="flex items-center justify-between gap-3">
+									<p className="min-w-0 truncate text-sm font-black text-[var(--text)]">
+										{index + 1}. {row.productName}
 									</p>
-								))}
+									<p className="shrink-0 text-sm font-black text-[#22c55e]">{money(row.revenue)}</p>
+								</div>
+								<p className="mt-1 text-xs text-[var(--subtle)]">
+									{row.sku} - {toNumber(row.unitsSold, 0).toFixed(0)} {text("units", "وحدة")}
+								</p>
 							</div>
-						) : (
-							<p className="mt-2 text-base text-[#9ca3af]">
-								{t("dashboard.noPriorityActions")}
-							</p>
-						)}
+						))}
+						{topSelling.length < 1 ? (
+							<EmptyState text={text("No sales recorded this week.", "لا توجد مبيعات مسجلة هذا الأسبوع.")} />
+						) : null}
 					</div>
+				</Section>
 
-					<div className="rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-4">
-						<p className="text-lg font-semibold text-[#f1f1f3]">
-							{t("dashboard.statusTrend7Days")}
-						</p>
-						<p className="mt-1 text-base text-[#9ca3af]">
-							{t("dashboard.statusTrendHint")}
-						</p>
-						{statusTrendRows.length > 0 ? (
-							<div className="mt-3 h-44">
-								<ResponsiveContainer width="100%" height="100%">
-									<BarChart data={statusTrendRows}>
-										<CartesianGrid strokeDasharray="3 3" stroke="#2a2a35" />
-										<XAxis
-											dataKey="day"
-											tick={{ fill: "#9ca3af", fontSize: 12 }}
-										/>
-										<YAxis
-											allowDecimals={false}
-											domain={[0, 3]}
-											tick={{ fill: "#9ca3af", fontSize: 12 }}
-										/>
-										<Tooltip />
-										<Bar
-											dataKey="critical"
-											stackId="status"
-											name={t("dashboard.critical")}
-											fill="#ef4444"
-										/>
-										<Bar
-											dataKey="warning"
-											stackId="status"
-											name={t("dashboard.watch")}
-											fill="#f59e0b"
-										/>
-										<Bar
-											dataKey="healthy"
-											stackId="status"
-											name={t("dashboard.healthy")}
-											fill="#22c55e"
-										/>
-									</BarChart>
-								</ResponsiveContainer>
-							</div>
-						) : (
-							<p className="mt-3 text-base text-[#9ca3af]">
-								{t("dashboard.noStatusTrendData")}
-							</p>
-						)}
+				<Section
+					title={text("Quick actions", "إجراءات سريعة")}
+					subtitle={text("Fast access to common work", "وصول سريع للعمليات اليومية")}
+					icon={PackagePlus}
+				>
+					<div className="grid grid-cols-2 gap-2">
+						{[
+							{ label: text("Sale", "بيع"), icon: ShoppingCart, action: () => openPage("pos") },
+							{ label: text("Repair", "صيانة"), icon: Wrench, action: openCreateRepairModal },
+							{ label: text("Product", "منتج"), icon: PackagePlus, action: openCreateInventoryModal },
+							{ label: text("Debt", "دين"), icon: HandCoins, action: () => openPage("debts") },
+							{ label: text("Customers", "عملاء"), icon: Users, action: () => openPage("customers") },
+							{ label: text("Reports", "تقارير"), icon: BarChart3, action: () => openPage("reports") },
+							{ label: text("Invoice", "فاتورة"), icon: FilePlus2, action: openCreateInvoiceModal },
+							{ label: text("Expense", "مصروف"), icon: ReceiptText, action: () => setIsExpenseModalOpen(true) },
+						].map((action) => {
+							const Icon = action.icon;
+							return (
+								<button
+									type="button"
+									key={action.label}
+									onClick={action.action}
+									className="flex min-h-20 flex-col items-center justify-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3 text-center text-sm! font-bold text-[var(--text)] hover:border-[#6366f1]/50"
+								>
+									<Icon className="h-5 w-5 text-[#6366f1]" />
+									<span>{action.label}</span>
+								</button>
+							);
+						})}
 					</div>
-				</div>
+				</Section>
+			</div>
+
+			<div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+				<Section
+					title={text("Recent activity", "النشاط الأخير")}
+					subtitle={text("Sales, invoices, and repair updates", "المبيعات والفواتير وتحديثات الصيانة")}
+					icon={Activity}
+				>
+					<div className="space-y-3">
+						{[
+							...recentTransactions.map((row: any) => ({
+								key: `sale-${row.saleId}`,
+								icon: ShoppingCart,
+								color: "#22c55e",
+								title: `${row.saleNumber} - ${row.customerName}`,
+								meta: `${row.cashierName} - ${money(row.amount)} - ${safeDateLabel(row.paidAt)}`,
+								action: () => openPage("pos"),
+							})),
+							...focusData.recentInvoices.slice(0, 4).map((invoice) => ({
+								key: `invoice-${invoice.id}`,
+								icon: FileText,
+								color: "#3b82f6",
+								title: `${invoice.invoiceNumber} - ${invoice.customer?.name || text("Customer", "عميل")}`,
+								meta: `${invoice.status} - ${money(invoice.total)} - ${safeDateLabel(invoice.createdAt)}`,
+								action: () => openPage("invoices"),
+							})),
+							...focusData.openRepairs.slice(0, 4).map((repair) => ({
+								key: `repair-${repair.id}`,
+								icon: Wrench,
+								color: "#f59e0b",
+								title: `${repair.ticketNumber} - ${repair.deviceBrand} ${repair.deviceModel}`,
+								meta: `${repair.customer?.name || text("Customer", "عميل")} - ${safeDateLabel(repair.updatedAt)}`,
+								action: () => openPage("repairs"),
+							})),
+						]
+							.slice(0, 8)
+							.map((activity) => {
+								const Icon = activity.icon;
+								return (
+									<button
+										type="button"
+										key={activity.key}
+										onClick={activity.action}
+										className="flex w-full items-start gap-3 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3 text-start"
+									>
+										<span
+											className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full"
+											style={{ backgroundColor: `${activity.color}1a`, color: activity.color }}
+										>
+											<Icon className="h-4 w-4" />
+										</span>
+										<span className="min-w-0">
+											<span className="block truncate text-sm font-black text-[var(--text)]">
+												{activity.title}
+											</span>
+											<span className="block truncate text-xs text-[var(--subtle)]">
+												{activity.meta}
+											</span>
+										</span>
+									</button>
+								);
+							})}
+						{recentTransactions.length + focusData.recentInvoices.length + focusData.openRepairs.length < 1 ? (
+							<EmptyState text={text("No recent activity found.", "لا يوجد نشاط حديث.")} />
+						) : null}
+					</div>
+				</Section>
+
+				<Section
+					title={text("Collections and debts", "التحصيلات والمديونيات")}
+					subtitle={text("Receivables, payables, and due pressure", "المستحقات والالتزامات ومواعيدها")}
+					icon={CalendarClock}
+				>
+					<div className="grid grid-cols-2 gap-3">
+						<div className="rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3">
+							<p className="text-xs text-[var(--subtle)]">{text("To collect", "للتحصيل")}</p>
+							<p className="mt-1 text-xl font-black text-[#22c55e]">{money(derived.owedToMe)}</p>
+						</div>
+						<div className="rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3">
+							<p className="text-xs text-[var(--subtle)]">{text("To pay", "للسداد")}</p>
+							<p className="mt-1 text-xl font-black text-[#ef4444]">{money(derived.owe)}</p>
+						</div>
+					</div>
+					<div className="mt-3 space-y-2">
+						{(focusData.activeDebts?.rows || []).slice(0, 5).map((debt) => (
+							<button
+								type="button"
+								key={debt.id}
+								onClick={() => openPage("debts")}
+								className="flex w-full items-center justify-between gap-3 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-start"
+							>
+								<span className="min-w-0">
+									<span className="block truncate text-sm font-bold text-[var(--text)]">{debt.title}</span>
+									<span className="block truncate text-xs text-[var(--subtle)]">
+										{debt.personName} - {safeDateLabel(debt.dueDate)}
+									</span>
+								</span>
+								<span className="shrink-0 text-sm font-black text-[var(--text)]">
+									{money(debt.remainingAmount)}
+								</span>
+							</button>
+						))}
+						{(focusData.activeDebts?.rows || []).length < 1 ? (
+							<EmptyState text={text("No active debts found.", "لا توجد ديون نشطة.")} />
+						) : null}
+					</div>
+				</Section>
 			</div>
 		</div>
 	);

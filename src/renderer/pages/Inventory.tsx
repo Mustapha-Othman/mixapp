@@ -1,18 +1,32 @@
 import JsBarcode from "jsbarcode";
 import {
+	AlertTriangle,
 	Barcode,
+	Boxes,
+	ClipboardCheck,
+	Eye,
 	FileDown,
 	FileUp,
+	ImageOff,
 	Loader2,
+	Package,
 	PlusCircle,
 	PrinterIcon,
 	RefreshCcw,
+	Search,
+	SlidersHorizontal,
+	Tag,
+	TrendingUp,
+	TriangleAlert,
 	Trash2,
+	Warehouse,
 } from "lucide-react";
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import type React from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { useShallow } from "zustand/react/shallow";
 import { cn } from "../../lib/utils";
+import ComboBox from "../components/ComboBox";
 import Modal from "../components/Modal";
 import Pager from "../components/Pager";
 import StatusBadge from "../components/StatusBadge";
@@ -34,12 +48,34 @@ function InventoryPage() {
 	const [inventoryView, setInventoryView] = useState<
 		"catalog" | "refill-queue"
 	>("catalog");
+	const [stockAction, setStockAction] = useState<
+		"adjustment" | "damaged" | null
+	>(null);
+	const [stockActionSearch, setStockActionSearch] = useState("");
+	const [stockActionItems, setStockActionItems] = useState<any[]>([]);
+	const [stockActionItemId, setStockActionItemId] = useState("");
+	const [stockActionSelectedItem, setStockActionSelectedItem] = useState<any>(null);
+	const [stockActionProductLabel, setStockActionProductLabel] = useState("");
+	const [stockActionQuantity, setStockActionQuantity] = useState("");
+	const [stockActionReason, setStockActionReason] = useState("");
+	const [stockActionNotes, setStockActionNotes] = useState("");
+	const [stockActionLoading, setStockActionLoading] = useState(false);
 	const [stockTotals, setStockTotals] = useState({
 		refill: 0,
 		out: 0,
 		loading: false,
 	});
 	const localText = (en: string, ar: string) => (uiLanguage === "ar" ? ar : en);
+	const damagedReasons = [
+		localText("Broken", "كسر"),
+		localText("Electrical damage", "تلف كهربائي"),
+		localText("Bad storage", "سوء تخزين"),
+		localText("Water / humidity", "مياه / رطوبة"),
+		localText("Internal use", "استخدام داخلي"),
+		localText("Damaged during repair", "تلف أثناء الصيانة"),
+		localText("Expired", "انتهاء صلاحية"),
+		localText("Other", "سبب آخر"),
+	];
 	const { inventoryQuery, setInventoryQuery, inventory } = useInventoryStore(
 		useShallow((state) => ({
 			inventoryQuery: state.inventoryQuery,
@@ -85,6 +121,219 @@ function InventoryPage() {
 			closeInventoryModal: state.actions.closeInventoryModal,
 		})),
 	);
+	const selectedStockActionItem =
+		stockActionSelectedItem ||
+		stockActionItems.find(
+			(item) => `${item.id}` === `${stockActionItemId || ""}`,
+		) || null;
+	const stockActionProductOptionLabel = useCallback((item: any) => {
+		if (!item) return "";
+		return [item.name, item.sku, item.barcode].filter(Boolean).join(" - ");
+	}, []);
+	const stockActionProductOptions = stockActionItems.map((item) =>
+		stockActionProductOptionLabel(item),
+	);
+	const parsedStockActionQuantity = Number.parseInt(stockActionQuantity, 10);
+	const stockActionDifference =
+		stockAction === "adjustment" && selectedStockActionItem
+			? (Number.isFinite(parsedStockActionQuantity)
+					? parsedStockActionQuantity
+					: 0) - Number(selectedStockActionItem.quantity || 0)
+			: 0;
+
+	const resetStockActionForm = useCallback(() => {
+		setStockActionSearch("");
+		setStockActionItems([]);
+		setStockActionItemId("");
+		setStockActionSelectedItem(null);
+		setStockActionProductLabel("");
+		setStockActionQuantity("");
+		setStockActionReason("");
+		setStockActionNotes("");
+		setStockActionLoading(false);
+	}, []);
+
+	const openStockActionModal = useCallback(
+		(nextAction: "adjustment" | "damaged") => {
+			resetStockActionForm();
+			setStockAction(nextAction);
+		},
+		[resetStockActionForm],
+	);
+
+	const closeStockActionModal = useCallback(() => {
+		setStockAction(null);
+		resetStockActionForm();
+	}, [resetStockActionForm]);
+
+	useEffect(() => {
+		if (!stockAction) {
+			return;
+		}
+		let active = true;
+		setStockActionLoading(true);
+		void api.inventory
+			.getAll({
+				search: stockActionSearch,
+				page: 1,
+				pageSize: 25,
+				sortBy: "name",
+				sortOrder: "asc",
+			})
+			.then((result: any) => {
+				if (!active) return;
+				const rows = Array.isArray(result?.rows) ? result.rows : [];
+				setStockActionItems(rows);
+			})
+			.finally(() => {
+				if (active) setStockActionLoading(false);
+			});
+		return () => {
+			active = false;
+		};
+	}, [
+		api,
+		stockAction,
+		stockActionSearch,
+	]);
+
+	useEffect(() => {
+		if (!selectedStockActionItem) {
+			return;
+		}
+		const selectedLabel = stockActionProductOptionLabel(selectedStockActionItem);
+		if (selectedLabel && stockActionProductLabel !== selectedLabel) {
+			setStockActionProductLabel(selectedLabel);
+			setStockActionSearch("");
+		}
+		if (stockAction === "adjustment") {
+			setStockActionQuantity(`${selectedStockActionItem.quantity ?? 0}`);
+		} else if (!stockActionQuantity) {
+			setStockActionQuantity("1");
+		}
+	}, [
+		selectedStockActionItem,
+		stockAction,
+		stockActionProductLabel,
+		stockActionProductOptionLabel,
+	]);
+
+	const handleStockActionProductChange = useCallback(
+		(nextValue: string) => {
+			setStockActionProductLabel(nextValue);
+			setStockActionSearch(nextValue);
+			const matchedItem = stockActionItems.find(
+				(item) => stockActionProductOptionLabel(item) === nextValue,
+			);
+			if (matchedItem) {
+				setStockActionItemId(`${matchedItem.id}`);
+				setStockActionSelectedItem(matchedItem);
+			} else {
+				setStockActionItemId("");
+				setStockActionSelectedItem(null);
+			}
+		},
+		[stockActionItems, stockActionProductOptionLabel],
+	);
+
+	const saveStockAction = useCallback(() => {
+		if (!stockAction || !selectedStockActionItem) {
+			return;
+		}
+		const quantity = Number.parseInt(stockActionQuantity, 10);
+		if (!Number.isInteger(quantity) || quantity < 0) {
+			alert(localText("Enter a valid quantity.", "أدخل كمية صحيحة."));
+			return;
+		}
+		if (stockAction === "damaged" && quantity < 1) {
+			alert(
+				localText(
+					"Damaged quantity must be at least 1.",
+					"كمية الهالك يجب أن تكون 1 على الأقل.",
+				),
+			);
+			return;
+		}
+		if (
+			stockAction === "damaged" &&
+			quantity > Number(selectedStockActionItem.quantity || 0)
+		) {
+			alert(
+				localText(
+					"Damaged quantity cannot exceed available stock.",
+					"لا يمكن أن تكون كمية الهالك أكبر من المتاح.",
+				),
+			);
+			return;
+		}
+		if (
+			stockAction === "adjustment" &&
+			quantity === Number(selectedStockActionItem.quantity || 0)
+		) {
+			alert(
+				localText(
+					"Actual quantity matches system quantity.",
+					"الكمية الفعلية مساوية لكمية النظام.",
+				),
+			);
+			return;
+		}
+		if (!stockActionReason.trim()) {
+			alert(localText("Enter a reason.", "أدخل السبب."));
+			return;
+		}
+		const confirmed = window.confirm(
+			localText(
+				"Are you sure you want to execute this operation? Its effect cannot be removed from the stock ledger.",
+				"هل أنت متأكد من تنفيذ هذه العملية؟ لا يمكن حذف أثرها من سجل المخزون.",
+			),
+		);
+		if (!confirmed) {
+			return;
+		}
+		void runTask(
+			async () => {
+				const payload = {
+					inventoryItemId: Number(selectedStockActionItem.id),
+					reason: stockActionReason.trim(),
+					notes: stockActionNotes.trim() || null,
+				};
+				if (stockAction === "adjustment") {
+					await api.inventory.createAdjustment({
+						...payload,
+						actualQuantity: quantity,
+					});
+				} else {
+					await api.inventory.createDamagedStock({
+						...payload,
+						quantity,
+					});
+				}
+				await Promise.all([
+					loadInventory(),
+					refreshLowStock(),
+					loadReports(true),
+				]);
+				closeStockActionModal();
+			},
+			stockAction === "adjustment"
+				? localText("Inventory adjustment saved.", "تم حفظ التسوية الجردية.")
+				: localText("Damaged stock saved.", "تم حفظ الهالك."),
+		);
+	}, [
+		api,
+		closeStockActionModal,
+		loadInventory,
+		loadReports,
+		localText,
+		refreshLowStock,
+		runTask,
+		selectedStockActionItem,
+		stockAction,
+		stockActionNotes,
+		stockActionQuantity,
+		stockActionReason,
+	]);
 
 	useEffect(() => {
 		if (!labelItem || !barcodeCanvasRef.current) {
@@ -165,6 +414,36 @@ function InventoryPage() {
 		}));
 	}, [location.search, setInventoryQuery]);
 
+	const inventoryMetrics = useMemo(() => {
+		const rows = Array.isArray(inventory.rows) ? inventory.rows : [];
+		const costValue = rows.reduce(
+			(sum: number, item: any) =>
+				sum + Number(item.costPrice || 0) * Number(item.quantity || 0),
+			0,
+		);
+		const sellValue = rows.reduce(
+			(sum: number, item: any) =>
+				sum + Number(item.sellPrice || 0) * Number(item.quantity || 0),
+			0,
+		);
+		const withoutImages = rows.filter((item: any) => !item.imagePath).length;
+		const withoutBarcode = rows.filter((item: any) => !item.barcode).length;
+		const lastUpdated = rows
+			.map((item: any) => (item.updatedAt ? new Date(item.updatedAt) : null))
+			.filter((date: Date | null): date is Date =>
+				Boolean(date && !Number.isNaN(date.getTime())),
+			)
+			.sort((a: Date, b: Date) => b.getTime() - a.getTime())[0];
+		return {
+			costValue,
+			sellValue,
+			expectedProfit: Math.max(0, sellValue - costValue),
+			withoutImages,
+			withoutBarcode,
+			lastUpdated,
+		};
+	}, [inventory.rows]);
+
 	if (!bootstrap) {
 		return null;
 	}
@@ -244,6 +523,24 @@ function InventoryPage() {
 			sortOrder: "desc",
 		}));
 	};
+	const formatInventoryDate = (value?: Date | null) => {
+		if (!value) {
+			return localText("No recent update", "لا يوجد تحديث حديث");
+		}
+		return value.toLocaleString(uiLanguage === "ar" ? "ar-EG" : "en-US", {
+			dateStyle: "medium",
+			timeStyle: "short",
+		});
+	};
+	const setSort = (sortBy: string) => {
+		setInventoryQuery((prev: any) => ({
+			...prev,
+			page: 1,
+			sortBy,
+			sortOrder:
+				prev.sortBy === sortBy && prev.sortOrder === "asc" ? "desc" : "asc",
+		}));
+	};
 
 	const printAllBarcodes = useCallback(async () => {
 		setIsPrintingAll(true);
@@ -311,42 +608,89 @@ function InventoryPage() {
 	const mainButtonClass =
 		"rounded-lg border drop-shadow-md border-[#2a2a35] bg-white dark:bg-main-black dark:text-white px-3 py-1.5 text-md! font-medium text-[#9ca3af] hover:border-[#6366f1] hover:text-white transition-colors disabled:opacity-50 flex items-center gap-1.5";
 	return (
-		<div className="space-y-4 animate-page">
-			{/* <div className="flex flex-wrap gap-2">
-				<button
-					type="button"
-					onClick={openCatalogView}
-					className={cn(
-						"rounded-md px-3 py-1 text-sm bg-white dark:bg-main-black",
-						inventoryView === "catalog"
-							? "bg-[#6366f1] text-white dark:bg-main"
-							: "border border-[#2a2a35] text-[#9ca3af]",
-					)}
-				>
-					{localText("All inventory", "كل المخزون")}
-				</button>
-				<button
-					type="button"
-					onClick={openRefillQueueView}
-					className={cn(
-						"rounded-md px-3 py-1 text-sm bg-white dark:bg-main-black",
-						inventoryView === "refill-queue"
-							? "bg-[#f59e0b] text-white dark:bg-main"
-							: "border border-[#2a2a35] text-[#9ca3af]",
-					)}
-				>
-					{localText("Refill queue", "قائمة إعادة التعبئة")} (
-					{stockTotals.loading ? "..." : refillCountTotal})
-				</button>
-			</div> */}
-			<div className="flex flex-cols gap-2 -mt-21">
+		<div className="space-y-4 animate-page text-slate-900 dark:text-slate-100">
+			<section className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm dark:border-[#2a2a35] dark:bg-[#15161a]">
+				<div className="flex flex-wrap items-start justify-between gap-3">
+					<div>
+						<p className="text-xs font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+							{localText("Desktop ERP inventory", "مخزون ERP Desktop")}
+						</p>
+						<h2 className="text-2xl font-black text-slate-950 dark:text-white">
+							{localText("Inventory", "المخزون")}
+						</h2>
+						<p className="mt-1 text-sm font-semibold text-slate-500 dark:text-slate-400">
+							{localText("Last inventory update", "آخر تحديث للمخزون")}:{" "}
+							{formatInventoryDate(inventoryMetrics.lastUpdated)}
+						</p>
+					</div>
+					<div className="grid grid-cols-2 gap-2 text-sm lg:grid-cols-4">
+						<InventoryHeaderChip
+							label={localText("Products", "المنتجات")}
+							value={`${inventory.total}`}
+						/>
+						<InventoryHeaderChip
+							label={localText("Stock value", "قيمة المخزون")}
+							value={money(inventoryMetrics.costValue)}
+						/>
+						<InventoryHeaderChip
+							label={localText("Low stock", "منخفض")}
+							value={stockTotals.loading ? "..." : `${refillCountTotal}`}
+							tone="warning"
+						/>
+						<InventoryHeaderChip
+							label={localText("Out", "نافد")}
+							value={stockTotals.loading ? "..." : `${outOfStockCountTotal}`}
+							tone="danger"
+						/>
+					</div>
+				</div>
+				<div className="mt-4 grid grid-cols-2 gap-2 xl:grid-cols-6">
+					<InventoryStatCard
+						icon={<Package className="size-4" />}
+						label={localText("Total products", "إجمالي المنتجات")}
+						value={`${inventory.total}`}
+					/>
+					<InventoryStatCard
+						icon={<Warehouse className="size-4" />}
+						label={localText("Capital in stock", "رأس المال بالمخزون")}
+						value={money(inventoryMetrics.costValue)}
+					/>
+					<InventoryStatCard
+						icon={<Tag className="size-4" />}
+						label={localText("Retail value", "القيمة البيعية")}
+						value={money(inventoryMetrics.sellValue)}
+					/>
+					<InventoryStatCard
+						icon={<TrendingUp className="size-4" />}
+						label={localText("Expected profit", "الأرباح المتوقعة")}
+						value={money(inventoryMetrics.expectedProfit)}
+						tone="success"
+					/>
+					<InventoryStatCard
+						icon={<AlertTriangle className="size-4" />}
+						label={localText("Low stock", "قرب النفاذ")}
+						value={stockTotals.loading ? "..." : `${refillCountTotal}`}
+						tone="warning"
+					/>
+					<InventoryStatCard
+						icon={<Boxes className="size-4" />}
+						label={localText("Out of stock", "نافد")}
+						value={stockTotals.loading ? "..." : `${outOfStockCountTotal}`}
+						tone="danger"
+					/>
+				</div>
+			</section>
+
+			<section className="rounded-lg border border-slate-200 bg-white p-3 shadow-sm dark:border-[#2a2a35] dark:bg-[#15161a]">
+				<div className="flex flex-wrap items-center justify-between gap-2">
+					<div className="flex flex-wrap gap-2">
 				<button
 					type="button"
 					onClick={openCreateInventoryModal}
-					className="rounded-lg drop-shadow-md bg-green-600 px-3 py-1.5 text-md! flex items-center justify-center font-bold text-white gap-1"
+							className="inline-flex items-center gap-2 rounded-md bg-emerald-600 px-3 py-2 text-sm font-black text-white hover:bg-emerald-500"
 				>
 					{t("inventory.addItem")}
-					<PlusCircle className="size-6 fill-white text-green-600" />
+							<PlusCircle className="size-4" />
 				</button>
 				<button
 					type="button"
@@ -364,6 +708,24 @@ function InventoryPage() {
 						localText("Print All Barcodes", "طباعة كل الباركود")
 					)}
 					<PrinterIcon className="size-4 stroke-2" />
+				</button>
+				<button
+					type="button"
+					onClick={() => openStockActionModal("adjustment")}
+					className={mainButtonClass}
+					title={localText("Inventory adjustment", "تسوية جردية")}
+				>
+					{localText("Inventory adjustment", "تسوية جردية")}
+					<ClipboardCheck className="size-4 stroke-2" />
+				</button>
+				<button
+					type="button"
+					onClick={() => openStockActionModal("damaged")}
+					className={mainButtonClass}
+					title={localText("Add damaged stock", "إضافة هالك")}
+				>
+					{localText("Add damaged stock", "إضافة هالك")}
+					<TriangleAlert className="size-4 stroke-2" />
 				</button>
 				<button
 					type="button"
@@ -399,60 +761,82 @@ function InventoryPage() {
 					{t("common.exportCsv")}
 					<FileDown className="size-4 stroke-2" />
 				</button>
-			</div>
-
-			<div className="grid grid-cols-2 mt-8 justify-center items-center p-3 rounded-xl bg-white dark:bg-main-black border-gray-200 border drop-shadow-md dark:border-black">
-				<div className="flex flex-wrap items-center gap-2 p-0 w-fit">
+					</div>
+					<div className="flex flex-wrap items-center gap-2">
 					<button
 						type="button"
 						onClick={() => setStockFilter("")}
 						className={cn(
-							"rounded px-3 py-1.5 text-sm! bg-green-400/40 border border-green-900",
+								"rounded-md border px-3 py-2 text-sm font-bold",
 							activeStockState.length < 1
-								? "bg-green-400/90 text-green-900 dark:text-white"
-								: "border border-green-900 dark:border-green-200 text-green-900 dark:text-white",
+									? "border-emerald-600 bg-emerald-600 text-white"
+									: "border-slate-200 bg-slate-50 text-slate-600 dark:border-[#2a2a35] dark:bg-[#0f0f10] dark:text-slate-300",
 						)}
 					>
-						{localText("All Items", "عرض كل المخزون")}
+							{localText("All", "الكل")}
 					</button>
 					<button
 						type="button"
 						onClick={() => setStockFilter("REFILL")}
 						className={cn(
-							"rounded px-3 py-1.5 text-sm! bg-yellow-400/10 border border-yellow-900",
+								"rounded-md border px-3 py-2 text-sm font-bold",
 							activeStockState === "REFILL"
-								? "bg-[#f59e0b]/20 text-yellow-600"
-								: "border border-yellow-400 text-yellow-600",
+									? "border-amber-500 bg-amber-500 text-amber-950"
+									: "border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-300",
 						)}
 					>
-						{localText("Needs Restocking", "قرب علي النفاذ")} (
-						{stockTotals.loading ? "..." : refillCountTotal})
+							{localText("Low", "منخفض")} ({stockTotals.loading ? "..." : refillCountTotal})
 					</button>
 					<button
 						type="button"
 						onClick={() => setStockFilter("OUT")}
 						className={cn(
-							"rounded px-3 py-1.5 text-sm! border border-red-900 bg-red-400/10",
+								"rounded-md border px-3 py-2 text-sm font-bold",
 							activeStockState === "OUT"
-								? "bg-[#ef4444]/20 text-red-700"
-								: "border border-red-400 text-red-900",
+									? "border-rose-600 bg-rose-600 text-white"
+									: "border-rose-300 bg-rose-50 text-rose-700 dark:border-rose-500/40 dark:bg-rose-500/10 dark:text-rose-300",
 						)}
 					>
-						{localText("Out of stock", "نفذت")} (
-						{stockTotals.loading ? "..." : outOfStockCountTotal})
+							{localText("Out", "نافد")} ({stockTotals.loading ? "..." : outOfStockCountTotal})
 					</button>
 					<button
 						type="button"
 						onClick={resetAllFilters}
-						className="rounded-md border border-[#2a2a35] px-3 py-1.5 text-sm! text-[#f1f1f3] bg-white dark:bg-main-black"
+							className="rounded-md border border-slate-200 bg-slate-50 p-2 text-slate-600 hover:bg-slate-100 dark:border-[#2a2a35] dark:bg-[#0f0f10] dark:text-slate-300"
 					>
-						{/* {localText("Reset all filters", "إعادة تعيين كل الفلاتر")} */}
-						<RefreshCcw />
+							<RefreshCcw className="size-4" />
 					</button>
 				</div>
-				<div className="flex flex-wrap justify-end items-center gap-2">
-					<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
-						{/* <span>{t("common.category")}</span> */}
+				</div>
+			</section>
+
+			<section className="rounded-lg border border-slate-200 bg-white p-3 shadow-sm dark:border-[#2a2a35] dark:bg-[#15161a]">
+				<div className="mb-3 flex items-center gap-2 text-sm font-black text-slate-500 dark:text-slate-400">
+					<SlidersHorizontal className="size-4" />
+					{localText("Filters", "الفلاتر")}
+				</div>
+				<div className="grid gap-2 lg:grid-cols-[1.5fr_1fr_1fr_1fr_auto]">
+					<label className="relative">
+						<Search
+							className={cn(
+								"pointer-events-none absolute top-1/2 size-4 -translate-y-1/2 text-slate-400",
+								uiLanguage === "ar" ? "right-3" : "left-3",
+							)}
+						/>
+						<input
+							value={inventoryQuery.search}
+							onChange={(event) =>
+								setInventoryQuery((prev: any) => ({
+									...prev,
+									page: 1,
+									search: event.target.value,
+								}))
+							}
+							placeholder={localText("Quick search by name, SKU, barcode", "بحث سريع بالاسم أو SKU أو الباركود")}
+							className="h-10 w-full rounded-md border border-slate-200 bg-white px-10 text-sm font-bold outline-none focus:border-main focus:ring-2 focus:ring-main/20 dark:border-[#2a2a35] dark:bg-[#0f0f10]"
+						/>
+					</label>
+					<label>
 						<select
 							aria-label={t("common.category")}
 							value={inventoryQuery.category}
@@ -463,7 +847,7 @@ function InventoryPage() {
 									category: event.target.value,
 								}))
 							}
-							className="rounded-md border border-[#2a2a35] bg-gray-200 dark:bg-gray-700 text-black dark:text-white px-2 py-1 text-sm!"
+							className="h-10 w-full rounded-md border border-slate-200 bg-white px-2 text-sm font-bold dark:border-[#2a2a35] dark:bg-[#0f0f10]"
 						>
 							<option value="">{t("inventory.allCategories")}</option>
 							{bootstrap.enums.inventoryCategory.map((category: string) => (
@@ -473,8 +857,7 @@ function InventoryPage() {
 							))}
 						</select>
 					</label>
-					<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
-						{/* <span>{t("common.type")}</span> */}
+					<label>
 						<select
 							aria-label={t("common.type")}
 							value={inventoryQuery.type}
@@ -485,7 +868,7 @@ function InventoryPage() {
 									type: event.target.value,
 								}))
 							}
-							className="rounded-md border border-[#2a2a35] bg-gray-200 dark:bg-gray-700 text-black dark:text-white px-2 py-1 text-sm!"
+							className="h-10 w-full rounded-md border border-slate-200 bg-white px-2 text-sm font-bold dark:border-[#2a2a35] dark:bg-[#0f0f10]"
 						>
 							<option value="">{t("inventory.allTypes")}</option>
 							{bootstrap.enums.inventoryType.map((type: string) => (
@@ -495,8 +878,7 @@ function InventoryPage() {
 							))}
 						</select>
 					</label>
-					<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
-						{/* <span>{t("common.supplier")}</span> */}
+					<label>
 						<select
 							aria-label={t("common.supplier")}
 							value={inventoryQuery.supplierId}
@@ -507,7 +889,7 @@ function InventoryPage() {
 									supplierId: event.target.value,
 								}))
 							}
-							className="rounded-md border border-[#2a2a35] bg-gray-200 dark:bg-gray-700 text-black dark:text-white px-2 py-1 text-sm!"
+							className="h-10 w-full rounded-md border border-slate-200 bg-white px-2 text-sm font-bold dark:border-[#2a2a35] dark:bg-[#0f0f10]"
 						>
 							<option value="">{t("inventory.allSuppliers")}</option>
 							{suppliers.rows.map((supplier: any) => (
@@ -517,58 +899,68 @@ function InventoryPage() {
 							))}
 						</select>
 					</label>
+					<div className="flex items-center gap-2 rounded-md border border-slate-200 bg-slate-50 px-3 text-xs font-bold text-slate-500 dark:border-[#2a2a35] dark:bg-[#0f0f10] dark:text-slate-400">
+						<Eye className="size-4" />
+						{localText(`Showing ${inventory.rows.length} of ${inventory.total}`, `المعروض ${inventory.rows.length} من ${inventory.total}`)}
+					</div>
 				</div>
-			</div>
-
-			<p className="text-md text-center text-[#9ca3af]">
-				{inventoryView === "refill-queue"
-					? localText(
-							`Queue is server-filtered across all inventory. Matched items: ${inventory.total}.`,
-							`القائمة مفلترة من الخادم على كل المخزون. العناصر المطابقة: ${inventory.total}.`,
-						)
-					: activeStockState === "OUT"
-						? localText(
-								`Showing only items with zero stock across all inventory. Matched items: ${inventory.total}.`,
-								`يتم عرض العناصر ذات المخزون صفر على مستوى كل المخزون. العناصر المطابقة: ${inventory.total}.`,
-							)
-						: activeStockState === "REFILL"
-							? localText(
-									`Showing items at or below minimum quantity across all inventory. Matched items: ${inventory.total}.`,
-									`يتم عرض العناصر عند أو أقل من الحد الأدنى على مستوى كل المخزون. العناصر المطابقة: ${inventory.total}.`,
-								)
-							: localText(
-									`Tip: use Out of stock view to refill missing items faster. Total shown: ${inventory.total}.`,
-									`نصيحة: استخدم عرض نافد المخزون لإعادة التعبئة بسرعة. إجمالي العناصر المعروضة: ${inventory.total}.`,
-								)}
-			</p>
+				<div className="mt-3 grid gap-2 md:grid-cols-2">
+					<InventoryAlert
+						icon={<ImageOff className="size-4" />}
+						label={localText("Products without images", "منتجات بدون صور")}
+						value={inventoryMetrics.withoutImages}
+					/>
+					<InventoryAlert
+						icon={<Barcode className="size-4" />}
+						label={localText("Products without barcode", "منتجات بدون باركود")}
+						value={inventoryMetrics.withoutBarcode}
+					/>
+				</div>
+			</section>
 
 			{inventoryView === "catalog" ? (
-				<div className="overflow-hidden rounded-xl border border-[#2a2a35] bg-[#1a1a1f]">
+				<div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm dark:border-[#2a2a35] dark:bg-[#15161a]">
 					<div className="max-h-[58vh] overflow-auto">
-						<table className="w-full text-left text-xs">
+						<table className="w-full min-w-[1180px] table-fixed text-left text-sm">
 							<thead
 								className={cn(
-									"bg-[#0f0f10] text-sm! text-wrap! text-[#9ca3af] sticky top-0",
+									"sticky top-0 z-10 bg-slate-100 text-xs font-black uppercase text-slate-500 dark:bg-[#0f0f10] dark:text-slate-400",
 									uiLanguage === "ar" ? "text-right" : "text-left",
 								)}
 							>
 								<tr>
-									<th className="px-3 py-2">{t("common.image")}</th>
-									<th className="px-3 py-2">{t("common.name")}</th>
-									<th className="px-3 py-2">{t("common.category")}</th>
-									<th className="px-3 py-2">{t("common.brand")}</th>
-									<th className="px-3 py-2 w-10">{t("inventory.stockQty")}</th>
-									<th className="px-3 py-2 w-10">{t("inventory.minQty")}</th>
-									<th className="px-3 py-2">{t("inventory.costPrice")}</th>
-									<th className="px-3 py-2">{t("inventory.retailPrice")}</th>
+									<th className="w-16 resize-x overflow-auto px-3 py-2">{t("common.image")}</th>
+									<th className="w-64 resize-x overflow-auto px-3 py-2">
+										<button type="button" onClick={() => setSort("name")} className="font-black">
+											{t("common.name")}
+										</button>
+									</th>
+									<th className="w-40 resize-x overflow-auto px-3 py-2">{t("common.category")}</th>
+									<th className="w-32 resize-x overflow-auto px-3 py-2">{t("common.brand")}</th>
+									<th className="w-24 resize-x overflow-auto px-3 py-2">
+										<button type="button" onClick={() => setSort("quantity")} className="font-black">
+											{t("inventory.stockQty")}
+										</button>
+									</th>
+									<th className="w-24 resize-x overflow-auto px-3 py-2">{t("inventory.minQty")}</th>
+									<th className="w-32 resize-x overflow-auto px-3 py-2">
+										<button type="button" onClick={() => setSort("costPrice")} className="font-black">
+											{t("inventory.costPrice")}
+										</button>
+									</th>
+									<th className="w-32 resize-x overflow-auto px-3 py-2">
+										<button type="button" onClick={() => setSort("sellPrice")} className="font-black">
+											{t("inventory.retailPrice")}
+										</button>
+									</th>
 									{/* <th className="px-3 py-2">
 										{t("inventory.lastPriceChange")}
 									</th> */}
-									<th className="px-3 py-2">{t("common.status")}</th>
-									<th className="px-3 py-2">{t("common.type")}</th>
-									<th className="px-3 py-2">{t("inventory.barcode")}</th>
-									<th className="px-3 py-2">{t("inventory.adjust")}</th>
-									<th className="px-3 py-2">{t("common.actions")}</th>
+									<th className="w-28 px-3 py-2">{t("common.status")}</th>
+									<th className="w-32 px-3 py-2">{t("common.type")}</th>
+									<th className="w-24 px-3 py-2">{t("inventory.barcode")}</th>
+									<th className="w-28 px-3 py-2">{t("inventory.adjust")}</th>
+									<th className="w-32 px-3 py-2">{t("common.actions")}</th>
 								</tr>
 							</thead>
 							<tbody
@@ -578,10 +970,10 @@ function InventoryPage() {
 								)}
 							>
 								{inventory.rows.length < 1 ? (
-									<tr className="border-t border-[#2a2a35]">
+									<tr className="border-t border-slate-100 dark:border-[#242630]">
 										<td
 											colSpan={14}
-											className="px-3 py-6 text-center text-sm text-[#9ca3af]"
+											className="px-3 py-6 text-center text-sm text-slate-500 dark:text-slate-400"
 										>
 											{activeStockState === "OUT"
 												? localText(
@@ -604,10 +996,9 @@ function InventoryPage() {
 									<tr
 										key={item.id}
 										className={cn(
-											"border-t border-[#2a2a35]",
-											item.stockStatus === "OUT" && "bg-red-400/10 text-black!",
-											item.stockStatus === "LOW" &&
-												"bg-yellow-400/10 text-black!",
+											"border-t border-slate-100 bg-white transition-colors hover:bg-slate-50 dark:border-[#242630] dark:bg-[#15161a] dark:hover:bg-[#1f212b]",
+											item.stockStatus === "OUT" && "bg-rose-50 dark:bg-rose-500/10",
+											item.stockStatus === "LOW" && "bg-amber-50 dark:bg-amber-500/10",
 										)}
 									>
 										<td className="px-3 py-2">
@@ -615,30 +1006,37 @@ function InventoryPage() {
 												<img
 													src={toFileImageSrc(item.imagePath) || undefined}
 													alt={item.name}
-													className="h-10 w-10 rounded-md border border-[#2a2a35] object-cover"
+													className="h-10 w-10 rounded-md border border-slate-200 object-cover dark:border-[#2a2a35]"
 												/>
 											) : (
-												<div className="h-10 w-10 rounded-md border border-dashed border-[#2a2a35]" />
+												<div className="flex h-10 w-10 items-center justify-center rounded-md border border-dashed border-slate-300 text-slate-400 dark:border-[#2a2a35]">
+													<ImageOff className="size-4" />
+												</div>
 											)}
 										</td>
-										<td className="px-3 py-2 text-xl! text-nowrap! font-bold">
-											{item.name}
+										<td className="px-3 py-2">
+											<div className="truncate text-base font-black text-slate-950 dark:text-white">
+												{item.name}
+											</div>
+											<div className="truncate text-xs font-bold text-slate-500 dark:text-slate-400">
+												{item.sku}
+											</div>
 										</td>
-										<td className="px-3 py-2 text-sm!">
+										<td className="px-3 py-2 text-sm font-semibold text-slate-600 dark:text-slate-300">
 											{Array.isArray(item.categories) &&
 											item.categories.length > 0
 												? item.categories.join(" | ")
 												: item.category}
 										</td>
-										<td className="px-3 py-2 text-sm!">{item.brand || "-"}</td>
+										<td className="px-3 py-2 text-sm font-semibold">{item.brand || "-"}</td>
 										<td
 											className={cn(
 												"px-3 py-2 font-semibold",
 												item.stockStatus === "OUT"
-													? "text-[#fca5a5]"
+													? "text-rose-600 dark:text-rose-300"
 													: item.stockStatus === "LOW"
-														? "text-[#fbbf24]"
-														: "text-[#f1f1f3]",
+														? "text-amber-600 dark:text-amber-300"
+														: "text-slate-950 dark:text-white",
 											)}
 										>
 											{item.quantity}
@@ -646,10 +1044,10 @@ function InventoryPage() {
 										<td className="px-3 py-2 font-semibold">
 											{item.minQuantity}
 										</td>
-										<td className="px-3 py-2 font-bold text-md">
+										<td className="px-3 py-2 font-black">
 											{money(item.costPrice)}
 										</td>
-										<td className="px-3 py-2 font-bold text-md">
+										<td className="px-3 py-2 font-black">
 											{money(item.sellPrice)}
 										</td>
 										{/* <td className="px-3 py-2">
@@ -672,7 +1070,7 @@ function InventoryPage() {
 											<StatusBadge value={item.stockStatus || "OK"} />
 										</td>
 										<td className="px-3 py-2 text-xs whitespace-nowrap">
-											<span className="bg-gray-700 text-white px-2 py-1 nowrap rounded">
+											<span className="rounded-full bg-slate-200 px-2 py-1 text-xs font-black text-slate-700 dark:bg-[#242630] dark:text-white">
 												{translateInventoryType(item.type, t)}
 											</span>
 										</td>
@@ -680,7 +1078,7 @@ function InventoryPage() {
 											<button
 												type="button"
 												onClick={() => setLabelItem(item)}
-												className="rounded border border-[#2a2a35] px-2 py-0.5 dark:bg-main-black dark:text-white bg-white"
+												className="rounded-md border border-slate-200 bg-white p-2 text-slate-600 hover:border-main hover:text-main dark:border-[#2a2a35] dark:bg-[#0f0f10] dark:text-white"
 											>
 												<Barcode className="size-5!" />
 											</button>
@@ -705,7 +1103,7 @@ function InventoryPage() {
 															]);
 														}, t("inventory.stockIncreased"))
 													}
-													className="rounded border hover:bg-green-600 hover:text-white text-sm! border-[#2a2a35] px-2 py-0.5"
+													className="rounded-md border border-slate-200 px-2 py-1 text-xs font-black hover:bg-emerald-600 hover:text-white dark:border-[#2a2a35]"
 												>
 													+1
 												</button>
@@ -727,7 +1125,7 @@ function InventoryPage() {
 															]);
 														}, t("inventory.stockDecreased"))
 													}
-													className="rounded border text-sm! hover:bg-red-600 hover:text-white border-[#2a2a35] px-2 py-0.5"
+													className="rounded-md border border-slate-200 px-2 py-1 text-xs font-black hover:bg-rose-600 hover:text-white dark:border-[#2a2a35]"
 												>
 													-1
 												</button>
@@ -738,7 +1136,7 @@ function InventoryPage() {
 												<button
 													type="button"
 													onClick={() => openEditInventoryModal(item)}
-													className="rounded bg-main text-white border border-[#2a2a35] px-2 py-0.5 text-sm! font-bold! flex gap-1 justify-center items-center"
+													className="flex items-center justify-center gap-1 rounded-md bg-main px-2 py-1 text-xs font-black text-white"
 												>
 													{/* <Edit3 className="size-4" /> */}
 													{t("common.edit")}
@@ -766,9 +1164,9 @@ function InventoryPage() {
 															]);
 														}, t("inventory.inventoryItemDeleted"));
 													}}
-													className="rounded border border-[#ef4444]/50 px-2 py-0.5 text-[11px] bg-red-600/70"
+													className="rounded-md border border-rose-300 p-1.5 text-rose-600 hover:bg-rose-600 hover:text-white dark:border-rose-500/40"
 												>
-													<Trash2 className="size-4 stroke-white " />
+													<Trash2 className="size-4" />
 												</button>
 											</div>
 										</td>
@@ -897,6 +1295,149 @@ function InventoryPage() {
 			)}
 
 			<Modal
+				title={
+					stockAction === "adjustment"
+						? localText("Inventory adjustment", "تسوية جردية")
+						: localText("Damaged stock", "هالك البضاعة")
+				}
+				open={Boolean(stockAction)}
+				onClose={closeStockActionModal}
+			>
+				<div className="space-y-4 text-sm text-[#f1f1f3]">
+					<div className="rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-md! leading-5 dark:text-amber-50 text-amber-900">
+						{localText(
+							"This operation updates stock and records a permanent stock movement.",
+							"هذه العملية تعدل المخزون وتسجل حركة دائمة في سجل المخزون.",
+						)}
+					</div>
+					<div className="space-y-1">
+						<ComboBox
+							label={localText("Product", "المنتج")}
+							value={stockActionProductLabel}
+							onChange={handleStockActionProductChange}
+							options={stockActionProductOptions}
+							placeholder={localText(
+								"Search by name, SKU or barcode",
+								"ابحث بالاسم أو الكود أو الباركود",
+							)}
+							ariaLabel={localText("Product", "المنتج")}
+						/>
+						{stockActionLoading ? (
+							<p className="text-xs text-[#9ca3af]">
+								{localText("Loading products...", "جاري تحميل المنتجات...")}
+							</p>
+						) : null}
+					</div>
+					{selectedStockActionItem ? (
+						<div className="grid gap-3 rounded-md border border-[#2a2a35] bg-gray-100 dark:bg-[#111116] p-3 sm:grid-cols-3">
+							<div>
+								<p className="text-xs text-[#9ca3af]">
+									{localText("System qty", "كمية النظام")}
+								</p>
+								<p className="mt-1 text-lg font-semibold">
+									{selectedStockActionItem.quantity}
+								</p>
+							</div>
+							<div>
+								<p className="text-xs text-[#9ca3af]">
+									{localText("Unit cost", "تكلفة الوحدة")}
+								</p>
+								<p className="mt-1 text-lg font-semibold">
+									{money(selectedStockActionItem.costPrice)}
+								</p>
+							</div>
+							<div>
+								<p className="text-xs text-[#9ca3af]">
+									{stockAction === "adjustment"
+										? localText("Difference", "الفرق")
+										: localText("Loss", "الخسارة")}
+								</p>
+								<p className="mt-1 text-lg font-semibold">
+									{stockAction === "adjustment"
+										? `${stockActionDifference > 0 ? "+" : ""}${stockActionDifference}`
+										: money(
+												(Number.isFinite(parsedStockActionQuantity)
+													? parsedStockActionQuantity
+													: 0) * Number(selectedStockActionItem.costPrice || 0),
+											)}
+								</p>
+							</div>
+						</div>
+					) : null}
+					<label className="block space-y-1">
+						<span>
+							{stockAction === "adjustment"
+								? localText("Actual quantity", "الكمية الفعلية")
+								: localText("Damaged quantity", "كمية الهالك")}
+						</span>
+						<input
+							type="number"
+							min={stockAction === "damaged" ? 1 : 0}
+							max={
+								stockAction === "damaged"
+									? selectedStockActionItem?.quantity
+									: undefined
+							}
+							value={stockActionQuantity}
+							onChange={(event) => setStockActionQuantity(event.target.value)}
+							className="w-full rounded-md border border-[#2a2a35] bg-white px-3 py-2 text-black dark:bg-[#111116] dark:text-white"
+						/>
+					</label>
+					<label className="block space-y-1">
+						<span>{localText("Reason", "السبب")}</span>
+						{stockAction === "damaged" ? (
+							<select
+								value={stockActionReason}
+								onChange={(event) => setStockActionReason(event.target.value)}
+								className="w-full rounded-md border border-[#2a2a35] bg-white px-3 py-2 text-black dark:bg-[#111116] dark:text-white"
+							>
+								<option value="">
+									{localText("Choose reason", "اختر السبب")}
+								</option>
+								{damagedReasons.map((reason) => (
+									<option key={reason} value={reason}>
+										{reason}
+									</option>
+								))}
+							</select>
+						) : (
+							<input
+								value={stockActionReason}
+								onChange={(event) => setStockActionReason(event.target.value)}
+								className="w-full rounded-md border border-[#2a2a35] bg-white px-3 py-2 text-black dark:bg-[#111116] dark:text-white"
+							/>
+						)}
+					</label>
+					<label className="block space-y-1">
+						<span>{localText("Notes", "ملاحظات")}</span>
+						<textarea
+							value={stockActionNotes}
+							onChange={(event) => setStockActionNotes(event.target.value)}
+							rows={3}
+							className="w-full rounded-md border border-[#2a2a35] bg-white px-3 py-2 text-black dark:bg-[#111116] dark:text-white"
+						/>
+					</label>
+					<div className="flex justify-end gap-2">
+						<button
+							type="button"
+							onClick={closeStockActionModal}
+							className="rounded-md border border-[#2a2a35] px-3 py-2 text-[#c7c7d1]"
+						>
+							{localText("Cancel", "إلغاء")}
+						</button>
+						<button
+							type="button"
+							onClick={saveStockAction}
+							disabled={!selectedStockActionItem || stockActionLoading}
+							className="rounded-md bg-green-600 px-3 py-2 font-semibold text-white disabled:opacity-50"
+						>
+							{localText("Save", "حفظ")}
+						</button>
+					</div>
+				</div>
+			</Modal>
+
+			<Modal
 				title={t("inventory.barcodeLabel")}
 				open={Boolean(labelItem)}
 				onClose={() => setLabelItem(null)}
@@ -967,6 +1508,100 @@ function InventoryPage() {
 					</button>
 				</div>
 			</Modal>
+		</div>
+	);
+}
+
+function InventoryHeaderChip({
+	label,
+	value,
+	tone = "neutral",
+}: {
+	label: string;
+	value: string;
+	tone?: "neutral" | "warning" | "danger";
+}) {
+	return (
+		<div
+			className={cn(
+				"rounded-md border border-slate-200 bg-slate-50 px-3 py-2 dark:border-[#2a2a35] dark:bg-[#0f0f10]",
+				tone === "warning" &&
+					"border-amber-200 bg-amber-50 dark:border-amber-500/30 dark:bg-amber-500/10",
+				tone === "danger" &&
+					"border-rose-200 bg-rose-50 dark:border-rose-500/30 dark:bg-rose-500/10",
+			)}
+		>
+			<p className="text-xs font-bold text-slate-500 dark:text-slate-400">
+				{label}
+			</p>
+			<p className="mt-0.5 truncate text-base font-black text-slate-950 dark:text-white">
+				{value}
+			</p>
+		</div>
+	);
+}
+
+function InventoryStatCard({
+	icon,
+	label,
+	value,
+	tone = "neutral",
+}: {
+	icon: React.ReactNode;
+	label: string;
+	value: string;
+	tone?: "neutral" | "success" | "warning" | "danger";
+}) {
+	return (
+		<div className="rounded-md border border-slate-200 bg-slate-50 p-3 dark:border-[#2a2a35] dark:bg-[#0f0f10]">
+			<div
+				className={cn(
+					"mb-2 flex size-8 items-center justify-center rounded-md bg-slate-200 text-slate-600 dark:bg-[#242630] dark:text-slate-300",
+					tone === "success" &&
+						"bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300",
+					tone === "warning" &&
+						"bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300",
+					tone === "danger" &&
+						"bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300",
+				)}
+			>
+				{icon}
+			</div>
+			<p className="text-xs font-bold text-slate-500 dark:text-slate-400">
+				{label}
+			</p>
+			<p className="mt-1 truncate text-lg font-black text-slate-950 dark:text-white">
+				{value}
+			</p>
+		</div>
+	);
+}
+
+function InventoryAlert({
+	icon,
+	label,
+	value,
+}: {
+	icon: React.ReactNode;
+	label: string;
+	value: number;
+}) {
+	return (
+		<div className="flex items-center justify-between gap-3 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm dark:border-[#2a2a35] dark:bg-[#0f0f10]">
+			<span className="flex items-center gap-2 font-bold text-slate-600 dark:text-slate-300">
+				{icon}
+				{label}
+			</span>
+			<span
+				className={cn(
+					"rounded-full px-2 py-1 text-xs font-black",
+					value > 0
+						? "bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300"
+						: "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300",
+				)}
+			>
+				{value}
+			</span>
 		</div>
 	);
 }

@@ -1,6 +1,17 @@
-import { Cog, Lock, MoonIcon, Search, Sun, User2, X } from "lucide-react";
+import {
+	CalendarDays,
+	Globe2,
+	Lock,
+	LogOut,
+	MoonIcon,
+	RefreshCw,
+	Search,
+	Sun,
+	User2,
+	X,
+} from "lucide-react";
 import type { ReactNode, RefObject } from "react";
-import { memo } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { useLang } from "../hooks/useLang";
 import { useUiStore } from "../stores/uiStore";
@@ -33,71 +44,19 @@ type NavItem = {
 const cx = (...classes: Array<string | false | null | undefined>) =>
 	classes.filter(Boolean).join(" ");
 
-const NAV_COLORS: Record<string, string> = {
-	dashboard: "#1e40af",
-	repairs: "#c2410c",
-	customers: "#166534",
-	inventory: "#6d28d9",
-	"purchase-orders": "#0f766e",
-	pos: "#be185d",
-	invoices: "#0e7490",
-	refunds: "#7f1d1d",
-	expenses: "#7c2d12",
+const NAV_ACCENTS: Record<string, string> = {
+	dashboard: "#2563eb",
+	repairs: "#ea580c",
+	customers: "#16a34a",
+	inventory: "#7c3aed",
+	"purchase-orders": "#0d9488",
+	pos: "#db2777",
+	invoices: "#0891b2",
+	refunds: "#dc2626",
+	expenses: "#d97706",
 	debts: "#0f766e",
-	reports: "#1e3a8a",
-	settings: "#334155",
-};
-
-const normalizeHexColor = (color: string) => {
-	const value = `${color || ""}`.trim().replace("#", "");
-	if (value.length === 3 && /^[0-9a-fA-F]{3}$/.test(value)) {
-		return value
-			.split("")
-			.map((char) => `${char}${char}`)
-			.join("")
-			.toLowerCase();
-	}
-	if (/^[0-9a-fA-F]{6}$/.test(value)) {
-		return value.toLowerCase();
-	}
-	return "334155";
-};
-
-const hexToRgb = (color: string) => {
-	const value = normalizeHexColor(color);
-	return {
-		r: Number.parseInt(value.slice(0, 2), 16),
-		g: Number.parseInt(value.slice(2, 4), 16),
-		b: Number.parseInt(value.slice(4, 6), 16),
-	};
-};
-
-const toLinearChannel = (channel: number) => {
-	const normalized = channel / 255;
-	return normalized <= 0.03928
-		? normalized / 12.92
-		: ((normalized + 0.055) / 1.055) ** 2.4;
-};
-
-const getRelativeLuminance = (color: string) => {
-	const { r, g, b } = hexToRgb(color);
-	return (
-		0.2126 * toLinearChannel(r) +
-		0.7152 * toLinearChannel(g) +
-		0.0722 * toLinearChannel(b)
-	);
-};
-
-const getContrastRatio = (foreground: string, background: string) => {
-	const light = Math.max(
-		getRelativeLuminance(foreground),
-		getRelativeLuminance(background),
-	);
-	const dark = Math.min(
-		getRelativeLuminance(foreground),
-		getRelativeLuminance(background),
-	);
-	return (light + 0.05) / (dark + 0.05);
+	reports: "#4f46e5",
+	settings: "#64748b",
 };
 
 const hashString = (value: string) => {
@@ -148,20 +107,11 @@ const hslToHex = (h: number, s: number, l: number) => {
 const getGeneratedNavColor = (key: string) => {
 	const hash = hashString(key || "page");
 	const hue = hash % 360;
-	return hslToHex(hue, 70, 34);
+	return hslToHex(hue, 64, 43);
 };
 
 const getNavColor = (key: string) =>
-	NAV_COLORS[key] || getGeneratedNavColor(key);
-
-const getReadableTextColor = (background: string) => {
-	const lightText = "#ffffff";
-	const darkText = "#020617";
-	return getContrastRatio(lightText, background) >=
-		getContrastRatio(darkText, background)
-		? lightText
-		: darkText;
-};
+	NAV_ACCENTS[key] || getGeneratedNavColor(key);
 
 function TopBar({
 	title,
@@ -191,158 +141,247 @@ function TopBar({
 		searchInputRef.current?.focus();
 	};
 	const { t } = useLang();
-	const { uiTheme, setUiTheme } = useUiStore(
+	const { uiTheme, uiLanguage, setUiTheme, setUiLanguage } = useUiStore(
 		useShallow((state) => ({
 			uiTheme: state.uiTheme,
+			uiLanguage: state.uiLanguage,
 			setUiTheme: state.setUiTheme,
+			setUiLanguage: state.setUiLanguage,
 		})),
 	);
+	const [now, setNow] = useState(() => new Date());
+	const todayText = useMemo(
+		() =>
+			new Intl.DateTimeFormat(uiLanguage === "ar" ? "ar-EG" : "en-EG", {
+				weekday: "long",
+				day: "numeric",
+				month: "long",
+				year: "numeric",
+			}).format(now),
+		[now, uiLanguage],
+	);
+	const roleLabel =
+		authUser.role === "ADMIN"
+			? t("settings.adminRole")
+			: authUser.role === "CASHIER"
+				? t("settings.cashierRole")
+				: authUser.role === "TECHNICIAN"
+					? t("settings.technicianRole")
+					: authUser.role;
+	const quickDateLabel = uiLanguage === "ar" ? "اليوم" : "Today";
+	const clearSearchLabel = uiLanguage === "ar" ? "مسح البحث" : "Clear search";
+	const languageLabel = uiLanguage === "ar" ? "العربية" : "English";
+	const forceReloadLabel =
+		uiLanguage === "ar" ? "إعادة تحميل البرنامج" : "Force reload";
+
+	useEffect(() => {
+		const intervalId = window.setInterval(() => setNow(new Date()), 60_000);
+		return () => window.clearInterval(intervalId);
+	}, []);
 
 	return (
-		<>
-			<aside className="border-b border-[#2a2a35] bg-white dark:bg-[#1a1a1f]/95 px-4 py-2">
-				<div className="flex items-center gap-2 px-2 pb-0">
-					{/* <Cog className="h-5 w-5 text-[#6366f1]" /> */}
-					<img src="icons/png/256x256.png" alt="Logo" className="h-12 w-12" />
-					<div className="flex-1">
-						<p className="text-lg font-bold text-main">{t("app.title")}</p>
-						<p className="text-xs text-[#6b7280] dark:text-white">
+		<header className="sticky top-0 z-20 border-b border-[var(--border)] bg-[var(--surface)]/95 shadow-sm backdrop-blur">
+			<div className="flex min-h-[58px] items-center justify-between gap-3 px-5 py-2">
+				<div className="flex min-w-[205px] items-center gap-3">
+					<img
+						src="icons/png/256x256.png"
+						alt="Logo"
+						className="h-10 w-10 shrink-0 rounded-lg"
+					/>
+					<div className="min-w-0">
+						<p className="truncate text-sm! font-bold text-[var(--text)]">
+							{t("app.title")}
+						</p>
+						<p className="truncate text-[11px]! leading-4 text-[var(--muted)]">
 							{t("brand.subtitle")}
 						</p>
 					</div>
+				</div>
+
+				<div className="flex shrink-0 items-center gap-2">
+					<button
+						type="button"
+						onClick={() => window.location.reload()}
+						className="inline-flex h-10 w-10 items-center justify-center rounded-md border border-[var(--border)] bg-[var(--bg)]/60 text-[var(--text)] hover:bg-main/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-main/60"
+						title={forceReloadLabel}
+						aria-label={forceReloadLabel}
+					>
+						<RefreshCw className="h-4 w-4 text-main" />
+					</button>
 					<button
 						type="button"
 						onClick={() =>
 							setUiTheme((prev) => (prev === "dark" ? "light" : "dark"))
 						}
-						className="flex items-center gap-1 rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2.5 text-xs text-[#f1f1f3]"
+						className="inline-flex h-10 w-10 items-center justify-center rounded-md border border-[var(--border)] bg-[var(--bg)]/60 text-[var(--text)] hover:bg-main/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-main/60"
 						title={t("settings.theme")}
 						aria-label={t("settings.theme")}
 					>
 						{uiTheme === "dark" ? (
-							<Sun className="h-4 w-4 text-yellow-300 fill-yellow-300" />
+							<Sun className="h-4 w-4 fill-yellow-300 text-yellow-300" />
 						) : (
-							<MoonIcon className="h-4 w-4 text-blue-600 fill-blue-600" />
+							<MoonIcon className="h-4 w-4 fill-blue-600 text-blue-600" />
 						)}
 					</button>
 					<button
 						type="button"
-						className="flex justify-center items-center gap-1"
+						onClick={() =>
+							setUiLanguage((prev) => (prev === "ar" ? "en" : "ar"))
+						}
+						className="inline-flex h-10 items-center gap-2 rounded-md border border-[var(--border)] bg-[var(--bg)]/60 px-3 text-xs! font-semibold text-[var(--text)] hover:bg-main/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-main/60"
+						title={t("settings.language")}
+						aria-label={t("settings.language")}
 					>
-						<User2 className="w-4 h-4" />
-						<span className="text-xs">
-							{authUser.displayName || authUser.username} - {authUser.role}
-						</span>
-					</button>
-					<button
-						type="button"
-						onClick={onLogout}
-						className="rounded-md bg-red-900 border border-[#2a2a35] px-5 py-2 text-sm! text-white"
-					>
-						{t("logout.button")}
+						<Globe2 className="h-4 w-4 text-main" />
+						<span>{languageLabel}</span>
 					</button>
 					<button
 						type="button"
 						onClick={onLock}
-						className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-2 text-sm! text-[#f1f1f3]"
+						className="inline-flex h-10 w-10 items-center justify-center rounded-md border border-[var(--border)] bg-[var(--bg)]/60 text-[var(--text)] hover:bg-main/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-main/60"
 						title={t("auth.lockScreen")}
+						aria-label={t("auth.lockScreen")}
 					>
-						<span className="flex items-center gap-1">
-							<Lock className="h-4 w-4" />
-							{/* {t("auth.lockScreen")} */}
-						</span>
+						<Lock className="h-4 w-4" />
+					</button>
+					<button
+						type="button"
+						onClick={onLogout}
+						className="inline-flex h-10 w-10 items-center justify-center rounded-md border border-red-500/30 bg-red-500/10 text-red-500 hover:bg-red-500/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500/50"
+						title={t("logout.button")}
+						aria-label={t("logout.button")}
+					>
+						<LogOut className="h-4 w-4" />
 					</button>
 				</div>
-			</aside>
-			<header className="sticky flex flex-col gap-5 top-0 z-20 border-b border-[#2a2a35] bg-[#0f0f10]/95 pt-3 backdrop-blur">
-				<div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-11 px-6">
-					{items.map((item) => {
-						const buttonColor = getNavColor(item.key);
-						const textColor = getReadableTextColor(buttonColor);
-						const activeBorderColor =
-							textColor === "#020617" ? "#ffffff" : "#d0d0d0";
-						return (
-							<button
-								key={item.key}
-								type="button"
-								onClick={() => onSelect(item.key)}
-								className={cx(
-									"relative flex flex-col w-full justify-center items-center gap-2 rounded-2xl border px-3 drop-shadow-xs drop-shadow-black/40 text-center font-medium transition-all duration-150 py-4",
-									activePage === item.key
-										? "bg-black! dark:bg-main-black/90! dark:border-gray-600! border-main-black!"
-										: "hover:brightness-110 bg-main",
-								)}
+			</div>
+
+			<nav
+				aria-label="Primary"
+				className="grid grid-flow-col auto-cols-[minmax(118px,1fr)] gap-2 overflow-x-auto border-t border-[var(--border)] bg-[var(--bg)]/25 px-5 py-2"
+			>
+				{items.map((item) => {
+					const accent = getNavColor(item.key);
+					const isActive = activePage === item.key;
+					return (
+						<button
+							key={item.key}
+							type="button"
+							onClick={() => onSelect(item.key)}
+							className={cx(
+								"relative flex flex-col h-11 min-w-[118px] items-center justify-center rounded-xl border px-3 text-md! font-semibold transition py-10",
+								"focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-main/60",
+								isActive
+									? "text-white shadow-sm"
+									: "text-[var(--text)] hover:brightness-110",
+							)}
+							style={
+								isActive
+									? {
+											backgroundColor: accent,
+											borderColor: accent,
+											boxShadow: `0 1px 2px rgb(15 23 42 / 0.14)`,
+										}
+									: {
+											backgroundColor: `${accent}22`,
+											borderColor: `${accent}40`,
+										}
+							}
+						>
+							<span
+								className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md"
 								style={{
-									backgroundColor: buttonColor,
-									borderColor:
-										activePage === item.key ? activeBorderColor : "#00000033",
-									color: textColor,
+									color: isActive ? "#ffffff" : accent,
+									// backgroundColor: isActive
+									// 	? "rgb(255 255 255 / 0.16)"
+									// 	: `${accent}18`,
 								}}
 							>
 								{item.icon}
-								<span className="text-md! font-bold xl:text-md 2xl:text-md">
-									{t(item.labelKey)}
+							</span>
+							<div className="whitespace-nowrap">{t(item.labelKey)}</div>
+							{item.key === "inventory" && lowStockCount > 0 ? (
+								<span className="absolute -top-1 h-6 min-w-6 rounded-full bg-red-400 px-1 text-[11px]! font-bold leading-6 text-white ltr:-right-1 rtl:-left-1">
+									{lowStockCount}
 								</span>
-								{item.key === "inventory" && lowStockCount > 0 ? (
-									<span
-										className={cx(
-											"absolute top-2 size-6 flex items-center left-2 rounded-full bg-yellow-400 p-0! justify-center text-xs! text-yellow-900 font-bold!",
-											isArabic ? "mr-auto" : "ml-auto",
-										)}
-									>
-										{lowStockCount}
-									</span>
-								) : null}
-							</button>
-						);
-					})}
-				</div>
-				<div className="flex items-center gap-3 bg-main/5 border-t border-gray-300 dark:border-gray-800 pt-3 px-6 pb-3">
-					<h1 className="min-w-[180px] text-xl text-main dark:text-yellow-400 font-semibold">
+							) : null}
+						</button>
+					);
+				})}
+			</nav>
+
+			<div className="flex min-h-[52px] items-center gap-3 border-t border-[var(--border)] bg-[var(--bg)]/35 px-5 py-2">
+				<div className="min-w-[190px]">
+					<h1 className="truncate text-base! font-bold text-[var(--text)]">
 						{title}
 					</h1>
-					<div className="max-w-xl flex-1">
-						<div className="relative">
-							<Search
+				</div>
+
+				<div className="max-w-[620px] flex-1">
+					<div className="relative">
+						<Search
+							className={cx(
+								"pointer-events-none absolute top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--muted)]",
+								isArabic ? "right-3" : "left-3",
+							)}
+						/>
+						<input
+							id="topbar-search"
+							aria-label={searchPlaceholder}
+							ref={searchInputRef}
+							value={topSearch}
+							onChange={(event) => {
+								const value = event.target.value;
+								setTopSearch(value);
+								onSearchChange(value);
+							}}
+							placeholder={searchPlaceholder}
+							className={cx(
+								"h-10 w-full rounded-md border border-[var(--border)] bg-[var(--surface)] px-10 text-lg! text-[var(--text)] outline-none placeholder:text-[var(--muted)] hover:border-main/50 focus:border-main focus:ring-2 focus:ring-main/20",
+								isArabic ? "pr-10 pl-10" : "pl-10 pr-10",
+							)}
+						/>
+						{hasSearchValue ? (
+							<button
+								type="button"
+								onClick={clearSearch}
+								aria-label={clearSearchLabel}
 								className={cx(
-									"pointer-events-none absolute font-extrabold stroke-3! top-3 h-6 w-6 text-[#6b7280]",
-									isArabic ? "right-3" : "left-3",
+									"absolute top-1/2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-[var(--muted)] transition hover:bg-[var(--bg)] hover:text-[var(--text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-main/60",
+									isArabic ? "left-2" : "right-2",
 								)}
-							/>
-							<input
-								id="topbar-search"
-								aria-label={searchPlaceholder}
-								ref={searchInputRef}
-								value={topSearch}
-								onChange={(event) => {
-									const value = event.target.value;
-									setTopSearch(value);
-									onSearchChange(value);
-								}}
-								placeholder={searchPlaceholder}
-								className={cx(
-									"w-full rounded-md border border-[#2a2a35] bg-[#1a1a1f] py-1.5 text-xs text-[#f1f1f3] outline-none",
-									isArabic ? "pr-10 pl-10" : "pl-10 pr-10",
-								)}
-							/>
-							{hasSearchValue ? (
-								<button
-									type="button"
-									onClick={clearSearch}
-									aria-label="Clear search"
-									className={cx(
-										"absolute top-1/2 -translate-y-1/2 inline-flex h-7 w-7 items-center justify-center rounded-md text-[#9ca3af] transition hover:bg-[#2a2a35] hover:text-[#f1f1f3]",
-										isArabic ? "left-2" : "right-2",
-									)}
-								>
-									<X className="h-4 w-4" />
-								</button>
-							) : null}
+							>
+								<X className="h-4 w-4" />
+							</button>
+						) : null}
+					</div>
+				</div>
+
+				<div className="ms-auto flex min-w-0 shrink-0 items-center gap-2">
+					<div
+						className="flex max-w-[340px] min-w-0 items-center gap-2 rounded-md border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-xs! text-[var(--muted)]"
+						title={todayText}
+					>
+						<CalendarDays className="h-4 w-4 text-main" />
+						<span className="shrink-0 font-semibold text-[var(--text)]">
+							{quickDateLabel}
+						</span>
+						<span className="truncate whitespace-nowrap">{todayText}</span>
+					</div>
+					<div className="flex max-w-[260px] items-center gap-2 rounded-md border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
+						<User2 className="h-4 w-4 shrink-0 text-main" />
+						<div className="min-w-0">
+							<p className="truncate text-xs! font-semibold text-[var(--text)]">
+								{authUser.displayName || authUser.username}
+							</p>
+							<p className="truncate text-[10px]! leading-3 text-[var(--muted)]">
+								{roleLabel}
+							</p>
 						</div>
 					</div>
 				</div>
-			</header>
-		</>
+			</div>
+		</header>
 	);
 }
 

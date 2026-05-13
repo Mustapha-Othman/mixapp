@@ -41,6 +41,7 @@ import { formatHumanDateTime } from "../lib/dateTime";
 import {
 	createTranslator,
 	localizeErrorMessage,
+	normalizeError,
 	UiLanguage,
 } from "../lib/lang";
 import type {
@@ -1133,12 +1134,7 @@ export default function App() {
 					return undefined as T | undefined;
 				}
 			}
-			addToast(
-				"error",
-				error instanceof Error
-					? localizeErrorMessage(uiLanguage, error.message)
-					: t("validation.operationFailed"),
-			);
+			addToast("error", normalizeError(uiLanguage, error).message);
 			return undefined as T | undefined;
 		} finally {
 			activeTasksRef.current = Math.max(0, activeTasksRef.current - 1);
@@ -1849,7 +1845,7 @@ export default function App() {
 			}
 			if (activePage === "pos" && event.key === "F1") {
 				event.preventDefault();
-				const searchInput = document.getElementById("pos-product-search");
+				const searchInput = document.getElementById("topbar-search");
 				if (searchInput instanceof HTMLInputElement) {
 					searchInput.focus();
 				}

@@ -1,21 +1,38 @@
 import {
+	Banknote,
+	CalendarClock,
 	CheckCircle2,
+	ChevronDown,
+	ChevronUp,
+	Clock3,
+	Eye,
+	Filter,
 	Pencil,
 	PlusCircle,
+	ReceiptText,
 	RefreshCw,
+	RotateCcw,
+	Search,
 	Wallet,
 	XCircle,
 } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
-import type { Debt, DebtListResult } from "../../types/database";
+import type { Debt, DebtListResult, DebtStatus } from "../../types/database";
 import Modal from "../components/Modal";
 import Pager from "../components/Pager";
 import { useLang } from "../hooks/useLang";
 import { useAppActionsStore } from "../stores/appActionsStore";
+import { useOperationsStore } from "../stores/operationsStore";
 import { useUiStore } from "../stores/uiStore";
+import { useNavigate } from "react-router-dom";
 
 const DEFAULT_PAGE_SIZE = 20;
+const UPCOMING_DAYS = 7;
+
+type DebtTypeFilter = "ALL" | "OWE" | "OWED_TO_ME";
+type StatusFilter = "ALL" | DebtStatus | "UPCOMING" | "OVERDUE";
 
 type DebtFormState = {
 	title: string;
@@ -30,7 +47,32 @@ type DebtFormState = {
 type PaymentFormState = {
 	paymentAmount: string;
 	paymentDate: string;
+	paymentMethod: "CASH" | "CARD" | "TRANSFER" | "MOBILE" | "OTHER";
 	notes: string;
+};
+
+type DebtFilters = {
+	search: string;
+	debtType: DebtTypeFilter;
+	status: StatusFilter;
+	createdFrom: string;
+	createdTo: string;
+	dueFrom: string;
+	dueTo: string;
+	overdueOnly: boolean;
+	remainingOnly: boolean;
+};
+
+const emptyFilters: DebtFilters = {
+	search: "",
+	debtType: "ALL",
+	status: "ALL",
+	createdFrom: "",
+	createdTo: "",
+	dueFrom: "",
+	dueTo: "",
+	overdueOnly: false,
+	remainingOnly: false,
 };
 
 const parseNumber = (value: unknown, fallback = 0) => {
@@ -39,6 +81,7 @@ const parseNumber = (value: unknown, fallback = 0) => {
 };
 
 const toDateInputValue = (value: Date) => {
+	if (Number.isNaN(value.getTime())) return "";
 	const year = value.getFullYear();
 	const month = `${value.getMonth() + 1}`.padStart(2, "0");
 	const day = `${value.getDate()}`.padStart(2, "0");
@@ -49,13 +92,9 @@ const formatDate = (
 	value: string | null | undefined,
 	language: "ar" | "en",
 ) => {
-	if (!value) {
-		return "-";
-	}
+	if (!value) return "-";
 	const parsed = new Date(value);
-	if (Number.isNaN(parsed.getTime())) {
-		return value;
-	}
+	if (Number.isNaN(parsed.getTime())) return value;
 	return parsed.toLocaleDateString(language === "ar" ? "ar-EG" : "en-US", {
 		year: "numeric",
 		month: "short",
@@ -79,39 +118,83 @@ const buildDefaultDebtForm = (): DebtFormState => ({
 const buildDefaultPaymentForm = (): PaymentFormState => ({
 	paymentAmount: "0",
 	paymentDate: toDateInputValue(new Date()),
+	paymentMethod: "CASH",
 	notes: "",
 });
+
+const buildDefaultSummary = (): DebtListResult["summary"] => ({
+	totalRemaining: 0,
+	totalOwedToMeRemaining: 0,
+	totalOweRemaining: 0,
+	totalPaidAmount: 0,
+	owedToMeCount: 0,
+	oweCount: 0,
+	paidCount: 0,
+	paidTotal: 0,
+	cancelledCount: 0,
+	upcomingRemaining: 0,
+	overdueRemaining: 0,
+	upcomingCount: 0,
+	overdueCount: 0,
+	upcomingDays: UPCOMING_DAYS,
+});
+
+const isDueSoon = (row: Debt) => {
+	if (!["OPEN", "PARTIAL"].includes(row.status) || !row.dueDate) return false;
+	const due = new Date(row.dueDate);
+	if (Number.isNaN(due.getTime())) return false;
+	const today = new Date();
+	today.setHours(0, 0, 0, 0);
+	const limit = new Date(today);
+	limit.setDate(limit.getDate() + UPCOMING_DAYS);
+	due.setHours(0, 0, 0, 0);
+	return due >= today && due <= limit;
+};
+
+const isOverdue = (row: Debt) => {
+	if (!["OPEN", "PARTIAL"].includes(row.status) || !row.dueDate) return false;
+	const due = new Date(row.dueDate);
+	if (Number.isNaN(due.getTime())) return false;
+	const today = new Date();
+	today.setHours(0, 0, 0, 0);
+	due.setHours(0, 0, 0, 0);
+	return due < today;
+};
 
 function DebtsPage() {
 	const { uiLanguage } = useLang();
 	const topSearch = useUiStore((state) => state.topSearch);
-	const { runTask, api, money } = useAppActionsStore(
-		useShallow((state) => ({
-			runTask: state.actions.runTask,
-			api: state.actions.api,
-			money: state.actions.money,
-		})),
-	);
+	// const setSelectedInvoiceId = useOperationsStore(
+	// 	(state) => state.setSelectedInvoiceId,
+	// );
+	const { bootstrap, setSelectedInvoiceId, setSelectedInvoice } =
+		useOperationsStore(
+			useShallow((state) => ({
+				bootstrap: state.bootstrap,
+				setSelectedInvoiceId: state.setSelectedInvoiceId,
+				setSelectedInvoice: state.setSelectedInvoice,
+			})),
+		);
+	const { runTask, api, money, setAppPage, loadInvoiceDetail } =
+		useAppActionsStore(
+			useShallow((state) => ({
+				runTask: state.actions.runTask,
+				api: state.actions.api,
+				money: state.actions.money,
+				setAppPage: state.actions.setPage,
+				loadInvoiceDetail: state.actions.loadInvoiceDetail,
+			})),
+		);
 
 	const [rows, setRows] = useState<Debt[]>([]);
 	const [page, setPage] = useState(1);
 	const [totalPages, setTotalPages] = useState(1);
-	const [summary, setSummary] = useState<DebtListResult["summary"]>({
-		totalRemaining: 0,
-		totalOwedToMeRemaining: 0,
-		totalOweRemaining: 0,
-		owedToMeCount: 0,
-		oweCount: 0,
-		upcomingRemaining: 0,
-		overdueRemaining: 0,
-		upcomingCount: 0,
-		overdueCount: 0,
-		upcomingDays: 7,
-	});
-	const [debtTypeFilter, setDebtTypeFilter] = useState<
-		"ALL" | "OWE" | "OWED_TO_ME"
-	>("ALL");
+	const [summary, setSummary] =
+		useState<DebtListResult["summary"]>(buildDefaultSummary);
+	const [filters, setFilters] = useState<DebtFilters>(emptyFilters);
+	const [isAdvancedOpen, setIsAdvancedOpen] = useState(false);
 	const [isLoading, setIsLoading] = useState(false);
+	const [loadError, setLoadError] = useState<string | null>(null);
 
 	const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
 	const [createErrors, setCreateErrors] = useState<Record<string, string>>({});
@@ -135,7 +218,26 @@ function DebtsPage() {
 	const [isDetailsModalOpen, setIsDetailsModalOpen] = useState(false);
 	const [detailsDebt, setDetailsDebt] = useState<Debt | null>(null);
 
-	const debouncedSearch = useMemo(() => topSearch.trim(), [topSearch]);
+	const effectiveSearch = useMemo(
+		() => filters.search.trim() || topSearch.trim(),
+		[filters.search, topSearch],
+	);
+
+	const activeFilterCount = useMemo(
+		() =>
+			[
+				filters.search.trim(),
+				filters.debtType !== "ALL",
+				filters.status !== "ALL",
+				filters.createdFrom,
+				filters.createdTo,
+				filters.dueFrom,
+				filters.dueTo,
+				filters.overdueOnly,
+				filters.remainingOnly,
+			].filter(Boolean).length,
+		[filters],
+	);
 
 	const validateDebtForm = (form: DebtFormState) => {
 		const nextErrors: Record<string, string> = {};
@@ -191,48 +293,50 @@ function DebtsPage() {
 
 	const loadDebts = useCallback(async () => {
 		setIsLoading(true);
+		setLoadError(null);
 		try {
+			const statusFilter =
+				filters.status === "UPCOMING" || filters.status === "OVERDUE"
+					? "ALL"
+					: filters.status;
+			const scope =
+				filters.overdueOnly || filters.status === "OVERDUE"
+					? "OVERDUE"
+					: filters.status === "UPCOMING"
+						? "UPCOMING"
+						: undefined;
 			const payload = (await api.debts.getAll({
 				page,
 				pageSize: DEFAULT_PAGE_SIZE,
-				search: debouncedSearch || undefined,
-				debtType: debtTypeFilter === "ALL" ? undefined : debtTypeFilter,
+				search: effectiveSearch || undefined,
+				debtType: filters.debtType === "ALL" ? undefined : filters.debtType,
+				status: statusFilter === "ALL" ? undefined : statusFilter,
+				scope,
+				upcomingDays: UPCOMING_DAYS,
+				createdFrom: filters.createdFrom || undefined,
+				createdTo: filters.createdTo || undefined,
+				dueFrom: filters.dueFrom || undefined,
+				dueTo: filters.dueTo || undefined,
+				remainingOnly: filters.remainingOnly || undefined,
 			})) as DebtListResult;
 			setRows(payload?.rows || []);
 			setTotalPages(Math.max(1, Number(payload?.totalPages || 1)));
-			setSummary(
-				payload?.summary || {
-					totalRemaining: 0,
-					totalOwedToMeRemaining: 0,
-					totalOweRemaining: 0,
-					owedToMeCount: 0,
-					oweCount: 0,
-					upcomingRemaining: 0,
-					overdueRemaining: 0,
-					upcomingCount: 0,
-					overdueCount: 0,
-					upcomingDays: 7,
-				},
-			);
+			setSummary(payload?.summary || buildDefaultSummary());
 		} catch {
 			setRows([]);
 			setTotalPages(1);
-			setSummary({
-				totalRemaining: 0,
-				totalOwedToMeRemaining: 0,
-				totalOweRemaining: 0,
-				owedToMeCount: 0,
-				oweCount: 0,
-				upcomingRemaining: 0,
-				overdueRemaining: 0,
-				upcomingCount: 0,
-				overdueCount: 0,
-				upcomingDays: 7,
-			});
+			setSummary(buildDefaultSummary());
+			setLoadError(
+				localText(
+					uiLanguage,
+					"Could not load debts. Try refreshing.",
+					"تعذر تحميل الديون. جرّب التحديث.",
+				),
+			);
 		} finally {
 			setIsLoading(false);
 		}
-	}, [api, page, debouncedSearch, debtTypeFilter]);
+	}, [api, page, effectiveSearch, filters, uiLanguage]);
 
 	useEffect(() => {
 		void loadDebts();
@@ -240,14 +344,49 @@ function DebtsPage() {
 
 	useEffect(() => {
 		setPage(1);
-	}, [debouncedSearch, debtTypeFilter]);
+	}, [effectiveSearch, filters]);
 
-	const statusLabel = (status: string) => {
-		if (status === "PAID") return localText(uiLanguage, "Paid", "مسدد");
-		if (status === "PARTIAL") return localText(uiLanguage, "Partial", "جزئي");
-		if (status === "CANCELLED")
-			return localText(uiLanguage, "Cancelled", "ملغي");
-		return localText(uiLanguage, "Open", "مفتوح");
+	const statusMeta = (row: Debt) => {
+		if (row.status === "PAID") {
+			return {
+				label: localText(uiLanguage, "Fully paid", "مدفوع بالكامل"),
+				className:
+					"border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+			};
+		}
+		if (row.status === "CANCELLED") {
+			return {
+				label: localText(uiLanguage, "Cancelled", "ملغي"),
+				className:
+					"border-gray-400/40 bg-gray-400/10 text-gray-600 dark:text-gray-300",
+			};
+		}
+		if (isOverdue(row)) {
+			return {
+				label: localText(uiLanguage, "Overdue", "متأخر"),
+				className:
+					"border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-300",
+			};
+		}
+		if (row.status === "PARTIAL") {
+			return {
+				label: localText(uiLanguage, "Partially paid", "مدفوع جزئياً"),
+				className:
+					"border-blue-500/30 bg-blue-500/10 text-blue-700 dark:text-blue-300",
+			};
+		}
+		if (isDueSoon(row)) {
+			return {
+				label: localText(uiLanguage, "Due soon", "مستحق قريباً"),
+				className:
+					"border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300",
+			};
+		}
+		return {
+			label: localText(uiLanguage, "Open", "مفتوح"),
+			className:
+				"border-slate-400/40 bg-slate-400/10 text-slate-700 dark:text-slate-300",
+		};
 	};
 
 	const openCreateModal = () => {
@@ -328,14 +467,16 @@ function DebtsPage() {
 	};
 
 	const openPaymentModal = (row: Debt) => {
-		setPaymentDebt(row);
-		setPaymentErrors({});
-		setPaymentForm({
-			paymentAmount: `${parseNumber(row.remainingAmount, 0) > 0 ? parseNumber(row.remainingAmount, 0) : 0}`,
-			paymentDate: toDateInputValue(new Date()),
-			notes: "",
+		void runTask(async () => {
+			const detailed = (await api.debts.getById(row.id)) as Debt;
+			setPaymentDebt(detailed);
+			setPaymentErrors({});
+			setPaymentForm({
+				...buildDefaultPaymentForm(),
+				paymentAmount: `${Math.max(0, parseNumber(detailed.remainingAmount, 0))}`,
+			});
+			setIsPaymentModalOpen(true);
 		});
-		setIsPaymentModalOpen(true);
 	};
 
 	const submitPartialPayment = () => {
@@ -372,6 +513,7 @@ function DebtsPage() {
 				await api.debts.addPayment(paymentDebt.id, {
 					paymentAmount: amount,
 					paymentDate: `${paymentForm.paymentDate}T00:00:00`,
+					paymentMethod: paymentForm.paymentMethod,
 					notes: paymentForm.notes.trim() || null,
 				});
 				setIsPaymentModalOpen(false);
@@ -393,8 +535,34 @@ function DebtsPage() {
 			setIsDetailsModalOpen(true);
 		});
 	};
+	const navigate = useNavigate();
+	const openLinkedInvoice = (row: Debt) => {
+		const invoiceId = Number(row.linkedInvoiceId || 0);
+		console.log(invoiceId);
+		if (invoiceId < 1) return;
+		void runTask(async () => {
+			setSelectedInvoiceId(invoiceId);
+			await loadInvoiceDetail(invoiceId);
+			console.log(true);
+			setAppPage("invoices");
+
+			setSelectedInvoiceId(invoiceId);
+			setSelectedInvoice(null);
+			navigate("/invoices");
+		});
+	};
+
+	const linkedInvoiceMessage = localText(
+		uiLanguage,
+		"This debt is linked to a sales invoice. Edit or void the invoice itself, or record a payment/return.",
+		"هذا الدين مرتبط بفاتورة بيع، يجب تعديل أو إلغاء الفاتورة نفسها أو تسجيل دفعة/مرتجع.",
+	);
 
 	const cancelDebtEntry = (row: Debt) => {
+		if (row.isLinkedInvoiceDebt || row.linkedInvoiceId) {
+			window.alert(linkedInvoiceMessage);
+			return;
+		}
 		const ok = window.confirm(
 			localText(
 				uiLanguage,
@@ -420,6 +588,16 @@ function DebtsPage() {
 
 	const markDebtPaid = (row: Debt) => {
 		if (row.status === "PAID") return;
+		if (row.isLinkedInvoiceDebt || row.linkedInvoiceId) {
+			window.alert(
+				localText(
+					uiLanguage,
+					"Use Add Payment for linked invoice debts so the invoice and reports are updated together.",
+					"استخدم إضافة دفعة للديون المرتبطة بالفواتير حتى يتم تحديث الفاتورة والتقارير معاً.",
+				),
+			);
+			return;
+		}
 		const ok = window.confirm(
 			localText(
 				uiLanguage,
@@ -432,6 +610,7 @@ function DebtsPage() {
 			async () => {
 				await api.debts.markPaid(row.id, {
 					createBalancingPayment: true,
+					paymentMethod: "CASH",
 					notes: localText(
 						uiLanguage,
 						"Marked fully paid manually.",
@@ -444,124 +623,291 @@ function DebtsPage() {
 		);
 	};
 
+	const resetFilters = () => setFilters(emptyFilters);
+
 	return (
 		<div className="space-y-4 animate-page">
-			<div className="grid grid-cols-1 gap-3 md:grid-cols-5">
-				<div className="rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-3">
-					<p className="text-xs text-[#9ca3af]">
-						{localText(uiLanguage, "Total Remaining", "إجمالي المتبقي")}
+			<div className="flex flex-col gap-3 rounded-xl border border-gray-200 bg-white p-4 dark:border-[#2a2a35] dark:bg-[#1a1a1f] lg:flex-row lg:items-center lg:justify-between">
+				<div>
+					<p className="text-xs font-medium text-gray-500 dark:text-[#9ca3af]">
+						{localText(
+							uiLanguage,
+							"Receivables and payables",
+							"الديون المستحقة لك وعليك",
+						)}
 					</p>
-					<p className="mt-1 text-lg font-semibold text-[#f1f1f3]">
-						{money(summary.totalRemaining)}
-					</p>
+					<h1 className="mt-1 text-2xl font-semibold text-gray-950 dark:text-[#f1f1f3]">
+						{localText(uiLanguage, "Debt Follow-up", "متابعة الديون")}
+					</h1>
 				</div>
-				<div className="rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-3">
-					<p className="text-xs text-[#9ca3af]">
-						{localText(uiLanguage, "They Owe Me", "ليّ (ديون لي)")}
-					</p>
-					<p className="mt-1 text-lg font-semibold text-[#22c55e]">
-						{money(summary.totalOwedToMeRemaining)} ({parseNumber(summary.owedToMeCount)})
-					</p>
-				</div>
-				<div className="rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-3">
-					<p className="text-xs text-[#9ca3af]">
-						{localText(uiLanguage, "I Owe", "عليّ (ديون عليّ)")}
-					</p>
-					<p className="mt-1 text-lg font-semibold text-[#ef4444]">
-						{money(summary.totalOweRemaining)} ({parseNumber(summary.oweCount)})
-					</p>
-				</div>
-				<div className="rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-3">
-					<p className="text-xs text-[#9ca3af]">
-						{localText(uiLanguage, "Upcoming Due", "قريبة الاستحقاق")}
-					</p>
-					<p className="mt-1 text-lg font-semibold text-[#f1f1f3]">
-						{money(summary.upcomingRemaining)} (
-						{parseNumber(summary.upcomingCount)})
-					</p>
-				</div>
-				<div className="rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-3">
-					<p className="text-xs text-[#9ca3af]">
-						{localText(uiLanguage, "Overdue", "متأخرة")}
-					</p>
-					<p className="mt-1 text-lg font-semibold text-[#f87171]">
-						{money(summary.overdueRemaining)} (
-						{parseNumber(summary.overdueCount)})
-					</p>
+				<div className="flex flex-wrap items-center gap-2">
+					<button
+						type="button"
+						onClick={() => {
+							void runTask(async () => {
+								await loadDebts();
+							});
+						}}
+						className="inline-flex h-9 items-center gap-2 rounded-md border border-gray-200 bg-white px-3 text-xs font-medium text-gray-700 hover:bg-gray-50 dark:border-[#2a2a35] dark:bg-[#0f0f10] dark:text-[#f1f1f3] dark:hover:bg-[#252530]"
+					>
+						<RefreshCw className="h-4 w-4" />
+						{localText(uiLanguage, "Refresh", "تحديث")}
+					</button>
+					<button
+						type="button"
+						onClick={openCreateModal}
+						className="inline-flex h-9 items-center gap-2 rounded-md bg-green-600 px-3 text-xs font-semibold text-white hover:bg-green-700"
+					>
+						<PlusCircle className="h-4 w-4" />
+						{localText(uiLanguage, "New Debt", "دين جديد")}
+					</button>
 				</div>
 			</div>
 
-			<div className="overflow-hidden rounded-xl border border-[#2a2a35] bg-[#1a1a1f]">
-				<div className="flex items-center justify-between border-b border-[#2a2a35] px-3 py-2">
-					<div className="flex items-center gap-3">
-						<p className="text-sm font-semibold text-[#f1f1f3]">
-							{localText(uiLanguage, "Debt Records", "سجلات الديون")}
-						</p>
+			<div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-6">
+				<SummaryCard
+					icon={Wallet}
+					label={localText(uiLanguage, "Remaining", "المتبقي")}
+					value={money(summary.totalRemaining)}
+					tone="neutral"
+				/>
+				<SummaryCard
+					icon={Banknote}
+					label={localText(uiLanguage, "They owe me", "ديون لي")}
+					value={money(summary.totalOwedToMeRemaining)}
+					hint={`${parseNumber(summary.owedToMeCount)} ${localText(uiLanguage, "open", "مفتوح")}`}
+					tone="green"
+				/>
+				<SummaryCard
+					icon={ReceiptText}
+					label={localText(uiLanguage, "I owe", "ديون عليّ")}
+					value={money(summary.totalOweRemaining)}
+					hint={`${parseNumber(summary.oweCount)} ${localText(uiLanguage, "open", "مفتوح")}`}
+					tone="red"
+				/>
+				<SummaryCard
+					icon={CheckCircle2}
+					label={localText(uiLanguage, "Paid", "المدفوع")}
+					value={money(summary.totalPaidAmount || 0)}
+					hint={`${parseNumber(summary.paidCount)} ${localText(uiLanguage, "completed", "مكتمل")}`}
+					tone="blue"
+				/>
+				<SummaryCard
+					icon={Clock3}
+					label={localText(uiLanguage, "Overdue", "متأخرة")}
+					value={money(summary.overdueRemaining)}
+					hint={`${parseNumber(summary.overdueCount)} ${localText(uiLanguage, "debts", "ديون")}`}
+					tone="red"
+				/>
+				<SummaryCard
+					icon={CalendarClock}
+					label={localText(uiLanguage, "Due soon", "مستحقة قريباً")}
+					value={money(summary.upcomingRemaining)}
+					hint={`${parseNumber(summary.upcomingCount)} / ${UPCOMING_DAYS} ${localText(uiLanguage, "days", "أيام")}`}
+					tone="amber"
+				/>
+			</div>
+
+			<div className="rounded-xl border border-gray-200 bg-white dark:border-[#2a2a35] dark:bg-[#1a1a1f]">
+				<div className="flex flex-col gap-3 border-b border-gray-200 p-3 dark:border-[#2a2a35] lg:flex-row lg:items-center lg:justify-between">
+					<div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-center">
+						<label className="relative min-w-[240px] flex-1">
+							<Search className="pointer-events-none absolute top-1/2 start-3 h-4 w-4 -translate-y-1/2 text-gray-400" />
+							<input
+								value={filters.search}
+								onChange={(event) =>
+									setFilters((prev) => ({
+										...prev,
+										search: event.target.value,
+									}))
+								}
+								placeholder={localText(
+									uiLanguage,
+									"Search by person, title, or notes",
+									"بحث باسم الشخص أو العنوان أو الملاحظات",
+								)}
+								className="h-10 w-full rounded-md border border-gray-200 bg-gray-50 px-9 text-sm text-gray-900 outline-none focus:border-green-500 dark:border-[#2a2a35] dark:bg-[#0f0f10] dark:text-[#f1f1f3]"
+							/>
+						</label>
 						<select
-							value={debtTypeFilter}
-							onChange={(e) =>
-								setDebtTypeFilter(e.target.value as "ALL" | "OWE" | "OWED_TO_ME")
+							value={filters.debtType}
+							onChange={(event) =>
+								setFilters((prev) => ({
+									...prev,
+									debtType: event.target.value as DebtTypeFilter,
+								}))
 							}
-							className="rounded border border-[#2a2a35] bg-[#0f0f10] px-2 py-1 text-[11px] text-[#f1f1f3] outline-none"
+							className="h-10 rounded-md border border-gray-200 bg-gray-50 px-3 text-sm text-gray-900 outline-none dark:border-[#2a2a35] dark:bg-[#0f0f10] dark:text-[#f1f1f3]"
 						>
-							<option value="ALL">{localText(uiLanguage, "All Types", "كل الأنواع")}</option>
-							<option value="OWED_TO_ME">{localText(uiLanguage, "They Owe Me", "ليّ (ديون لي)")}</option>
-							<option value="OWE">{localText(uiLanguage, "I Owe", "عليّ (ديون عليّ)")}</option>
+							<option value="ALL">
+								{localText(uiLanguage, "All types", "كل الأنواع")}
+							</option>
+							<option value="OWED_TO_ME">
+								{localText(uiLanguage, "They owe me", "ديون لي")}
+							</option>
+							<option value="OWE">
+								{localText(uiLanguage, "I owe", "ديون عليّ")}
+							</option>
+						</select>
+						<select
+							value={filters.status}
+							onChange={(event) =>
+								setFilters((prev) => ({
+									...prev,
+									status: event.target.value as StatusFilter,
+									overdueOnly:
+										event.target.value === "OVERDUE" ? false : prev.overdueOnly,
+								}))
+							}
+							className="h-10 rounded-md border border-gray-200 bg-gray-50 px-3 text-sm text-gray-900 outline-none dark:border-[#2a2a35] dark:bg-[#0f0f10] dark:text-[#f1f1f3]"
+						>
+							<option value="ALL">
+								{localText(uiLanguage, "All statuses", "كل الحالات")}
+							</option>
+							<option value="OPEN">
+								{localText(uiLanguage, "Open", "مفتوح")}
+							</option>
+							<option value="PARTIAL">
+								{localText(uiLanguage, "Partial", "جزئي")}
+							</option>
+							<option value="PAID">
+								{localText(uiLanguage, "Paid", "مدفوع")}
+							</option>
+							<option value="UPCOMING">
+								{localText(uiLanguage, "Due soon", "مستحق قريباً")}
+							</option>
+							<option value="OVERDUE">
+								{localText(uiLanguage, "Overdue", "متأخر")}
+							</option>
+							<option value="CANCELLED">
+								{localText(uiLanguage, "Cancelled", "ملغي")}
+							</option>
 						</select>
 					</div>
-					<div className="flex items-center gap-2">
+					<div className="flex flex-wrap items-center gap-2">
 						<button
 							type="button"
-							onClick={openCreateModal}
-							className="rounded-md bg-green-600 px-3 py-1.5 text-xs font-semibold text-white"
+							onClick={() => setIsAdvancedOpen((prev) => !prev)}
+							className="inline-flex h-10 items-center gap-2 rounded-md border border-gray-200 px-3 text-xs font-medium text-gray-700 dark:border-[#2a2a35] dark:text-[#f1f1f3]"
 						>
-							<span className="flex items-center gap-1">
-								{localText(uiLanguage, "New Debt", "دين جديد")}
-								<PlusCircle className="h-4 w-4" />
-							</span>
+							<Filter className="h-4 w-4" />
+							{localText(uiLanguage, "Advanced filters", "فلاتر متقدمة")}
+							{activeFilterCount > 0 ? (
+								<span className="rounded-full bg-green-600 px-2 py-0.5 text-[10px] text-white">
+									{activeFilterCount}
+								</span>
+							) : null}
+							{isAdvancedOpen ? (
+								<ChevronUp className="h-4 w-4" />
+							) : (
+								<ChevronDown className="h-4 w-4" />
+							)}
 						</button>
 						<button
 							type="button"
-							onClick={() => {
-								void runTask(async () => {
-									await loadDebts();
-								});
-							}}
-							className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1 text-xs text-[#f1f1f3]"
+							onClick={resetFilters}
+							className="inline-flex h-10 items-center gap-2 rounded-md border border-gray-200 px-3 text-xs font-medium text-gray-700 dark:border-[#2a2a35] dark:text-[#f1f1f3]"
 						>
-							<span className="flex items-center gap-1">
-								<RefreshCw className="h-4 w-4" />
-								{localText(uiLanguage, "Refresh", "تحديث")}
-							</span>
+							<RotateCcw className="h-4 w-4" />
+							{localText(uiLanguage, "Reset", "إعادة ضبط")}
 						</button>
 					</div>
 				</div>
-				<div className="max-h-[65vh] overflow-auto">
-					<table className="w-full text-left text-xs">
-						<thead className="bg-[#0f0f10] text-[#9ca3af]">
+
+				{isAdvancedOpen ? (
+					<div className="grid grid-cols-1 gap-3 border-b border-gray-200 p-3 dark:border-[#2a2a35] md:grid-cols-4">
+						<FilterDate
+							label={localText(uiLanguage, "Created from", "من تاريخ الإنشاء")}
+							value={filters.createdFrom}
+							onChange={(value) =>
+								setFilters((prev) => ({ ...prev, createdFrom: value }))
+							}
+						/>
+						<FilterDate
+							label={localText(uiLanguage, "Created to", "إلى تاريخ الإنشاء")}
+							value={filters.createdTo}
+							onChange={(value) =>
+								setFilters((prev) => ({ ...prev, createdTo: value }))
+							}
+						/>
+						<FilterDate
+							label={localText(uiLanguage, "Due from", "استحقاق من")}
+							value={filters.dueFrom}
+							onChange={(value) =>
+								setFilters((prev) => ({ ...prev, dueFrom: value }))
+							}
+						/>
+						<FilterDate
+							label={localText(uiLanguage, "Due to", "استحقاق إلى")}
+							value={filters.dueTo}
+							onChange={(value) =>
+								setFilters((prev) => ({ ...prev, dueTo: value }))
+							}
+						/>
+						<label className="flex items-center gap-2 rounded-md border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700 dark:border-[#2a2a35] dark:bg-[#0f0f10] dark:text-[#d1d5db]">
+							<input
+								type="checkbox"
+								checked={filters.overdueOnly}
+								onChange={(event) =>
+									setFilters((prev) => ({
+										...prev,
+										overdueOnly: event.target.checked,
+									}))
+								}
+							/>
+							{localText(uiLanguage, "Overdue only", "المتأخرة فقط")}
+						</label>
+						<label className="flex items-center gap-2 rounded-md border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700 dark:border-[#2a2a35] dark:bg-[#0f0f10] dark:text-[#d1d5db]">
+							<input
+								type="checkbox"
+								checked={filters.remainingOnly}
+								onChange={(event) =>
+									setFilters((prev) => ({
+										...prev,
+										remainingOnly: event.target.checked,
+									}))
+								}
+							/>
+							{localText(uiLanguage, "With balance only", "ذات المتبقي فقط")}
+						</label>
+					</div>
+				) : null}
+
+				{loadError ? (
+					<div className="m-3 rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-700 dark:text-red-300">
+						{loadError}
+					</div>
+				) : null}
+
+				<div className="max-h-[58vh] overflow-auto">
+					<table className="w-full min-w-[980px] text-left text-xs">
+						<thead className="sticky top-0 bg-gray-100 text-gray-600 dark:bg-[#0f0f10] dark:text-[#9ca3af]">
 							<tr>
-								<th className="px-3 py-2">
-									{localText(uiLanguage, "Title", "العنوان")}
+								<th className="px-3 py-3">
+									{localText(uiLanguage, "Debt", "الدين")}
 								</th>
-								<th className="px-3 py-2">
-									{localText(uiLanguage, "Name", "الاسم")}
+								<th className="px-3 py-3">
+									{localText(uiLanguage, "Person", "الشخص")}
 								</th>
-								<th className="px-3 py-2">
+								<th className="px-3 py-3">
 									{localText(uiLanguage, "Type", "النوع")}
 								</th>
-								<th className="px-3 py-2">
+								<th className="px-3 py-3">
 									{localText(uiLanguage, "Total", "الإجمالي")}
 								</th>
-								<th className="px-3 py-2">
+								<th className="px-3 py-3">
+									{localText(uiLanguage, "Paid", "المدفوع")}
+								</th>
+								<th className="px-3 py-3">
 									{localText(uiLanguage, "Remaining", "المتبقي")}
 								</th>
-								<th className="px-3 py-2">
-									{localText(uiLanguage, "Due Date", "تاريخ الاستحقاق")}
+								<th className="px-3 py-3">
+									{localText(uiLanguage, "Due", "الاستحقاق")}
 								</th>
-								<th className="px-3 py-2">
+								<th className="px-3 py-3">
 									{localText(uiLanguage, "Status", "الحالة")}
 								</th>
-								<th className="px-3 py-2">
+								<th className="px-3 py-3">
 									{localText(uiLanguage, "Actions", "الإجراءات")}
 								</th>
 							</tr>
@@ -569,101 +915,161 @@ function DebtsPage() {
 						<tbody>
 							{rows.length < 1 ? (
 								<tr>
-									<td
-										colSpan={8}
-										className="px-3 py-6 text-center text-[#9ca3af]"
-									>
-										{isLoading
-											? localText(uiLanguage, "Loading...", "جاري التحميل...")
-											: localText(
-													uiLanguage,
-													"No debt records found.",
-													"لا توجد سجلات ديون.",
-												)}
+									<td colSpan={9} className="px-3 py-10 text-center">
+										<p className="text-sm font-medium text-gray-700 dark:text-[#f1f1f3]">
+											{isLoading
+												? localText(
+														uiLanguage,
+														"Loading debts...",
+														"جاري تحميل الديون...",
+													)
+												: activeFilterCount > 0
+													? localText(
+															uiLanguage,
+															"No matching debts",
+															"لا توجد نتائج مطابقة",
+														)
+													: localText(
+															uiLanguage,
+															"No debt records yet",
+															"لا توجد ديون مسجلة بعد",
+														)}
+										</p>
+										<p className="mt-1 text-xs text-gray-500 dark:text-[#9ca3af]">
+											{localText(
+												uiLanguage,
+												"Use filters or add a new debt record.",
+												"استخدم الفلاتر أو أضف ديناً جديداً.",
+											)}
+										</p>
 									</td>
 								</tr>
 							) : (
 								rows.map((row) => {
 									const canPay =
 										row.status !== "PAID" && row.status !== "CANCELLED";
+									const isLinkedInvoiceDebt = Boolean(
+										row.isLinkedInvoiceDebt || row.linkedInvoiceId,
+									);
+									const paidAmount = parseNumber(
+										row.paidAmount,
+										parseNumber(row.totalAmount) -
+											parseNumber(row.remainingAmount),
+									);
+									const meta = statusMeta(row);
 									return (
-										<tr key={row.id} className="border-t border-[#2a2a35]">
-											<td className="px-3 py-2 text-[#f1f1f3]">{row.title}</td>
-											<td className="px-3 py-2 text-[#d1d5db]">
+										<tr
+											key={row.id}
+											className={`border-t border-gray-200 hover:bg-gray-50 dark:border-[#2a2a35] dark:hover:bg-[#252530]/50 ${isLinkedInvoiceDebt ? "bg-emerald-50/40 dark:bg-emerald-500/5" : ""}`}
+										>
+											<td className="px-3 py-3">
+												<p className="max-w-[220px] truncate font-medium text-gray-950 dark:text-[#f1f1f3]">
+													{row.title}
+												</p>
+												<div className="mt-1 flex flex-wrap items-center gap-1.5">
+													<p className="text-[11px] text-gray-500 dark:text-[#9ca3af]">
+														{formatDate(row.createdAt, uiLanguage)}
+													</p>
+													{isLinkedInvoiceDebt ? (
+														<span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+															<ReceiptText className="h-3 w-3" />
+															{localText(
+																uiLanguage,
+																"Linked invoice",
+																"مرتبط بفاتورة",
+															)}
+														</span>
+													) : null}
+												</div>
+											</td>
+											<td className="px-3 py-3 text-gray-700 dark:text-[#d1d5db]">
 												{row.personName}
 											</td>
-											<td className="px-3 py-2 text-[#9ca3af]">
-												{row.debtType === "OWE"
-													? localText(uiLanguage, "I Owe", "عليّ")
-													: localText(uiLanguage, "They Owe Me", "ليّ")}
+											<td className="px-3 py-3">
+												<span
+													className={
+														row.debtType === "OWE"
+															? "text-red-700 dark:text-red-300"
+															: "text-emerald-700 dark:text-emerald-300"
+													}
+												>
+													{row.debtType === "OWE"
+														? localText(uiLanguage, "I owe", "عليّ")
+														: localText(uiLanguage, "They owe me", "ليّ")}
+												</span>
 											</td>
-											<td className="px-3 py-2 text-[#f1f1f3]">
+											<td className="px-3 py-3 font-medium text-gray-900 dark:text-[#f1f1f3]">
 												{money(row.totalAmount)}
 											</td>
-											<td className="px-3 py-2 text-[#f1f1f3]">
+											<td className="px-3 py-3 text-gray-700 dark:text-[#d1d5db]">
+												{money(paidAmount)}
+											</td>
+											<td className="px-3 py-3 font-semibold text-gray-950 dark:text-[#f1f1f3]">
 												{money(row.remainingAmount)}
 											</td>
-											<td className="px-3 py-2 text-[#9ca3af]">
+											<td className="px-3 py-3 text-gray-600 dark:text-[#9ca3af]">
 												{formatDate(row.dueDate, uiLanguage)}
 											</td>
-											<td className="px-3 py-2 text-[#9ca3af]">
-												{statusLabel(row.status)}
+											<td className="px-3 py-3">
+												<span
+													className={`inline-flex whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-semibold ${meta.className}`}
+												>
+													{meta.label}
+												</span>
 											</td>
-											<td className="px-3 py-2">
-												<div className="flex flex-wrap gap-1">
-													<button
-														type="button"
+											<td className="px-3 py-3">
+												<div className="flex flex-wrap gap-1.5">
+													<ActionButton
+														title={localText(uiLanguage, "Details", "تفاصيل")}
 														onClick={() => openDetailsModal(row)}
-														className="rounded border border-[#2a2a35] px-2 py-1 text-[10px] text-[#f1f1f3]"
-													>
-														{localText(uiLanguage, "Details", "تفاصيل")}
-													</button>
-													<button
-														type="button"
+														icon={Eye}
+													/>
+													{isLinkedInvoiceDebt ? (
+														<ActionButton
+															title={localText(
+																uiLanguage,
+																"Open invoice",
+																"فتح الفاتورة",
+															)}
+															onClick={() => openLinkedInvoice(row)}
+															icon={ReceiptText}
+															tone="blue"
+														/>
+													) : null}
+													<ActionButton
+														title={localText(uiLanguage, "Edit", "تعديل")}
 														onClick={() => openEditModal(row)}
-														className="rounded border border-[#2a2a35] px-2 py-1 text-[10px] text-[#60a5fa]"
-													>
-														<span className="flex items-center gap-1">
-															<Pencil className="h-3.5 w-3.5" />
-															{localText(uiLanguage, "Edit", "تعديل")}
-														</span>
-													</button>
-													<button
-														type="button"
+														icon={Pencil}
+														tone="blue"
+													/>
+													<ActionButton
+														title={localText(uiLanguage, "Pay", "سداد")}
 														onClick={() => openPaymentModal(row)}
+														icon={Wallet}
+														tone="green"
 														disabled={!canPay}
-														className="rounded border border-[#2a2a35] px-2 py-1 text-[10px] text-[#22c55e] disabled:opacity-50"
-													>
-														<span className="flex items-center gap-1">
-															<Wallet className="h-3.5 w-3.5" />
-															{localText(uiLanguage, "Pay", "سداد")}
-														</span>
-													</button>
-													<button
-														type="button"
+													/>
+													<ActionButton
+														title={localText(
+															uiLanguage,
+															"Mark paid",
+															"تعليم مسدد",
+														)}
 														onClick={() => markDebtPaid(row)}
-														disabled={!canPay}
-														className="rounded border border-[#2a2a35] px-2 py-1 text-[10px] text-[#22c55e] disabled:opacity-50"
-													>
-														<span className="flex items-center gap-1">
-															<CheckCircle2 className="h-3.5 w-3.5" />
-															{localText(uiLanguage, "Mark Paid", "تعليم مسدد")}
-														</span>
-													</button>
-													<button
-														type="button"
+														icon={CheckCircle2}
+														tone="green"
+														disabled={!canPay || isLinkedInvoiceDebt}
+													/>
+													<ActionButton
+														title={localText(uiLanguage, "Cancel", "إلغاء")}
 														onClick={() => cancelDebtEntry(row)}
+														icon={XCircle}
+														tone="red"
 														disabled={
 															row.status === "CANCELLED" ||
 															row.status === "PAID"
 														}
-														className="rounded border border-[#2a2a35] px-2 py-1 text-[10px] text-[#ef4444] disabled:opacity-50"
-													>
-														<span className="flex items-center gap-1">
-															<XCircle className="h-3.5 w-3.5" />
-															{localText(uiLanguage, "Cancel", "إلغاء")}
-														</span>
-													</button>
+													/>
 												</div>
 											</td>
 										</tr>
@@ -676,264 +1082,543 @@ function DebtsPage() {
 				<Pager page={page} totalPages={totalPages} onPageChange={setPage} />
 			</div>
 
-			<Modal
+			<DebtFormModal
 				open={isCreateModalOpen}
-				onClose={() => setIsCreateModalOpen(false)}
 				title={localText(uiLanguage, "Add Debt", "إضافة دين")}
-				t={() => ""}
-				footer={
-					<div className="flex items-center justify-end gap-2">
-						<button
-							type="button"
-							onClick={() => setIsCreateModalOpen(false)}
-							className="rounded-md border border-[#2a2a35] px-4 py-2 text-sm text-[#f1f1f3]"
-						>
-							{localText(uiLanguage, "Cancel", "إلغاء")}
-						</button>
-						<button
-							type="button"
-							onClick={submitCreateDebt}
-							className="rounded-md bg-green-600 px-4 py-2 text-sm font-semibold text-white"
-						>
-							{localText(uiLanguage, "Save Debt", "حفظ الدين")}
-						</button>
-					</div>
-				}
-			>
-				<DebtFormFields
-					uiLanguage={uiLanguage}
-					form={createForm}
-					errors={createErrors}
-					onChange={setCreateForm}
-				/>
-			</Modal>
+				submitLabel={localText(uiLanguage, "Save Debt", "حفظ الدين")}
+				submitClassName="bg-green-600 hover:bg-green-700"
+				form={createForm}
+				errors={createErrors}
+				uiLanguage={uiLanguage}
+				onChange={setCreateForm}
+				onClose={() => setIsCreateModalOpen(false)}
+				onSubmit={submitCreateDebt}
+			/>
 
-			<Modal
+			<DebtFormModal
 				open={isEditModalOpen}
-				onClose={() => setIsEditModalOpen(false)}
 				title={localText(uiLanguage, "Edit Debt", "تعديل الدين")}
-				t={() => ""}
-				footer={
-					<div className="flex items-center justify-end gap-2">
-						<button
-							type="button"
-							onClick={() => setIsEditModalOpen(false)}
-							className="rounded-md border border-[#2a2a35] px-4 py-2 text-sm text-[#f1f1f3]"
-						>
-							{localText(uiLanguage, "Cancel", "إلغاء")}
-						</button>
-						<button
-							type="button"
-							onClick={submitEditDebt}
-							className="rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white"
-						>
-							{localText(uiLanguage, "Save Changes", "حفظ التعديلات")}
-						</button>
-					</div>
-				}
-			>
-				<DebtFormFields
-					uiLanguage={uiLanguage}
-					form={editForm}
-					errors={editErrors}
-					onChange={setEditForm}
-				/>
-			</Modal>
+				submitLabel={localText(uiLanguage, "Save Changes", "حفظ التعديلات")}
+				submitClassName="bg-blue-600 hover:bg-blue-700"
+				form={editForm}
+				errors={editErrors}
+				uiLanguage={uiLanguage}
+				onChange={setEditForm}
+				onClose={() => setIsEditModalOpen(false)}
+				onSubmit={submitEditDebt}
+			/>
 
-			<Modal
+			<PaymentModal
 				open={isPaymentModalOpen}
+				debt={paymentDebt}
+				form={paymentForm}
+				errors={paymentErrors}
+				uiLanguage={uiLanguage}
+				money={money}
+				onChange={setPaymentForm}
 				onClose={() => setIsPaymentModalOpen(false)}
-				title={localText(uiLanguage, "Add Payment", "إضافة دفعة")}
-				t={() => ""}
-				footer={
-					<div className="flex items-center justify-end gap-2">
-						<button
-							type="button"
-							onClick={() => setIsPaymentModalOpen(false)}
-							className="rounded-md border border-[#2a2a35] px-4 py-2 text-sm text-[#f1f1f3]"
-						>
-							{localText(uiLanguage, "Cancel", "إلغاء")}
-						</button>
-						<button
-							type="button"
-							onClick={submitPartialPayment}
-							className="rounded-md bg-green-600 px-4 py-2 text-sm font-semibold text-white"
-						>
-							{localText(uiLanguage, "Confirm Payment", "تأكيد السداد")}
-						</button>
-					</div>
-				}
-			>
+				onSubmit={submitPartialPayment}
+			/>
+
+			<DebtDetailsModal
+				open={isDetailsModalOpen}
+				debt={detailsDebt}
+				uiLanguage={uiLanguage}
+				money={money}
+				onClose={() => setIsDetailsModalOpen(false)}
+			/>
+		</div>
+	);
+}
+
+type SummaryCardProps = {
+	icon: LucideIcon;
+	label: string;
+	value: string;
+	hint?: string;
+	tone: "neutral" | "green" | "red" | "amber" | "blue";
+};
+
+function SummaryCard({
+	icon: Icon,
+	label,
+	value,
+	hint,
+	tone,
+}: SummaryCardProps) {
+	const toneClass = {
+		neutral: "text-gray-900 dark:text-[#f1f1f3] bg-gray-100 dark:bg-[#252530]",
+		green: "text-emerald-700 dark:text-emerald-300 bg-emerald-500/10",
+		red: "text-red-700 dark:text-red-300 bg-red-500/10",
+		amber: "text-amber-700 dark:text-amber-300 bg-amber-500/10",
+		blue: "text-blue-700 dark:text-blue-300 bg-blue-500/10",
+	}[tone];
+	return (
+		<div className="rounded-xl border border-gray-200 bg-white p-3 dark:border-[#2a2a35] dark:bg-[#1a1a1f]">
+			<div className="flex items-start justify-between gap-2">
+				<p className="text-xs font-medium text-gray-500 dark:text-[#9ca3af]">
+					{label}
+				</p>
+				<span className={`rounded-md p-1.5 ${toneClass}`}>
+					<Icon className="h-4 w-4" />
+				</span>
+			</div>
+			<p className="mt-2 text-lg font-semibold text-gray-950 dark:text-[#f1f1f3]">
+				{value}
+			</p>
+			{hint ? (
+				<p className="mt-1 text-[11px] text-gray-500 dark:text-[#9ca3af]">
+					{hint}
+				</p>
+			) : null}
+		</div>
+	);
+}
+
+type ActionButtonProps = {
+	title: string;
+	onClick: () => void;
+	icon: LucideIcon;
+	tone?: "neutral" | "green" | "blue" | "red";
+	disabled?: boolean;
+};
+
+function ActionButton({
+	title,
+	onClick,
+	icon: Icon,
+	tone = "neutral",
+	disabled = false,
+}: ActionButtonProps) {
+	const toneClass = {
+		neutral: "text-gray-700 dark:text-[#f1f1f3]",
+		green: "text-emerald-700 dark:text-emerald-300",
+		blue: "text-blue-700 dark:text-blue-300",
+		red: "text-red-700 dark:text-red-300",
+	}[tone];
+	return (
+		<button
+			type="button"
+			title={title}
+			onClick={onClick}
+			disabled={disabled}
+			className={`inline-flex h-8 w-8 items-center justify-center rounded-md border border-gray-200 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-[#2a2a35] dark:hover:bg-[#252530] ${toneClass}`}
+		>
+			<Icon className="h-4 w-4" />
+		</button>
+	);
+}
+
+function FilterDate({
+	label,
+	value,
+	onChange,
+}: {
+	label: string;
+	value: string;
+	onChange: (value: string) => void;
+}) {
+	return (
+		<label className="space-y-1">
+			<span className="text-xs text-gray-500 dark:text-[#9ca3af]">{label}</span>
+			<input
+				type="date"
+				value={value}
+				onChange={(event) => onChange(event.target.value)}
+				className="h-10 w-full rounded-md border border-gray-200 bg-gray-50 px-3 text-sm text-gray-900 outline-none dark:border-[#2a2a35] dark:bg-[#0f0f10] dark:text-[#f1f1f3]"
+			/>
+		</label>
+	);
+}
+
+type DebtFormModalProps = {
+	open: boolean;
+	title: string;
+	submitLabel: string;
+	submitClassName: string;
+	form: DebtFormState;
+	errors: Record<string, string>;
+	uiLanguage: "ar" | "en";
+	onChange: React.Dispatch<React.SetStateAction<DebtFormState>>;
+	onClose: () => void;
+	onSubmit: () => void;
+};
+
+function DebtFormModal({
+	open,
+	title,
+	submitLabel,
+	submitClassName,
+	form,
+	errors,
+	uiLanguage,
+	onChange,
+	onClose,
+	onSubmit,
+}: DebtFormModalProps) {
+	return (
+		<Modal
+			open={open}
+			onClose={onClose}
+			title={title}
+			t={() => ""}
+			footer={
+				<div className="flex items-center justify-end gap-2">
+					<button
+						type="button"
+						onClick={onClose}
+						className="rounded-md border border-gray-200 px-4 py-2 text-sm text-gray-700 dark:border-[#2a2a35] dark:text-[#f1f1f3]"
+					>
+						{localText(uiLanguage, "Cancel", "إلغاء")}
+					</button>
+					<button
+						type="button"
+						onClick={onSubmit}
+						className={`rounded-md px-4 py-2 text-sm font-semibold text-white ${submitClassName}`}
+					>
+						{submitLabel}
+					</button>
+				</div>
+			}
+		>
+			<DebtFormFields
+				uiLanguage={uiLanguage}
+				form={form}
+				errors={errors}
+				onChange={onChange}
+			/>
+		</Modal>
+	);
+}
+
+function PaymentModal({
+	open,
+	debt,
+	form,
+	errors,
+	uiLanguage,
+	money,
+	onChange,
+	onClose,
+	onSubmit,
+}: {
+	open: boolean;
+	debt: Debt | null;
+	form: PaymentFormState;
+	errors: Record<string, string>;
+	uiLanguage: "ar" | "en";
+	money: (value: unknown) => string;
+	onChange: React.Dispatch<React.SetStateAction<PaymentFormState>>;
+	onClose: () => void;
+	onSubmit: () => void;
+}) {
+	const paidAmount = debt
+		? parseNumber(debt.totalAmount) - parseNumber(debt.remainingAmount)
+		: 0;
+	return (
+		<Modal
+			open={open}
+			onClose={onClose}
+			title={localText(uiLanguage, "Add Payment", "إضافة دفعة")}
+			t={() => ""}
+			size="max-w-5xl"
+			footer={
+				<div className="flex items-center justify-end gap-2">
+					<button
+						type="button"
+						onClick={onClose}
+						className="rounded-md border border-gray-200 px-4 py-2 text-sm text-gray-700 dark:border-[#2a2a35] dark:text-[#f1f1f3]"
+					>
+						{localText(uiLanguage, "Cancel", "إلغاء")}
+					</button>
+					<button
+						type="button"
+						onClick={onSubmit}
+						className="rounded-md bg-green-600 px-4 py-2 text-sm font-semibold text-white hover:bg-green-700"
+					>
+						{localText(uiLanguage, "Confirm Payment", "تأكيد السداد")}
+					</button>
+				</div>
+			}
+		>
+			<div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_1.2fr]">
 				<div className="space-y-3">
-					<div className="rounded-lg border border-[#2a2a35] bg-[#0f0f10] p-3 text-sm text-[#d1d5db]">
-						<p>
-							{localText(uiLanguage, "Debt", "الدين")}:{" "}
-							<span className="text-[#f1f1f3]">
-								{paymentDebt?.title || "-"}
-							</span>
+					<div className="rounded-lg border border-gray-200 bg-gray-50 p-3 dark:border-[#2a2a35] dark:bg-[#0f0f10]">
+						<p className="text-sm font-semibold text-gray-950 dark:text-[#f1f1f3]">
+							{debt?.title || "-"}
 						</p>
-						<p>
-							{localText(uiLanguage, "Remaining", "المتبقي")}:{" "}
-							<span className="text-[#f1f1f3]">
-								{money(paymentDebt?.remainingAmount || 0)}
-							</span>
+						<p className="mt-1 text-xs text-gray-500 dark:text-[#9ca3af]">
+							{debt?.personName || "-"}
 						</p>
+						<div className="mt-3 grid grid-cols-2 gap-2 text-sm">
+							<InfoValue
+								label={localText(uiLanguage, "Total", "الإجمالي")}
+								value={money(debt?.totalAmount || 0)}
+							/>
+							<InfoValue
+								label={localText(uiLanguage, "Paid before", "مدفوع سابقاً")}
+								value={money(paidAmount)}
+							/>
+							<InfoValue
+								label={localText(uiLanguage, "Remaining", "المتبقي")}
+								value={money(debt?.remainingAmount || 0)}
+							/>
+							<InfoValue
+								label={localText(uiLanguage, "Due date", "تاريخ الاستحقاق")}
+								value={formatDate(debt?.dueDate, uiLanguage)}
+							/>
+						</div>
 					</div>
-					<div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+					<div className="grid grid-cols-1 gap-3">
 						<label className="space-y-1">
-							<span className="text-xs text-[#9ca3af]">
+							<span className="text-xs text-gray-500 dark:text-[#9ca3af]">
 								{localText(uiLanguage, "Payment Amount", "مبلغ الدفعة")}
 							</span>
 							<input
 								type="number"
 								min="0"
 								step="0.01"
-								value={paymentForm.paymentAmount}
+								value={form.paymentAmount}
 								onChange={(event) =>
-									setPaymentForm((prev) => ({
+									onChange((prev) => ({
 										...prev,
 										paymentAmount: event.target.value,
 									}))
 								}
-								className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm text-[#f1f1f3]"
+								className="w-full rounded-md border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-900 dark:border-[#2a2a35] dark:bg-[#0f0f10] dark:text-[#f1f1f3]"
 							/>
-							{paymentErrors.paymentAmount ? (
-								<p className="text-xs text-[#ef4444]">
-									{paymentErrors.paymentAmount}
+							{errors.paymentAmount ? (
+								<p className="text-xs text-red-600 dark:text-red-300">
+									{errors.paymentAmount}
 								</p>
 							) : null}
 						</label>
+						<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+							<label className="space-y-1">
+								<span className="text-xs text-gray-500 dark:text-[#9ca3af]">
+									{localText(uiLanguage, "Payment Date", "تاريخ الدفعة")}
+								</span>
+								<input
+									type="date"
+									value={form.paymentDate}
+									onChange={(event) =>
+										onChange((prev) => ({
+											...prev,
+											paymentDate: event.target.value,
+										}))
+									}
+									className="w-full rounded-md border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-900 dark:border-[#2a2a35] dark:bg-[#0f0f10] dark:text-[#f1f1f3]"
+								/>
+								{errors.paymentDate ? (
+									<p className="text-xs text-red-600 dark:text-red-300">
+										{errors.paymentDate}
+									</p>
+								) : null}
+							</label>
+							<label className="space-y-1">
+								<span className="text-xs text-gray-500 dark:text-[#9ca3af]">
+									{localText(uiLanguage, "Payment Method", "طريقة الدفع")}
+								</span>
+								<select
+									value={form.paymentMethod}
+									onChange={(event) =>
+										onChange((prev) => ({
+											...prev,
+											paymentMethod: event.target
+												.value as PaymentFormState["paymentMethod"],
+										}))
+									}
+									className="w-full rounded-md border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-900 dark:border-[#2a2a35] dark:bg-[#0f0f10] dark:text-[#f1f1f3]"
+								>
+									<option value="CASH">
+										{localText(uiLanguage, "Cash", "نقدي")}
+									</option>
+									<option value="CARD">
+										{localText(uiLanguage, "Card", "بطاقة")}
+									</option>
+									<option value="TRANSFER">
+										{localText(uiLanguage, "Transfer", "تحويل")}
+									</option>
+									<option value="MOBILE">
+										{localText(uiLanguage, "Mobile", "موبايل")}
+									</option>
+									<option value="OTHER">
+										{localText(uiLanguage, "Other", "أخرى")}
+									</option>
+								</select>
+							</label>
+						</div>
 						<label className="space-y-1">
-							<span className="text-xs text-[#9ca3af]">
-								{localText(uiLanguage, "Payment Date", "تاريخ الدفعة")}
-							</span>
-							<input
-								type="date"
-								value={paymentForm.paymentDate}
-								onChange={(event) =>
-									setPaymentForm((prev) => ({
-										...prev,
-										paymentDate: event.target.value,
-									}))
-								}
-								className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm text-[#f1f1f3]"
-							/>
-							{paymentErrors.paymentDate ? (
-								<p className="text-xs text-[#ef4444]">
-									{paymentErrors.paymentDate}
-								</p>
-							) : null}
-						</label>
-						<label className="space-y-1 md:col-span-2">
-							<span className="text-xs text-[#9ca3af]">
+							<span className="text-xs text-gray-500 dark:text-[#9ca3af]">
 								{localText(uiLanguage, "Notes", "ملاحظات")}
 							</span>
 							<textarea
 								rows={3}
-								value={paymentForm.notes}
+								value={form.notes}
 								onChange={(event) =>
-									setPaymentForm((prev) => ({
-										...prev,
-										notes: event.target.value,
-									}))
+									onChange((prev) => ({ ...prev, notes: event.target.value }))
 								}
-								className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm text-[#f1f1f3]"
+								className="w-full rounded-md border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-900 dark:border-[#2a2a35] dark:bg-[#0f0f10] dark:text-[#f1f1f3]"
 							/>
 						</label>
 					</div>
 				</div>
-			</Modal>
+				<PaymentHistory debt={debt} uiLanguage={uiLanguage} money={money} />
+			</div>
+		</Modal>
+	);
+}
 
-			<Modal
-				open={isDetailsModalOpen}
-				onClose={() => setIsDetailsModalOpen(false)}
-				title={localText(uiLanguage, "Debt Details", "تفاصيل الدين")}
-				t={() => ""}
-			>
-				<div className="space-y-3">
-					<div className="rounded-lg border border-[#2a2a35] bg-[#0f0f10] p-3 text-sm text-[#d1d5db]">
-						<p>
-							{localText(uiLanguage, "Title", "العنوان")}:{" "}
-							<span className="text-[#f1f1f3]">
-								{detailsDebt?.title || "-"}
-							</span>
-						</p>
-						<p>
-							{localText(uiLanguage, "Person/Company", "الشخص/الشركة")}:{" "}
-							<span className="text-[#f1f1f3]">
-								{detailsDebt?.personName || "-"}
-							</span>
-						</p>
-						<p>
-							{localText(uiLanguage, "Total", "الإجمالي")}:{" "}
-							<span className="text-[#f1f1f3]">
-								{money(detailsDebt?.totalAmount || 0)}
-							</span>
-						</p>
-						<p>
-							{localText(uiLanguage, "Remaining", "المتبقي")}:{" "}
-							<span className="text-[#f1f1f3]">
-								{money(detailsDebt?.remainingAmount || 0)}
-							</span>
-						</p>
+function DebtDetailsModal({
+	open,
+	debt,
+	uiLanguage,
+	money,
+	onClose,
+}: {
+	open: boolean;
+	debt: Debt | null;
+	uiLanguage: "ar" | "en";
+	money: (value: unknown) => string;
+	onClose: () => void;
+}) {
+	const paidAmount = debt
+		? parseNumber(debt.totalAmount) - parseNumber(debt.remainingAmount)
+		: 0;
+	return (
+		<Modal
+			open={open}
+			onClose={onClose}
+			title={localText(uiLanguage, "Debt Details", "تفاصيل الدين")}
+			t={() => ""}
+			size="max-w-5xl"
+		>
+			<div className="grid grid-cols-1 gap-4 lg:grid-cols-[0.9fr_1.1fr]">
+				<div className="rounded-lg border border-gray-200 bg-gray-50 p-3 dark:border-[#2a2a35] dark:bg-[#0f0f10]">
+					<p className="text-base font-semibold text-gray-950 dark:text-[#f1f1f3]">
+						{debt?.title || "-"}
+					</p>
+					<p className="mt-1 text-sm text-gray-600 dark:text-[#d1d5db]">
+						{debt?.personName || "-"}
+					</p>
+					<div className="mt-4 grid grid-cols-2 gap-3">
+						<InfoValue
+							label={localText(uiLanguage, "Type", "النوع")}
+							value={
+								debt?.debtType === "OWE"
+									? localText(uiLanguage, "I owe", "عليّ")
+									: localText(uiLanguage, "They owe me", "ليّ")
+							}
+						/>
+						<InfoValue
+							label={localText(uiLanguage, "Status", "الحالة")}
+							value={debt?.status || "-"}
+						/>
+						<InfoValue
+							label={localText(uiLanguage, "Total", "الإجمالي")}
+							value={money(debt?.totalAmount || 0)}
+						/>
+						<InfoValue
+							label={localText(uiLanguage, "Paid", "المدفوع")}
+							value={money(paidAmount)}
+						/>
+						<InfoValue
+							label={localText(uiLanguage, "Remaining", "المتبقي")}
+							value={money(debt?.remainingAmount || 0)}
+						/>
+						<InfoValue
+							label={localText(uiLanguage, "Due date", "تاريخ الاستحقاق")}
+							value={formatDate(debt?.dueDate, uiLanguage)}
+						/>
 					</div>
-					<div className="overflow-hidden rounded-lg border border-[#2a2a35]">
-						<div className="border-b border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm text-[#f1f1f3]">
-							{localText(uiLanguage, "Payment History", "سجل الدفعات")}
-						</div>
-						<div className="max-h-[280px] overflow-auto">
-							<table className="w-full text-left text-xs">
-								<thead className="bg-[#0f0f10] text-[#9ca3af]">
-									<tr>
-										<th className="px-3 py-2">
-											{localText(uiLanguage, "Date", "التاريخ")}
-										</th>
-										<th className="px-3 py-2">
-											{localText(uiLanguage, "Amount", "المبلغ")}
-										</th>
-										<th className="px-3 py-2">
-											{localText(uiLanguage, "Notes", "ملاحظات")}
-										</th>
-									</tr>
-								</thead>
-								<tbody>
-									{(detailsDebt?.payments || []).length < 1 ? (
-										<tr>
-											<td
-												colSpan={3}
-												className="px-3 py-4 text-center text-[#9ca3af]"
-											>
-												{localText(
-													uiLanguage,
-													"No payments yet.",
-													"لا توجد دفعات بعد.",
-												)}
-											</td>
-										</tr>
-									) : (
-										(detailsDebt?.payments || []).map((payment) => (
-											<tr
-												key={payment.id}
-												className="border-t border-[#2a2a35]"
-											>
-												<td className="px-3 py-2 text-[#d1d5db]">
-													{formatDate(payment.paymentDate, uiLanguage)}
-												</td>
-												<td className="px-3 py-2 text-[#f1f1f3]">
-													{money(payment.paymentAmount)}
-												</td>
-												<td className="px-3 py-2 text-[#9ca3af]">
-													{payment.notes || "-"}
-												</td>
-											</tr>
-										))
-									)}
-								</tbody>
-							</table>
-						</div>
-					</div>
+					{debt?.notes ? (
+						<p className="mt-4 whitespace-pre-wrap text-sm text-gray-600 dark:text-[#d1d5db]">
+							{debt.notes}
+						</p>
+					) : null}
 				</div>
-			</Modal>
+				<PaymentHistory debt={debt} uiLanguage={uiLanguage} money={money} />
+			</div>
+		</Modal>
+	);
+}
+
+function InfoValue({ label, value }: { label: string; value: string }) {
+	return (
+		<div>
+			<p className="text-[11px] text-gray-500 dark:text-[#9ca3af]">{label}</p>
+			<p className="mt-1 font-medium text-gray-950 dark:text-[#f1f1f3]">
+				{value}
+			</p>
+		</div>
+	);
+}
+
+function PaymentHistory({
+	debt,
+	uiLanguage,
+	money,
+}: {
+	debt: Debt | null;
+	uiLanguage: "ar" | "en";
+	money: (value: unknown) => string;
+}) {
+	const payments = debt?.payments || [];
+	return (
+		<div className="overflow-hidden rounded-lg border border-gray-200 dark:border-[#2a2a35]">
+			<div className="border-b border-gray-200 bg-gray-50 px-3 py-2 text-sm font-semibold text-gray-900 dark:border-[#2a2a35] dark:bg-[#0f0f10] dark:text-[#f1f1f3]">
+				{localText(uiLanguage, "Payment history", "سجل الدفعات")}
+			</div>
+			<div className="max-h-[360px] overflow-auto">
+				<table className="w-full text-left text-xs">
+					<thead className="bg-gray-50 text-gray-500 dark:bg-[#0f0f10] dark:text-[#9ca3af]">
+						<tr>
+							<th className="px-3 py-2">
+								{localText(uiLanguage, "Date", "التاريخ")}
+							</th>
+							<th className="px-3 py-2">
+								{localText(uiLanguage, "Amount", "المبلغ")}
+							</th>
+							<th className="px-3 py-2">
+								{localText(uiLanguage, "Notes", "ملاحظات")}
+							</th>
+						</tr>
+					</thead>
+					<tbody>
+						{payments.length < 1 ? (
+							<tr>
+								<td
+									colSpan={3}
+									className="px-3 py-8 text-center text-gray-500 dark:text-[#9ca3af]"
+								>
+									{localText(
+										uiLanguage,
+										"No payments yet.",
+										"لا توجد دفعات بعد.",
+									)}
+								</td>
+							</tr>
+						) : (
+							payments.map((payment) => (
+								<tr
+									key={payment.id}
+									className="border-t border-gray-200 dark:border-[#2a2a35]"
+								>
+									<td className="px-3 py-2 text-gray-700 dark:text-[#d1d5db]">
+										{formatDate(payment.paymentDate, uiLanguage)}
+									</td>
+									<td className="px-3 py-2 font-medium text-gray-950 dark:text-[#f1f1f3]">
+										{money(payment.paymentAmount)}
+									</td>
+									<td className="max-w-[220px] truncate px-3 py-2 text-gray-500 dark:text-[#9ca3af]">
+										{payment.notes || "-"}
+									</td>
+								</tr>
+							))
+						)}
+					</tbody>
+				</table>
+			</div>
 		</div>
 	);
 }
@@ -951,10 +1636,12 @@ function DebtFormFields({
 	errors,
 	onChange,
 }: DebtFormFieldsProps) {
+	const inputClass =
+		"w-full rounded-md border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-900 dark:border-[#2a2a35] dark:bg-[#0f0f10] dark:text-[#f1f1f3]";
 	return (
 		<div className="grid grid-cols-1 gap-3 md:grid-cols-2">
 			<label className="space-y-1">
-				<span className="text-xs text-[#9ca3af]">
+				<span className="text-xs text-gray-500 dark:text-[#9ca3af]">
 					{localText(uiLanguage, "Title", "العنوان")}
 				</span>
 				<input
@@ -962,14 +1649,16 @@ function DebtFormFields({
 					onChange={(event) =>
 						onChange((prev) => ({ ...prev, title: event.target.value }))
 					}
-					className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm text-[#f1f1f3]"
+					className={inputClass}
 				/>
 				{errors.title ? (
-					<p className="text-xs text-[#ef4444]">{errors.title}</p>
+					<p className="text-xs text-red-600 dark:text-red-300">
+						{errors.title}
+					</p>
 				) : null}
 			</label>
 			<label className="space-y-1">
-				<span className="text-xs text-[#9ca3af]">
+				<span className="text-xs text-gray-500 dark:text-[#9ca3af]">
 					{localText(uiLanguage, "Person/Company", "الشخص/الشركة")}
 				</span>
 				<input
@@ -977,14 +1666,16 @@ function DebtFormFields({
 					onChange={(event) =>
 						onChange((prev) => ({ ...prev, personName: event.target.value }))
 					}
-					className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm text-[#f1f1f3]"
+					className={inputClass}
 				/>
 				{errors.personName ? (
-					<p className="text-xs text-[#ef4444]">{errors.personName}</p>
+					<p className="text-xs text-red-600 dark:text-red-300">
+						{errors.personName}
+					</p>
 				) : null}
 			</label>
 			<label className="space-y-1">
-				<span className="text-xs text-[#9ca3af]">
+				<span className="text-xs text-gray-500 dark:text-[#9ca3af]">
 					{localText(uiLanguage, "Debt Type", "نوع الدين")}
 				</span>
 				<select
@@ -995,7 +1686,7 @@ function DebtFormFields({
 							debtType: event.target.value as "OWE" | "OWED_TO_ME",
 						}))
 					}
-					className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm text-[#f1f1f3]"
+					className={inputClass}
 				>
 					<option value="OWE">{localText(uiLanguage, "I Owe", "عليّ")}</option>
 					<option value="OWED_TO_ME">
@@ -1004,7 +1695,7 @@ function DebtFormFields({
 				</select>
 			</label>
 			<label className="space-y-1">
-				<span className="text-xs text-[#9ca3af]">
+				<span className="text-xs text-gray-500 dark:text-[#9ca3af]">
 					{localText(uiLanguage, "Amount", "المبلغ")}
 				</span>
 				<input
@@ -1015,14 +1706,16 @@ function DebtFormFields({
 					onChange={(event) =>
 						onChange((prev) => ({ ...prev, totalAmount: event.target.value }))
 					}
-					className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm text-[#f1f1f3]"
+					className={inputClass}
 				/>
 				{errors.totalAmount ? (
-					<p className="text-xs text-[#ef4444]">{errors.totalAmount}</p>
+					<p className="text-xs text-red-600 dark:text-red-300">
+						{errors.totalAmount}
+					</p>
 				) : null}
 			</label>
 			<label className="space-y-1">
-				<span className="text-xs text-[#9ca3af]">
+				<span className="text-xs text-gray-500 dark:text-[#9ca3af]">
 					{localText(uiLanguage, "Creation Date", "تاريخ الإنشاء")}
 				</span>
 				<input
@@ -1031,14 +1724,16 @@ function DebtFormFields({
 					onChange={(event) =>
 						onChange((prev) => ({ ...prev, createdAt: event.target.value }))
 					}
-					className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm text-[#f1f1f3]"
+					className={inputClass}
 				/>
 				{errors.createdAt ? (
-					<p className="text-xs text-[#ef4444]">{errors.createdAt}</p>
+					<p className="text-xs text-red-600 dark:text-red-300">
+						{errors.createdAt}
+					</p>
 				) : null}
 			</label>
 			<label className="space-y-1">
-				<span className="text-xs text-[#9ca3af]">
+				<span className="text-xs text-gray-500 dark:text-[#9ca3af]">
 					{localText(uiLanguage, "Due Date", "تاريخ الاستحقاق")}
 				</span>
 				<input
@@ -1047,14 +1742,16 @@ function DebtFormFields({
 					onChange={(event) =>
 						onChange((prev) => ({ ...prev, dueDate: event.target.value }))
 					}
-					className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm text-[#f1f1f3]"
+					className={inputClass}
 				/>
 				{errors.dueDate ? (
-					<p className="text-xs text-[#ef4444]">{errors.dueDate}</p>
+					<p className="text-xs text-red-600 dark:text-red-300">
+						{errors.dueDate}
+					</p>
 				) : null}
 			</label>
 			<label className="space-y-1 md:col-span-2">
-				<span className="text-xs text-[#9ca3af]">
+				<span className="text-xs text-gray-500 dark:text-[#9ca3af]">
 					{localText(uiLanguage, "Notes", "ملاحظات")}
 				</span>
 				<textarea
@@ -1063,7 +1760,7 @@ function DebtFormFields({
 					onChange={(event) =>
 						onChange((prev) => ({ ...prev, notes: event.target.value }))
 					}
-					className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm text-[#f1f1f3]"
+					className={inputClass}
 				/>
 			</label>
 		</div>

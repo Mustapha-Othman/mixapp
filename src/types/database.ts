@@ -599,6 +599,10 @@ export type Debt = {
 	cancelledAt: string | null;
 	paidAt: string | null;
 	updatedAt: string;
+	isLinkedInvoiceDebt?: boolean;
+	linkedInvoiceId?: number | null;
+	linkedSaleId?: number | null;
+	linkedCustomerId?: number | null;
 	payments?: DebtPayment[];
 };
 
@@ -607,8 +611,12 @@ export type DebtListResult = ApiListResult<Debt> & {
 		totalRemaining: number;
 		totalOwedToMeRemaining: number;
 		totalOweRemaining: number;
+		totalPaidAmount?: number;
 		owedToMeCount: number;
 		oweCount: number;
+		paidCount?: number;
+		paidTotal?: number;
+		cancelledCount?: number;
 		upcomingRemaining: number;
 		overdueRemaining: number;
 		upcomingCount: number;
@@ -1031,7 +1039,15 @@ export type UnoLiteSystemApi = {
 			note?: string | null,
 			metadata?: Record<string, unknown>,
 		) => Promise<InventoryItem>;
+		createAdjustment: (payload: Record<string, unknown>) => Promise<Record<string, unknown>>;
+		createDamagedStock: (payload: Record<string, unknown>) => Promise<Record<string, unknown>>;
 		getLowStock: () => Promise<InventoryItem[]>;
+		getInventoryAdjustments: (
+			filters?: Filters,
+		) => Promise<ApiListResult<Record<string, unknown>>>;
+		getDamagedStock: (
+			filters?: Filters,
+		) => Promise<ApiListResult<Record<string, unknown>>>;
 		getAdjustments: (
 			filters?: Filters,
 		) => Promise<ApiListResult<StockAdjustment>>;
@@ -1138,6 +1154,11 @@ export type UnoLiteSystemApi = {
 				debtType?: DebtType;
 				status?: DebtStatus;
 				upcomingDays?: number;
+				createdFrom?: string;
+				createdTo?: string;
+				dueFrom?: string;
+				dueTo?: string;
+				remainingOnly?: boolean;
 			},
 		) => Promise<DebtListResult>;
 		getById: (id: number) => Promise<Debt>;
@@ -1188,6 +1209,8 @@ export type UnoLiteSystemApi = {
 				payment_amount?: Numeric;
 				paymentDate?: string;
 				payment_date?: string;
+				paymentMethod?: string;
+				payment_method?: string;
 				notes?: string | null;
 			},
 		) => Promise<Debt>;
@@ -1196,6 +1219,8 @@ export type UnoLiteSystemApi = {
 			payload?: {
 				paymentDate?: string;
 				payment_date?: string;
+				paymentMethod?: string;
+				payment_method?: string;
 				notes?: string | null;
 				createBalancingPayment?: boolean;
 			},
@@ -1317,7 +1342,32 @@ export type UnoLiteSystemApi = {
 		pickReportFolder: () => Promise<{ cancelled: boolean; path?: string }>;
 		restoreDatabase: (
 			filePath?: string,
-		) => Promise<{ cancelled: boolean; restoredFrom?: string }>;
+		) => Promise<{
+			cancelled: boolean;
+			restoredFrom?: string;
+			preRestoreBackupPath?: string | null;
+			migrationReport?: {
+				fromVersion?: number | null;
+				toVersion?: number | null;
+				migrationsRun?: string[];
+				tablesAdded?: string[];
+				columnsAdded?: string[];
+				indexesAdded?: string[];
+				repairCounts?: Record<string, number>;
+				mediaMigrationReport?: Record<string, unknown>;
+				repairedRecords?: number;
+				backupPath?: string | null;
+				warnings?: string[];
+				errors?: string[];
+			};
+			mediaValidationReport?: {
+				productImages: number;
+				repairImages: number;
+				missingProductImages: number;
+				missingRepairImages: number;
+				missingImages: number;
+			};
+		}>;
 	};
 	appConfig: {
 		get: () => Promise<AppConfig>;

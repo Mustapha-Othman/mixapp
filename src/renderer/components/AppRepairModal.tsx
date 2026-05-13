@@ -868,18 +868,15 @@ function AppRepairModalContent() {
 		[customers.rows, repairForm.customerId],
 	);
 
-	const filteredRepairCustomers = useMemo(() => {
-		const searchTerm = repairCustomerSearch.trim().toLowerCase();
-		return customers.rows
-			.filter((customer) => {
-				if (!searchTerm) {
-					return true;
-				}
-				const haystack = `${customer.name} ${customer.phone}`.toLowerCase();
-				return haystack.includes(searchTerm);
-			})
-			.slice(0, 8);
-	}, [customers.rows, repairCustomerSearch]);
+	const customerOptions = useMemo(
+		() =>
+			customers.rows.map((customer) => ({
+				value: `${customer.id}`,
+				label: `${customer.name} (${customer.phone || "-"})`,
+				searchText: `${customer.name} ${customer.phone || ""} ${customer.email || ""}`,
+			})),
+		[customers.rows],
+	);
 
 	const submitQuickCustomerFromRepair = useCallback(() => {
 		const errors: Record<string, string> = {};
@@ -1058,105 +1055,21 @@ function AppRepairModalContent() {
 				<div className="md:col-span-2 space-y-2 rounded-lg border border-[#2a2a35] p-2">
 					<div className="flex flex-col gap-2 sm:flex-row sm:items-start">
 						<div className="relative flex-1 flex flex-col gap-y-2">
-							<div>
-								<button
-									type="button"
-									onClick={() => setIsRepairCustomerMenuOpen((prev) => !prev)}
-									className={cn(
-										"w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-left text-sm",
-										uiLanguage === "ar" ? "text-right" : "text-left",
-									)}
-								>
-									{selectedRepairCustomer ? (
-										<>
-											{selectedRepairCustomer.name} + (
-											<span dir="ltr">{selectedRepairCustomer.phone}</span> )
-										</>
-									) : (
-										t("repairModal.selectCustomer")
-									)}
-								</button>
-								{isRepairCustomerMenuOpen ? (
-									<div className="absolute left-0 right-0 top-[calc(100%-20px)] z-30 space-y-2 rounded-md border border-[#2a2a35] bg-[#0f0f10] p-2 shadow-lg">
-										<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
-											<input
-												aria-label={t("repairModal.searchByNameOrPhone")}
-												value={repairCustomerSearch}
-												onChange={(event) =>
-													setRepairCustomerSearch(event.target.value)
-												}
-												placeholder={t("repairModal.searchByNameOrPhone")}
-												className="w-full rounded-md border border-[#2a2a35] bg-white dark:bg-main-black px-3 py-2 text-lg!"
-											/>
-										</label>
-										<div className="max-h-36 overflow-auto rounded-md border border-[#2a2a35] dark:bg-main-black bg-white p-1">
-											{filteredRepairCustomers.length < 1 ? (
-												<p className="px-2 py-1 text-xs text-[#6b7280]">
-													{t("repairModal.noCustomerMatches")}
-												</p>
-											) : (
-												filteredRepairCustomers.map((customer) => (
-													<button
-														key={customer.id}
-														type="button"
-														onClick={() => {
-															setRepairForm((prev) => ({
-																...prev,
-																customerId: `${customer.id}`,
-															}));
-															setRepairCustomerSearch("");
-															setIsRepairCustomerMenuOpen(false);
-															setRepairErrors((prev) => ({
-																...prev,
-																customerId: "",
-															}));
-														}}
-														className={cn(
-															"block w-full rounded px-2 py-1 text-left text-md!",
-															(repairForm.customerId as string) ===
-																String(customer.id)
-																? "bg-main text-white"
-																: "text-[#9ca3af] hover:bg-main hover:text-white!",
-															uiLanguage === "ar" ? "text-right" : "text-left",
-														)}
-													>
-														{customer.name}
-														{" + "}
-														<span dir="ltr">({customer.phone})</span>
-													</button>
-												))
-											)}
-										</div>
-										<div className="flex justify-between mt-4">
-											<button
-												type="button"
-												onClick={() => {
-													setRepairCustomerSearch("");
-													setIsRepairCustomerMenuOpen(false);
-												}}
-												className="rounded border border-[#2a2a35] text-white bg-main px-2 py-1 text-md!"
-											>
-												{t("common.close")}
-											</button>
-											<button
-												type="button"
-												onClick={() => {
-													setRepairForm((prev) => ({
-														...prev,
-														customerId: "",
-													}));
-													setRepairCustomerSearch("");
-													setIsRepairCustomerMenuOpen(false);
-												}}
-												disabled={!repairForm.customerId}
-												className="rounded border border-red-800 text-white bg-red-600 px-2 py-1 text-md! disabled:opacity-50"
-											>
-												{t("common.clear")}
-											</button>
-										</div>
-									</div>
-								) : null}
-							</div>
+							<ComboBox
+								label={t("repairModal.selectCustomer")}
+								value={repairForm.customerId}
+								onChange={(value) => {
+									setRepairForm((prev) => ({ ...prev, customerId: value }));
+									setRepairErrors((prev) => ({ ...prev, customerId: "" }));
+								}}
+								options={customerOptions}
+								placeholder={t("repairModal.searchByNameOrPhone")}
+								ariaLabel={t("repairModal.searchByNameOrPhone")}
+								emptyText={t("repairModal.noCustomerMatches")}
+								allowCustomValue={false}
+								maxVisibleOptions={80}
+								error={repairErrors.customerId}
+							/>
 							{selectedRepairCustomer ? (
 								<p className="text-xs text-[#22c55e]">
 									{t("repairModal.selectedCustomer")}{" "}
@@ -1203,9 +1116,6 @@ function AppRepairModalContent() {
 						</div>
 					</div>
 
-					{repairErrors.customerId ? (
-						<p className="text-lg text-[#ef4444]">{repairErrors.customerId}</p>
-					) : null}
 					{isQuickCustomerOpen ? (
 						<div className="grid grid-cols-1 gap-2 md:grid-cols-2 rounded-md border border-[#2a2a35] bg-gray-100 dark:bg-black p-2">
 							<label className="flex flex-col gap-1 text-md! text-[#9ca3af]">

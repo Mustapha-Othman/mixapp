@@ -106,7 +106,15 @@ contextBridge.exposeInMainWorld("api", {
 		delete: (id) => invoke("api:inventory:delete", { id }),
 		adjustStock: (id, adjustment, reason, note = null, metadata = {}) =>
 			invoke("api:inventory:adjustStock", { id, adjustment, reason, note, metadata }),
+		createAdjustment: (payload = {}) =>
+			invoke("api:inventory:createAdjustment", payload),
+		createDamagedStock: (payload = {}) =>
+			invoke("api:inventory:createDamagedStock", payload),
 		getLowStock: () => invoke("api:inventory:getLowStock"),
+		getInventoryAdjustments: (filters = {}) =>
+			invoke("api:inventory:getInventoryAdjustments", filters),
+		getDamagedStock: (filters = {}) =>
+			invoke("api:inventory:getDamagedStock", filters),
 		getAdjustments: (filters = {}) => invoke("api:inventory:getAdjustments", filters),
 		getPriceHistory: (inventoryItemId, filters = {}) =>
 			invoke("api:inventory:getPriceHistory", { inventoryItemId, filters }),

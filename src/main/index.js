@@ -31,6 +31,8 @@ import {
 	createDebt,
 	createExpense,
 	createExpenseCategory,
+	createDamagedStock,
+	createInventoryAdjustment,
 	createInventoryCategory,
 	createInventoryItem,
 	createInvoice,
@@ -68,6 +70,7 @@ import {
 	getCustomers,
 	getDashboardData,
 	getDatabaseFilePath,
+	getDamagedStock,
 	getDebtById,
 	getDebts,
 	getExpenseReport,
@@ -75,6 +78,7 @@ import {
 	getExpenses,
 	getIncomeReport,
 	getInventory,
+	getInventoryAdjustments,
 	getInventoryByCode,
 	getInventoryById,
 	getInventoryCategories,
@@ -138,6 +142,7 @@ import { formatHumanDateTime } from "../lib/dateTime";
 import { translate } from "../lib/lang";
 import { getAppConfig, updateAppConfig } from "./configStore";
 import { createLicenseManager } from "./licenseManager";
+import { resolveImagePath } from "./mediaStorage.js";
 import { createReportService } from "./reportService";
 
 let mainWindow;
@@ -233,13 +238,14 @@ const registerMediaProtocol = () => {
 		try {
 			const requestUrl = new URL(request.url);
 			const mediaPath = requestUrl.searchParams.get("path");
-			if (!mediaPath || !path.isAbsolute(mediaPath)) {
+			const resolvedMediaPath = resolveImagePath(mediaPath);
+			if (!resolvedMediaPath) {
 				return new Response(tMain("main.invalidMediaPath"), { status: 400 });
 			}
-			if (!fssync.existsSync(mediaPath)) {
+			if (!fssync.existsSync(resolvedMediaPath)) {
 				return new Response(tMain("main.mediaFileNotFound"), { status: 404 });
 			}
-			return net.fetch(pathToFileURL(mediaPath).toString());
+			return net.fetch(pathToFileURL(path.normalize(resolvedMediaPath)).toString());
 		} catch {
 			return new Response(tMain("main.invalidMediaRequest"), { status: 400 });
 		}
@@ -1910,7 +1916,25 @@ const registerHandlers = () => {
 			),
 		{ roles: ADMIN_ONLY },
 	);
+	register(
+		"api:inventory:createAdjustment",
+		(payload) => createInventoryAdjustment(payload),
+		{ roles: ADMIN_ONLY },
+	);
+	register(
+		"api:inventory:createDamagedStock",
+		(payload) => createDamagedStock(payload),
+		{ roles: ADMIN_ONLY },
+	);
 	register("api:inventory:getLowStock", () => getLowStockItems(), {
+		roles: ALL_ROLES,
+	});
+	register(
+		"api:inventory:getInventoryAdjustments",
+		(filters) => getInventoryAdjustments(filters),
+		{ roles: ALL_ROLES },
+	);
+	register("api:inventory:getDamagedStock", (filters) => getDamagedStock(filters), {
 		roles: ALL_ROLES,
 	});
 	register(
@@ -2734,9 +2758,15 @@ const registerHandlers = () => {
 				}
 				sourcePath = openResult.filePaths[0];
 			}
-			await restoreDatabaseFrom(sourcePath);
+			await dialog.showMessageBox(mainWindow, {
+				type: "info",
+				buttons: ["OK"],
+				message:
+					"سيتم إنشاء نسخة احتياطية من البيانات الحالية، ثم حذفها واستبدالها بالكامل ببيانات النسخة المستعادة لتجنب أي تكرار.",
+			});
+			const restoreResult = await restoreDatabaseFrom(sourcePath);
 			resetCurrentSession();
-			return { cancelled: false, restoredFrom: sourcePath };
+			return { cancelled: false, restoredFrom: sourcePath, ...restoreResult };
 		},
 		{ roles: ADMIN_ONLY },
 	);
@@ -3047,13 +3077,11 @@ app.on("before-quit", (event) => {
 				backupFolderPath.length > 0;
 			if (shouldAutoBackupOnClose) {
 				await fs.mkdir(backupFolderPath, { recursive: true });
-				const runtimePath = getDatabaseFilePath();
 				const backupPath = path.join(
 					backupFolderPath,
-					`unoliteSystem-backup-close-${buildBackupStamp()}.db`,
+					`unoliteSystem-backup-close-${buildBackupStamp()}.zip`,
 				);
-				await closeDatabase();
-				await fs.copyFile(runtimePath, backupPath);
+				await backupDatabaseTo(backupPath);
 				updateAppConfig({ databaseLastBackupAt: new Date().toISOString() });
 			} else {
 				await closeDatabase();

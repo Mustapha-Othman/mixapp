@@ -24,10 +24,20 @@ import {
 } from "date-fns";
 import { app } from "electron";
 import { getAppConfig } from "./main/configStore.js";
+import {
+	deleteManagedImage,
+	ensureUploadsDirs,
+	MEDIA_BACKUP_DIRECTORIES,
+	migrateLegacyImagePaths,
+	normalizeImagePathForDb,
+	resolveExistingFilePath,
+	resolveImagePath,
+	saveImageToUploads,
+	validateMediaAfterRestore,
+} from "./main/mediaStorage.js";
 
 const DEFAULT_PIN_SECRET = "unoliteSystem-local-secret";
 const DEFAULT_PAGE_SIZE = 25;
-const INVENTORY_IMAGE_DIRECTORY = "inventory-images";
 const BOOTSTRAP_DATABASE_RELATIVE_PATH = path.join("prisma", "bootstrap.db");
 const USER_ROLES = ["ADMIN", "CASHIER", "TECHNICIAN"];
 const DEFAULT_ADMIN_USERNAME = "admin";
@@ -42,12 +52,75 @@ const USER_PASSWORD_HASH_BYTES = 64;
 const LOYALTY_EARN_SPEND_UNIT = 10;
 const LOYALTY_EARN_POINTS = 1;
 const LOYALTY_REDEEM_VALUE = 0.1;
+const DEFAULT_PRICE_CHANGE_REASON = "تغير سعر";
 const DEFAULT_INVENTORY_CATEGORIES = [
 	"اكسيسوري",
 	"قطع غيار",
 	"مستلزمات",
 	"أجهزة",
 ];
+const CURRENT_DATABASE_SCHEMA_VERSION = 3;
+const MIGRATION_REPORTS_TABLE = "migration_reports";
+const SCHEMA_MIGRATIONS_TABLE = "schema_migrations";
+const REQUIRED_RUNTIME_TABLES = [
+	"Customer",
+	"Technician",
+	"Supplier",
+	"InventoryItem",
+	"RepairJob",
+	"RepairJobPart",
+	"Sale",
+	"SaleItem",
+	"SalePayment",
+	"Invoice",
+	"Expense",
+	"StockAdjustmentLog",
+	"InventoryAdjustment",
+	"DamagedStock",
+	"AppSetting",
+	"AppUser",
+	"Debt",
+	"DebtPayment",
+	"RefundRecord",
+	"RepairReturn",
+	"RepairPartReturn",
+	"Return",
+	"ReturnItem",
+	"InventoryCategoryOption",
+	"InventoryItemCategoryLink",
+	"ExpenseCategoryOption",
+	"audit_logs",
+];
+const REQUIRED_RUNTIME_COLUMNS = {
+	Customer: ["whatsappOptIn", "whatsappNumber", "deletedAt"],
+	AppSetting: [
+		"whatsappEnabled",
+		"whatsappAutoSendStatusUpdates",
+		"whatsappSendOnlyOptedIn",
+		"whatsappDefaultCountryCode",
+		"whatsappPhoneNumberId",
+		"whatsappAccessToken",
+		"whatsappStatusTemplate",
+	],
+	AppUser: ["failedLoginAttempts", "lockedUntil"],
+	Invoice: ["cashierName", "deletedAt"],
+	Sale: ["cashierName"],
+	SaleItem: ["unitCost"],
+	RepairJobPart: ["partName", "inventoryCost"],
+	StockAdjustmentLog: [
+		"quantityBefore",
+		"quantityAfter",
+		"unitCost",
+		"totalCost",
+		"referenceType",
+		"referenceId",
+		"userId",
+		"userName",
+	],
+	PurchaseOrder: ["amountPaid", "paymentStatus", "is_paid", "paid_at"],
+	Debt: ["cancelled_at", "paid_at", "updated_at"],
+	audit_logs: ["prev_hash", "entry_hash"],
+};
 
 const APP_ENUMS = {
 	repairStatus: [
@@ -80,6 +153,10 @@ const APP_ENUMS = {
 		"SALE",
 		"RETURN",
 		"MANUAL_CORRECTION",
+		"INVENTORY_ADJUSTMENT_IN",
+		"INVENTORY_ADJUSTMENT_OUT",
+		"DAMAGED_STOCK",
+		"SCRAP_STOCK",
 	],
 	debtType: ["OWE", "OWED_TO_ME"],
 	debtStatus: ["OPEN", "PARTIAL", "PAID", "CANCELLED"],
@@ -542,59 +619,6 @@ const normalizeExpenseCategoryName = (value) => {
 const normalizeExpenseCategoryKey = (value) =>
 	normalizeExpenseCategoryName(value).toLowerCase();
 
-const resolveExistingFilePath = (value) => {
-	const normalizedValue = normalizeText(value);
-	if (!normalizedValue) {
-		return null;
-	}
-
-	let parsedValue = normalizedValue;
-	if (
-		(parsedValue.startsWith('"') && parsedValue.endsWith('"')) ||
-		(parsedValue.startsWith("'") && parsedValue.endsWith("'"))
-	) {
-		parsedValue = parsedValue.slice(1, -1).trim();
-	}
-
-	const candidatePaths = new Set();
-	candidatePaths.add(parsedValue);
-
-	if (parsedValue.startsWith("file://")) {
-		try {
-			candidatePaths.add(fileURLToPath(parsedValue));
-		} catch {
-			// Keep fallbacks below.
-		}
-	}
-
-	if (parsedValue === "~") {
-		candidatePaths.add(app.getPath("home"));
-	} else if (parsedValue.startsWith("~/") || parsedValue.startsWith("~\\")) {
-		candidatePaths.add(path.join(app.getPath("home"), parsedValue.slice(2)));
-	}
-
-	for (const candidate of candidatePaths) {
-		if (!candidate) {
-			continue;
-		}
-
-		const absoluteCandidate = path.isAbsolute(candidate)
-			? candidate
-			: path.resolve(process.cwd(), candidate);
-
-		if (!fssync.existsSync(absoluteCandidate)) {
-			continue;
-		}
-
-		const stats = fssync.statSync(absoluteCandidate);
-		if (stats.isFile()) {
-			return absoluteCandidate;
-		}
-	}
-
-	return null;
-};
-
 const toComparablePathKey = (value) => {
 	const normalizedValue = normalizeText(value);
 	if (!normalizedValue) {
@@ -606,66 +630,82 @@ const toComparablePathKey = (value) => {
 		: absolutePath;
 };
 
-const isPathInsideDirectory = (targetPath, directoryPath) => {
-	const relativePath = path.relative(directoryPath, targetPath);
-	return (
-		relativePath === "" ||
-		(!relativePath.startsWith("..") && !path.isAbsolute(relativePath))
-	);
-};
-
 const deleteManagedInventoryImage = async (value) => {
-	const imagePath = resolveExistingFilePath(value);
-	if (!imagePath) {
-		return;
-	}
-	const imageDirectory = path.join(
-		app.getPath("userData"),
-		INVENTORY_IMAGE_DIRECTORY,
-	);
-	if (!isPathInsideDirectory(imagePath, imageDirectory)) {
-		return;
-	}
-	await fs.unlink(imagePath).catch(() => {});
+	await deleteManagedImage(value);
 };
 
 const persistInventoryImage = async (
 	sourcePathInput,
 	existingImagePath = null,
 ) => {
-	const sourcePath = resolveExistingFilePath(sourcePathInput);
+	const sourcePath = resolveImagePath(sourcePathInput) || resolveExistingFilePath(sourcePathInput);
 	if (!sourcePath) {
 		throw new Error("Selected inventory image path does not exist.");
 	}
 
-	const imageDirectory = path.join(
-		app.getPath("userData"),
-		INVENTORY_IMAGE_DIRECTORY,
-	);
-	await fs.mkdir(imageDirectory, { recursive: true });
-
 	const sourceComparablePath = toComparablePathKey(sourcePath);
-	const existingComparablePath = toComparablePathKey(existingImagePath);
+	const existingResolvedPath = resolveImagePath(existingImagePath);
+	const existingComparablePath = toComparablePathKey(existingResolvedPath);
 	if (
 		sourceComparablePath &&
 		existingComparablePath &&
 		sourceComparablePath === existingComparablePath
 	) {
-		return existingImagePath;
+		return normalizeImagePathForDb(existingImagePath, { kind: "products" });
 	}
 
-	const extension = path.extname(sourcePath) || ".jpg";
-	const destinationPath = path.join(
-		imageDirectory,
-		`inventory-${Date.now()}-${Math.round(Math.random() * 1_000_000)}${extension}`,
-	);
-	await fs.copyFile(sourcePath, destinationPath);
+	const imagePath = await saveImageToUploads(sourcePath, {
+		subdir: "products",
+		filenamePrefix: "inventory",
+		existingPath: existingImagePath,
+	});
 
 	if (existingImagePath) {
 		await deleteManagedInventoryImage(existingImagePath);
 	}
 
-	return destinationPath;
+	return imagePath;
+};
+
+const persistExpenseReceiptImage = async (
+	sourcePathInput,
+	existingReceiptPath = null,
+) => {
+	const normalizedReceiptPath = asNullableText(sourcePathInput);
+	if (!normalizedReceiptPath) {
+		if (existingReceiptPath) {
+			await deleteManagedImage(existingReceiptPath);
+		}
+		return null;
+	}
+
+	const existingRelativePath = normalizeImagePathForDb(normalizedReceiptPath, {
+		kind: "receipts",
+	});
+	const isExternalPath =
+		normalizedReceiptPath.startsWith("file://") ||
+		path.isAbsolute(normalizedReceiptPath) ||
+		/^[A-Za-z]:[\\/]/.test(normalizedReceiptPath) ||
+		/^\\\\[^\\]+\\[^\\]+/.test(normalizedReceiptPath);
+	if (
+		existingRelativePath &&
+		!isExternalPath &&
+		resolveImagePath(normalizedReceiptPath)
+	) {
+		return existingRelativePath;
+	}
+
+	const receiptPath = await saveImageToUploads(normalizedReceiptPath, {
+		subdir: "receipts",
+		filenamePrefix: "receipt",
+		existingPath: existingReceiptPath,
+	});
+
+	if (existingReceiptPath) {
+		await deleteManagedImage(existingReceiptPath);
+	}
+
+	return receiptPath;
 };
 
 const asNullableText = (value) => {
@@ -1403,6 +1443,181 @@ const getColumnInfo = async (prisma, tableName, columnName) => {
 	);
 };
 
+const quoteIdentifier = (value) => `"${`${value}`.replace(/"/g, '""')}"`;
+
+const formatMigrationStamp = (date = new Date()) =>
+	format(date, "yyyy-MM-dd-HH-mm");
+
+const createDatabaseFileBackup = async (sourcePath, prefix) => {
+	if (!sourcePath || sourcePath === ":memory:" || !fssync.existsSync(sourcePath)) {
+		return null;
+	}
+	const backupPath = path.join(
+		path.dirname(sourcePath),
+		`${prefix}-${formatMigrationStamp()}.db`,
+	);
+	await fs.copyFile(sourcePath, backupPath);
+	return backupPath;
+};
+
+const removeSqliteDatabaseFiles = async (databasePath) => {
+	if (!databasePath || databasePath === ":memory:") {
+		return;
+	}
+	await Promise.all(
+		[databasePath, `${databasePath}-wal`, `${databasePath}-shm`].map((filePath) =>
+			fs.rm(filePath, { force: true }).catch(() => {}),
+		),
+	);
+};
+
+const getSchemaSnapshot = async (prisma) => {
+	const tableRows = await prisma.$queryRawUnsafe(
+		`SELECT name, sql FROM sqlite_master
+		 WHERE type = 'table'
+		   AND name NOT LIKE 'sqlite_%'
+		 ORDER BY name;`,
+	);
+	const tables = {};
+	for (const tableRow of tableRows || []) {
+		const tableName = `${tableRow.name}`;
+		const columns = await prisma.$queryRawUnsafe(
+			`PRAGMA table_info(${quoteIdentifier(tableName)});`,
+		);
+		const indexes = await prisma.$queryRawUnsafe(
+			`PRAGMA index_list(${quoteIdentifier(tableName)});`,
+		);
+		tables[tableName] = {
+			sql: tableRow.sql || "",
+			columns: (columns || []).map((column) => ({
+				name: column.name,
+				type: column.type,
+				notnull: toNumber(column.notnull, 0),
+				defaultValue: column.dflt_value ?? null,
+				primaryKey: toNumber(column.pk, 0),
+			})),
+			indexes: (indexes || []).map((index) => ({
+				name: index.name,
+				unique: toNumber(index.unique, 0),
+				origin: index.origin || null,
+			})),
+		};
+	}
+	return {
+		version: await getStoredSchemaVersion(prisma),
+		tables,
+	};
+};
+
+const diffSchemaSnapshots = (before, after) => {
+	const beforeTables = before?.tables || {};
+	const afterTables = after?.tables || {};
+	const tablesAdded = Object.keys(afterTables).filter(
+		(tableName) => !beforeTables[tableName],
+	);
+	const columnsAdded = [];
+	const indexesAdded = [];
+	for (const [tableName, tableInfo] of Object.entries(afterTables)) {
+		const beforeTable = beforeTables[tableName];
+		if (!beforeTable) {
+			continue;
+		}
+		const beforeColumns = new Set(
+			(beforeTable.columns || []).map((column) => column.name),
+		);
+		for (const column of tableInfo.columns || []) {
+			if (!beforeColumns.has(column.name)) {
+				columnsAdded.push(`${tableName}.${column.name}`);
+			}
+		}
+		const beforeIndexes = new Set(
+			(beforeTable.indexes || []).map((index) => index.name),
+		);
+		for (const index of tableInfo.indexes || []) {
+			if (!beforeIndexes.has(index.name)) {
+				indexesAdded.push(`${tableName}.${index.name}`);
+			}
+		}
+	}
+	return { tablesAdded, columnsAdded, indexesAdded };
+};
+
+const tableExists = async (prisma, tableName) => {
+	const rows = await prisma.$queryRawUnsafe(
+		`SELECT name FROM sqlite_master WHERE type = 'table' AND name = ? LIMIT 1;`,
+		tableName,
+	);
+	return Array.isArray(rows) && rows.length > 0;
+};
+
+const getStoredSchemaVersion = async (prisma) => {
+	if (!(await tableExists(prisma, SCHEMA_MIGRATIONS_TABLE))) {
+		return null;
+	}
+	const rows = await prisma.$queryRawUnsafe(
+		`SELECT version FROM "${SCHEMA_MIGRATIONS_TABLE}"
+		 ORDER BY applied_at DESC, id DESC
+		 LIMIT 1;`,
+	);
+	const version = Number.parseInt(`${rows?.[0]?.version ?? ""}`, 10);
+	return Number.isInteger(version) ? version : null;
+};
+
+const databaseNeedsRuntimeMigration = async (prisma) => {
+	const currentVersion = await getStoredSchemaVersion(prisma);
+	if (currentVersion !== CURRENT_DATABASE_SCHEMA_VERSION) {
+		return true;
+	}
+	for (const tableName of REQUIRED_RUNTIME_TABLES) {
+		if (!(await tableExists(prisma, tableName))) {
+			return true;
+		}
+	}
+	for (const [tableName, columnNames] of Object.entries(
+		REQUIRED_RUNTIME_COLUMNS,
+	)) {
+		if (!(await tableExists(prisma, tableName))) {
+			return true;
+		}
+		for (const columnName of columnNames) {
+			if (!(await hasColumn(prisma, tableName, columnName))) {
+				return true;
+			}
+		}
+	}
+	return false;
+};
+
+const ensureMigrationMetadataSchema = async (prisma) => {
+	await prisma.$executeRawUnsafe(`
+		CREATE TABLE IF NOT EXISTS "${SCHEMA_MIGRATIONS_TABLE}" (
+			"id" INTEGER PRIMARY KEY AUTOINCREMENT,
+			"version" INTEGER NOT NULL,
+			"name" TEXT NOT NULL,
+			"applied_at" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+		);
+	`);
+	await prisma.$executeRawUnsafe(
+		`CREATE INDEX IF NOT EXISTS "schema_migrations_version_idx" ON "${SCHEMA_MIGRATIONS_TABLE}"("version");`,
+	);
+	await prisma.$executeRawUnsafe(`
+		CREATE TABLE IF NOT EXISTS "${MIGRATION_REPORTS_TABLE}" (
+			"id" INTEGER PRIMARY KEY AUTOINCREMENT,
+			"started_at" DATETIME NOT NULL,
+			"finished_at" DATETIME,
+			"from_version" INTEGER,
+			"to_version" INTEGER,
+			"backup_path" TEXT,
+			"summary_json" TEXT NOT NULL,
+			"warnings_json" TEXT NOT NULL DEFAULT '[]',
+			"errors_json" TEXT NOT NULL DEFAULT '[]'
+		);
+	`);
+	await prisma.$executeRawUnsafe(
+		`CREATE INDEX IF NOT EXISTS "migration_reports_started_at_idx" ON "${MIGRATION_REPORTS_TABLE}"("started_at");`,
+	);
+};
+
 const ensureRepairManualPartSchema = async (prisma) => {
 	await prisma.$executeRawUnsafe(`
 		CREATE TABLE IF NOT EXISTS "RepairJobPart" (
@@ -2135,6 +2350,78 @@ const ensureReturnAndLedgerSchema = async (prisma) => {
 	}
 };
 
+const ensureInventoryAdjustmentSchema = async (prisma) => {
+	await prisma.$executeRawUnsafe(`
+		CREATE TABLE IF NOT EXISTS "InventoryAdjustment" (
+			"id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+			"inventoryItemId" INTEGER NOT NULL,
+			"adjustmentType" TEXT NOT NULL,
+			"systemQuantityBefore" INTEGER NOT NULL,
+			"actualQuantity" INTEGER NOT NULL,
+			"differenceQuantity" INTEGER NOT NULL,
+			"unitCost" REAL NOT NULL DEFAULT 0,
+			"totalCostImpact" REAL NOT NULL DEFAULT 0,
+			"reason" TEXT NOT NULL,
+			"notes" TEXT,
+			"userId" INTEGER,
+			"userName" TEXT,
+			"createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			FOREIGN KEY ("inventoryItemId") REFERENCES "InventoryItem"("id") ON DELETE RESTRICT
+		);
+	`);
+	await prisma.$executeRawUnsafe(`
+		CREATE TABLE IF NOT EXISTS "DamagedStock" (
+			"id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+			"inventoryItemId" INTEGER NOT NULL,
+			"quantity" INTEGER NOT NULL,
+			"unitCost" REAL NOT NULL DEFAULT 0,
+			"totalLoss" REAL NOT NULL DEFAULT 0,
+			"reason" TEXT NOT NULL,
+			"notes" TEXT,
+			"userId" INTEGER,
+			"userName" TEXT,
+			"createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			FOREIGN KEY ("inventoryItemId") REFERENCES "InventoryItem"("id") ON DELETE RESTRICT
+		);
+	`);
+
+	for (const [columnName, definition] of Object.entries({
+		quantityBefore: "INTEGER",
+		quantityAfter: "INTEGER",
+		unitCost: "REAL NOT NULL DEFAULT 0",
+		totalCost: "REAL NOT NULL DEFAULT 0",
+		referenceType: "TEXT",
+		referenceId: "INTEGER",
+		userId: "INTEGER",
+		userName: "TEXT",
+	})) {
+		if (!(await hasColumn(prisma, "StockAdjustmentLog", columnName))) {
+			await prisma.$executeRawUnsafe(
+				`ALTER TABLE "StockAdjustmentLog" ADD COLUMN "${columnName}" ${definition};`,
+			);
+		}
+	}
+
+	await prisma.$executeRawUnsafe(
+		`CREATE INDEX IF NOT EXISTS "InventoryAdjustment_inventoryItemId_idx" ON "InventoryAdjustment"("inventoryItemId");`,
+	);
+	await prisma.$executeRawUnsafe(
+		`CREATE INDEX IF NOT EXISTS "InventoryAdjustment_createdAt_idx" ON "InventoryAdjustment"("createdAt");`,
+	);
+	await prisma.$executeRawUnsafe(
+		`CREATE INDEX IF NOT EXISTS "InventoryAdjustment_adjustmentType_idx" ON "InventoryAdjustment"("adjustmentType");`,
+	);
+	await prisma.$executeRawUnsafe(
+		`CREATE INDEX IF NOT EXISTS "DamagedStock_inventoryItemId_idx" ON "DamagedStock"("inventoryItemId");`,
+	);
+	await prisma.$executeRawUnsafe(
+		`CREATE INDEX IF NOT EXISTS "DamagedStock_createdAt_idx" ON "DamagedStock"("createdAt");`,
+	);
+	await prisma.$executeRawUnsafe(
+		`CREATE INDEX IF NOT EXISTS "StockAdjustmentLog_reference_idx" ON "StockAdjustmentLog"("referenceType", "referenceId");`,
+	);
+};
+
 const ensureInventoryCategorySchema = async (prisma) => {
 	await prisma.$executeRawUnsafe(`
 		CREATE TABLE IF NOT EXISTS "InventoryCategoryOption" (
@@ -2460,6 +2747,315 @@ const ensureDebtReminderSchema = async (prisma) => {
 	await prisma.$executeRawUnsafe(
 		`CREATE INDEX IF NOT EXISTS "DebtPayment_payment_date_idx" ON "DebtPayment"("payment_date");`,
 	);
+};
+
+const executeRepairStep = async (prisma, repairCounts, key, sql, ...params) => {
+	const affected = await prisma.$executeRawUnsafe(sql, ...params);
+	repairCounts[key] = (repairCounts[key] || 0) + toNumber(affected, 0);
+	return affected;
+};
+
+const countRepairWarning = async (prisma, warnings, message, sql, ...params) => {
+	const rows = await prisma.$queryRawUnsafe(sql, ...params);
+	const count = toNumber(rows?.[0]?.count, 0);
+	if (count > 0) {
+		warnings.push(`${message}: ${count}`);
+	}
+	return count;
+};
+
+const runDatabaseRepair = async (prisma) => {
+	const repairCounts = {};
+	const warnings = [];
+
+	await prisma.$transaction(async (tx) => {
+		await executeRepairStep(
+			tx,
+			repairCounts,
+			"inventoryPricesDefaulted",
+			`UPDATE "InventoryItem"
+			 SET "costPrice" = COALESCE("costPrice", 0),
+			     "sellPrice" = COALESCE("sellPrice", 0),
+			     "updatedAt" = COALESCE("updatedAt", CURRENT_TIMESTAMP)
+			 WHERE "costPrice" IS NULL OR "sellPrice" IS NULL;`,
+		);
+		await countRepairWarning(
+			tx,
+			warnings,
+			"منتجات لها سعر تكلفة أو بيع غير قابل للاستنتاج وتم تركه 0 للمراجعة",
+			`SELECT COUNT(*) AS count
+			 FROM "InventoryItem"
+			 WHERE COALESCE("costPrice", 0) = 0 OR COALESCE("sellPrice", 0) = 0;`,
+		);
+		await countRepairWarning(
+			tx,
+			warnings,
+			"منتجات لها كمية مخزون سالبة وتحتاج مراجعة يدوية",
+			`SELECT COUNT(*) AS count FROM "InventoryItem" WHERE COALESCE("quantity", 0) < 0;`,
+		);
+
+		await executeRepairStep(
+			tx,
+			repairCounts,
+			"saleItemCostsBackfilled",
+			`UPDATE "SaleItem"
+			 SET "unitCost" = COALESCE((
+				 SELECT i."costPrice"
+				 FROM "InventoryItem" i
+				 WHERE i.id = "SaleItem"."inventoryItemId"
+			 ), 0)
+			 WHERE COALESCE("unitCost", 0) <= 0
+			   AND EXISTS (
+				 SELECT 1 FROM "InventoryItem" i
+				 WHERE i.id = "SaleItem"."inventoryItemId"
+				   AND COALESCE(i."costPrice", 0) > 0
+			   );`,
+		);
+		await countRepairWarning(
+			tx,
+			warnings,
+			"بنود بيع ما زالت بدون تكلفة بعد محاولة الاستنتاج",
+			`SELECT COUNT(*) AS count
+			 FROM "SaleItem"
+			 WHERE COALESCE("unitCost", 0) <= 0;`,
+		);
+
+		await executeRepairStep(
+			tx,
+			repairCounts,
+			"repairPartInventoryCostsBackfilled",
+			`UPDATE "RepairJobPart"
+			 SET "inventoryCost" = COALESCE((
+				 SELECT i."costPrice"
+				 FROM "InventoryItem" i
+				 WHERE i.id = "RepairJobPart"."inventoryItemId"
+			 ), COALESCE("inventoryCost", 0), 0)
+			 WHERE COALESCE("inventoryCost", 0) <= 0
+			   AND EXISTS (
+				 SELECT 1 FROM "InventoryItem" i
+				 WHERE i.id = "RepairJobPart"."inventoryItemId"
+				   AND COALESCE(i."costPrice", 0) > 0
+			   );`,
+		);
+		await executeRepairStep(
+			tx,
+			repairCounts,
+			"repairPartSaleCostsBackfilled",
+			`UPDATE "RepairJobPart"
+			 SET "unitCost" = COALESCE((
+				 SELECT i."sellPrice"
+				 FROM "InventoryItem" i
+				 WHERE i.id = "RepairJobPart"."inventoryItemId"
+			 ), COALESCE("unitCost", 0), 0)
+			 WHERE COALESCE("unitCost", 0) <= 0
+			   AND EXISTS (
+				 SELECT 1 FROM "InventoryItem" i
+				 WHERE i.id = "RepairJobPart"."inventoryItemId"
+				   AND COALESCE(i."sellPrice", 0) > 0
+			   );`,
+		);
+		await countRepairWarning(
+			tx,
+			warnings,
+			"قطع صيانة ما زالت بدون تكلفة أو سعر بيع بعد محاولة الاستنتاج",
+			`SELECT COUNT(*) AS count
+			 FROM "RepairJobPart"
+			 WHERE COALESCE("unitCost", 0) <= 0 OR COALESCE("inventoryCost", 0) <= 0;`,
+		);
+
+		await executeRepairStep(
+			tx,
+			repairCounts,
+			"saleTotalsRecalculated",
+			`UPDATE "Sale"
+			 SET "totalAmount" = COALESCE((
+				 SELECT SUM(COALESCE(si."subtotal", COALESCE(si."quantity", 0) * COALESCE(si."unitPrice", 0)))
+				 FROM "SaleItem" si
+				 WHERE si."saleId" = "Sale".id
+			 ), COALESCE("totalAmount", 0)),
+			     "updatedAt" = COALESCE("updatedAt", CURRENT_TIMESTAMP)
+			 WHERE ABS(COALESCE("totalAmount", 0) - COALESCE((
+				 SELECT SUM(COALESCE(si."subtotal", COALESCE(si."quantity", 0) * COALESCE(si."unitPrice", 0)))
+				 FROM "SaleItem" si
+				 WHERE si."saleId" = "Sale".id
+			 ), 0)) > 0.01;`,
+		);
+		await executeRepairStep(
+			tx,
+			repairCounts,
+			"saleFinalAmountsRecalculated",
+			`UPDATE "Sale"
+			 SET "finalAmount" = COALESCE((
+			         SELECT i."total"
+			         FROM "Invoice" i
+			         WHERE i."saleId" = "Sale".id
+			         LIMIT 1
+			       ), MAX(COALESCE("totalAmount", 0) - COALESCE("discountAmount", 0), 0)),
+			     "updatedAt" = COALESCE("updatedAt", CURRENT_TIMESTAMP)
+			 WHERE ABS(COALESCE("finalAmount", 0) - COALESCE((
+			         SELECT i."total"
+			         FROM "Invoice" i
+			         WHERE i."saleId" = "Sale".id
+			         LIMIT 1
+			       ), MAX(COALESCE("totalAmount", 0) - COALESCE("discountAmount", 0), 0))) > 0.01;`,
+		);
+
+		await executeRepairStep(
+			tx,
+			repairCounts,
+			"missingSalePaymentsBackfilled",
+			`INSERT INTO "SalePayment" ("saleId", "method", "amount", "reference", "createdAt")
+			 SELECT
+			   s.id,
+			   COALESCE(NULLIF(TRIM(s."paymentMethod"), ''), 'CASH'),
+			   MAX(MIN(COALESCE(i."amountPaid", s."finalAmount", 0), COALESCE(s."finalAmount", 0)), 0),
+			   'Migration repair: reconstructed from invoice amount paid',
+			   COALESCE(s."paidAt", s."createdAt", CURRENT_TIMESTAMP)
+			 FROM "Sale" s
+			 LEFT JOIN "Invoice" i ON i."saleId" = s.id
+			 WHERE NOT EXISTS (SELECT 1 FROM "SalePayment" sp WHERE sp."saleId" = s.id)
+			   AND MAX(MIN(COALESCE(i."amountPaid", s."finalAmount", 0), COALESCE(s."finalAmount", 0)), 0) > 0;`,
+		);
+
+		await executeRepairStep(
+			tx,
+			repairCounts,
+			"invoiceAmountsRecalculated",
+			`UPDATE "Invoice"
+			 SET "total" = MAX(COALESCE("subtotal", 0) + COALESCE("taxAmount", 0) - COALESCE("discountAmount", 0), 0),
+			     "updatedAt" = COALESCE("updatedAt", CURRENT_TIMESTAMP)
+			 WHERE ABS(COALESCE("total", 0) - MAX(COALESCE("subtotal", 0) + COALESCE("taxAmount", 0) - COALESCE("discountAmount", 0), 0)) > 0.01;`,
+		);
+		await executeRepairStep(
+			tx,
+			repairCounts,
+			"invoicePaymentStatusRepaired",
+			`UPDATE "Invoice"
+			 SET "amountPaid" = MAX(COALESCE("amountPaid", 0), 0),
+			     "amountDue" = MAX(COALESCE("total", 0) - MAX(COALESCE("amountPaid", 0), 0), 0),
+			     "status" = CASE
+			       WHEN COALESCE("total", 0) <= 0 THEN 'PAID'
+			       WHEN MAX(COALESCE("amountPaid", 0), 0) >= COALESCE("total", 0) THEN 'PAID'
+			       WHEN MAX(COALESCE("amountPaid", 0), 0) > 0 THEN 'PARTIAL'
+			       ELSE 'SENT'
+			     END,
+			     "paidAt" = CASE
+			       WHEN MAX(COALESCE("amountPaid", 0), 0) >= COALESCE("total", 0)
+			         THEN COALESCE("paidAt", "createdAt", CURRENT_TIMESTAMP)
+			       ELSE "paidAt"
+			     END,
+			     "updatedAt" = COALESCE("updatedAt", CURRENT_TIMESTAMP)
+			 WHERE "amountPaid" IS NULL
+			    OR "amountDue" IS NULL
+			    OR "status" IS NULL
+			    OR ABS(COALESCE("amountDue", 0) - MAX(COALESCE("total", 0) - MAX(COALESCE("amountPaid", 0), 0), 0)) > 0.01;`,
+		);
+
+		await executeRepairStep(
+			tx,
+			repairCounts,
+			"linkedDebtsCreated",
+			`INSERT INTO "Debt" (
+				 "title", "person_name", "debt_type", "total_amount", "remaining_amount",
+				 "created_at", "due_date", "status", "notes", "updated_at"
+			 )
+			 SELECT
+			   'Invoice ' || i."invoiceNumber",
+			   COALESCE(NULLIF(TRIM(c."name"), ''), 'Customer #' || i."customerId"),
+			   'OWED_TO_ME',
+			   MAX(COALESCE(i."amountDue", 0), 0),
+			   MAX(COALESCE(i."amountDue", 0), 0),
+			   COALESCE(i."createdAt", CURRENT_TIMESTAMP),
+			   COALESCE(i."dueDate", datetime(COALESCE(i."createdAt", CURRENT_TIMESTAMP), '+30 days')),
+			   CASE WHEN COALESCE(i."amountPaid", 0) > 0 THEN 'PARTIAL' ELSE 'OPEN' END,
+			   'Invoice: #' || i."invoiceNumber" || ' | AUTO_DEBT|invoiceId=' || i.id ||
+			     CASE WHEN i."saleId" IS NOT NULL THEN '|saleId=' || i."saleId" ELSE '' END ||
+			     '|customerId=' || i."customerId",
+			   CURRENT_TIMESTAMP
+			 FROM "Invoice" i
+			 LEFT JOIN "Customer" c ON c.id = i."customerId"
+			 WHERE COALESCE(i."amountDue", 0) > 0.01
+			   AND i."status" <> 'VOID'
+			   AND NOT EXISTS (
+				 SELECT 1 FROM "Debt" d
+				 WHERE d."debt_type" = 'OWED_TO_ME'
+				   AND d."notes" LIKE ('%AUTO_DEBT|invoiceId=' || i.id || '%')
+			   );`,
+		);
+
+		await executeRepairStep(
+			tx,
+			repairCounts,
+			"purchaseOrderPaymentStatusRepaired",
+			`UPDATE "PurchaseOrder"
+			 SET "amountPaid" = MAX(COALESCE("amountPaid", 0), 0),
+			     "paymentStatus" = CASE
+			       WHEN COALESCE("amountPaid", 0) <= 0 THEN 'UNPAID'
+			       WHEN COALESCE("amountPaid", 0) >= COALESCE((
+			         SELECT SUM(COALESCE(poi."quantity", 0) * COALESCE(poi."unitCost", 0))
+			         FROM "PurchaseOrderItem" poi
+			         WHERE poi."purchaseOrderId" = "PurchaseOrder".id
+			       ), 0) THEN 'PAID'
+			       ELSE 'PARTIAL'
+			     END,
+			     "updatedAt" = COALESCE("updatedAt", CURRENT_TIMESTAMP)
+			 WHERE "paymentStatus" IS NULL OR "amountPaid" IS NULL;`,
+		);
+
+		await executeRepairStep(
+			tx,
+			repairCounts,
+			"missingDatesRepaired",
+			`UPDATE "Customer"
+			 SET "createdAt" = COALESCE("createdAt", CURRENT_TIMESTAMP),
+			     "updatedAt" = COALESCE("updatedAt", "createdAt", CURRENT_TIMESTAMP)
+			 WHERE "createdAt" IS NULL OR "updatedAt" IS NULL;`,
+		);
+		for (const tableName of [
+			"Technician",
+			"Supplier",
+			"InventoryItem",
+			"RepairJob",
+			"Sale",
+			"Invoice",
+			"Expense",
+			"AppSetting",
+			"AppUser",
+		]) {
+			await executeRepairStep(
+				tx,
+				repairCounts,
+				"missingDatesRepaired",
+				`UPDATE ${quoteIdentifier(tableName)}
+				 SET "createdAt" = COALESCE("createdAt", CURRENT_TIMESTAMP),
+				     "updatedAt" = COALESCE("updatedAt", "createdAt", CURRENT_TIMESTAMP)
+				 WHERE "createdAt" IS NULL OR "updatedAt" IS NULL;`,
+			);
+		}
+
+		await countRepairWarning(
+			tx,
+			warnings,
+			"مرتجعات بيع غير مربوطة بفاتورة أصلية",
+			`SELECT COUNT(*) AS count
+			 FROM "Return" r
+			 LEFT JOIN "Sale" s ON s.id = r."saleId"
+			 LEFT JOIN "Invoice" i ON i."saleId" = s.id
+			 WHERE i.id IS NULL;`,
+		);
+		await countRepairWarning(
+			tx,
+			warnings,
+			"سجلات تحصيل دين موجودة بدون رابط فاتورة تلقائي واضح",
+			`SELECT COUNT(*) AS count
+			 FROM "DebtPayment" dp
+			 JOIN "Debt" d ON d.id = dp."debt_id"
+			 WHERE d."debt_type" = 'OWED_TO_ME'
+			   AND COALESCE(d."notes", '') NOT LIKE '%AUTO_DEBT|invoiceId=%';`,
+		);
+	});
+
+	return { repairCounts, warnings };
 };
 
 const getInventoryCategoryRows = async (prisma) => {
@@ -2995,16 +3591,34 @@ const findOrCreateWalkInCustomer = async (prisma) => {
 };
 
 const createStockAdjustment = async (prisma, payload) => {
-	const log = await prisma.stockAdjustmentLog.create({
-		data: {
-			inventoryItemId: payload.inventoryItemId,
-			delta: payload.delta,
-			reason: payload.reason,
-			note: asNullableText(payload.note),
-			relatedRepairJobId: payload.relatedRepairJobId || null,
-			relatedSaleId: payload.relatedSaleId || null,
-		},
-	});
+	const auditUser = resolveAuditUser(payload);
+	const unitCost = roundMoney(payload.unitCost ?? 0);
+	const totalCost = roundMoney(
+		payload.totalCost ?? Math.abs(toNumber(payload.delta, 0)) * unitCost,
+	);
+	const rows = await prisma.$queryRawUnsafe(
+		`INSERT INTO "StockAdjustmentLog"
+		 ("inventoryItemId", "delta", "reason", "note", "relatedRepairJobId", "relatedSaleId",
+		  "quantityBefore", "quantityAfter", "unitCost", "totalCost",
+		  "referenceType", "referenceId", "userId", "userName", "createdAt")
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+		 RETURNING *;`,
+		toPositiveInteger(payload.inventoryItemId, "Inventory item id"),
+		toNumber(payload.delta, 0),
+		normalizeText(payload.reason),
+		asNullableText(payload.note),
+		payload.relatedRepairJobId || null,
+		payload.relatedSaleId || null,
+		payload.quantityBefore ?? null,
+		payload.quantityAfter ?? null,
+		unitCost,
+		totalCost,
+		asNullableText(payload.referenceType),
+		payload.referenceId ? toNumber(payload.referenceId, 0) : null,
+		toNumber(auditUser.userId, SYSTEM_AUDIT_USER_ID),
+		auditUser.userName,
+	);
+	const log = rows?.[0] || null;
 
 	if (payload.reason === "DAMAGED" && payload.delta < 0) {
 		const item = await prisma.inventoryItem.findUnique({
@@ -3300,6 +3914,12 @@ const createRepairInvoiceOnDemand = async (prisma, payload) => {
 	const taxAmount = derivedSubtotal * (taxRate / 100);
 	const discountAmount = toNumber(payload.discountAmount, 0);
 	const total = Math.max(derivedSubtotal + taxAmount - discountAmount, 0);
+	if (derivedAmountPaid < 0) {
+		throw new Error("Payment amount must be zero or greater.");
+	}
+	if (derivedAmountPaid > total + 0.0001) {
+		throw new Error("Payment amount exceeds invoice total.");
+	}
 	const amountDue = Math.max(total - derivedAmountPaid, 0);
 	const requestedStatus =
 		payload.status && APP_ENUMS.invoiceStatus.includes(payload.status)
@@ -3361,7 +3981,10 @@ const createRepairInvoiceOnDemand = async (prisma, payload) => {
 			payload.dueDate !== undefined
 				? asNullableDate(payload.dueDate)
 				: (existingInvoice?.dueDate ?? null),
-		paidAt: amountDue <= 0 ? existingInvoice?.paidAt || new Date() : null,
+		paidAt:
+			amountDue <= 0 || derivedAmountPaid > 0
+				? existingInvoice?.paidAt || new Date()
+				: null,
 		notes:
 			payload.notes !== undefined
 				? asNullableText(payload.notes)
@@ -3747,6 +4370,7 @@ const getIncomeReportInternal = async (prisma, dateRange = {}) => {
 				    FROM "SalePayment" sp
 				    JOIN "Sale" s ON s.id = sp."saleId"
 				    WHERE s.status = 'COMPLETED'
+				      AND COALESCE(sp.reference, '') NOT LIKE 'Debt payment:%'
 				      ${from ? 'AND sp."createdAt" >= ?' : ""}
 				      ${to ? 'AND sp."createdAt" <= ?' : ""}
 
@@ -3838,6 +4462,7 @@ const getIncomeReportInternal = async (prisma, dateRange = {}) => {
 			    JOIN "Sale" s ON s.id = si."saleId"
 			    JOIN "SalePayment" sp ON sp."saleId" = s.id
 			    WHERE s.status = 'COMPLETED' AND s."finalAmount" > 0
+			      AND COALESCE(sp.reference, '') NOT LIKE 'Debt payment:%'
 
 			    UNION ALL
 
@@ -3907,6 +4532,7 @@ const getIncomeReportInternal = async (prisma, dateRange = {}) => {
 		        FROM "SalePayment" sp
 		        JOIN "Sale" s ON s.id = sp."saleId"
 		        WHERE s.status = 'COMPLETED'
+		          AND COALESCE(sp.reference, '') NOT LIKE 'Debt payment:%'
 		          AND datetime(sp."createdAt") >= datetime(?) AND datetime(sp."createdAt") <= datetime(?)
 
 		        UNION ALL
@@ -4111,6 +4737,7 @@ const getProfitLossInternal = async (prisma, dateRange = {}) => {
 		    FROM "SalePayment" sp
 		    JOIN "Sale" s ON s.id = sp."saleId"
 		    WHERE s.status = 'COMPLETED' AND sp."createdAt" IS NOT NULL
+		      AND COALESCE(sp.reference, '') NOT LIKE 'Debt payment:%'
 		      ${from ? 'AND sp."createdAt" >= ?' : ""} ${to ? 'AND sp."createdAt" <= ?' : ""}
 
 		    UNION ALL
@@ -4154,10 +4781,10 @@ const getProfitLossInternal = async (prisma, dateRange = {}) => {
 		           0 as revenue,
 		           CASE
 		             -- If not yet fully paid (Current running total < Sale total), COGS = Revenue (Profit 0)
-		             WHEN (SELECT COALESCE(SUM(sp2.amount), 0) FROM "SalePayment" sp2 WHERE sp2."saleId" = s.id AND sp2.id <= sp.id) < s."finalAmount"
+		             WHEN (SELECT COALESCE(SUM(sp2.amount), 0) FROM "SalePayment" sp2 WHERE sp2."saleId" = s.id AND COALESCE(sp2.reference, '') NOT LIKE 'Debt payment:%' AND sp2.id <= sp.id) < s."finalAmount"
 		               THEN sp.amount
 		             -- If this is the payment that completes the sale, COGS = Remaining Cost
-		             WHEN (SELECT COALESCE(SUM(sp2.amount), 0) FROM "SalePayment" sp2 WHERE sp2."saleId" = s.id AND sp2.id < sp.id) < s."finalAmount"
+		             WHEN (SELECT COALESCE(SUM(sp2.amount), 0) FROM "SalePayment" sp2 WHERE sp2."saleId" = s.id AND COALESCE(sp2.reference, '') NOT LIKE 'Debt payment:%' AND sp2.id < sp.id) < s."finalAmount"
 		               THEN sp.amount - (s."finalAmount" - (SELECT SUM(si2.quantity * COALESCE(si2."unitCost", ii2."costPrice"))
 		                                                   FROM "SaleItem" si2
 		                                                   JOIN "InventoryItem" ii2 ON ii2.id = si2."inventoryItemId"
@@ -4169,6 +4796,7 @@ const getProfitLossInternal = async (prisma, dateRange = {}) => {
 		    FROM "SalePayment" sp
 		    JOIN "Sale" s ON s.id = sp."saleId"
 		    WHERE s.status = 'COMPLETED' AND sp."createdAt" IS NOT NULL
+		      AND COALESCE(sp.reference, '') NOT LIKE 'Debt payment:%'
 		      ${from ? 'AND sp."createdAt" >= ?' : ""} ${to ? 'AND sp."createdAt" <= ?' : ""}
 
 		    UNION ALL
@@ -4178,11 +4806,11 @@ const getProfitLossInternal = async (prisma, dateRange = {}) => {
 		           0 as revenue,
 		           CASE
 		             -- If running total < finalAmount, COGS = Revenue (Profit 0)
-		             WHEN (COALESCE((SELECT SUM(amount) FROM "SalePayment" WHERE "saleId" = s.id), 0) +
+		             WHEN (COALESCE((SELECT SUM(amount) FROM "SalePayment" WHERE "saleId" = s.id AND COALESCE(reference, '') NOT LIKE 'Debt payment:%'), 0) +
 		                   COALESCE((SELECT SUM(payment_amount) FROM "DebtPayment" dp2 WHERE dp2.debt_id = d.id AND dp2.id <= dp.id), 0)) < s."finalAmount"
 		               THEN dp.payment_amount
 		             -- If THIS payment crosses the finalAmount, COGS = remaining cost
-		             WHEN (COALESCE((SELECT SUM(amount) FROM "SalePayment" WHERE "saleId" = s.id), 0) +
+		             WHEN (COALESCE((SELECT SUM(amount) FROM "SalePayment" WHERE "saleId" = s.id AND COALESCE(reference, '') NOT LIKE 'Debt payment:%'), 0) +
 		                   COALESCE((SELECT SUM(payment_amount) FROM "DebtPayment" dp2 WHERE dp2.debt_id = d.id AND dp2.id < dp.id), 0)) < s."finalAmount"
 		               THEN dp.payment_amount - (s."finalAmount" - (SELECT SUM(si2.quantity * COALESCE(si2."unitCost", ii2."costPrice"))
 		                                                   FROM "SaleItem" si2
@@ -4478,7 +5106,160 @@ const backfillLinkedDebtSalePayments = async (prisma) => {
 	}
 };
 
-export const initializeDatabase = async () => {
+const ensureCurrentRuntimeSchema = async (
+	prisma,
+	{ backupBeforeMigration = true } = {},
+) => {
+	const runtimePath = getRuntimeDatabasePath();
+	const beforeSnapshot = await getSchemaSnapshot(prisma);
+	const needsMigration = await databaseNeedsRuntimeMigration(prisma);
+	const backupPath =
+		backupBeforeMigration && needsMigration
+			? await createDatabaseFileBackup(
+					runtimePath,
+					"backup-before-migration",
+				)
+			: null;
+	const startedAt = new Date();
+	const warnings = [];
+	const errors = [];
+	let repairCounts = {};
+	let afterSnapshot = beforeSnapshot;
+
+	try {
+		await ensureMigrationMetadataSchema(prisma);
+		await ensureAuthSchema(prisma);
+		await ensureAuthSecuritySchema(prisma);
+		await ensureInvoiceCashierColumn(prisma);
+		await ensurePosEnhancementSchema(prisma);
+		await ensureFinancialReportingSchema(prisma);
+		await ensureRefundSchema(prisma);
+		await ensureRepairReturnSchema(prisma);
+		await ensureInventoryCategorySchema(prisma);
+		await ensureExpenseCategorySchema(prisma);
+		await ensureWhatsAppSchema(prisma);
+		await ensureDebtReminderSchema(prisma);
+		await ensureSoftDeleteSchema(prisma);
+		await ensureAuditLogSchema(prisma);
+		await ensureRepairManualPartSchema(prisma);
+		await ensureRepairPriorityMigration(prisma);
+		await ensureReturnAndLedgerSchema(prisma);
+		await ensureInventoryAdjustmentSchema(prisma);
+		const mediaMigrationReport = await migrateStoredMediaPaths(prisma);
+
+		const repairResult = await runDatabaseRepair(prisma);
+		repairCounts = repairResult.repairCounts;
+		warnings.push(...repairResult.warnings);
+
+		await backfillLinkedDebtSalePayments(prisma);
+		await ensureDefaultSettings(prisma);
+		await ensureDefaultAuthUsers(prisma);
+
+		const storedVersion = await getStoredSchemaVersion(prisma);
+		if (storedVersion !== CURRENT_DATABASE_SCHEMA_VERSION) {
+			await prisma.$executeRawUnsafe(
+				`INSERT INTO "${SCHEMA_MIGRATIONS_TABLE}" ("version", "name")
+				 VALUES (?, ?);`,
+				CURRENT_DATABASE_SCHEMA_VERSION,
+				"runtime-schema-repair",
+			);
+		}
+
+		afterSnapshot = await getSchemaSnapshot(prisma);
+		const schemaDiff = diffSchemaSnapshots(beforeSnapshot, afterSnapshot);
+		const repairedRecords = Object.values(repairCounts).reduce(
+			(sum, value) => sum + toNumber(value, 0),
+			0,
+		);
+		const summary = {
+			fromVersion: beforeSnapshot.version,
+			toVersion: CURRENT_DATABASE_SCHEMA_VERSION,
+			migrationsRun:
+				needsMigration || repairedRecords > 0
+					? ["runtime-schema-repair"]
+					: [],
+			tablesAdded: schemaDiff.tablesAdded,
+			columnsAdded: schemaDiff.columnsAdded,
+			indexesAdded: schemaDiff.indexesAdded,
+			repairCounts,
+			mediaMigrationReport,
+			repairedRecords,
+		};
+
+		if (
+			needsMigration ||
+			repairedRecords > 0 ||
+			warnings.length > 0 ||
+			schemaDiff.tablesAdded.length > 0 ||
+			schemaDiff.columnsAdded.length > 0 ||
+			schemaDiff.indexesAdded.length > 0
+		) {
+			await prisma.$executeRawUnsafe(
+				`INSERT INTO "${MIGRATION_REPORTS_TABLE}" (
+					"started_at",
+					"finished_at",
+					"from_version",
+					"to_version",
+					"backup_path",
+					"summary_json",
+					"warnings_json",
+					"errors_json"
+				) VALUES (?, ?, ?, ?, ?, ?, ?, ?);`,
+				startedAt.toISOString(),
+				new Date().toISOString(),
+				beforeSnapshot.version,
+				CURRENT_DATABASE_SCHEMA_VERSION,
+				backupPath,
+				JSON.stringify(summary),
+				JSON.stringify(warnings),
+				JSON.stringify(errors),
+			);
+		}
+
+		return {
+			...summary,
+			backupPath,
+			warnings,
+			errors,
+		};
+	} catch (error) {
+		errors.push(error?.message || "Unknown database migration error.");
+		try {
+			await ensureMigrationMetadataSchema(prisma);
+			await prisma.$executeRawUnsafe(
+				`INSERT INTO "${MIGRATION_REPORTS_TABLE}" (
+					"started_at",
+					"finished_at",
+					"from_version",
+					"to_version",
+					"backup_path",
+					"summary_json",
+					"warnings_json",
+					"errors_json"
+				) VALUES (?, ?, ?, ?, ?, ?, ?, ?);`,
+				startedAt.toISOString(),
+				new Date().toISOString(),
+				beforeSnapshot.version,
+				afterSnapshot.version,
+				backupPath,
+				JSON.stringify({
+					fromVersion: beforeSnapshot.version,
+					toVersion: afterSnapshot.version,
+					repairCounts,
+				}),
+				JSON.stringify(warnings),
+				JSON.stringify(errors),
+			);
+		} catch (reportError) {
+			console.error("Failed to write migration failure report:", reportError);
+		}
+		throw error;
+	}
+};
+
+export const initializeDatabase = async ({
+	restoreMissingSchemaFromBootstrap = true,
+} = {}) => {
 	const runtimePath = getRuntimeDatabasePath();
 	if (runtimePath !== ":memory:" && !fssync.existsSync(runtimePath)) {
 		const restoredFromBootstrap = await restoreRuntimeDatabaseFromBootstrap();
@@ -4491,6 +5272,12 @@ export const initializeDatabase = async () => {
 	try {
 		await verifySchema(prisma);
 	} catch (error) {
+		if (!restoreMissingSchemaFromBootstrap) {
+			throw error;
+		}
+		if (runtimePath !== ":memory:" && fssync.existsSync(runtimePath)) {
+			await createDatabaseFileBackup(runtimePath, "backup-before-migration");
+		}
 		const restored = await restoreRuntimeDatabaseFromBootstrap({
 			overwrite: true,
 		});
@@ -4503,25 +5290,7 @@ export const initializeDatabase = async () => {
 		prisma = await getPrismaClient();
 		await verifySchema(prisma);
 	}
-	await ensureAuthSchema(prisma);
-	await ensureAuthSecuritySchema(prisma);
-	await ensureInvoiceCashierColumn(prisma);
-	await ensurePosEnhancementSchema(prisma);
-	await ensureFinancialReportingSchema(prisma);
-	await ensureRefundSchema(prisma);
-	await ensureRepairReturnSchema(prisma);
-	await ensureInventoryCategorySchema(prisma);
-	await ensureExpenseCategorySchema(prisma);
-	await ensureWhatsAppSchema(prisma);
-	await ensureDebtReminderSchema(prisma);
-	await ensureSoftDeleteSchema(prisma);
-	await ensureAuditLogSchema(prisma);
-	await ensureRepairManualPartSchema(prisma);
-	await ensureRepairPriorityMigration(prisma);
-	await ensureReturnAndLedgerSchema(prisma);
-	await backfillLinkedDebtSalePayments(prisma);
-	await ensureDefaultSettings(prisma);
-	await ensureDefaultAuthUsers(prisma);
+	return ensureCurrentRuntimeSchema(prisma);
 };
 
 const ensureRepairPriorityMigration = async (prisma) => {
@@ -4537,6 +5306,82 @@ const ensureRepairPriorityMigration = async (prisma) => {
 	} catch (error) {
 		console.error("Failed to migrate repair priorities:", error);
 	}
+};
+
+const migrateStoredMediaPaths = async (prisma) => {
+	await ensureUploadsDirs();
+	const [inventoryRows, repairPhotoRows, expenseRows] = await Promise.all([
+		prisma.$queryRawUnsafe(
+			`SELECT id, "imagePath" as path
+			 FROM "InventoryItem"
+			 WHERE "imagePath" IS NOT NULL AND TRIM("imagePath") <> '';`,
+		),
+		prisma.$queryRawUnsafe(
+			`SELECT id, "filePath" as path
+			 FROM "RepairPhoto"
+			 WHERE "filePath" IS NOT NULL AND TRIM("filePath") <> '';`,
+		),
+		prisma.$queryRawUnsafe(
+			`SELECT id, "receiptPath" as path
+			 FROM "Expense"
+			 WHERE "receiptPath" IS NOT NULL AND TRIM("receiptPath") <> '';`,
+		),
+	]);
+
+	const inventoryReport = await migrateLegacyImagePaths(
+		(inventoryRows || []).map((row) => ({
+			id: row.id,
+			path: row.path,
+			kind: "products",
+		})),
+		(row, nextPath) =>
+			prisma.$executeRawUnsafe(
+				`UPDATE "InventoryItem" SET "imagePath" = ? WHERE id = ?;`,
+				nextPath,
+				row.id,
+			),
+	);
+	const repairReport = await migrateLegacyImagePaths(
+		(repairPhotoRows || []).map((row) => ({
+			id: row.id,
+			path: row.path,
+			kind: "repairs",
+		})),
+		(row, nextPath) =>
+			prisma.$executeRawUnsafe(
+				`UPDATE "RepairPhoto" SET "filePath" = ? WHERE id = ?;`,
+				nextPath,
+				row.id,
+			),
+	);
+	const expenseReport = await migrateLegacyImagePaths(
+		(expenseRows || []).map((row) => ({
+			id: row.id,
+			path: row.path,
+			kind: "receipts",
+		})),
+		(row, nextPath) =>
+			prisma.$executeRawUnsafe(
+				`UPDATE "Expense" SET "receiptPath" = ? WHERE id = ?;`,
+				nextPath,
+				row.id,
+			),
+	);
+
+	const updatedRecords =
+		inventoryReport.updated + repairReport.updated + expenseReport.updated;
+	if (updatedRecords > 0) {
+		console.log("Migrated media paths to relative uploads paths:", {
+			inventory: inventoryReport,
+			repairs: repairReport,
+			expenses: expenseReport,
+		});
+	}
+	return {
+		inventory: inventoryReport,
+		repairs: repairReport,
+		expenses: expenseReport,
+	};
 };
 
 export const closeDatabase = async () => {
@@ -4569,8 +5414,7 @@ export const backupDatabaseTo = async (targetPath) => {
 		}
 
 		const userDataPath = app.getPath("userData");
-		const mediaDirs = [INVENTORY_IMAGE_DIRECTORY, "settings", "repair-photos"];
-		for (const dir of mediaDirs) {
+		for (const dir of MEDIA_BACKUP_DIRECTORIES) {
 			const sourceDir = path.join(userDataPath, dir);
 			if (fssync.existsSync(sourceDir)) {
 				await fs.cp(sourceDir, path.join(tempStagingDir, dir), {
@@ -4579,6 +5423,20 @@ export const backupDatabaseTo = async (targetPath) => {
 				});
 			}
 		}
+		await fs.writeFile(
+			path.join(tempStagingDir, "metadata.json"),
+			JSON.stringify(
+				{
+					app: "Uno Lite System",
+					format: "sqlite-plus-uploads",
+					createdAt: new Date().toISOString(),
+					mediaDirectories: MEDIA_BACKUP_DIRECTORIES,
+				},
+				null,
+				2,
+			),
+			"utf8",
+		);
 
 		if (isWindows) {
 			await execAsync(`tar.exe -a -c -f "${outputPath}" *`, {
@@ -4611,6 +5469,52 @@ export const backupDatabaseTo = async (targetPath) => {
 	return { outputPath };
 };
 
+const withRuntimeDatabasePath = async (databasePath, callback) => {
+	const previousRuntimeDatabasePath = runtimeDatabasePath;
+	await closeDatabase();
+	runtimeDatabasePath = databasePath;
+	try {
+		return await callback();
+	} finally {
+		await closeDatabase();
+		runtimeDatabasePath = previousRuntimeDatabasePath;
+	}
+};
+
+const extractRestoreCandidate = async (inputPath) => {
+	const tempRestoreDir = path.join(
+		app.getPath("temp"),
+		`uno-restore-${Date.now()}`,
+	);
+	await fs.mkdir(tempRestoreDir, { recursive: true });
+
+	if (inputPath.toLowerCase().endsWith(".zip")) {
+		const isWindows = process.platform === "win32";
+		if (isWindows) {
+			await execAsync(`tar.exe -xf "${inputPath}" -C "${tempRestoreDir}"`);
+		} else {
+			await execAsync(`unzip -q -o "${inputPath}" -d "${tempRestoreDir}"`);
+		}
+		const extractedDbPath = path.join(tempRestoreDir, "database.sqlite");
+		if (!fssync.existsSync(extractedDbPath)) {
+			throw new Error("Invalid backup format: database.sqlite not found.");
+		}
+		return {
+			tempRestoreDir,
+			databasePath: extractedDbPath,
+			mediaRootPath: tempRestoreDir,
+		};
+	}
+
+	const candidateDbPath = path.join(tempRestoreDir, "database.sqlite");
+	await fs.copyFile(inputPath, candidateDbPath);
+	return {
+		tempRestoreDir,
+		databasePath: candidateDbPath,
+		mediaRootPath: null,
+	};
+};
+
 export const restoreDatabaseFrom = async (sourcePath) => {
 	const inputPath = normalizeText(sourcePath);
 	if (!inputPath) {
@@ -4621,67 +5525,74 @@ export const restoreDatabaseFrom = async (sourcePath) => {
 	}
 
 	await closeDatabase();
+	let tempRestoreDir = null;
+	let migrationReport = null;
+	let mediaValidationReport = null;
+	let preRestoreBackupPath = null;
 
 	try {
-		if (inputPath.toLowerCase().endsWith(".zip")) {
-			const isWindows = process.platform === "win32";
-			const tempExtractDir = path.join(
-				app.getPath("temp"),
-				`uno-restore-${Date.now()}`,
-			);
-			await fs.mkdir(tempExtractDir, { recursive: true });
+		const candidate = await extractRestoreCandidate(inputPath);
+		tempRestoreDir = candidate.tempRestoreDir;
+		migrationReport = await withRuntimeDatabasePath(
+			candidate.databasePath,
+			async () =>
+				initializeDatabase({ restoreMissingSchemaFromBootstrap: false }),
+		);
 
-			if (isWindows) {
-				await execAsync(`tar.exe -xf "${inputPath}" -C "${tempExtractDir}"`);
-			} else {
-				await execAsync(`unzip -q -o "${inputPath}" -d "${tempExtractDir}"`);
-			}
+		const targetRuntimePath = getRuntimeDatabasePath();
+		preRestoreBackupPath = await createDatabaseFileBackup(
+			targetRuntimePath,
+			"backup-before-restore",
+		);
+		await closeDatabase();
+		await removeSqliteDatabaseFiles(targetRuntimePath);
+		await fs.copyFile(candidate.databasePath, targetRuntimePath);
 
-			const extractedDbPath = path.join(tempExtractDir, "database.sqlite");
-			if (fssync.existsSync(extractedDbPath)) {
-				await fs.copyFile(extractedDbPath, getRuntimeDatabasePath());
-			} else {
-				throw new Error("Invalid backup format: database.sqlite not found.");
-			}
-
+		if (candidate.mediaRootPath) {
 			const userDataPath = app.getPath("userData");
-			const mediaDirs = [
-				INVENTORY_IMAGE_DIRECTORY,
-				"settings",
-				"repair-photos",
-			];
-			for (const dir of mediaDirs) {
-				const extractedDir = path.join(tempExtractDir, dir);
+			for (const dir of MEDIA_BACKUP_DIRECTORIES) {
+				const extractedDir = path.join(candidate.mediaRootPath, dir);
 				if (fssync.existsSync(extractedDir)) {
-					await fs.cp(extractedDir, path.join(userDataPath, dir), {
+					const targetDir = path.join(userDataPath, dir);
+					await fs.mkdir(path.dirname(targetDir), { recursive: true });
+					await fs.cp(extractedDir, targetDir, {
 						recursive: true,
 						force: true,
 					});
 				}
 			}
-			await fs
-				.rm(tempExtractDir, { recursive: true, force: true })
-				.catch(() => {});
-		} else {
-			await fs.copyFile(inputPath, getRuntimeDatabasePath());
 		}
 	} catch (error) {
 		console.error("Restore failed:", error);
 		throw error;
 	} finally {
-		await initializeDatabase();
+		if (tempRestoreDir) {
+			await fs.rm(tempRestoreDir, { recursive: true, force: true }).catch(() => {});
+		}
+		migrationReport = await initializeDatabase();
 	}
+	mediaValidationReport = await validateMediaAfterRestore(await getPrismaClient());
 
 	await logAuditAction({
 		action: "BACKUP_RESTORED",
 		module: "Settings",
 		entityType: "backup",
 		entityLabel: inputPath,
-		newValue: { restoredFrom: inputPath },
+		newValue: {
+			restoredFrom: inputPath,
+			migrationReport,
+			mediaValidationReport,
+			preRestoreBackupPath,
+		},
 		details: `Database restored from ${inputPath}.`,
 		isSuspicious: true,
 	});
-	return { restoredFrom: inputPath };
+	return {
+		restoredFrom: inputPath,
+		migrationReport,
+		mediaValidationReport,
+		preRestoreBackupPath,
+	};
 };
 
 export const resetDatabase = async () => {
@@ -4689,17 +5600,22 @@ export const resetDatabase = async () => {
 
 	try {
 		await prisma.$transaction(async (tx) => {
+			const deleteRuntimeTable = async (tableName) => {
+				try {
+					await tx.$executeRawUnsafe(`DELETE FROM "${tableName}";`);
+				} catch (_) {}
+			};
+
 			// Clear runtime SQL tables that reference core Prisma models.
 			// These tables are created outside Prisma schema and can block deletes.
-			try {
-				await tx.$executeRawUnsafe(`DELETE FROM "PurchaseOrderItem";`);
-			} catch (_) {}
-			try {
-				await tx.$executeRawUnsafe(`DELETE FROM "PurchaseOrder";`);
-			} catch (_) {}
-			try {
-				await tx.$executeRawUnsafe(`DELETE FROM "InventoryItemCategoryLink";`);
-			} catch (_) {}
+			await deleteRuntimeTable("RepairPartReturn");
+			await deleteRuntimeTable("RepairReturn");
+			await deleteRuntimeTable("PurchaseOrderItem");
+			await deleteRuntimeTable("PurchaseOrder");
+			await deleteRuntimeTable("InventoryItemCategoryLink");
+			await deleteRuntimeTable("RefundRecord");
+			await deleteRuntimeTable("DebtPayment");
+			await deleteRuntimeTable("Debt");
 
 			await tx.repairStatusHistory.deleteMany();
 			await tx.repairPhoto.deleteMany();
@@ -4714,6 +5630,8 @@ export const resetDatabase = async () => {
 			await tx.employeeLedger.deleteMany();
 			await tx.whatsAppMessageLog.deleteMany();
 			await tx.expense.deleteMany();
+			await tx.inventoryAdjustment.deleteMany();
+			await tx.damagedStock.deleteMany();
 			await tx.invoice.deleteMany();
 			await tx.repairJob.deleteMany();
 			await tx.sale.deleteMany();
@@ -4722,16 +5640,6 @@ export const resetDatabase = async () => {
 			await tx.customer.deleteMany();
 			await tx.technician.deleteMany();
 			await tx.supplier.deleteMany();
-
-			try {
-				await tx.$executeRawUnsafe(`DELETE FROM "RefundRecord";`);
-			} catch (_) {}
-			try {
-				await tx.$executeRawUnsafe(`DELETE FROM "DebtPayment";`);
-			} catch (_) {}
-			try {
-				await tx.$executeRawUnsafe(`DELETE FROM "Debt";`);
-			} catch (_) {}
 		});
 	} catch (error) {
 		console.error("Database reset failed:", error);
@@ -7480,11 +8388,8 @@ export const updateInventoryItem = async (id, payload) => {
 			existingCostPrice !== nextCostPrice ||
 			existingSellPrice !== nextSellPrice;
 		const priceChangeReason = hasPriceChanged
-			? normalizeText(payload.priceChangeReason)
+			? normalizeText(payload.priceChangeReason) || DEFAULT_PRICE_CHANGE_REASON
 			: "";
-		if (hasPriceChanged && !priceChangeReason) {
-			throw new Error("Price change reason is required.");
-		}
 
 		let imagePath;
 		if (payload.imagePath !== undefined) {
@@ -7726,6 +8631,11 @@ export const adjustInventoryStock = async (
 			delta,
 			reason,
 			note,
+			quantityBefore: existing.quantity,
+			quantityAfter: nextQuantity,
+			unitCost: existing.costPrice,
+			totalCost: Math.abs(delta) * toNumber(existing.costPrice, 0),
+			referenceType: "manual_stock_adjustment",
 			relatedRepairJobId: metadata.relatedRepairJobId || null,
 			relatedSaleId: metadata.relatedSaleId || null,
 		});
@@ -7756,6 +8666,320 @@ export const adjustInventoryStock = async (
 	});
 
 	return toPlain(item);
+};
+
+const mapInventoryAdjustmentRow = (row = {}) => ({
+	id: toNumber(row.id, 0),
+	inventoryItemId: toNumber(row.inventoryItemId, 0),
+	product: row.product || null,
+	sku: row.sku || null,
+	barcode: row.barcode || null,
+	adjustmentType: row.adjustmentType,
+	systemQuantityBefore: toNumber(row.systemQuantityBefore, 0),
+	actualQuantity: toNumber(row.actualQuantity, 0),
+	differenceQuantity: toNumber(row.differenceQuantity, 0),
+	unitCost: roundMoney(row.unitCost),
+	totalCostImpact: roundMoney(row.totalCostImpact),
+	reason: row.reason,
+	notes: row.notes || "",
+	userId: row.userId == null ? null : toNumber(row.userId, 0),
+	userName: row.userName || null,
+	createdAt: row.createdAt,
+});
+
+const mapDamagedStockRow = (row = {}) => ({
+	id: toNumber(row.id, 0),
+	inventoryItemId: toNumber(row.inventoryItemId, 0),
+	product: row.product || null,
+	sku: row.sku || null,
+	barcode: row.barcode || null,
+	quantity: toNumber(row.quantity, 0),
+	unitCost: roundMoney(row.unitCost),
+	totalLoss: roundMoney(row.totalLoss),
+	reason: row.reason,
+	notes: row.notes || "",
+	userId: row.userId == null ? null : toNumber(row.userId, 0),
+	userName: row.userName || null,
+	createdAt: row.createdAt,
+});
+
+export const createInventoryAdjustment = async (payload = {}) => {
+	const prisma = await getPrismaClient();
+	const inventoryId = toPositiveInteger(
+		payload.inventoryItemId || payload.productId,
+		"Inventory item id",
+	);
+	const actualQuantity = Math.floor(
+		toNumber(payload.actualQuantity, Number.NaN),
+	);
+	if (!Number.isInteger(actualQuantity) || actualQuantity < 0) {
+		throw new Error("Actual quantity must be zero or a positive integer.");
+	}
+	const reason = normalizeText(payload.reason);
+	if (!reason) {
+		throw new Error("Adjustment reason is required.");
+	}
+	const notes = asNullableText(payload.notes);
+	const auditUser = resolveAuditUser(payload);
+
+	const created = await prisma.$transaction(async (tx) => {
+		const existing = await tx.inventoryItem.findFirst({
+			where: { id: inventoryId, deletedAt: null },
+		});
+		if (!existing) {
+			throw new Error("Inventory item not found.");
+		}
+		const beforeQuantity = toNumber(existing.quantity, 0);
+		const difference = actualQuantity - beforeQuantity;
+		if (difference === 0) {
+			throw new Error("Actual quantity matches system quantity. No adjustment was created.");
+		}
+		const adjustmentType = difference > 0 ? "increase" : "decrease";
+		const unitCost = roundMoney(existing.costPrice);
+		const totalCostImpact = roundMoney(Math.abs(difference) * unitCost);
+		const adjustmentRows = await tx.$queryRawUnsafe(
+			`INSERT INTO "InventoryAdjustment"
+			 ("inventoryItemId", "adjustmentType", "systemQuantityBefore", "actualQuantity",
+			  "differenceQuantity", "unitCost", "totalCostImpact", "reason", "notes",
+			  "userId", "userName", "createdAt")
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+			 RETURNING *;`,
+			existing.id,
+			adjustmentType,
+			beforeQuantity,
+			actualQuantity,
+			difference,
+			unitCost,
+			totalCostImpact,
+			reason,
+			notes,
+			toNumber(auditUser.userId, SYSTEM_AUDIT_USER_ID),
+			auditUser.userName,
+		);
+		const adjustment = adjustmentRows?.[0];
+		await tx.inventoryItem.update({
+			where: { id: existing.id },
+			data: { quantity: actualQuantity },
+		});
+		await createStockAdjustment(tx, {
+			inventoryItemId: existing.id,
+			delta: difference,
+			reason:
+				difference > 0
+					? "INVENTORY_ADJUSTMENT_IN"
+					: "INVENTORY_ADJUSTMENT_OUT",
+			note: [reason, notes].filter(Boolean).join(" | "),
+			quantityBefore: beforeQuantity,
+			quantityAfter: actualQuantity,
+			unitCost,
+			totalCost: totalCostImpact,
+			referenceType: "inventory_adjustment",
+			referenceId: adjustment.id,
+			userId: auditUser.userId,
+			userName: auditUser.userName,
+		});
+		await logDomainAction(tx, {
+			action: "INVENTORY_ADJUSTMENT_CREATED",
+			module: "Inventory",
+			entityType: "inventory_adjustment",
+			entityId: adjustment.id,
+			entityLabel: existing.name,
+			oldValue: { quantity: beforeQuantity },
+			newValue: {
+				quantity: actualQuantity,
+				difference,
+				unitCost,
+				totalCostImpact,
+				reason,
+			},
+			details: `Inventory adjustment for "${existing.name}" ${difference > 0 ? "+" : ""}${difference}.`,
+			isSuspicious: Math.abs(difference) >= 20,
+		});
+		await maybeLogLowStockAlert(
+			tx,
+			{ ...existing, quantity: actualQuantity },
+			beforeQuantity,
+			actualQuantity,
+			`Product "${existing.name}" crossed low-stock threshold after inventory adjustment.`,
+		);
+		return { ...adjustment, product: existing.name, sku: existing.sku, barcode: existing.barcode };
+	});
+
+	return mapInventoryAdjustmentRow(created);
+};
+
+export const createDamagedStock = async (payload = {}) => {
+	const prisma = await getPrismaClient();
+	const inventoryId = toPositiveInteger(
+		payload.inventoryItemId || payload.productId,
+		"Inventory item id",
+	);
+	const quantity = Math.floor(toNumber(payload.quantity, Number.NaN));
+	if (!Number.isInteger(quantity) || quantity <= 0) {
+		throw new Error("Damaged quantity must be a positive integer.");
+	}
+	const reason = normalizeText(payload.reason);
+	if (!reason) {
+		throw new Error("Damaged stock reason is required.");
+	}
+	const notes = asNullableText(payload.notes);
+	const auditUser = resolveAuditUser(payload);
+
+	const created = await prisma.$transaction(async (tx) => {
+		const existing = await tx.inventoryItem.findFirst({
+			where: { id: inventoryId, deletedAt: null },
+		});
+		if (!existing) {
+			throw new Error("Inventory item not found.");
+		}
+		const beforeQuantity = toNumber(existing.quantity, 0);
+		if (quantity > beforeQuantity) {
+			throw new Error("Damaged quantity cannot exceed available stock.");
+		}
+		const afterQuantity = beforeQuantity - quantity;
+		const unitCost = roundMoney(existing.costPrice);
+		const totalLoss = roundMoney(quantity * unitCost);
+		const damagedRows = await tx.$queryRawUnsafe(
+			`INSERT INTO "DamagedStock"
+			 ("inventoryItemId", "quantity", "unitCost", "totalLoss", "reason", "notes",
+			  "userId", "userName", "createdAt")
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+			 RETURNING *;`,
+			existing.id,
+			quantity,
+			unitCost,
+			totalLoss,
+			reason,
+			notes,
+			toNumber(auditUser.userId, SYSTEM_AUDIT_USER_ID),
+			auditUser.userName,
+		);
+		const damaged = damagedRows?.[0];
+		await tx.inventoryItem.update({
+			where: { id: existing.id },
+			data: { quantity: afterQuantity },
+		});
+		await createStockAdjustment(tx, {
+			inventoryItemId: existing.id,
+			delta: -quantity,
+			reason: "DAMAGED_STOCK",
+			note: [reason, notes].filter(Boolean).join(" | "),
+			quantityBefore: beforeQuantity,
+			quantityAfter: afterQuantity,
+			unitCost,
+			totalCost: totalLoss,
+			referenceType: "damaged_stock",
+			referenceId: damaged.id,
+			userId: auditUser.userId,
+			userName: auditUser.userName,
+		});
+		await logDomainAction(tx, {
+			action: "DAMAGED_STOCK_CREATED",
+			module: "Inventory",
+			entityType: "damaged_stock",
+			entityId: damaged.id,
+			entityLabel: existing.name,
+			oldValue: { quantity: beforeQuantity },
+			newValue: { quantity: afterQuantity, damagedQuantity: quantity, unitCost, totalLoss, reason },
+			details: `Damaged stock recorded for "${existing.name}" (-${quantity}).`,
+			isSuspicious: totalLoss >= 1000 || quantity >= 10,
+		});
+		await maybeLogLowStockAlert(
+			tx,
+			{ ...existing, quantity: afterQuantity },
+			beforeQuantity,
+			afterQuantity,
+			`Product "${existing.name}" crossed low-stock threshold after damaged stock entry.`,
+		);
+		return { ...damaged, product: existing.name, sku: existing.sku, barcode: existing.barcode };
+	});
+
+	return mapDamagedStockRow(created);
+};
+
+const buildInventoryLossFilterSql = (filters = {}, tableAlias = "r") => {
+	const where = [];
+	const params = [];
+	if (filters.inventoryItemId || filters.productId) {
+		where.push(`${tableAlias}."inventoryItemId" = ?`);
+		params.push(toPositiveInteger(filters.inventoryItemId || filters.productId, "Inventory item id"));
+	}
+	if (filters.from || filters.startDate) {
+		where.push(`datetime(${tableAlias}."createdAt") >= datetime(?)`);
+		params.push(new Date(filters.from || filters.startDate).toISOString());
+	}
+	if (filters.to || filters.endDate) {
+		where.push(`datetime(${tableAlias}."createdAt") <= datetime(?)`);
+		params.push(new Date(filters.to || filters.endDate).toISOString());
+	}
+	return {
+		whereSql: where.length ? `WHERE ${where.join(" AND ")}` : "",
+		params,
+	};
+};
+
+export const getInventoryAdjustments = async (filters = {}) => {
+	const prisma = await getPrismaClient();
+	const { page, pageSize, skip, take } = toPageInput(filters);
+	const { whereSql, params } = buildInventoryLossFilterSql(filters, "ia");
+	const typeClause = filters.adjustmentType
+		? `${whereSql ? " AND" : "WHERE"} ia."adjustmentType" = ?`
+		: "";
+	const allParams = filters.adjustmentType
+		? [...params, normalizeText(filters.adjustmentType)]
+		: params;
+	const [countRows, rows] = await Promise.all([
+		prisma.$queryRawUnsafe(
+			`SELECT COUNT(*) as total FROM "InventoryAdjustment" ia ${whereSql} ${typeClause};`,
+			...allParams,
+		),
+		prisma.$queryRawUnsafe(
+			`SELECT ia.*, ii.name as product, ii.sku, ii.barcode
+			 FROM "InventoryAdjustment" ia
+			 JOIN "InventoryItem" ii ON ii.id = ia."inventoryItemId"
+			 ${whereSql} ${typeClause}
+			 ORDER BY ia."createdAt" DESC
+			 LIMIT ? OFFSET ?;`,
+			...allParams,
+			take,
+			skip,
+		),
+	]);
+	return toListResult(
+		(rows || []).map((row) => mapInventoryAdjustmentRow(row)),
+		toNumber(countRows?.[0]?.total, 0),
+		page,
+		pageSize,
+	);
+};
+
+export const getDamagedStock = async (filters = {}) => {
+	const prisma = await getPrismaClient();
+	const { page, pageSize, skip, take } = toPageInput(filters);
+	const { whereSql, params } = buildInventoryLossFilterSql(filters, "ds");
+	const [countRows, rows] = await Promise.all([
+		prisma.$queryRawUnsafe(
+			`SELECT COUNT(*) as total FROM "DamagedStock" ds ${whereSql};`,
+			...params,
+		),
+		prisma.$queryRawUnsafe(
+			`SELECT ds.*, ii.name as product, ii.sku, ii.barcode
+			 FROM "DamagedStock" ds
+			 JOIN "InventoryItem" ii ON ii.id = ds."inventoryItemId"
+			 ${whereSql}
+			 ORDER BY ds."createdAt" DESC
+			 LIMIT ? OFFSET ?;`,
+			...params,
+			take,
+			skip,
+		),
+	]);
+	return toListResult(
+		(rows || []).map((row) => mapDamagedStockRow(row)),
+		toNumber(countRows?.[0]?.total, 0),
+		page,
+		pageSize,
+	);
 };
 
 export const getLowStockItems = async () => {
@@ -7956,8 +9180,42 @@ export const getRepairs = async (filters = {}) => {
 	const { page, pageSize, skip, take } = toPageInput(filters);
 	const search = normalizeText(filters.search);
 	const { from, to } = toDateRange(filters);
+	const paymentState = normalizeText(filters.paymentState).toLowerCase();
+	const paymentWhere =
+		paymentState === "paid"
+			? {
+					invoice: {
+						is: {
+							amountDue: { lte: 0 },
+						},
+					},
+				}
+			: paymentState === "partial"
+				? {
+						invoice: {
+							is: {
+								amountPaid: { gt: 0 },
+								amountDue: { gt: 0 },
+							},
+						},
+					}
+				: paymentState === "unpaid"
+					? {
+							OR: [
+								{ invoice: { is: null } },
+								{
+									invoice: {
+										is: {
+											amountPaid: { lte: 0 },
+										},
+									},
+								},
+							],
+						}
+					: null;
 
 	const where = withNotDeletedWhere({
+		...(paymentWhere ? { AND: [paymentWhere] } : {}),
 		...(search
 			? {
 					OR: [
@@ -8692,28 +9950,20 @@ export const addRepairPhoto = async (payload) => {
 	if (!repair) {
 		throw new Error("Repair job not found.");
 	}
-	const sourcePath = resolveExistingFilePath(payload.sourcePath);
+	const sourcePath = resolveImagePath(payload.sourcePath) || resolveExistingFilePath(payload.sourcePath);
 	if (!sourcePath) {
 		throw new Error("Selected photo path does not exist.");
 	}
 
-	const extension = path.extname(sourcePath) || ".jpg";
-	const photoDirectory = path.join(
-		app.getPath("userData"),
-		"repair-photos",
-		`${repairId}`,
-	);
-	await fs.mkdir(photoDirectory, { recursive: true });
-	const destinationPath = path.join(
-		photoDirectory,
-		`${Date.now()}${extension}`,
-	);
-	await fs.copyFile(sourcePath, destinationPath);
+	const filePath = await saveImageToUploads(sourcePath, {
+		subdir: path.posix.join("repairs", `${repairId}`),
+		filenamePrefix: "repair",
+	});
 
 	const photo = await prisma.repairPhoto.create({
 		data: {
 			repairJobId: repairId,
-			filePath: destinationPath,
+			filePath,
 			caption: asNullableText(payload.caption),
 		},
 	});
@@ -8741,12 +9991,10 @@ export const deleteRepairPhoto = async (id) => {
 		throw new Error("Repair photo not found.");
 	}
 
-	if (photo.filePath && fssync.existsSync(photo.filePath)) {
-		try {
-			await fs.unlink(photo.filePath);
-		} catch (err) {
+	if (photo.filePath) {
+		await deleteManagedImage(photo.filePath).catch((err) => {
 			console.error("Failed to delete photo file:", err);
-		}
+		});
 	}
 
 	await prisma.repairPhoto.delete({
@@ -9645,6 +10893,8 @@ export const createReturn = async (payload) => {
 
 			if (nextStatus === "VOID" || nextAmountDue <= 0) {
 				await settleInvoiceLinkedDebts(tx, sale.invoice.id, "FULLY_RETURNED");
+			} else {
+				await syncLinkedDebtForInvoice(tx, updatedInvoice, new Date());
 			}
 
 			nextInvoiceSnapshot = {
@@ -10942,8 +12192,22 @@ export const getInvoices = async (filters = {}, options = {}) => {
 	const prisma = await getPrismaClient();
 	const { page, pageSize, skip, take } = toPageInput(filters);
 	const search = normalizeText(filters.search);
+	const invoiceNumberSearch = normalizeText(filters.invoiceNumber);
+	const customerNameSearch = normalizeText(filters.customerName);
 	const { from, to } = toDateRange(filters);
 	const cashierScopeWhere = buildInvoiceCashierScopeWhere(options?.user);
+	const saleRelationFilter = {
+		...(filters.paymentMethod
+			? { paymentMethod: normalizePaymentMethod(filters.paymentMethod) }
+			: {}),
+		...(filters.refundedOnly
+			? {
+					returns: {
+						some: {},
+					},
+				}
+			: {}),
+	};
 	const where = withNotDeletedWhere({
 		...(cashierScopeWhere || {}),
 		...(search
@@ -10954,12 +12218,26 @@ export const getInvoices = async (filters = {}, options = {}) => {
 					],
 				}
 			: {}),
+		...(invoiceNumberSearch
+			? { invoiceNumber: { contains: invoiceNumberSearch } }
+			: {}),
+		...(customerNameSearch
+			? { customer: { name: { contains: customerNameSearch } } }
+			: {}),
 		...(filters.status ? { status: filters.status } : {}),
 		...(filters.type === "repair"
 			? { repairJobId: { not: null } }
 			: filters.type === "sale"
 				? { saleId: { not: null } }
 				: {}),
+		...(Object.keys(saleRelationFilter).length > 0
+			? {
+					sale: {
+						is: saleRelationFilter,
+					},
+				}
+			: {}),
+		...(filters.dueOnly ? { amountDue: { gt: 0 } } : {}),
 		...(from || to
 			? {
 					createdAt: {
@@ -11012,9 +12290,11 @@ export const getRepairTicketData = async (id) => getRepairById(id);
 
 export const createInvoice = async (payload) => {
 	const prisma = await getPrismaClient();
-	const invoice = await prisma.$transaction((tx) =>
-		createRepairInvoiceOnDemand(tx, payload),
-	);
+	const invoice = await prisma.$transaction(async (tx) => {
+		const created = await createRepairInvoiceOnDemand(tx, payload);
+		await syncLinkedDebtForInvoice(tx, created, created.paidAt || new Date());
+		return created;
+	});
 	await logDomainAction(prisma, {
 		action: "SETTINGS_CHANGED",
 		module: "Invoices",
@@ -11075,11 +12355,30 @@ export const updateInvoice = async (id, payload, options = {}) => {
 				: toNumber(existingInvoice.discountAmount, 0);
 		const taxAmount = subtotal * (taxRate / 100);
 		const total = Math.max(subtotal + taxAmount - discountAmount, 0);
+		const changesInvoiceTotal =
+			payload.subtotal !== undefined ||
+			payload.taxRate !== undefined ||
+			payload.discountAmount !== undefined;
+		if (
+			changesInvoiceTotal &&
+			toNumber(existingInvoice.amountPaid, 0) > 0.0001
+		) {
+			throw new Error("Cannot change invoice total after payments exist.");
+		}
 
 		let amountPaid =
 			payload.amountPaid !== undefined
 				? Math.max(0, toNumber(payload.amountPaid, 0))
 				: toNumber(existingInvoice.amountPaid, 0);
+		if (
+			payload.amountPaid !== undefined &&
+			amountPaid + 0.0001 < toNumber(existingInvoice.amountPaid, 0)
+		) {
+			throw new Error("Cannot reduce invoice paid amount after payments exist.");
+		}
+		if (amountPaid > total + 0.0001) {
+			throw new Error("Payment amount exceeds invoice total.");
+		}
 		let amountDue = Math.max(total - amountPaid, 0);
 		let status =
 			payload.status ||
@@ -11153,6 +12452,13 @@ export const updateInvoice = async (id, payload, options = {}) => {
 				},
 			});
 		}
+		await recordInvoicePaymentDelta(
+			tx,
+			existingInvoice,
+			updatedInvoice,
+			nextPaidAt || new Date(),
+			payload.paymentMethod || updatedInvoice.sale?.paymentMethod || "CASH",
+		);
 		await syncLinkedDebtForInvoice(
 			tx,
 			updatedInvoice,
@@ -11191,9 +12497,21 @@ export const updateInvoiceStatus = async (id, status, options = {}) => {
 	if (!existingInvoice) {
 		throw new Error("Invoice not found.");
 	}
+	if (status === "VOID" && existingInvoice.saleId) {
+		throw new Error(
+			"لا يمكن إلغاء فاتورة بيع من حالة الفاتورة مباشرة. استخدم إلغاء/مرتجع البيع حتى يتم تحديث المخزون والديون والتقارير معاً.",
+		);
+	}
 
 	const total = toNumber(existingInvoice.total, 0);
 	const nextInvoice = await prisma.$transaction(async (tx) => {
+		const current = await tx.invoice.findUnique({
+			where: { id: invoiceId },
+			include: withInvoiceIncludes,
+		});
+		if (!current) {
+			throw new Error("Invoice not found.");
+		}
 		const updated = await tx.invoice.update({
 			where: { id: invoiceId },
 			data: {
@@ -11218,6 +12536,13 @@ export const updateInvoiceStatus = async (id, status, options = {}) => {
 				},
 			});
 		}
+		await recordInvoicePaymentDelta(
+			tx,
+			current,
+			updated,
+			updated.paidAt || new Date(),
+			updated.sale?.paymentMethod || "CASH",
+		);
 		await syncLinkedDebtForInvoice(tx, updated, updated.paidAt || new Date());
 		return updated;
 	});
@@ -11682,6 +13007,11 @@ export const deleteInvoice = async (id) => {
 	if (!existing) {
 		throw new Error("Invoice not found.");
 	}
+	if (existing.saleId) {
+		throw new Error(
+			"لا يمكن حذف فاتورة بيع مباشرة. استخدم إلغاء/مرتجع البيع حتى يتم تحديث المخزون والديون والتقارير معاً.",
+		);
+	}
 
 	const invoice = await prisma.$transaction(async (tx) => {
 		if (existing.saleId) {
@@ -11830,7 +13160,7 @@ export const createExpense = async (payload) => {
 	}
 	const paidAt = asNullableDate(payload.paidAt) || new Date();
 	const notes = asNullableText(payload.notes);
-	const receiptPath = asNullableText(payload.receiptPath);
+	const receiptPath = await persistExpenseReceiptImage(payload.receiptPath);
 	const expense = await prisma.$transaction(async (tx) => {
 		await tx.$executeRawUnsafe(
 			`INSERT INTO "Expense"
@@ -11928,6 +13258,10 @@ export const updateExpense = async (id, payload) => {
 		payload.paidAt !== undefined
 			? asNullableDate(payload.paidAt) || asNullableDate(existing.paidAt)
 			: asNullableDate(existing.paidAt);
+	const nextReceiptPath =
+		payload.receiptPath !== undefined
+			? await persistExpenseReceiptImage(payload.receiptPath, existing.receiptPath)
+			: (existing.receiptPath ?? null);
 	await prisma.$executeRawUnsafe(
 		`UPDATE "Expense"
 		 SET "description" = ?,
@@ -11945,9 +13279,7 @@ export const updateExpense = async (id, payload) => {
 		payload.notes !== undefined
 			? asNullableText(payload.notes)
 			: (existing.notes ?? null),
-		payload.receiptPath !== undefined
-			? asNullableText(payload.receiptPath)
-			: (existing.receiptPath ?? null),
+		nextReceiptPath,
 		expenseId,
 	);
 	const updatedRows = await prisma.$queryRawUnsafe(
@@ -12050,6 +13382,25 @@ const normalizeDebtStatus = (value, fallback = null) => {
 	return normalized;
 };
 
+const parseDebtInvoiceLink = (notes) => {
+	const text = normalizeText(notes);
+	if (!text.includes("AUTO_DEBT|")) {
+		return null;
+	}
+	const invoiceMatch = text.match(/invoiceId=(\d+)/i);
+	const saleMatch = text.match(/saleId=(\d+)/i);
+	const customerMatch = text.match(/customerId=(\d+)/i);
+	const invoiceId = invoiceMatch ? toNumber(invoiceMatch[1], 0) : 0;
+	if (invoiceId < 1) {
+		return null;
+	}
+	return {
+		invoiceId,
+		saleId: saleMatch ? toNumber(saleMatch[1], 0) : 0,
+		customerId: customerMatch ? toNumber(customerMatch[1], 0) : 0,
+	};
+};
+
 const mapDebtRow = (row = {}) => ({
 	id: toNumber(row.id, 0),
 	title: normalizeText(row.title),
@@ -12064,6 +13415,10 @@ const mapDebtRow = (row = {}) => ({
 	cancelledAt: row.cancelled_at || null,
 	paidAt: row.paid_at || null,
 	updatedAt: row.updated_at || null,
+	isLinkedInvoiceDebt: Boolean(parseDebtInvoiceLink(row.notes)?.invoiceId),
+	linkedInvoiceId: parseDebtInvoiceLink(row.notes)?.invoiceId || null,
+	linkedSaleId: parseDebtInvoiceLink(row.notes)?.saleId || null,
+	linkedCustomerId: parseDebtInvoiceLink(row.notes)?.customerId || null,
 });
 
 const mapDebtPaymentRow = (row = {}) => ({
@@ -12114,8 +13469,12 @@ const buildDebtSummary = async (prisma, upcomingDays = 7) => {
 		   COALESCE(SUM(CASE WHEN d.status IN ('OPEN', 'PARTIAL') THEN d.remaining_amount ELSE 0 END), 0) as total_remaining,
 		   COALESCE(SUM(CASE WHEN d.status IN ('OPEN', 'PARTIAL') AND d.debt_type = 'OWED_TO_ME' THEN d.remaining_amount ELSE 0 END), 0) as total_owed_to_me,
 		   COALESCE(SUM(CASE WHEN d.status IN ('OPEN', 'PARTIAL') AND d.debt_type = 'OWE' THEN d.remaining_amount ELSE 0 END), 0) as total_owe,
+		   COALESCE(SUM(CASE WHEN d.status IN ('OPEN', 'PARTIAL', 'PAID') THEN MAX(d.total_amount - d.remaining_amount, 0) ELSE 0 END), 0) as total_paid_amount,
 		   COALESCE(SUM(CASE WHEN d.status IN ('OPEN', 'PARTIAL') AND d.debt_type = 'OWED_TO_ME' THEN 1 ELSE 0 END), 0) as count_owed_to_me,
 		   COALESCE(SUM(CASE WHEN d.status IN ('OPEN', 'PARTIAL') AND d.debt_type = 'OWE' THEN 1 ELSE 0 END), 0) as count_owe,
+		   COALESCE(SUM(CASE WHEN d.status = 'PAID' THEN 1 ELSE 0 END), 0) as paid_count,
+		   COALESCE(SUM(CASE WHEN d.status = 'PAID' THEN d.total_amount ELSE 0 END), 0) as paid_total,
+		   COALESCE(SUM(CASE WHEN d.status = 'CANCELLED' THEN 1 ELSE 0 END), 0) as cancelled_count,
 		   COALESCE(SUM(CASE WHEN d.status IN ('OPEN', 'PARTIAL')
 		                      AND DATE(d.due_date) >= DATE('now', 'localtime')
 		                      AND DATE(d.due_date) <= DATE('now', 'localtime', '+' || ? || ' days')
@@ -12139,8 +13498,12 @@ const buildDebtSummary = async (prisma, upcomingDays = 7) => {
 		totalRemaining: roundMoney(row.total_remaining),
 		totalOwedToMeRemaining: roundMoney(row.total_owed_to_me),
 		totalOweRemaining: roundMoney(row.total_owe),
+		totalPaidAmount: roundMoney(row.total_paid_amount),
 		owedToMeCount: toNumber(row.count_owed_to_me, 0),
 		oweCount: toNumber(row.count_owe, 0),
+		paidCount: toNumber(row.paid_count, 0),
+		paidTotal: roundMoney(row.paid_total),
+		cancelledCount: toNumber(row.cancelled_count, 0),
 		upcomingRemaining: roundMoney(row.upcoming_remaining),
 		overdueRemaining: roundMoney(row.overdue_remaining),
 		upcomingCount: toNumber(row.upcoming_count, 0),
@@ -12167,6 +13530,11 @@ export const getDebts = async (filters = {}) => {
 	const debtTypeFilter = normalizeDebtType(filters.debtType, null);
 	const statusFilter = normalizeDebtStatus(filters.status, null);
 	const scope = normalizeDebtScope(filters.scope);
+	const createdFrom = asNullableDate(filters.createdFrom || filters.created_from);
+	const createdTo = asNullableDate(filters.createdTo || filters.created_to);
+	const dueFrom = asNullableDate(filters.dueFrom || filters.due_from);
+	const dueTo = asNullableDate(filters.dueTo || filters.due_to);
+	const remainingOnly = Boolean(filters.remainingOnly || filters.remaining_only);
 	const safeUpcomingDays = Math.min(
 		365,
 		Math.max(1, Number.parseInt(`${filters.upcomingDays ?? 7}`, 10) || 7),
@@ -12187,6 +13555,25 @@ export const getDebts = async (filters = {}) => {
 	if (statusFilter) {
 		whereParts.push(`d.status = ?`);
 		params.push(statusFilter);
+	}
+	if (createdFrom) {
+		whereParts.push(`DATE(d.created_at) >= DATE(?)`);
+		params.push(createdFrom.toISOString());
+	}
+	if (createdTo) {
+		whereParts.push(`DATE(d.created_at) <= DATE(?)`);
+		params.push(createdTo.toISOString());
+	}
+	if (dueFrom) {
+		whereParts.push(`DATE(d.due_date) >= DATE(?)`);
+		params.push(dueFrom.toISOString());
+	}
+	if (dueTo) {
+		whereParts.push(`DATE(d.due_date) <= DATE(?)`);
+		params.push(dueTo.toISOString());
+	}
+	if (remainingOnly) {
+		whereParts.push(`d.status IN ('OPEN', 'PARTIAL') AND d.remaining_amount > 0`);
 	}
 	if (scope === "ACTIVE") {
 		whereParts.push(`d.status IN ('OPEN', 'PARTIAL')`);
@@ -12345,6 +13732,7 @@ export const updateDebt = async (id, payload = {}) => {
 	const paidAmount = roundMoney(
 		existing.totalAmount - existing.remainingAmount,
 	);
+	const linkedInvoice = parseAutoDebtLink(existing.notes);
 
 	const nextTitle =
 		payload.title !== undefined || payload.description !== undefined
@@ -12396,6 +13784,9 @@ export const updateDebt = async (id, payload = {}) => {
 	}
 	if (nextTotalAmount < paidAmount) {
 		throw new Error("Total amount cannot be less than already paid amount.");
+	}
+	if (linkedInvoice?.invoiceId && (hasTotalOverride || nextDebtType !== existing.debtType)) {
+		throw new Error("Linked invoice debts cannot be re-priced from debts.");
 	}
 
 	let nextRemainingAmount = roundMoney(nextTotalAmount - paidAmount);
@@ -12472,6 +13863,11 @@ export const cancelDebt = async (id, payload = {}) => {
 	if (existing.status === "PAID") {
 		throw new Error("Cannot cancel a fully paid debt.");
 	}
+	if (existing.isLinkedInvoiceDebt || existing.linkedInvoiceId) {
+		throw new Error(
+			"هذا الدين مرتبط بفاتورة بيع، يجب تعديل أو إلغاء الفاتورة نفسها أو تسجيل دفعة/مرتجع.",
+		);
+	}
 	const notesSuffix = asNullableText(payload?.reason || payload?.notes);
 	const nextNotes =
 		[existing.notes, notesSuffix].filter(Boolean).join("\n") || null;
@@ -12504,22 +13900,7 @@ export const cancelDebt = async (id, payload = {}) => {
 };
 
 const parseAutoDebtLink = (notes) => {
-	const text = normalizeText(notes);
-	if (!text.includes("AUTO_DEBT|")) {
-		return null;
-	}
-	const invoiceMatch = text.match(/invoiceId=(\d+)/i);
-	const saleMatch = text.match(/saleId=(\d+)/i);
-	const customerMatch = text.match(/customerId=(\d+)/i);
-	const invoiceId = invoiceMatch ? toNumber(invoiceMatch[1], 0) : 0;
-	if (invoiceId < 1) {
-		return null;
-	}
-	return {
-		invoiceId,
-		saleId: saleMatch ? toNumber(saleMatch[1], 0) : 0,
-		customerId: customerMatch ? toNumber(customerMatch[1], 0) : 0,
-	};
+	return parseDebtInvoiceLink(notes);
 };
 
 const settleInvoiceLinkedDebts = async (
@@ -12541,27 +13922,217 @@ const settleInvoiceLinkedDebts = async (
 		for (const d of debts) {
 			await tx.$executeRawUnsafe(
 				`UPDATE "Debt"
-				 SET "status" = 'PAID',
+				 SET "status" = 'CANCELLED',
 				     "remaining_amount" = 0,
-				     "paid_at" = ?,
+				     "paid_at" = NULL,
+				     "cancelled_at" = ?,
 				     "updated_at" = ?,
 				     "notes" = COALESCE("notes", '') || ?
 				 WHERE id = ?`,
 				now,
 				now,
-				`\n[Settled: ${reason} at ${now}]`,
+				`\n[Cancelled with linked invoice: ${reason} at ${now}]`,
 				d.id,
 			);
 			await logDomainAction(tx, {
-				action: "DEBT_MARKED_PAID",
+				action: "DEBT_CANCELLED",
 				module: "Debts",
 				entityType: "debt",
 				entityId: d.id,
 				entityLabel: d.title,
-				details: `Debt "${d.title}" automatically settled because linked invoice #${invoiceId} was ${reason}.`,
+				details: `Debt "${d.title}" automatically cancelled because linked invoice #${invoiceId} was ${reason}.`,
 			});
 		}
 	}
+};
+
+const findLinkedDebtForInvoice = async (tx, invoiceId) => {
+	const debtRows = await tx.$queryRawUnsafe(
+		`SELECT *
+		 FROM "Debt"
+		 WHERE notes LIKE ?
+		 ORDER BY id DESC
+		 LIMIT 1`,
+		`%AUTO_DEBT|invoiceId=${invoiceId}%`,
+	);
+	return debtRows?.[0] ? mapDebtRow(debtRows[0]) : null;
+};
+
+const createLinkedDebtForInvoice = async (
+	tx,
+	invoice,
+	remainingAmount,
+	effectiveDate = new Date(),
+) => {
+	const invoiceId = toNumber(invoice?.id, 0);
+	const amount = roundMoney(Math.max(0, toNumber(remainingAmount, 0)));
+	if (invoiceId < 1 || amount <= 0.0001) {
+		return null;
+	}
+	const customerId = toNumber(invoice.customerId, 0);
+	const customer =
+		invoice.customer ||
+		(customerId > 0
+			? await tx.customer.findUnique({
+					where: { id: customerId },
+					select: { name: true },
+				})
+			: null);
+	const dueDate =
+		asNullableDate(invoice.dueDate) ||
+		new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+	await tx.$executeRawUnsafe(
+		`INSERT INTO "Debt" (
+			 "title", "person_name", "debt_type", "total_amount", "remaining_amount",
+			 "created_at", "due_date", "status", "notes", "updated_at"
+		 )
+		 VALUES (?, ?, 'OWED_TO_ME', ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`,
+		`Invoice ${invoice.invoiceNumber}`,
+		normalizeText(customer?.name) || `Customer #${customerId}`,
+		amount,
+		amount,
+		(effectiveDate || new Date()).toISOString(),
+		dueDate.toISOString(),
+		toNumber(invoice.amountPaid, 0) > 0 ? "PARTIAL" : "OPEN",
+		`Invoice: #${invoice.invoiceNumber} | AUTO_DEBT|invoiceId=${invoiceId}${
+			invoice.saleId ? `|saleId=${invoice.saleId}` : ""
+		}|customerId=${customerId}`,
+	);
+	return findLinkedDebtForInvoice(tx, invoiceId);
+};
+
+const ensureLinkedDebtForInvoice = async (
+	tx,
+	invoice,
+	remainingAmount,
+	effectiveDate = new Date(),
+) => {
+	const invoiceId = toNumber(invoice?.id, 0);
+	if (invoiceId < 1) {
+		return null;
+	}
+	const existing = await findLinkedDebtForInvoice(tx, invoiceId);
+	if (existing) {
+		return existing;
+	}
+	return createLinkedDebtForInvoice(tx, invoice, remainingAmount, effectiveDate);
+};
+
+const createLinkedSalePaymentForDebtPayment = async (
+	tx,
+	invoice,
+	paymentAmount,
+	paymentDate,
+	paymentMethod = "CASH",
+	sourceDebtPaymentId = null,
+) => {
+	const saleId = toNumber(invoice?.saleId, 0);
+	const invoiceId = toNumber(invoice?.id, 0);
+	const amount = roundMoney(paymentAmount);
+	if (saleId < 1 || invoiceId < 1 || amount <= 0.0001) {
+		return;
+	}
+	const reference =
+		toNumber(sourceDebtPaymentId, 0) > 0
+			? `Debt payment: debtPayment ${toNumber(sourceDebtPaymentId, 0)} invoice ${invoiceId}`
+			: `Debt payment: invoice ${invoiceId} ${paymentDate.getTime()}`;
+	const existingRows = await tx.$queryRawUnsafe(
+		`SELECT id
+		 FROM "SalePayment"
+		 WHERE "saleId" = ?
+		   AND (
+		     reference = ?
+		     OR (
+		       reference LIKE 'Debt payment:%'
+		       AND ABS(COALESCE(amount, 0) - ?) < 0.0001
+		       AND datetime("createdAt") = datetime(?)
+		     )
+		   )
+		 LIMIT 1`,
+		saleId,
+		reference,
+		amount,
+		paymentDate.toISOString(),
+	);
+	if (existingRows?.[0]?.id) {
+		return;
+	}
+	await tx.salePayment.create({
+		data: {
+			saleId,
+			method: normalizePaymentMethod(paymentMethod),
+			amount,
+			reference,
+			createdAt: paymentDate,
+		},
+	});
+};
+
+const recordInvoicePaymentDelta = async (
+	tx,
+	previousInvoice,
+	updatedInvoice,
+	paymentDate = new Date(),
+	paymentMethod = "CASH",
+) => {
+	const previousPaid = roundMoney(toNumber(previousInvoice?.amountPaid, 0));
+	const nextPaid = roundMoney(toNumber(updatedInvoice?.amountPaid, 0));
+	const paymentAmount = roundMoney(nextPaid - previousPaid);
+	if (paymentAmount <= 0.0001) {
+		return;
+	}
+	const previousRemaining = roundMoney(
+		Math.max(0, toNumber(previousInvoice?.amountDue, 0)),
+	);
+	const debt = await ensureLinkedDebtForInvoice(
+		tx,
+		updatedInvoice,
+		Math.max(previousRemaining, paymentAmount),
+		paymentDate,
+	);
+	if (!debt || debt.status === "CANCELLED") {
+		return;
+	}
+	if (paymentAmount > toNumber(debt.remainingAmount, 0) + 0.0001) {
+		throw new Error(
+			`Payment amount exceeds remaining balance (${debt.remainingAmount}).`,
+		);
+	}
+	await tx.$executeRawUnsafe(
+		`INSERT INTO "DebtPayment" ("debt_id", "payment_amount", "payment_date", "notes")
+		 VALUES (?, ?, ?, ?)`,
+		debt.id,
+		paymentAmount,
+		paymentDate.toISOString(),
+		`Invoice payment recorded for invoice ${updatedInvoice.id}.`,
+	);
+	const createdPaymentRows = await tx.$queryRawUnsafe(
+		`SELECT last_insert_rowid() as id;`,
+	);
+	const createdDebtPaymentId = toNumber(createdPaymentRows?.[0]?.id, 0);
+	const nextRemainingAmount = roundMoney(
+		Math.max(0, toNumber(debt.remainingAmount, 0) - paymentAmount),
+	);
+	await tx.$executeRawUnsafe(
+		`UPDATE "Debt"
+		 SET "remaining_amount" = ?,
+		     "status" = ?,
+		     "paid_at" = ?,
+		     "updated_at" = CURRENT_TIMESTAMP
+		 WHERE id = ?`,
+		nextRemainingAmount,
+		nextRemainingAmount <= 0.0001 ? "PAID" : "PARTIAL",
+		nextRemainingAmount <= 0.0001 ? paymentDate.toISOString() : null,
+		debt.id,
+	);
+	await createLinkedSalePaymentForDebtPayment(
+		tx,
+		updatedInvoice,
+		paymentAmount,
+		paymentDate,
+		paymentMethod,
+		createdDebtPaymentId,
+	);
 };
 
 const syncLinkedDebtForInvoice = async (
@@ -12573,59 +14144,63 @@ const syncLinkedDebtForInvoice = async (
 	if (invoiceId < 1) {
 		return;
 	}
-	const debtRows = await tx.$queryRawUnsafe(
-		`SELECT *
-		 FROM "Debt"
-		 WHERE notes LIKE ?
-		 ORDER BY id DESC
-		 LIMIT 1`,
-		`%AUTO_DEBT|invoiceId=${invoiceId}%`,
-	);
-	const debtRow = debtRows?.[0];
-	if (!debtRow) {
-		return;
-	}
-	const debt = mapDebtRow(debtRow);
-	if (debt.status === "CANCELLED") {
-		return;
-	}
+	let debt = await findLinkedDebtForInvoice(tx, invoiceId);
 	const invoiceAmountDue = roundMoney(
 		Math.max(0, toNumber(invoice.amountDue, 0)),
 	);
+	if (!debt) {
+		debt = await createLinkedDebtForInvoice(
+			tx,
+			invoice,
+			invoiceAmountDue,
+			effectivePaymentDate,
+		);
+		if (!debt) {
+			return;
+		}
+	}
+	if (debt.status === "CANCELLED") {
+		return;
+	}
+	const debtPaymentRows = await tx.$queryRawUnsafe(
+		`SELECT COALESCE(SUM("payment_amount"), 0) as paid
+		 FROM "DebtPayment"
+		 WHERE "debt_id" = ?`,
+		debt.id,
+	);
+	const linkedDebtPaidAmount = roundMoney(
+		Math.max(0, toNumber(debtPaymentRows?.[0]?.paid, 0)),
+	);
 	const isSettled = invoiceAmountDue <= 0.0001;
 	if (isSettled) {
-		const remaining = Math.max(0, toNumber(debt.remainingAmount, 0));
-		if (remaining > 0.0001) {
-			await tx.$executeRawUnsafe(
-				`INSERT INTO "DebtPayment" ("debt_id", "payment_amount", "payment_date", "notes")
-				 VALUES (?, ?, ?, ?)`,
-				debt.id,
-				roundMoney(remaining),
-				(effectivePaymentDate || new Date()).toISOString(),
-				`Auto-closed from invoice ${invoiceId} settlement.`,
-			);
-		}
 		await tx.$executeRawUnsafe(
 			`UPDATE "Debt"
-			 SET "remaining_amount" = 0,
+			 SET "total_amount" = ?,
+			     "remaining_amount" = 0,
 			     "status" = 'PAID',
 			     "paid_at" = ?,
 			     "updated_at" = CURRENT_TIMESTAMP
 			 WHERE id = ?`,
+			linkedDebtPaidAmount,
 			(invoice.paidAt || effectivePaymentDate || new Date()).toISOString(),
 			debt.id,
 		);
 		return;
 	}
+	const nextDebtTotalAmount = roundMoney(
+		linkedDebtPaidAmount + invoiceAmountDue,
+	);
 	await tx.$executeRawUnsafe(
 		`UPDATE "Debt"
-		 SET "remaining_amount" = ?,
+		 SET "total_amount" = ?,
+		     "remaining_amount" = ?,
 		     "status" = ?,
 		     "paid_at" = NULL,
 		     "updated_at" = CURRENT_TIMESTAMP
 		 WHERE id = ?`,
+		nextDebtTotalAmount,
 		invoiceAmountDue,
-		toNumber(invoice.amountPaid, 0) > 0 ? "PARTIAL" : "OPEN",
+		linkedDebtPaidAmount > 0 ? "PARTIAL" : "OPEN",
 		debt.id,
 	);
 };
@@ -12664,28 +14239,23 @@ const syncLinkedInvoiceForDebtPayment = async (
 		},
 	});
 	if (updatedInvoice.saleId) {
-		const paymentReference =
-			toNumber(sourceDebtPaymentId, 0) > 0
-				? `Debt payment: debtPayment ${toNumber(sourceDebtPaymentId, 0)} invoice ${invoice.id}`
-				: `Debt payment: invoice ${invoice.id}`;
 		await tx.sale.update({
 			where: { id: updatedInvoice.saleId },
 			data: {
 				paidAt:
 					updatedInvoice.status === "PAID"
 						? updatedInvoice.paidAt || paymentDate
-						: invoice.paidAt || paymentDate,
+					: invoice.paidAt || paymentDate,
 			},
 		});
-		await tx.salePayment.create({
-			data: {
-				saleId: updatedInvoice.saleId,
-				method: normalizePaymentMethod(paymentMethod),
-				amount: roundMoney(paymentAmount),
-				reference: paymentReference,
-				createdAt: paymentDate,
-			},
-		});
+		await createLinkedSalePaymentForDebtPayment(
+			tx,
+			updatedInvoice,
+			paymentAmount,
+			paymentDate,
+			paymentMethod,
+			sourceDebtPaymentId,
+		);
 	}
 	await syncLinkedDebtForInvoice(tx, updatedInvoice, paymentDate);
 };
@@ -12820,6 +14390,12 @@ export const markDebtAsPaid = async (debtIdValue, payload = {}) => {
 		if (debt.status === "PAID") {
 			return;
 		}
+		const linkedInvoice = parseAutoDebtLink(debt.notes);
+		if (linkedInvoice?.invoiceId) {
+			throw new Error(
+				"هذا الدين مرتبط بفاتورة بيع، استخدم إضافة دفعة بقيمة المتبقي أو عدّل الفاتورة نفسها.",
+			);
+		}
 
 		if (createBalancingPayment && debt.remainingAmount > 0) {
 			await tx.$executeRawUnsafe(
@@ -12836,17 +14412,6 @@ export const markDebtAsPaid = async (debtIdValue, payload = {}) => {
 				? await tx.$queryRawUnsafe(`SELECT last_insert_rowid() as id;`)
 				: [];
 		const createdDebtPaymentId = toNumber(createdPaymentRows?.[0]?.id, 0);
-		if (debt.remainingAmount > 0) {
-			await syncLinkedInvoiceForDebtPayment(
-				tx,
-				debt.notes,
-				debt.remainingAmount,
-				markPaidDate,
-				paymentMethod,
-				createdDebtPaymentId,
-			);
-		}
-
 		await tx.$executeRawUnsafe(
 			`UPDATE "Debt"
 			 SET "remaining_amount" = 0,
@@ -12857,6 +14422,16 @@ export const markDebtAsPaid = async (debtIdValue, payload = {}) => {
 			markPaidDate.toISOString(),
 			debtId,
 		);
+		if (debt.remainingAmount > 0) {
+			await syncLinkedInvoiceForDebtPayment(
+				tx,
+				debt.notes,
+				debt.remainingAmount,
+				markPaidDate,
+				paymentMethod,
+				createdDebtPaymentId,
+			);
+		}
 	});
 
 	const updated = await getDebtByIdInternal(prisma, debtId);

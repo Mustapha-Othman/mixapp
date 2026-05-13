@@ -1,28 +1,61 @@
 import {
 	BanknoteArrowDown,
+	ChevronDown,
+	ChevronUp,
 	Edit,
+	Eye,
 	File,
+	FilterX,
 	ListChecksIcon,
 	PlusCircle,
 	Printer,
 	PrinterIcon,
+	RefreshCcw,
+	Search,
 	Trash2,
 	Wrench,
 } from "lucide-react";
-import { memo, useRef, useState } from "react";
+import { memo, useMemo, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
-import { ReactionPayload } from "../../../.agents/skills/whatsapp-cloud-api/assets/boilerplate/nodejs/src/types";
 import { localizeErrorMessage } from "../../lib/lang";
-import { invoicestatus } from "../../lib/utils";
+import { cn, invoicestatus } from "../../lib/utils";
+import ComboBox from "../components/ComboBox";
 import Modal from "../components/Modal";
 import Pager from "../components/Pager";
-import StatusBadge from "../components/StatusBadge";
 import { useLang } from "../hooks/useLang";
 import { useAppActionsStore } from "../stores/appActionsStore";
 import { useOperationsStore } from "../stores/operationsStore";
+import { useUiStore } from "../stores/uiStore";
+
+const CARD_CLASS =
+	"rounded-xl border border-gray-200 bg-white shadow-sm dark:border-[#2a2a35] dark:bg-main-black";
+const FIELD_CLASS =
+	"w-full rounded-md border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 outline-none transition focus:border-[#6366f1] focus:ring-2 focus:ring-[#6366f1]/20 dark:border-[#2a2a35] dark:bg-[#0f0f10] dark:text-white";
+const MUTED_TEXT = "text-gray-500 dark:text-[#9ca3af]";
+
+const getPaymentLabel = (
+	method: string | null | undefined,
+	t: (key: string) => string,
+) => {
+	switch (method) {
+		case "CASH":
+			return t("common.cash");
+		case "CARD":
+			return t("common.card");
+		case "TRANSFER":
+			return t("common.transfer");
+		case "MOBILE":
+			return t("common.mobile");
+		case "OTHER":
+			return t("common.other");
+		default:
+			return "-";
+	}
+};
 
 function InvoicesPage() {
 	const { t, uiLanguage } = useLang();
+	const isLoading = useUiStore((state) => state.isLoading);
 	const {
 		invoiceQuery,
 		setInvoiceQuery,
@@ -100,6 +133,7 @@ function InvoicesPage() {
 		((value: { amount: number; reason: string } | "cancelled") => void) | null
 	>(null);
 	const [isItemRefundModalOpen, setIsItemRefundModalOpen] = useState(false);
+	const [areAdvancedFiltersOpen, setAreAdvancedFiltersOpen] = useState(false);
 	const [itemRefundReasonValue, setItemRefundReasonValue] = useState("");
 	const [itemRefundInvoice, setItemRefundInvoice] = useState<any | null>(null);
 	const [itemRefundSelections, setItemRefundSelections] = useState<
@@ -225,7 +259,8 @@ function InvoicesPage() {
 		if (!isDebitLinkedInvoice(invoice)) {
 			return null;
 		}
-		const settled = invoice?.status === "PAID" || Number(invoice?.amountDue || 0) <= 0;
+		const settled =
+			invoice?.status === "PAID" || Number(invoice?.amountDue || 0) <= 0;
 		return settled ? "Debit Settled" : "Debit Open";
 	};
 	const getItemRefundPreview = (invoice: any) => {
@@ -471,170 +506,531 @@ function InvoicesPage() {
 		}, t("invoices.selectedItemsRefunded"));
 	};
 
+	const localText = (en: string, ar: string) => (uiLanguage === "ar" ? ar : en);
+	const invoiceRows = invoices.rows || [];
+	const getInvoiceTypeLabel = (invoice: any) =>
+		invoice.repairJobId
+			? t("invoices.repairType")
+			: invoice.saleId
+				? t("invoices.saleType")
+				: t("invoices.manualType");
+	const getInvoicePaymentMethod = (invoice: any) =>
+		invoice.sale?.paymentMethod || invoice.sale?.payments?.[0]?.method || null;
+	const getStatusTone = (status: string) => {
+		switch (status) {
+			case "PAID":
+				return "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300";
+			case "PARTIAL":
+			case "SENT":
+				return "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300";
+			case "VOID":
+				return "border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-300";
+			case "DRAFT":
+				return "border-slate-500/30 bg-slate-500/10 text-slate-700 dark:text-slate-300";
+			default:
+				return "border-indigo-500/30 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300";
+		}
+	};
+	const resetInvoiceFilters = () =>
+		setInvoiceQuery((prev: any) => ({
+			...prev,
+			page: 1,
+			search: "",
+			invoiceNumber: "",
+			customerName: "",
+			status: "",
+			type: "",
+			paymentMethod: "",
+			dueOnly: false,
+			refundedOnly: false,
+			from: "",
+			to: "",
+		}));
+	const summary = useMemo(() => {
+		const rows = invoiceRows;
+		return rows.reduce(
+			(acc: any, invoice: any) => {
+				const total = toNumber(invoice.total, 0);
+				const paid = toNumber(invoice.amountPaid, 0);
+				const due = toNumber(invoice.amountDue, 0);
+				acc.totalSales += total;
+				acc.totalPaid += paid;
+				acc.totalDue += due;
+				if (due > 0.0001 && invoice.status !== "VOID") {
+					acc.unpaidCount += 1;
+				}
+				if (invoice.status === "VOID") {
+					acc.voidCount += 1;
+				}
+				if (invoiceHasRefundedItems(invoice)) {
+					acc.refundedCount += 1;
+				}
+				return acc;
+			},
+			{
+				count: invoices.total || rows.length,
+				totalSales: 0,
+				totalPaid: 0,
+				totalDue: 0,
+				unpaidCount: 0,
+				voidCount: 0,
+				refundedCount: 0,
+			},
+		);
+	}, [invoiceRows, invoices.total, toNumber]);
+	const paymentOptions = (bootstrap.enums.paymentMethod || []).map(
+		(method: string) => ({
+			value: method,
+			label: getPaymentLabel(method, t),
+		}),
+	);
+	const statusOptions = (bootstrap.enums.invoiceStatus || []).map(
+		(status: string) => ({
+			value: status,
+			label: invoicestatus(status, t),
+		}),
+	);
+	const typeOptions = [
+		{ value: "sale", label: t("invoices.saleType") },
+		{ value: "repair", label: t("invoices.repairType") },
+	];
+	const hasActiveFilters = Boolean(
+		invoiceQuery.search ||
+			invoiceQuery.invoiceNumber ||
+			invoiceQuery.customerName ||
+			invoiceQuery.status ||
+			invoiceQuery.type ||
+			invoiceQuery.paymentMethod ||
+			invoiceQuery.dueOnly ||
+			invoiceQuery.refundedOnly ||
+			invoiceQuery.from ||
+			invoiceQuery.to,
+	);
+	const renderStatusBadge = (status: string) => (
+		<span
+			className={cn(
+				"inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-semibold",
+				getStatusTone(status),
+			)}
+		>
+			{invoicestatus(status, t)}
+		</span>
+	);
+	const updateSelectedInvoiceStatus = (nextStatus: string) => {
+		if (
+			!selectedInvoice ||
+			!nextStatus ||
+			nextStatus === selectedInvoice.status
+		) {
+			return;
+		}
+		if (
+			nextStatus === "VOID" &&
+			!window.confirm(
+				`${localText("Mark this invoice as void?", "هل تريد تعليم هذه الفاتورة كملغاة؟")} ${selectedInvoice.invoiceNumber}`,
+			)
+		) {
+			return;
+		}
+		void runTask(async () => {
+			await api.invoices.updateStatus(selectedInvoice.id, nextStatus);
+			await Promise.all([
+				loadInvoiceDetail(selectedInvoice.id),
+				loadInvoices(),
+				refreshBootstrap(),
+				loadReports(),
+			]);
+		}, t("invoices.invoiceStatusUpdated"));
+	};
+
 	return (
 		<>
 			<div className="space-y-4 animate-page">
-				<div className="flex flex-wrap items-end justify-end gap-2">
-					<div className="flex-1 flex gap-1 items-center order-last justify-end">
-						<label className="flex flex-col gap-1 text-sm! text-[#9ca3af]">
-							<span>{t("common.status")}</span>
-							<select
-								aria-label={t("common.status")}
-								value={invoiceQuery.status}
-								onChange={(event) =>
-									setInvoiceQuery((prev: any) => ({
-										...prev,
-										page: 1,
-										status: event.target.value,
-									}))
-								}
-								className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-sm!"
-							>
-								<option value="">{t("invoices.allStatuses")}</option>
-								{bootstrap.enums.invoiceStatus.map((status: string) => (
-									<option key={status} value={status}>
-										{invoicestatus(status, t)}
-									</option>
-								))}
-							</select>
-						</label>
-						<label className="flex flex-col gap-1 text-sm text-[#9ca3af]">
-							<span>{t("common.type")}</span>
-							<select
-								aria-label={t("common.type")}
-								value={invoiceQuery.type}
-								onChange={(event) =>
-									setInvoiceQuery((prev: any) => ({
-										...prev,
-										page: 1,
-										type: event.target.value,
-									}))
-								}
-								className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-sm!"
-							>
-								<option value="">{t("invoices.allTypes")}</option>
-								<option value="repair">{t("invoices.repairType")}</option>
-								<option value="sale">{t("invoices.saleType")}</option>
-							</select>
-						</label>
-						<label className="flex flex-col gap-1 text-sm text-[#9ca3af]">
-							<span>{fromDateLabel}</span>
-							<input
-								aria-label={fromDateLabel}
-								type="date"
-								value={invoiceQuery.from}
-								onChange={(event) =>
-									setInvoiceQuery((prev: any) => ({
-										...prev,
-										page: 1,
-										from: event.target.value,
-									}))
-								}
-								className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-md!"
-							/>
-						</label>
-						<label className="flex flex-col gap-1 text-sm text-[#9ca3af]">
-							<span>{toDateLabel}</span>
-							<input
-								aria-label={toDateLabel}
-								type="date"
-								value={invoiceQuery.to}
-								onChange={(event) =>
-									setInvoiceQuery((prev: any) => ({
-										...prev,
-										page: 1,
-										to: event.target.value,
-									}))
-								}
-								className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-md!"
-							/>
-						</label>
-					</div>
+				<div className="flex flex-wrap items-center justify-between gap-3">
 					<div>
-						<button
-							type="button"
-							onClick={openCreateInvoiceModal}
-							className="rounded-lg drop-shadow-md bg-green-600 px-3 py-1.5 text-md! flex items-center justify-center font-bold text-white gap-1"
-						>
-							{t("invoices.createInvoice")}
-							<PlusCircle className="size-6 fill-white text-green-600" />
-						</button>
+						<h2 className="text-2xl font-semibold text-gray-950 dark:text-white">
+							{t("nav.invoices")}
+						</h2>
+						<p className={`text-sm ${MUTED_TEXT}`}>
+							{localText(
+								"Sales, repair invoices, payments and returns",
+								"فواتير البيع والصيانة والمدفوعات والمرتجعات",
+							)}
+						</p>
 					</div>
+					<button
+						type="button"
+						onClick={openCreateInvoiceModal}
+						className="inline-flex items-center gap-2 rounded-lg bg-green-600 px-4 py-2 text-sm font-bold text-white shadow-sm transition hover:bg-green-700"
+					>
+						<PlusCircle className="size-5" />
+						{t("invoices.createInvoice")}
+					</button>
 				</div>
-				<div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
-					<div className="overflow-hidden rounded-xl border border-[#2a2a35] bg-[#1a1a1f] xl:col-span-2">
-						<div className="max-h-[65vh] overflow-auto">
-							<table className="w-full text-left text-xs">
-								<thead className="bg-[#0f0f10] text-[#9ca3af]">
-									<tr>
-										<th className="px-3 py-2">{t("invoices.invoiceNumber")}</th>
-										<th className="px-3 py-2">{t("common.customer")}</th>
-										<th className="px-3 py-2">{t("invoices.cashier")}</th>
-										<th className="px-3 py-2">{t("common.type")}</th>
-										<th className="px-3 py-2">{t("common.total")}</th>
-										<th className="px-3 py-2">{t("common.status")}</th>
-										<th className="px-3 py-2">{t("common.date")}</th>
-										<th className="px-3 py-2">{t("common.actions")}</th>
-									</tr>
-								</thead>
-								<tbody>
-									{invoices.rows.map((invoice: any) => (
-										<tr
-											key={invoice.id}
-											onClick={() => setSelectedInvoiceId(invoice.id)}
-											className={`cursor-pointer border-t border-[#2a2a35] hover:bg-[#2a2a35]/40 dark:hover:bg-gray-600 ${
-												selectedInvoiceId === invoice.id
-													? "bg-[#2a2a35]/40 dark:bg-gray-600"
-													: ""
-											}`}
-										>
-											<td className="px-3 py-2 text-[#f1f1f3] text-sm">
-												{invoice.invoiceNumber}
-											</td>
-											<td className="px-3 py-2 text-[#f1f1f3] text-sm">
-												{invoice.customer?.name || "-"}
-											</td>
-											<td className="px-3 py-2 text-[#9ca3af]">
-												{invoice.cashierName || "-"}
-											</td>
-											<td className="px-3 py-2 text-[#9ca3af]">
-												{invoice.repairJobId
-													? t("invoices.repairType")
-													: invoice.saleId
-														? t("invoices.saleType")
-														: t("invoices.manualType")}
-											</td>
-											<td className="px-3 py-2 text-[#9ca3af] whitespace-nowrap">
-												{money(invoice.total)}
-											</td>
-											<td className="px-3 py-2">
-												<StatusBadge
-													textsize={"text-lg!"}
-													value={invoicestatus(invoice.status, t)}
-												/>
-												{debitBadge(invoice) ? (
-													<p
-														className={`mt-1 inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-															debitBadge(invoice) === "Debit Settled"
-																? "bg-green-500/20 text-green-300 border border-green-500/40"
-																: "bg-amber-500/20 text-amber-200 border border-amber-500/40"
-														}`}
-													>
-														{debitBadge(invoice)}
-													</p>
-												) : null}
-											</td>
-											<td className="px-3 py-2 text-[#9ca3af]">
-												{safeDateLabel(invoice.createdAt)}
-											</td>
-											{/** biome-ignore lint/a11y/useKeyWithClickEvents: silent */}
-											<td
-												className="px-3 py-2"
-												onClick={(event) => event.stopPropagation()}
+
+				<div className="grid grid-cols-2 gap-3 xl:grid-cols-6">
+					{[
+						{
+							label: localText("Total invoices", "إجمالي الفواتير"),
+							value: summary.count,
+						},
+						{
+							label: localText("Total sales", "إجمالي المبيعات"),
+							value: money(summary.totalSales),
+						},
+						{
+							label: localText("Total paid", "إجمالي المدفوع"),
+							value: money(summary.totalPaid),
+						},
+						{
+							label: localText("Total due", "إجمالي المتبقي"),
+							value: money(summary.totalDue),
+						},
+						{
+							label: localText("Unpaid", "غير مدفوعة"),
+							value: summary.unpaidCount,
+						},
+						{
+							label: localText("Void/returns", "ملغاة/مرتجعة"),
+							value: `${summary.voidCount}/${summary.refundedCount}`,
+						},
+					].map((item) => (
+						<div key={item.label} className={`${CARD_CLASS} p-3`}>
+							<p className={`text-xs font-medium ${MUTED_TEXT}`}>
+								{item.label}
+							</p>
+							<p className="mt-1 text-xl font-bold text-gray-950 dark:text-white">
+								{item.value}
+							</p>
+						</div>
+					))}
+				</div>
+
+				<div className={`${CARD_CLASS} p-3`}>
+					<div className="grid grid-cols-1 gap-3 lg:grid-cols-[1fr_1fr_auto]">
+						<label className="space-y-1">
+							<span className={`text-xs font-medium ${MUTED_TEXT}`}>
+								{t("invoices.invoiceNumber")}
+							</span>
+							<div className="relative">
+								<Search className="pointer-events-none absolute top-1/2 size-4 -translate-y-1/2 text-gray-400 ltr:left-3 rtl:right-3" />
+								<input
+									aria-label={t("invoices.invoiceNumber")}
+									value={invoiceQuery.invoiceNumber || ""}
+									onChange={(event) =>
+										setInvoiceQuery((prev: any) => ({
+											...prev,
+											page: 1,
+											search: "",
+											invoiceNumber: event.target.value,
+										}))
+									}
+									placeholder={localText(
+										"Search invoice number",
+										"بحث برقم الفاتورة",
+									)}
+									className={cn(FIELD_CLASS, "ltr:pl-9 rtl:pr-9")}
+								/>
+							</div>
+						</label>
+						<label className="space-y-1">
+							<span className={`text-xs font-medium ${MUTED_TEXT}`}>
+								{t("common.customer")}
+							</span>
+							<div className="relative">
+								<Search className="pointer-events-none absolute top-1/2 size-4 -translate-y-1/2 text-gray-400 ltr:left-3 rtl:right-3" />
+								<input
+									aria-label={t("common.customer")}
+									value={invoiceQuery.customerName || ""}
+									onChange={(event) =>
+										setInvoiceQuery((prev: any) => ({
+											...prev,
+											page: 1,
+											search: "",
+											customerName: event.target.value,
+										}))
+									}
+									placeholder={localText(
+										"Search customer name",
+										"بحث باسم العميل",
+									)}
+									className={cn(FIELD_CLASS, "ltr:pl-9 rtl:pr-9")}
+								/>
+							</div>
+						</label>
+						<div className="flex items-end gap-2">
+							<button
+								type="button"
+								onClick={() => setAreAdvancedFiltersOpen((prev) => !prev)}
+								className="inline-flex h-10 items-center gap-2 rounded-md border border-gray-200 bg-white px-3 text-sm font-medium text-gray-700 transition hover:border-[#6366f1] dark:border-[#2a2a35] dark:bg-[#0f0f10] dark:text-white"
+							>
+								{areAdvancedFiltersOpen ? (
+									<ChevronUp className="size-4" />
+								) : (
+									<ChevronDown className="size-4" />
+								)}
+								{localText("Advanced", "فلاتر متقدمة")}
+							</button>
+							<button
+								type="button"
+								onClick={resetInvoiceFilters}
+								disabled={!hasActiveFilters}
+								className="inline-flex h-10 items-center gap-2 rounded-md border border-gray-200 bg-white px-3 text-sm font-medium text-gray-700 transition hover:border-red-400 disabled:cursor-not-allowed disabled:opacity-50 dark:border-[#2a2a35] dark:bg-[#0f0f10] dark:text-white"
+							>
+								<FilterX className="size-4" />
+								{t("common.clear")}
+							</button>
+						</div>
+					</div>
+					{areAdvancedFiltersOpen ? (
+						<div className="mt-3 grid grid-cols-1 gap-3 border-t border-gray-200 pt-3 md:grid-cols-2 xl:grid-cols-4 dark:border-[#2a2a35]">
+							<ComboBox
+								label={t("common.status")}
+								value={invoiceQuery.status || ""}
+								onChange={(nextValue) =>
+									setInvoiceQuery((prev: any) => ({
+										...prev,
+										page: 1,
+										status: nextValue,
+									}))
+								}
+								options={statusOptions}
+								placeholder={t("invoices.allStatuses")}
+								ariaLabel={t("common.status")}
+								allowCustomValue={false}
+							/>
+							<ComboBox
+								label={t("common.type")}
+								value={invoiceQuery.type || ""}
+								onChange={(nextValue) =>
+									setInvoiceQuery((prev: any) => ({
+										...prev,
+										page: 1,
+										type: nextValue,
+									}))
+								}
+								options={typeOptions}
+								placeholder={t("invoices.allTypes")}
+								ariaLabel={t("common.type")}
+								allowCustomValue={false}
+							/>
+							<ComboBox
+								label={localText("Payment method", "طريقة الدفع")}
+								value={invoiceQuery.paymentMethod || ""}
+								onChange={(nextValue) =>
+									setInvoiceQuery((prev: any) => ({
+										...prev,
+										page: 1,
+										paymentMethod: nextValue,
+									}))
+								}
+								options={paymentOptions}
+								placeholder={localText("All methods", "كل طرق الدفع")}
+								ariaLabel={localText("Payment method", "طريقة الدفع")}
+								allowCustomValue={false}
+							/>
+							<div className="grid grid-cols-2 gap-2">
+								<label className="space-y-1">
+									<span className={`text-xs font-medium ${MUTED_TEXT}`}>
+										{fromDateLabel}
+									</span>
+									<input
+										aria-label={fromDateLabel}
+										type="date"
+										value={invoiceQuery.from}
+										onChange={(event) =>
+											setInvoiceQuery((prev: any) => ({
+												...prev,
+												page: 1,
+												from: event.target.value,
+											}))
+										}
+										className={FIELD_CLASS}
+									/>
+								</label>
+								<label className="space-y-1">
+									<span className={`text-xs font-medium ${MUTED_TEXT}`}>
+										{toDateLabel}
+									</span>
+									<input
+										aria-label={toDateLabel}
+										type="date"
+										value={invoiceQuery.to}
+										onChange={(event) =>
+											setInvoiceQuery((prev: any) => ({
+												...prev,
+												page: 1,
+												to: event.target.value,
+											}))
+										}
+										className={FIELD_CLASS}
+									/>
+								</label>
+							</div>
+							<label className="flex items-center gap-2 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700 dark:border-[#2a2a35] dark:bg-[#0f0f10] dark:text-white">
+								<input
+									type="checkbox"
+									checked={Boolean(invoiceQuery.dueOnly)}
+									onChange={(event) =>
+										setInvoiceQuery((prev: any) => ({
+											...prev,
+											page: 1,
+											dueOnly: event.target.checked,
+										}))
+									}
+								/>
+								{localText("Due amount only", "الفواتير ذات المتبقي فقط")}
+							</label>
+							<label className="flex items-center gap-2 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700 dark:border-[#2a2a35] dark:bg-[#0f0f10] dark:text-white">
+								<input
+									type="checkbox"
+									checked={Boolean(invoiceQuery.refundedOnly)}
+									onChange={(event) =>
+										setInvoiceQuery((prev: any) => ({
+											...prev,
+											page: 1,
+											refundedOnly: event.target.checked,
+										}))
+									}
+								/>
+								{localText("Returned invoices only", "الفواتير المرتجعة فقط")}
+							</label>
+						</div>
+					) : null}
+				</div>
+
+				<div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_480px]">
+					<div className="div">
+						<div className={`${CARD_CLASS} overflow-hidden`}>
+							<div className="h-auto overflow-auto">
+								<table className="w-full text-sm">
+									<thead className="sticky top-0 z-10 bg-gray-50 text-md! uppercase text-gray-500 dark:bg-[#0f0f10] dark:text-[#9ca3af]">
+										<tr className="text-nowrap!">
+											<th className="px-3 py-3 text-start">
+												{t("invoices.invoiceNumber")}
+											</th>
+											<th className="px-3 py-3 text-start">
+												{t("common.date")}
+											</th>
+											<th className="px-3 py-3 text-start">
+												{t("common.customer")}
+											</th>
+											<th className="px-3 py-3 text-start">
+												{t("common.type")}
+											</th>
+											<th className="px-3 py-3 text-end">
+												{t("common.total")}
+											</th>
+											<th className="px-3 py-3 text-end">
+												{t("invoices.amountPaid")}
+											</th>
+											<th className="px-3 py-3 text-end">
+												{t("invoices.due")}
+											</th>
+											<th className="px-3 py-3 text-start">
+												{t("common.status")}
+											</th>
+											{/* <th className="px-3 py-3 text-start">
+												{localText("Payment", "الدفع")}
+											</th> */}
+											<th className="px-3 py-3 text-end">
+												{t("common.actions")}
+											</th>
+										</tr>
+									</thead>
+									<tbody className="divide-y divide-gray-100 dark:divide-[#2a2a35]">
+										{isLoading && invoiceRows.length < 1 ? (
+											<tr>
+												<td colSpan={10} className="px-3 py-12 text-center">
+													<div className="mx-auto flex max-w-sm flex-col items-center gap-3 text-gray-500 dark:text-[#9ca3af]">
+														<RefreshCcw className="size-6 animate-spin" />
+														<p>{t("app.loading")}</p>
+													</div>
+												</td>
+											</tr>
+										) : null}
+										{!isLoading && invoiceRows.length < 1 ? (
+											<tr>
+												<td colSpan={10} className="px-3 py-12 text-center">
+													<div className="mx-auto max-w-md rounded-xl border border-dashed border-gray-300 p-6 text-gray-500 dark:border-[#2a2a35] dark:text-[#9ca3af]">
+														<File className="mx-auto mb-3 size-8" />
+														<p className="font-medium text-gray-800 dark:text-white">
+															{hasActiveFilters
+																? localText(
+																		"No invoices match these filters",
+																		"لا توجد فواتير تطابق الفلاتر",
+																	)
+																: localText(
+																		"No invoices yet",
+																		"لا توجد فواتير بعد",
+																	)}
+														</p>
+													</div>
+												</td>
+											</tr>
+										) : null}
+										{invoiceRows.map((invoice: any) => (
+											<tr
+												key={invoice.id}
+												onClick={() => setSelectedInvoiceId(invoice.id)}
+												className={cn(
+													"cursor-pointer bg-white text-gray-800 transition hover:bg-gray-50 dark:bg-main-black dark:text-white dark:hover:bg-gray-800/70 text-nowrap! text-lg",
+													selectedInvoiceId === invoice.id &&
+														"bg-indigo-50 dark:bg-gray-800",
+												)}
 											>
-												<div className="flex gap-1 justify-end">
-													{invoice.status !== "PAID" &&
-														invoice.status !== "VOID" && (
+												<td className="px-3 py-3 text-sm font-semibold text-gray-950 dark:text-white">
+													{invoice.invoiceNumber}
+												</td>
+												<td
+													className={`px-3 py-3 text-sm whitespace-nowrap ${MUTED_TEXT}`}
+												>
+													{safeDateLabel(invoice.createdAt)}
+												</td>
+												<td className="px-3 py-3 text-md font-bold">
+													{invoice.customer?.name || "-"}
+												</td>
+												<td className={`px-3 py-3 ${MUTED_TEXT}`}>
+													{getInvoiceTypeLabel(invoice)}
+												</td>
+												<td className="px-3 py-3 text-end font-semibold whitespace-nowrap">
+													{money(invoice.total)}
+												</td>
+												<td className="px-3 py-3 text-end whitespace-nowrap">
+													{money(invoice.amountPaid)}
+												</td>
+												<td className="px-3 py-3 text-end font-semibold whitespace-nowrap">
+													{money(invoice.amountDue)}
+												</td>
+												<td className="px-3 py-3">
+													<div className="flex flex-col items-start gap-1">
+														{renderStatusBadge(invoice.status)}
+														{invoiceHasRefundedItems(invoice) ? (
+															<span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+																{t("invoices.hasRefundedItems")}
+															</span>
+														) : null}
+													</div>
+												</td>
+												{/* <td className={`px-3 py-3 ${MUTED_TEXT}`}>
+													{getPaymentLabel(getInvoicePaymentMethod(invoice), t)}
+												</td> */}
+												{/** biome-ignore lint/a11y/useKeyWithClickEvents: action cell stops row selection */}
+												<td
+													className="px-3 py-3"
+													onClick={(event) => event.stopPropagation()}
+												>
+													<div className="flex justify-end gap-1">
+														<button
+															type="button"
+															onClick={() => setSelectedInvoiceId(invoice.id)}
+															className="rounded-md border border-gray-200 p-2 text-gray-700 hover:border-[#6366f1] dark:border-[#2a2a35] dark:text-white"
+															aria-label={t("invoices.invoiceDetail")}
+														>
+															<Eye className="size-4" />
+														</button>
+														{invoice.status !== "PAID" &&
+														invoice.status !== "VOID" ? (
 															<button
 																type="button"
 																onClick={() => {
@@ -653,154 +1049,171 @@ function InvoicesPage() {
 																		]);
 																	}, t("invoices.invoiceStatusUpdated"));
 																}}
-																className="rounded border bg-green-500/80 text-white border-green-700 px-2 py-1 text-sm!"
+																className="rounded-md bg-emerald-600 px-2.5 py-2 text-xs font-semibold text-white"
 															>
 																{t("common.receiptToPaid")}
 															</button>
-														)}
-
-													{canIssueRefund &&
-													(invoice.saleId || invoice.repairJobId) ? (
+														) : null}
+														<button
+															type="button"
+															onClick={() =>
+																void runTask(
+																	() =>
+																		api.invoices.print(invoice.id, uiLanguage),
+																	t("sales.receiptSentToPrinter"),
+																)
+															}
+															className="rounded-md border border-gray-200 p-2 text-gray-700 hover:border-[#6366f1] dark:border-[#2a2a35] dark:text-white"
+															aria-label={t("invoices.reprint")}
+														>
+															<Printer size={16} />
+														</button>
 														<button
 															type="button"
 															onClick={() => {
-																handleRefundInvoice(invoice);
-															}}
-															disabled={invoice.status === "VOID"}
-															className="rounded border bg-yellow-400/50 text-black dark:text-white border-yellow-600 px-2 py-1 text-sm! disabled:cursor-not-allowed disabled:opacity-50"
-														>
-															{t("common.refund")}
-														</button>
-													) : null}
-
-													<button
-														type="button"
-														onClick={() =>
-															void runTask(
-																() =>
-																	api.invoices.print(invoice.id, uiLanguage),
-																t("sales.receiptSentToPrinter"),
-															)
-														}
-														className="rounded border border-[#2a2a35] bg-main text-white px-2 py-1 text-[10px]"
-													>
-														{/* {t("invoices.reprint")} */}
-														<Printer size={18} />
-													</button>
-													<button
-														type="button"
-														onClick={() => {
-															if (
-																!window.confirm(
-																	`${t("invoices.deleteInvoiceConfirm")} ${invoice.invoiceNumber}?`,
-																)
-															) {
-																return;
-															}
-															void runTask(async () => {
-																await api.invoices.delete(invoice.id);
-																if (selectedInvoiceId === invoice.id) {
-																	setSelectedInvoiceId(null);
-																	setSelectedInvoice(null);
+																if (
+																	!window.confirm(
+																		`${t("invoices.deleteInvoiceConfirm")} ${invoice.invoiceNumber}?`,
+																	)
+																) {
+																	return;
 																}
-																await Promise.all([
-																	loadInvoices(),
-																	refreshBootstrap(),
-																]);
-															}, t("invoices.invoiceDeleted"));
-														}}
-														className="rounded border border-[#ef4444]/50 px-2 py-1 text-[10px] text-white bg-red-600"
-													>
-														<Trash2 size={18} />
-													</button>
-												</div>
-											</td>
-										</tr>
-									))}
-								</tbody>
-							</table>
+																void runTask(async () => {
+																	await api.invoices.delete(invoice.id);
+																	if (selectedInvoiceId === invoice.id) {
+																		setSelectedInvoiceId(null);
+																		setSelectedInvoice(null);
+																	}
+																	await Promise.all([
+																		loadInvoices(),
+																		refreshBootstrap(),
+																	]);
+																}, t("invoices.invoiceDeleted"));
+															}}
+															className="rounded-md border border-red-500/40 p-2 text-red-600 hover:bg-red-500 hover:text-white dark:text-red-300"
+															aria-label={t("common.delete")}
+														>
+															<Trash2 size={16} />
+														</button>
+													</div>
+												</td>
+											</tr>
+										))}
+									</tbody>
+								</table>
+							</div>
+							<Pager
+								page={invoices.page}
+								totalPages={invoices.totalPages}
+								onPageChange={(nextPage) =>
+									setInvoiceQuery((prev: any) => ({ ...prev, page: nextPage }))
+								}
+							/>
 						</div>
-						<Pager
-							page={invoices.page}
-							totalPages={invoices.totalPages}
-							onPageChange={(nextPage) =>
-								setInvoiceQuery((prev: any) => ({ ...prev, page: nextPage }))
-							}
-						/>
 					</div>
-					<div className="rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-4">
-						<h3 className="mb-2 text-3xl flex justify-between font-normal text-[#f1f1f3]">
-							{t("invoices.invoiceDetail")}
-							{invoiceHasRefundedItems(selectedInvoice) ? (
-								<span className="ml-2 inline-flex rounded-full border border-amber-500/50 bg-amber-500/15 px-2 py-0.5 text-sm font-medium text-yellow-900 h-fit align-middle">
-									{t("invoices.hasRefundedItems")}
-								</span>
-							) : null}
-						</h3>
+
+					<div className={`${CARD_CLASS} p-4`}>
+						<div className="mb-4 flex items-center justify-between gap-2">
+							<h3 className="text-lg font-semibold text-gray-950 dark:text-white">
+								{t("invoices.invoiceDetail")}
+							</h3>
+							{selectedInvoice
+								? renderStatusBadge(selectedInvoice.status)
+								: null}
+						</div>
 						{selectedInvoice ? (
-							<div className="space-y-4 text-2xl">
-								<p className="text-[#f1f1f3] font-extrabold text-4xl">
-									{selectedInvoice.invoiceNumber}
-								</p>
+							<div className="space-y-4">
+								<div>
+									<p className="text-2xl font-bold text-gray-950 dark:text-white">
+										{selectedInvoice.invoiceNumber}
+									</p>
+									<p className={MUTED_TEXT}>
+										{selectedInvoice.customer?.name || "-"} ·{" "}
+										{getInvoiceTypeLabel(selectedInvoice)}
+									</p>
+								</div>
+								<div className="grid grid-cols-3 gap-2">
+									{[
+										{
+											label: t("common.total"),
+											value: money(selectedInvoice.total),
+										},
+										{
+											label: t("invoices.amountPaid"),
+											value: money(selectedInvoice.amountPaid),
+										},
+										{
+											label: t("invoices.due"),
+											value: money(selectedInvoice.amountDue),
+										},
+									].map((item) => (
+										<div
+											key={item.label}
+											className="rounded-lg bg-gray-50 p-3 dark:bg-[#0f0f10]"
+										>
+											<p className={`text-[11px] ${MUTED_TEXT}`}>
+												{item.label}
+											</p>
+											<p className="mt-1 text-sm font-bold text-gray-950 dark:text-white">
+												{item.value}
+											</p>
+										</div>
+									))}
+								</div>
+								<div className="grid grid-cols-2 gap-2 text-sm">
+									<p className={MUTED_TEXT}>
+										{t("invoices.cashier")}:{" "}
+										<span className="text-gray-900 dark:text-white">
+											{selectedInvoice.cashierName || "-"}
+										</span>
+									</p>
+									<p className={MUTED_TEXT}>
+										{t("invoices.dueDate")}:{" "}
+										<span className="text-gray-900 dark:text-white">
+											{safeDateLabel(selectedInvoice.dueDate)}
+										</span>
+									</p>
+									<p className={MUTED_TEXT}>
+										{localText("Payment", "الدفع")}:{" "}
+										<span className="text-gray-900 dark:text-white">
+											{getPaymentLabel(
+												getInvoicePaymentMethod(selectedInvoice),
+												t,
+											)}
+										</span>
+									</p>
+									<p className={MUTED_TEXT}>
+										{t("common.date")}:{" "}
+										<span className="text-gray-900 dark:text-white">
+											{safeDateLabel(selectedInvoice.createdAt)}
+										</span>
+									</p>
+								</div>
 								{debitBadge(selectedInvoice) ? (
-									<p
-										className={`inline-flex w-fit rounded-full px-3 py-1 text-sm font-semibold ${
-											debitBadge(selectedInvoice) === "Debit Settled"
-												? "bg-green-500/20 text-green-300 border border-green-500/40"
-												: "bg-amber-500/20 text-amber-200 border border-amber-500/40"
-										}`}
-									>
+									<p className="inline-flex rounded-full border border-amber-500/40 bg-amber-500/10 px-3 py-1 text-xs font-semibold text-amber-700 dark:text-amber-300">
 										{debitBadge(selectedInvoice)}
 									</p>
 								) : null}
-								<p className="text-[#9ca3af]">
-									{t("common.customer")}: {selectedInvoice.customer?.name}
-								</p>
-								<p className="text-[#9ca3af]">
-									{t("invoices.cashier")}: {selectedInvoice.cashierName || "-"}
-								</p>
-								<p className="text-[#9ca3af]">
-									{t("common.total")}:{" "}
-									<span className="text-indigo-600 dark:text-yellow-400 font-extrabold">
-										{money(selectedInvoice.total)}
-									</span>
-								</p>
-								<p className="text-[#9ca3af]">
-									{t("invoices.due")}:{" "}
-									<span className="text-indigo-600 dark:text-yellow-400 font-extrabold">
-										{money(selectedInvoice.amountDue)}
-									</span>
-								</p>
-								<p className="text-[#9ca3af]">
-									{t("invoices.dueDate")}:{" "}
-									{safeDateLabel(selectedInvoice.dueDate)}
-								</p>
-								{selectedInvoice?.repairJob && (
-									<p className="text-[#9ca3af]">
-										{`${t("repair.code")}: `}
-										<span className="text-lg! text-main font-bold">
-											{selectedInvoice?.repairJob?.ticketNumber}
-										</span>
-										<button
-											className="float-left rounded-md border border-[#2a2a35] px-4 py-2 text-sm! text-white bg-main flex gap-1 justify-center items-center"
-											type="button"
-											onClick={() =>
-												openRepairDetail(selectedInvoice?.repairJob?.id)
-											}
-										>
-											{t("customers.openRepairJob")}
-											<Wrench className="size-4" />
-										</button>
-									</p>
-								)}
-
-								{(selectedInvoice?.sale?.items?.length || 0) > 0 && (
-									<div className="mt-4 border-t border-[#2a2a35] pt-4">
-										<h4 className="text-lg text-[#f1f1f3] mb-2 font-medium">
-											{t("invoices.invoiceDetail")} {t("sales.items")}
-										</h4>
-										<ul className="text-sm text-[#9ca3af] space-y-2 min-h-15 max-h-40 overflow-y-auto pr-2 custom-scrollbar">
-											{selectedInvoice?.sale?.items?.map((item: any) => {
+								{selectedInvoice?.repairJob ? (
+									<button
+										className="inline-flex items-center gap-2 rounded-md border border-[#2a2a35] bg-main px-3 py-2 text-sm font-medium text-white"
+										type="button"
+										onClick={() =>
+											openRepairDetail(selectedInvoice?.repairJob?.id)
+										}
+									>
+										<Wrench className="size-4" />
+										{t("customers.openRepairJob")}{" "}
+										{selectedInvoice?.repairJob?.ticketNumber}
+									</button>
+								) : null}
+								{(selectedInvoice?.sale?.items?.length || 0) > 0 ? (
+									<div className="border-t border-gray-200 pt-3 dark:border-[#2a2a35]">
+										<p className="mb-2 text-sm font-semibold text-gray-950 dark:text-white">
+											{t("sales.items")}
+										</p>
+										<ul className="max-h-44 space-y-2 overflow-y-auto pr-1 text-sm">
+											{(selectedInvoice.sale?.items || []).map((item: any) => {
 												const returnedQuantity = getReturnedQuantityForSaleItem(
 													selectedInvoice,
 													item.id,
@@ -808,96 +1221,56 @@ function InvoicesPage() {
 												const isFullyRefunded =
 													returnedQuantity >= Number(item.quantity || 0) &&
 													Number(item.quantity || 0) > 0;
-												const hasRefund = returnedQuantity > 0;
 												return (
 													<li
 														key={item.id}
-														className="flex justify-between items-center border-b dark:border-gray-400/20 border-gray-400/50 pb-1 pb-1 last:border-0 last:pb-0"
+														className="flex items-center justify-between gap-2 rounded-lg bg-gray-50 p-2 dark:bg-[#0f0f10]"
 													>
-														<div className="flex flex-col max-w-[70%]">
-															<span
-																className={`truncate text-[#f1f1f3] ${isFullyRefunded ? "line-through opacity-70" : hasRefund ? "underline decoration-amber-400 decoration-2 underline-offset-2" : ""}`}
-																title={item.inventoryItem?.name || "-"}
+														<div className="min-w-0">
+															<p
+																className={cn(
+																	"truncate font-medium text-gray-950 dark:text-white",
+																	isFullyRefunded && "line-through opacity-70",
+																)}
 															>
 																{item.inventoryItem?.name || "-"}
-															</span>
-															<span className="text-xs">
+															</p>
+															<p className={MUTED_TEXT}>
 																{item.quantity} x {money(item.unitPrice)}
-															</span>
+															</p>
 														</div>
-														{hasRefund ? (
-															<span
-																className={`text-sm text-white rounded-md p-1 px-4  ${isFullyRefunded ? "text-white bg-red-400" : "bg-yellow-600/50 text-yellow-900"}`}
-															>
-																{isFullyRefunded
-																	? t("invoices.fullyRefunded")
-																	: `${t("invoices.partiallyRefunded")}: ${returnedQuantity}/${item.quantity}`}
-															</span>
-														) : null}
-														<span
-															className={`self-center font-medium text-[#f1f1f3] ${isFullyRefunded ? "line-through opacity-70" : ""}`}
-														>
-															{money(item.subtotal)}
-														</span>
+														<div className="text-end">
+															<p className="font-semibold text-gray-950 dark:text-white">
+																{money(item.subtotal)}
+															</p>
+															{returnedQuantity > 0 ? (
+																<p className="text-xs text-amber-600 dark:text-amber-300">
+																	{returnedQuantity}/{item.quantity}
+																</p>
+															) : null}
+														</div>
 													</li>
 												);
 											})}
 										</ul>
 									</div>
-								)}
-
-								{(selectedInvoice.repairJob?.parts?.length || 0) > 0 && (
-									<div className="mt-4 border-t border-[#2a2a35] pt-4">
-										<h4 className="text-lg text-[#f1f1f3] mb-2 font-medium">
+								) : null}
+								{(selectedInvoice.repairJob?.parts?.length || 0) > 0 ? (
+									<div className="border-t border-gray-200 pt-3 dark:border-[#2a2a35]">
+										<p className="mb-2 text-sm font-semibold text-gray-950 dark:text-white">
 											{t("repairDetail.partsUsed") || "Parts"}
-										</h4>
-										<ul className="text-sm text-[#9ca3af] space-y-2 min-h-25 max-h-60 overflow-y-auto pr-2 custom-scrollbar">
-											<li
-												key={selectedInvoice.repairJob?.laborCost}
-												className="flex justify-between border-b dark:border-gray-400/20 border-gray-400/50 pb-1 last:border-0 last:pb-0"
-											>
-												<div className="flex flex-col max-w-[70%]">
-													<span
-														className="text-[#f1f1f3] truncate"
-														title={t("repairDetail.labor")}
-													>
-														{t("repairDetail.labor")}
-													</span>
-													<span className="text-xs">
-														{money(
-															Number(selectedInvoice.repairJob?.laborCost),
-														)}
-													</span>
-												</div>
-												<span className="text-[#f1f1f3] font-medium self-center">
-													{money(Number(selectedInvoice.repairJob?.laborCost))}
-												</span>
-											</li>
-
+										</p>
+										<ul className="max-h-44 space-y-2 overflow-y-auto pr-1 text-sm">
 											{(selectedInvoice.repairJob?.parts || []).map(
 												(part: any) => (
 													<li
 														key={part.id}
-														className="flex justify-between border-b dark:border-gray-400/20 border-gray-400/50 pb-1 last:border-0 last:pb-0"
+														className="flex justify-between rounded-lg bg-gray-50 p-2 dark:bg-[#0f0f10]"
 													>
-														<div className="flex flex-col max-w-[70%]">
-															<span
-																className="text-[#f1f1f3] truncate"
-																title={
-																	part.partName ||
-																	part.inventoryItem?.name ||
-																	"-"
-																}
-															>
-																{part.partName ||
-																	part.inventoryItem?.name ||
-																	"-"}
-															</span>
-															<span className="text-xs">
-																{part.quantity} x {money(part.unitCost)}
-															</span>
-														</div>
-														<span className="text-[#f1f1f3] font-medium self-center">
+														<span className="truncate text-gray-950 dark:text-white">
+															{part.partName || part.inventoryItem?.name || "-"}
+														</span>
+														<span className="font-semibold text-gray-950 dark:text-white">
 															{money(
 																Number(part.unitCost || 0) *
 																	Number(part.quantity || 1),
@@ -908,43 +1281,22 @@ function InvoicesPage() {
 											)}
 										</ul>
 									</div>
-								)}
-
-								<label className="flex flex-col gap-1 text-sm text-[#9ca3af]">
-									<span className="text-md!">{t("common.status")}</span>
-									<select
-										aria-label={t("common.status")}
-										value={selectedInvoice.status}
-										onChange={(event) =>
-											void runTask(async () => {
-												await api.invoices.updateStatus(
-													selectedInvoice.id,
-													event.target.value,
-												);
-												await Promise.all([
-													loadInvoiceDetail(selectedInvoice.id),
-													loadInvoices(),
-													refreshBootstrap(),
-													loadReports(),
-												]);
-											}, t("invoices.invoiceStatusUpdated"))
-										}
-										className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1 text-lg!"
-									>
-										{bootstrap.enums.invoiceStatus.map((status: string) => (
-											<option key={status} value={status}>
-												{invoicestatus(status, t)}
-											</option>
-										))}
-									</select>
-								</label>
-								<div className="grid grid-cols-3 gap-2 pt-1 justify-center pt-10">
+								) : null}
+								<ComboBox
+									label={t("common.status")}
+									value={selectedInvoice.status}
+									onChange={updateSelectedInvoiceStatus}
+									options={statusOptions}
+									ariaLabel={t("common.status")}
+									allowCustomValue={false}
+								/>
+								<div className="grid grid-cols-2 gap-2">
 									<button
 										type="button"
 										onClick={() => openEditInvoiceModal(selectedInvoice)}
-										className="rounded bg-main dark:bg-main/50 border-main text-white border border-[#2a2a35] px-2 py-1 flex flex-col justify-center items-center text-md!"
+										className="inline-flex items-center justify-center gap-2 rounded-md bg-main px-3 py-2 text-sm font-medium text-white"
 									>
-										<Edit className="size-5" />
+										<Edit className="size-4" />
 										{t("invoices.editInvoice")}
 									</button>
 									<button
@@ -958,9 +1310,9 @@ function InvoicesPage() {
 												t("invoices.invoicePdfGenerated"),
 											)
 										}
-										className="rounded bg-main dark:bg-main/50 border-main text-white border border-[#2a2a35] px-2 py-1 flex flex-col justify-center items-center text-md!"
+										className="inline-flex items-center justify-center gap-2 rounded-md bg-main px-3 py-2 text-sm font-medium text-white"
 									>
-										<File className="size-5" />
+										<File className="size-4" />
 										{t("invoices.generatePdf")}
 									</button>
 									<button
@@ -972,22 +1324,20 @@ function InvoicesPage() {
 												t("sales.receiptSentToPrinter"),
 											)
 										}
-										className="rounded bg-main dark:bg-main/50 border-main text-white border border-[#2a2a35] px-2 py-1 flex flex-col justify-center items-center text-md!"
+										className="inline-flex items-center justify-center gap-2 rounded-md bg-main px-3 py-2 text-sm font-medium text-white"
 									>
-										<PrinterIcon />
+										<PrinterIcon className="size-4" />
 										{t("invoices.reprint")}
 									</button>
 									{canIssueRefund &&
 									(selectedInvoice.saleId || selectedInvoice.repairJobId) ? (
 										<button
 											type="button"
-											onClick={() => {
-												handleRefundInvoice(selectedInvoice);
-											}}
+											onClick={() => handleRefundInvoice(selectedInvoice)}
 											disabled={selectedInvoice.status === "VOID"}
-											className="rounded border bg-yellow-400/40 border-yellow-500 px-5 py-1 disabled:cursor-not-allowed disabled:opacity-50 flex flex-col justify-center items-center text-md!"
+											className="inline-flex items-center justify-center gap-2 rounded-md border border-amber-500 bg-amber-500/15 px-3 py-2 text-sm font-medium text-amber-800 disabled:cursor-not-allowed disabled:opacity-50 dark:text-amber-200"
 										>
-											<BanknoteArrowDown className="size-6" />
+											<BanknoteArrowDown className="size-4" />
 											{t("common.refund")}
 										</button>
 									) : null}
@@ -996,13 +1346,11 @@ function InvoicesPage() {
 									(selectedInvoice.sale?.items?.length || 0) > 1 ? (
 										<button
 											type="button"
-											onClick={() => {
-												openItemRefundModal(selectedInvoice);
-											}}
+											onClick={() => openItemRefundModal(selectedInvoice)}
 											disabled={selectedInvoice.status === "VOID"}
-											className="rounded border bg-emerald-500/20 border-emerald-500 px-5 py-1 disabled:cursor-not-allowed disabled:opacity-50 flex flex-col justify-center items-center text-md!"
+											className="inline-flex items-center justify-center gap-2 rounded-md border border-emerald-500 bg-emerald-500/15 px-3 py-2 text-sm font-medium text-emerald-800 disabled:cursor-not-allowed disabled:opacity-50 dark:text-emerald-200"
 										>
-											<ListChecksIcon className="size-6" />
+											<ListChecksIcon className="size-4" />
 											{t("invoices.refundSelectedItems")}
 										</button>
 									) : null}
@@ -1013,9 +1361,8 @@ function InvoicesPage() {
 												!window.confirm(
 													`${t("invoices.deleteInvoiceConfirm")} ${selectedInvoice.invoiceNumber}?`,
 												)
-											) {
+											)
 												return;
-											}
 											void runTask(async () => {
 												await api.invoices.delete(selectedInvoice.id);
 												setSelectedInvoiceId(null);
@@ -1027,17 +1374,18 @@ function InvoicesPage() {
 												]);
 											}, t("invoices.invoiceDeleted"));
 										}}
-										className="rounded border bg-red-400 dark:bg-red-400/80 !text-white border-red-800 px-5 py-1 text-[11px] flex flex-col justify-center items-center text-md!"
+										className="inline-flex items-center justify-center gap-2 rounded-md bg-red-600 px-3 py-2 text-sm font-medium text-white"
 									>
-										<Trash2 className="size-5" />
+										<Trash2 className="size-4" />
 										{t("common.delete")}
 									</button>
 								</div>
 							</div>
 						) : (
-							<p className="text-xs text-[#6b7280]">
+							<div className="rounded-xl border border-dashed border-gray-300 p-6 text-center text-sm text-gray-500 dark:border-[#2a2a35] dark:text-[#9ca3af]">
+								<Eye className="mx-auto mb-2 size-8" />
 								{t("invoices.selectInvoiceRow")}
-							</p>
+							</div>
 						)}
 					</div>
 				</div>

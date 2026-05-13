@@ -44,8 +44,13 @@ type InvoiceQueryState = {
 	page: number;
 	pageSize: number;
 	search: string;
+	invoiceNumber: string;
+	customerName: string;
 	status: string;
 	type: string;
+	paymentMethod: string;
+	dueOnly: boolean;
+	refundedOnly: boolean;
 	from: string;
 	to: string;
 	sortBy: string;
@@ -83,8 +88,13 @@ const INITIAL_INVOICE_QUERY: InvoiceQueryState = {
 	page: 1,
 	pageSize: 25,
 	search: "",
+	invoiceNumber: "",
+	customerName: "",
 	status: "",
 	type: "",
+	paymentMethod: "",
+	dueOnly: false,
+	refundedOnly: false,
 	from: "",
 	to: "",
 	sortBy: "createdAt",

@@ -527,8 +527,8 @@ export const UI_TRANSLATIONS: TranslationNode = {
 		lastPriceChange: { en: "Last Price Change", ar: "آخر تغيير سعر" },
 		priceChangeReason: { en: "Price Change Reason", ar: "سبب تغيير السعر" },
 		priceChangeReasonHint: {
-			en: "Reason is required whenever cost or retail price is changed.",
-			ar: "السبب مطلوب عند تغيير سعر التكلفة أو سعر البيع.",
+			en: "Optional. If left empty, the default reason will be used.",
+			ar: "اختياري. لو تركته فارغًا سيتم استخدام السبب الافتراضي.",
 		},
 		priceHistory: { en: "Price History", ar: "سجل الأسعار" },
 		priceHistoryLoading: {
@@ -1347,6 +1347,400 @@ export const UI_TRANSLATIONS: TranslationNode = {
 		week: { en: "Week", ar: "أسبوع" },
 	},
 
+	reportsPage: {
+		title: { en: "Reports and Analytics", ar: "التقارير والتحليلات" },
+		subtitle: {
+			en: "Revenue, profit, expenses, receivables, cash movement and inventory are separated so operational and accounting figures stay clear.",
+			ar: "تم فصل الإيرادات والأرباح والمصروفات والمديونيات وحركة الخزنة والمخزون حتى تبقى الأرقام التشغيلية والمحاسبية واضحة.",
+		},
+		actions: {
+			refresh: { en: "Refresh", ar: "تحديث" },
+		},
+		filters: {
+			customRange: { en: "Custom range", ar: "فترة مخصصة" },
+		},
+		viewModes: {
+			simple: { en: "Executive summary", ar: "ملخص تنفيذي" },
+			details: { en: "Detailed reports", ar: "تقارير تفصيلية" },
+		},
+		states: {
+			loadingReport: { en: "Loading report...", ar: "جاري تحميل التقرير..." },
+			noRecords: {
+				en: "No records found for this period.",
+				ar: "لا توجد سجلات خلال هذه الفترة.",
+			},
+			refreshing: { en: "Refreshing report...", ar: "جاري تحديث التقرير..." },
+		},
+		errors: {
+			operationalApiUnavailable: {
+				en: "Operational report service is not available.",
+				ar: "خدمة التقارير التشغيلية غير متاحة.",
+			},
+			loadReportsFailed: {
+				en: "Could not load reports.",
+				ar: "تعذر تحميل التقارير.",
+			},
+			loadReportFailed: {
+				en: "Could not load report.",
+				ar: "تعذر تحميل التقرير.",
+			},
+			unsupportedReport: {
+				en: "This report type is not supported.",
+				ar: "نوع التقرير هذا غير مدعوم.",
+			},
+		},
+		charts: {
+			preview: { en: "Chart preview", ar: "معاينة الرسم البياني" },
+		},
+		columns: {
+			invoice: { en: "Invoice", ar: "الفاتورة" },
+			payment: { en: "Payment", ar: "طريقة الدفع" },
+			paid: { en: "Paid", ar: "مدفوع" },
+			due: { en: "Due", ar: "مستحق" },
+			remaining: { en: "Remaining", ar: "المتبقي" },
+			profit: { en: "Profit", ar: "الربح" },
+			returned: { en: "Returned", ar: "مرتجع" },
+			product: { en: "Product", ar: "الصنف" },
+			quantity: { en: "Qty", ar: "الكمية" },
+			returnValue: { en: "Return value", ar: "قيمة المرتجع" },
+			returnedCost: { en: "Returned cost", ar: "تكلفة المرتجع" },
+			profitImpact: { en: "Profit impact", ar: "أثر المرتجع على الربح" },
+			cashRefund: { en: "Cash refund", ar: "رد نقدي" },
+			debtReduction: { en: "Debt reduction", ar: "تخفيض مديونية" },
+			movement: { en: "Movement", ar: "نوع الحركة" },
+			change: { en: "Change", ar: "التغير" },
+			unitCost: { en: "Unit cost", ar: "تكلفة الوحدة" },
+			affectedValue: { en: "Affected value", ar: "القيمة المتأثرة" },
+			before: { en: "Before", ar: "قبل التسوية" },
+			actual: { en: "Actual", ar: "الفعلي" },
+			difference: { en: "Difference", ar: "الفرق" },
+			financialImpact: { en: "Financial impact", ar: "الأثر المالي" },
+			reason: { en: "Reason", ar: "السبب" },
+			totalLoss: { en: "Total loss", ar: "إجمالي الخسارة" },
+			direction: { en: "Direction", ar: "الاتجاه" },
+			source: { en: "Source", ar: "المصدر" },
+			method: { en: "Method", ar: "الطريقة" },
+			reference: { en: "Reference", ar: "المرجع" },
+			repairStatus: { en: "Repair status", ar: "حالة الصيانة" },
+			invoiceTotal: { en: "Invoice total", ar: "إجمالي الفاتورة" },
+			partsUsed: { en: "Parts used", ar: "قطع الغيار المستخدمة" },
+			partsSales: { en: "Parts sale price", ar: "سعر بيع قطع الغيار" },
+			partsProfit: { en: "Parts profit", ar: "ربح قطع الغيار" },
+			laborProfit: { en: "Labor profit", ar: "ربح المصنعية" },
+			invoiceProfit: { en: "Invoice profit", ar: "ربح الفاتورة" },
+		},
+		groups: {
+			profit: {
+				label: { en: "Sales and profit", ar: "المبيعات والأرباح" },
+				description: {
+					en: "Revenue, cost, profit, customer revenue and taxes.",
+					ar: "الإيرادات والتكلفة والربح وإيرادات العملاء والضرائب.",
+				},
+			},
+			cash: {
+				label: { en: "Cash and drawer", ar: "النقدية والخزنة" },
+				description: {
+					en: "Actual cash movement separated from revenue and profit.",
+					ar: "حركة النقد الفعلية منفصلة عن الإيرادات والأرباح.",
+				},
+			},
+			inventory: {
+				label: { en: "Inventory reports", ar: "تقارير المخزون" },
+				description: {
+					en: "Stock value, stock movement and product performance.",
+					ar: "قيمة المخزون وحركته وأداء الأصناف.",
+				},
+			},
+			suppliers: {
+				label: { en: "Supplier reports", ar: "تقارير الموردين" },
+				description: {
+					en: "Purchasing, paid amounts and supplier balances.",
+					ar: "المشتريات والمدفوعات وأرصدة الموردين.",
+				},
+			},
+			activity: {
+				label: { en: "Follow-up and activity", ar: "المتابعة والنشاط" },
+				description: {
+					en: "System activity, users, modules and related records.",
+					ar: "نشاط النظام والمستخدمون والأقسام والسجلات المرتبطة.",
+				},
+			},
+		},
+		reports: {
+			incomeStatement: {
+				description: {
+					en: "Shows sales after discounts and returns, then cost of goods sold, gross profit, expenses and net profit.",
+					ar: "يعرض المبيعات بعد الخصومات والمرتجعات، ثم تكلفة البضاعة المباعة، ثم مجمل الربح، ثم المصروفات، ثم صافي الربح.",
+				},
+			},
+			repairJobsFinancial: {
+				label: { en: "Maintenance financial reports", ar: "التقارير المالية للصيانة" },
+				description: {
+					en: "Shows repair invoices, parts selling price, parts cost, labor, paid amount, remaining balance and invoice profit.",
+					ar: "يعرض فواتير الصيانة وسعر بيع قطع الغيار وتكلفتها والمصنعية والمدفوع والمتبقي وربح كل فاتورة.",
+				},
+			},
+			customerRevenue: {
+				description: {
+					en: "Shows customer sales and activity. Debt collection is not counted as new revenue.",
+					ar: "يعرض مبيعات العملاء ونشاطهم. تحصيل المديونية لا يُحتسب كإيراد جديد.",
+				},
+			},
+			productPerformance: {
+				description: {
+					en: "Shows products by sales, profit, margin and stock position.",
+					ar: "يعرض أداء الأصناف حسب المبيعات والربح والهامش وحالة المخزون.",
+				},
+			},
+			productPerformanceInventory: {
+				description: {
+					en: "Shows the most important product sales, profit and margin indicators.",
+					ar: "يعرض أهم مؤشرات بيع الأصناف وربحيتها وهوامشها.",
+				},
+			},
+			tax: {
+				description: {
+					en: "Shows taxable sales and collected tax for the selected period.",
+					ar: "يعرض المبيعات الخاضعة للضريبة والضريبة المحصلة خلال الفترة المحددة.",
+				},
+			},
+			salesInvoices: {
+				label: { en: "Sales invoice details", ar: "تفاصيل فواتير البيع" },
+				description: {
+					en: "Shows invoices, payment method, paid amount, remaining balance, returns and expected profit.",
+					ar: "يعرض الفواتير وطريقة الدفع والمدفوع والمتبقي والمرتجعات والربح المتوقع.",
+				},
+			},
+			returns: {
+				label: { en: "Returns impact", ar: "أثر المرتجعات" },
+				description: {
+					en: "Shows returned products and their impact on revenue, cost, profit, cash refunds and receivables.",
+					ar: "يعرض الأصناف المرتجعة وأثرها على الإيرادات والتكلفة والربح والرد النقدي والمديونيات.",
+				},
+			},
+			cashFlow: {
+				description: {
+					en: "Shows actual cash entering and leaving. It is not the same as revenue.",
+					ar: "يعرض النقد الداخل والخارج فعليًا، وليس مساويًا للإيرادات.",
+				},
+			},
+			cashierShift: {
+				description: {
+					en: "Shows cashier shift totals, collections, returns and drawer differences.",
+					ar: "يعرض إجماليات وردية الكاشير والتحصيلات والمرتجعات وفروق الخزنة.",
+				},
+			},
+			cashierActivity: {
+				description: {
+					en: "Shows detailed cashier actions and operational activity.",
+					ar: "يعرض عمليات الكاشير ونشاطه التشغيلي بالتفصيل.",
+				},
+			},
+			cashierActivityShort: {
+				description: {
+					en: "Shows cashier operational activity in detail.",
+					ar: "يعرض النشاط التشغيلي للكاشير بالتفصيل.",
+				},
+			},
+			cashMovements: {
+				label: { en: "Cash movements ledger", ar: "دفتر حركة الخزنة" },
+				description: {
+					en: "Shows cash sales, debt collections, customer refunds, expenses and other cash movements.",
+					ar: "يعرض المبيعات النقدية وتحصيل الديون ورد المبالغ والمصروفات وباقي حركات الخزنة.",
+				},
+			},
+			inventoryValuation: {
+				description: {
+					en: "Shows current stock value by cost and expected selling value. This is not realized profit.",
+					ar: "يعرض قيمة المخزون الحالية بالتكلفة وبسعر البيع المتوقع. هذا ليس ربحًا محققًا.",
+				},
+			},
+			inventoryMovements: {
+				label: { en: "Stock movement", ar: "حركة المخزون" },
+				description: {
+					en: "Shows purchase, sale, return and manual stock movements recorded by the system.",
+					ar: "يعرض حركات الشراء والبيع والمرتجعات والتعديلات اليدوية المسجلة في النظام.",
+				},
+			},
+			inventoryAdjustments: {
+				label: { en: "Inventory adjustments", ar: "تسويات الجرد" },
+				description: {
+					en: "Shows stock count increases and shortages without mixing them with sales.",
+					ar: "يعرض زيادات وعجز الجرد بدون خلطها مع المبيعات.",
+				},
+			},
+			damagedStock: {
+				label: { en: "Damaged stock", ar: "تقرير الهالك" },
+				description: {
+					en: "Shows damaged or scrapped items and their loss at product cost.",
+					ar: "يعرض الأصناف الهالكة أو المستبعدة وقيمة خسارتها حسب تكلفة الصنف.",
+				},
+			},
+			supplierPurchasing: {
+				description: {
+					en: "Shows purchase orders, products, purchase cost, paid and remaining amounts.",
+					ar: "يعرض أوامر الشراء والأصناف وتكلفة الشراء والمدفوع والمتبقي.",
+				},
+			},
+			supplierDebits: {
+				description: {
+					en: "Shows amounts that still need to be paid to suppliers.",
+					ar: "يعرض المبالغ المتبقية المستحقة للموردين.",
+				},
+			},
+			auditLog: {
+				description: {
+					en: "Shows system actions, users, modules and related records.",
+					ar: "يعرض حركات النظام والمستخدمين والأقسام والسجلات المرتبطة.",
+				},
+			},
+		},
+		metrics: {
+			grossSales: {
+				title: { en: "Total sales", ar: "إجمالي المبيعات" },
+				help: { en: "Sales invoice value before returns.", ar: "قيمة فواتير البيع قبل خصم المرتجعات." },
+			},
+			discounts: { help: { en: "Discounts applied to sales invoices.", ar: "إجمالي الخصومات المطبقة على فواتير البيع." } },
+			returns: { help: { en: "Returned product value in this period.", ar: "قيمة الأصناف المرتجعة خلال الفترة." } },
+			netRevenue: { help: { en: "Sales minus discounts and returns. Expenses are not deducted here.", ar: "المبيعات ناقص الخصومات والمرتجعات فقط. المصروفات لا تُخصم هنا." } },
+			netCogs: {
+				title: { en: "Cost of goods sold", ar: "تكلفة البضاعة المباعة" },
+				help: { en: "Cost of products actually sold after returns.", ar: "تكلفة الأصناف المباعة فعليًا بعد المرتجعات." },
+			},
+			grossProfit: { help: { en: "Net revenue minus cost of goods sold.", ar: "صافي الإيرادات ناقص تكلفة البضاعة المباعة." } },
+			expenses: { help: { en: "Expenses reduce final profit, not revenue.", ar: "المصروفات تخصم من الربح النهائي وليس من الإيرادات." } },
+			inventoryLosses: {
+				title: { en: "Inventory losses", ar: "خسائر المخزون" },
+				help: { en: "Damaged stock and inventory shortages reduce net profit without increasing sales.", ar: "الهالك وعجز الجرد يقللان صافي الربح دون زيادة المبيعات." },
+			},
+			finalNetProfit: {
+				title: { en: "Final net profit", ar: "صافي الربح النهائي" },
+				help: { en: "Gross profit minus expenses.", ar: "مجمل الربح ناقص المصروفات." },
+			},
+			finalNetProfitWithLosses: {
+				help: { en: "Gross profit minus expenses and inventory losses.", ar: "مجمل الربح ناقص المصروفات وخسائر المخزون." },
+			},
+			cashIn: {
+				title: { en: "Actual cash in", ar: "النقد الداخل فعليًا" },
+				help: { en: "Cash collected in the selected period.", ar: "النقد المحصل فعليًا خلال الفترة المحددة." },
+			},
+			cashOut: {
+				title: { en: "Actual cash out", ar: "النقد الخارج فعليًا" },
+				help: { en: "Cash refunds, expenses and supplier payments.", ar: "رد مبالغ ومصروفات ومدفوعات موردين." },
+			},
+			cashFlow: {
+				title: { en: "Net cash movement", ar: "صافي حركة الخزنة" },
+				help: { en: "Actual cash in minus cash out. This is not revenue.", ar: "النقد الداخل ناقص الخارج فعليًا. هذا ليس إيرادات." },
+			},
+			customerReceivables: {
+				title: { en: "Customer receivables", ar: "مديونيات العملاء" },
+				help: { en: "Remaining amounts owed by customers.", ar: "المبالغ المتبقية المستحقة على العملاء." },
+			},
+			supplierDebts: { help: { en: "Amounts still owed to suppliers.", ar: "المبالغ المتبقية المستحقة للموردين." } },
+			salesRevenue: { help: { en: "Sales revenue after discounts and returns.", ar: "إيرادات المبيعات بعد الخصومات والمرتجعات." } },
+			serviceRevenue: { help: { en: "Total repair invoice value in the selected period.", ar: "إجمالي فواتير الصيانة خلال الفترة المحددة." } },
+			totalRevenue: { help: { en: "Sales revenue plus repair revenue, without adding profit again.", ar: "إيرادات المبيعات زائد إيرادات الصيانة دون إضافة الربح مرة أخرى." } },
+			repairPartsCost: {
+				title: { en: "Repair parts cost", ar: "تكلفة قطع غيار الصيانة" },
+				help: { en: "Inventory cost of parts used in repair jobs.", ar: "تكلفة المخزون للقطع المستخدمة في طلبات الصيانة." },
+			},
+			repairPartsProfit: {
+				title: { en: "Repair parts profit", ar: "ربح قطع غيار الصيانة" },
+				help: { en: "Parts sale price minus parts inventory cost.", ar: "سعر بيع القطع ناقص تكلفتها من المخزون." },
+			},
+			repairLaborProfit: {
+				title: { en: "Labor profit", ar: "ربح المصنعية" },
+				help: { en: "Repair invoice value left after the parts sale price.", ar: "قيمة المصنعية داخل فاتورة الصيانة بعد فصل سعر القطع." },
+			},
+			totalRepairProfit: {
+				title: { en: "Total repair profit", ar: "إجمالي ربح الصيانة" },
+				help: { en: "Repair revenue minus cost of parts used.", ar: "إيرادات الصيانة ناقص تكلفة قطع الغيار المستخدمة." },
+			},
+			stockCostValue: {
+				title: { en: "Stock cost value", ar: "قيمة المخزون بالتكلفة" },
+				help: { en: "Capital currently tied in stock: quantity x unit cost.", ar: "رأس المال الموجود في المخزون: الكمية الحالية × تكلفة الوحدة." },
+			},
+			expectedSaleValue: {
+				title: { en: "Expected sale value", ar: "قيمة البيع المتوقعة" },
+				help: { en: "Expected value if all current stock is sold. It is not current revenue.", ar: "قيمة متوقعة عند بيع كامل المخزون الحالي. ليست إيرادًا حاليًا." },
+			},
+			expectedInventoryProfit: {
+				title: { en: "Expected stock profit", ar: "ربح المخزون المتوقع" },
+				help: { en: "Potential profit from stock, not realized profit.", ar: "ربح محتمل من المخزون الحالي وليس ربحًا محققًا." },
+			},
+		},
+		sections: {
+			periodResult: {
+				title: { en: "Period result", ar: "نتيجة الفترة" },
+				description: { en: "Actual sales and maintenance result for the selected period. Stock value is not included here.", ar: "نتيجة المبيعات والصيانة الفعلية للفترة المحددة. قيمة المخزون لا تدخل هنا." },
+			},
+			repairAccounting: {
+				title: { en: "Maintenance accounting", ar: "محاسبة الصيانة" },
+				description: { en: "Maintenance revenue is total repair invoices. Maintenance profit is after deducting parts cost.", ar: "إيرادات الصيانة هي إجمالي فواتير الصيانة، أما ربح الصيانة فهو بعد خصم تكلفة قطع الغيار المستخدمة." },
+			},
+			cashDebts: {
+				title: { en: "Cash and receivables", ar: "النقدية والمديونيات" },
+				description: { en: "Cash is actual money movement. Receivables and supplier debts are separate balances.", ar: "النقدية هي حركة المال الفعلية. مديونيات العملاء وديون الموردين أرصدة منفصلة." },
+			},
+			inventoryBalance: {
+				title: { en: "Inventory balance", ar: "ملخص المخزون" },
+				description: { en: "Inventory figures are separate from actual period profit.", ar: "أرقام المخزون منفصلة عن الربح الفعلي للفترة." },
+			},
+		},
+		notes: {
+			expectedStock: { en: "Expected stock figures are not actual profits. They estimate the value of current goods if sold.", ar: "أرقام المخزون المتوقعة ليست أرباحًا فعلية، لكنها تقدير لقيمة البضاعة الحالية عند بيعها." },
+			cashFlow: { en: "Cash flow shows actual cash movement. It is not the same as revenue or profit.", ar: "التدفق النقدي يعرض حركة النقد الفعلية، وليس مساويًا للإيرادات أو الربح." },
+			repairRevenue: { en: "Maintenance revenue is invoice total. Maintenance profit is invoice total minus the inventory cost of parts used. Later debt collection changes cash, not revenue.", ar: "إيراد الصيانة هو إجمالي الفاتورة. ربح الصيانة هو إجمالي الفاتورة ناقص تكلفة قطع الغيار من المخزون. تحصيل الدين لاحقًا يغير النقدية وليس الإيراد." },
+		},
+		formulas: {
+			revenue: {
+				title: { en: "Net revenue formula", ar: "معادلة صافي الإيرادات" },
+				body: { en: "Net revenue = sales - discounts - returns", ar: "صافي الإيرادات = المبيعات - الخصومات - المرتجعات" },
+			},
+			grossProfit: {
+				title: { en: "Gross profit formula", ar: "معادلة مجمل الربح" },
+				body: { en: "Gross profit = net revenue - cost of goods sold", ar: "مجمل الربح = صافي الإيرادات - تكلفة البضاعة المباعة" },
+			},
+			netProfit: {
+				title: { en: "Net profit formula", ar: "معادلة صافي الربح" },
+				body: { en: "Net profit = gross profit - expenses", ar: "صافي الربح = مجمل الربح - المصروفات" },
+			},
+		},
+		details: {
+			chooseGroup: { en: "Choose report group", ar: "اختر مجموعة التقرير" },
+			groupReports: { en: "Reports in this group", ar: "تقارير هذه المجموعة" },
+		},
+		fields: {
+			invoice_number: { en: "Invoice number", ar: "رقم الفاتورة" },
+			payment_type: { en: "Payment method", ar: "طريقة الدفع" },
+			expected_profit: { en: "Expected profit", ar: "الربح المتوقع" },
+			returned_amount: { en: "Returned amount", ar: "قيمة المرتجع" },
+			sale_number: { en: "Sale number", ar: "رقم فاتورة البيع" },
+			return_value: { en: "Return value", ar: "قيمة المرتجع" },
+			returned_cost: { en: "Returned cost", ar: "تكلفة المرتجع" },
+			profit_impact: { en: "Profit impact", ar: "أثر الربح" },
+			cash_refund: { en: "Cash refund", ar: "رد نقدي" },
+			debt_reduction: { en: "Debt reduction", ar: "تخفيض مديونية" },
+			movement_type: { en: "Movement type", ar: "نوع الحركة" },
+			affected_value: { en: "Affected value", ar: "القيمة المتأثرة" },
+			quantity_before: { en: "Quantity before", ar: "الكمية قبل التسوية" },
+			actual_quantity: { en: "Actual quantity", ar: "الكمية الفعلية" },
+			adjustment_type: { en: "Adjustment type", ar: "نوع التسوية" },
+			financial_impact: { en: "Financial impact", ar: "الأثر المالي" },
+			total_loss: { en: "Total loss", ar: "إجمالي الخسارة" },
+			invoice_date: { en: "Invoice date", ar: "تاريخ الفاتورة" },
+			total_charged: { en: "Invoice total", ar: "إجمالي الفاتورة" },
+			parts_used: { en: "Parts used", ar: "قطع الغيار المستخدمة" },
+			parts_sales: { en: "Parts sale price", ar: "سعر بيع قطع الغيار" },
+			parts_profit: { en: "Parts profit", ar: "ربح قطع الغيار" },
+			labor_charge: { en: "Labor charge", ar: "قيمة المصنعية" },
+			payment_method: { en: "Payment method", ar: "طريقة الدفع" },
+			amount_paid: { en: "Amount paid", ar: "المبلغ المدفوع" },
+			amount_due: { en: "Amount due", ar: "المبلغ المستحق" },
+			rows: { en: "Rows", ar: "السجلات" },
+		},
+	},
+
 	// Report Fields
 	reportFields: {
 		report_type: { en: "Report Type", ar: "نوع التقرير" },
@@ -2046,11 +2440,24 @@ export const UI_TRANSLATIONS: TranslationNode = {
 		completed: { en: "completed.", ar: "مكتمل." },
 		confirmSale: { en: "Confirm Sale", ar: "تأكيد البيع" },
 		currentSale: { en: "Current Sale", ar: "نظام البيع" },
+		customAmount: { en: "Custom amount", ar: "مبلغ آخر" },
 		decreaseQuantity: { en: "Decrease quantity", ar: "تقليل الكمية" },
+		debitDue: { en: "Due", ar: "المتبقي" },
+		debitDueDate: { en: "Due date", ar: "تاريخ الاستحقاق" },
+		debitPaidNow: { en: "Paid now", ar: "المدفوع الآن" },
+		debitPaidNowPlaceholder: {
+			en: "Amount paid now",
+			ar: "المبلغ المدفوع الآن",
+		},
+		debitSalePayNowPayLater: {
+			en: "Debit sale (pay now, pay later)",
+			ar: "بيع آجل (دفع الآن والباقي لاحقًا)",
+		},
 		discount: { en: "Discount", ar: "خصم" },
 		finalize: { en: "Finalize", ar: "إنهاء" },
 		finalizeSale: { en: "Finalize Sale", ar: "إنهاء البيع" },
 		fixedDiscount: { en: "Fixed", ar: "ثابت" },
+		half: { en: "Half", ar: "النصف" },
 		heldSaleRemoved: {
 			en: "Held sale removed.",
 			ar: "تمت إزالة البيع المعلق.",
@@ -2103,6 +2510,8 @@ export const UI_TRANSLATIONS: TranslationNode = {
 		},
 		pointsShort: { en: "pts", ar: "نقطة" },
 		printReceipt: { en: "Print Receipt", ar: "طباعة الإيصال" },
+		oneThird: { en: "One third", ar: "دفع الثلث" },
+		quarter: { en: "Quarter", ar: "الربع" },
 		receiptSentToPrinter: {
 			en: "Receipt sent to printer.",
 			ar: "تم إرسال الإيصال إلى الطابعة.",
@@ -2151,6 +2560,7 @@ export const UI_TRANSLATIONS: TranslationNode = {
 		tax: { en: "Tax", ar: "ضريبة" },
 		taxRatePlaceholder: { en: "Tax rate %", ar: "معدل الضريبة %" },
 		total: { en: "Total", ar: "المجموع" },
+		twoThirds: { en: "Two thirds", ar: "دفع الثلثين" },
 		unableToStartCameraScanner: {
 			en: "Unable to start barcode scanner.",
 			ar: "غير قادر على بدء تشغيل ماسح الباركود.",
@@ -2606,6 +3016,10 @@ export const UI_TRANSLATIONS: TranslationNode = {
 			en: "Customer not found.",
 			ar: "العميل غير موجود.",
 		},
+		customerRequired: {
+			en: "Please select a customer.",
+			ar: "يرجى اختيار العميل.",
+		},
 		customerPhoneEmpty: {
 			en: "Customer phone cannot be empty.",
 			ar: "رقم العميل لا يمكن يكون فارغ.",
@@ -2641,6 +3055,10 @@ export const UI_TRANSLATIONS: TranslationNode = {
 		descriptionRequired: {
 			en: "Description is required.",
 			ar: "الوصف مطلوب.",
+		},
+		dueDateRequired: {
+			en: "Please select a due date.",
+			ar: "يرجى تحديد تاريخ الاستحقاق.",
 		},
 		deviceIssueRequired: {
 			en: "Device details and issue description are required.",
@@ -2837,10 +3255,34 @@ export const UI_TRANSLATIONS: TranslationNode = {
 			ar: "تعذر إتمام العملية: {reason}",
 		},
 		operationFailed: { en: "Operation failed.", ar: "حصلت مشكلة في العملية." },
+		databaseLocked: {
+			en: "Database is busy right now. Try again in a few moments.",
+			ar: "قاعدة البيانات مشغولة الآن، حاول مرة أخرى بعد لحظات.",
+		},
+		duplicateName: {
+			en: "This name already exists.",
+			ar: "هذا الاسم موجود بالفعل.",
+		},
+		fieldRequired: {
+			en: "This field is required.",
+			ar: "هذا الحقل مطلوب.",
+		},
 		phoneRequired: { en: "Phone is required.", ar: "الهاتف مطلوب." },
+		phoneInvalid: {
+			en: "Please enter a valid phone number.",
+			ar: "يرجى إدخال رقم هاتف صحيح.",
+		},
+		paymentMethodRequired: {
+			en: "Please select a payment method.",
+			ar: "يرجى اختيار طريقة الدفع.",
+		},
 		priceChangeReasonRequired: {
 			en: "Price change reason is required when price is updated.",
 			ar: "سبب تغيير السعر مطلوب عند تحديث السعر.",
+		},
+		priceRequiredValid: {
+			en: "Please enter a valid price.",
+			ar: "يرجى إدخال سعر صحيح.",
 		},
 		pinDigitsRequired: {
 			en: "{field} must be 4 to 6 digits.",
@@ -2861,6 +3303,14 @@ export const UI_TRANSLATIONS: TranslationNode = {
 		purchaseOrderItemsRequired: {
 			en: "Purchase order must include at least one item.",
 			ar: "لازم أمر الشراء يحتوي على عنصر واحد على الأقل.",
+		},
+		purchaseOrderSupplierRequired: {
+			en: "Please select a supplier before creating the purchase order.",
+			ar: "يرجى اختيار المورد قبل إنشاء أمر الشراء.",
+		},
+		purchaseOrderProductRequired: {
+			en: "Please add at least one product.",
+			ar: "يرجى إضافة منتج واحد على الأقل.",
 		},
 		purchaseOrderItemNotFound: {
 			en: "Purchase order item was not found in inventory (ID: {itemId}).",
@@ -2938,6 +3388,10 @@ export const UI_TRANSLATIONS: TranslationNode = {
 			en: "Quantity must be a whole number of at least 1.",
 			ar: "يجب أن تكون الكمية عددًا صحيحًا لا يقل عن 1.",
 		},
+		quantityRequiredValid: {
+			en: "Please enter a valid quantity.",
+			ar: "يرجى إدخال كمية صحيحة.",
+		},
 		quantityWholeNumberZeroOrGreater: {
 			en: "Quantity must be a whole number 0 or greater.",
 			ar: "يجب أن تكون الكمية عددًا صحيحًا 0 أو أكبر.",
@@ -2997,6 +3451,14 @@ export const UI_TRANSLATIONS: TranslationNode = {
 		supplierNotFound: {
 			en: "Supplier not found.",
 			ar: "المورد غير موجود.",
+		},
+		supplierMissingOrDeleted: {
+			en: "Selected supplier does not exist or was deleted.",
+			ar: "المورد المحدد غير موجود أو تم حذفه.",
+		},
+		stockQuantityExceeded: {
+			en: "Requested quantity is greater than available stock.",
+			ar: "الكمية المطلوبة أكبر من المتاح في المخزون.",
 		},
 		skuRequired: { en: "SKU is required.", ar: "مطلوب SKU." },
 		technicianFieldsRequired: {
@@ -3080,6 +3542,7 @@ const RAW_ERROR_MESSAGE_KEY_MAP: Record<string, string> = {
 		"validation.customerResolutionFailed",
 	"Customer is required for new repair tickets.":
 		"validation.repairTicketCustomerRequired",
+	"Customer is required.": "validation.customerRequired",
 	"Customer name cannot be empty.": "validation.customerNameEmpty",
 	"Customer name is required.": "validation.customerNameRequired",
 	"Customer not found.": "validation.customerNotFound",
@@ -3090,6 +3553,7 @@ const RAW_ERROR_MESSAGE_KEY_MAP: Record<string, string> = {
 	"Database schema is missing.": "validation.databaseSchemaMissing",
 	"Device info and issue description are required.":
 		"validation.deviceIssueRequired",
+	"Due date is required.": "validation.dueDateRequired",
 	"Expense description is required.": "validation.expenseDescriptionRequired",
 	"Expense not found.": "validation.expenseNotFound",
 	"Failed to hold sale.": "validation.holdSaleFailed",
@@ -3117,6 +3581,7 @@ const RAW_ERROR_MESSAGE_KEY_MAP: Record<string, string> = {
 	"No printers available on the network.": "main.noPrintersAvailable",
 	"One of the selected inventory items no longer exists.":
 		"validation.inventorySelectionUnavailable",
+	"Payment method is required.": "validation.paymentMethodRequired",
 	"Price change reason is required.": "validation.priceChangeReasonRequired",
 	"Provide repairJobId, saleId, or customerId for invoice creation.":
 		"validation.invoiceCreationReferenceRequired",
@@ -3187,6 +3652,8 @@ const toNormalizedRawError = (message: string) =>
 type ErrorResolution = {
 	key: string;
 	values?: Record<string, string>;
+	type?: "validation" | "business" | "database" | "unexpected";
+	field?: string;
 };
 
 const resolveErrorMessage = (message: string): ErrorResolution => {
@@ -3200,14 +3667,58 @@ const resolveErrorMessage = (message: string): ErrorResolution => {
 
 	const directKey = RAW_ERROR_MESSAGE_KEY_MAP[normalizedMessage];
 	if (directKey) {
-		return { key: directKey };
+		return { key: directKey, type: "validation" };
 	}
 
 	const directValidationKey = normalizedMessage.match(
 		/^(validation\.[a-zA-Z0-9_.-]+)/,
 	)?.[1];
 	if (directValidationKey && FLAT_TRANSLATIONS[directValidationKey]) {
-		return { key: directValidationKey };
+		return { key: directValidationKey, type: "validation" };
+	}
+
+	if (/SQLITE_BUSY|database is locked|database locked/i.test(normalizedMessage)) {
+		return { key: "validation.databaseLocked", type: "database" };
+	}
+
+	if (/foreign key/i.test(normalizedMessage) && /supplier/i.test(normalizedMessage)) {
+		return {
+			key: "validation.supplierMissingOrDeleted",
+			type: "business",
+			field: "supplierId",
+		};
+	}
+
+	if (/stock|quantity/i.test(normalizedMessage) && /insufficient|not enough|exceed|greater/i.test(normalizedMessage)) {
+		return { key: "validation.stockQuantityExceeded", type: "business" };
+	}
+
+	if (/due date/i.test(normalizedMessage) && /required|missing/i.test(normalizedMessage)) {
+		return {
+			key: "validation.dueDateRequired",
+			type: "validation",
+			field: "dueDate",
+		};
+	}
+
+	if (/payment method/i.test(normalizedMessage) && /required|missing|select/i.test(normalizedMessage)) {
+		return {
+			key: "validation.paymentMethodRequired",
+			type: "validation",
+			field: "paymentMethod",
+		};
+	}
+
+	if (/phone/i.test(normalizedMessage) && /invalid|valid/i.test(normalizedMessage)) {
+		return { key: "validation.phoneInvalid", type: "validation", field: "phone" };
+	}
+
+	if (/duplicate|unique constraint|P2002/i.test(normalizedMessage) && /name/i.test(normalizedMessage)) {
+		return { key: "validation.duplicateName", type: "validation", field: "name" };
+	}
+
+	if (/required|required field|cannot be empty|missing/i.test(normalizedMessage)) {
+		return { key: "validation.fieldRequired", type: "validation" };
 	}
 
 	let match = normalizedMessage.match(
@@ -3216,6 +3727,8 @@ const resolveErrorMessage = (message: string): ErrorResolution => {
 	if (match) {
 		return {
 			key: "validation.customerPhoneAlreadyUsedByName",
+			type: "validation",
+			field: "phone",
 			values: {
 				phone: match[1],
 				customerName: match[2],
@@ -3235,7 +3748,7 @@ const resolveErrorMessage = (message: string): ErrorResolution => {
 				values: { receivedAmount, saleTotal },
 			};
 		}
-		return { key: "validation.saleReceivedAmountTooLow" };
+		return { key: "validation.saleReceivedAmountTooLow", type: "validation" };
 	}
 
 	match = normalizedMessage.match(
@@ -3244,6 +3757,7 @@ const resolveErrorMessage = (message: string): ErrorResolution => {
 	if (match) {
 		return {
 			key: "validation.categoryNotConfigured",
+			type: "business",
 			values: { category: match[1] },
 		};
 	}
@@ -3252,18 +3766,19 @@ const resolveErrorMessage = (message: string): ErrorResolution => {
 		/^Cannot delete this inventory item because it is already used in repairs or sales\.$/i,
 	);
 	if (match) {
-		return { key: "validation.inventoryItemInUseCannotDelete" };
+		return { key: "validation.inventoryItemInUseCannotDelete", type: "business" };
 	}
 
 	match = normalizedMessage.match(/^CSV parse failed:\s*(.+)$/i);
 	if (match) {
-		return { key: "validation.csvParseFailed", values: { message: match[1] } };
+		return { key: "validation.csvParseFailed", type: "validation", values: { message: match[1] } };
 	}
 
 	match = normalizedMessage.match(/^Insufficient stock for (.+)\.$/i);
 	if (match) {
 		return {
 			key: "validation.insufficientStockForItem",
+			type: "business",
 			values: { itemName: match[1] },
 		};
 	}
@@ -3272,6 +3787,7 @@ const resolveErrorMessage = (message: string): ErrorResolution => {
 	if (match) {
 		return {
 			key: "validation.inventoryItemNotFound",
+			type: "business",
 			values: { itemId: match[1] },
 		};
 	}
@@ -3282,6 +3798,8 @@ const resolveErrorMessage = (message: string): ErrorResolution => {
 	if (match) {
 		return {
 			key: "validation.purchaseOrderItemNotFound",
+			type: "business",
+			field: "inventoryItemId",
 			values: { itemId: match[1] },
 		};
 	}
@@ -3292,6 +3810,8 @@ const resolveErrorMessage = (message: string): ErrorResolution => {
 	if (match) {
 		return {
 			key: "validation.inventoryDuplicateSku",
+			type: "validation",
+			field: "sku",
 			values: { sku: match[1] },
 		};
 	}
@@ -3302,6 +3822,8 @@ const resolveErrorMessage = (message: string): ErrorResolution => {
 	if (match) {
 		return {
 			key: "validation.inventoryDuplicateName",
+			type: "validation",
+			field: "name",
 			values: { name: match[1] },
 		};
 	}
@@ -3312,6 +3834,8 @@ const resolveErrorMessage = (message: string): ErrorResolution => {
 	if (match) {
 		return {
 			key: "validation.inventoryDuplicateDetails",
+			type: "validation",
+			field: "sku",
 			values: { sku: match[1] },
 		};
 	}
@@ -3320,6 +3844,7 @@ const resolveErrorMessage = (message: string): ErrorResolution => {
 	if (match) {
 		return {
 			key: "validation.positiveIntegerRequired",
+			type: "validation",
 			values: { field: match[1] },
 		};
 	}
@@ -3328,6 +3853,7 @@ const resolveErrorMessage = (message: string): ErrorResolution => {
 	if (match) {
 		return {
 			key: "validation.nonNegativeIntegerRequired",
+			type: "validation",
 			values: { field: match[1] },
 		};
 	}
@@ -3336,6 +3862,7 @@ const resolveErrorMessage = (message: string): ErrorResolution => {
 	if (match) {
 		return {
 			key: "validation.pinDigitsRequired",
+			type: "validation",
 			values: { field: match[1] },
 		};
 	}
@@ -3344,11 +3871,12 @@ const resolveErrorMessage = (message: string): ErrorResolution => {
 	if (match) {
 		return {
 			key: "validation.pinOptionalDigitsField",
+			type: "validation",
 			values: { field: match[1] },
 		};
 	}
 
-	return { key: "validation.operationFailedFriendly" };
+	return { key: "validation.operationFailedFriendly", type: "unexpected" };
 };
 
 const formatMessageWithValues = (
@@ -3377,6 +3905,25 @@ export const translate = (language: UiLanguage, key: string): string => {
 
 export const normalizeErrorMessageKey = (message: string): string => {
 	return resolveErrorMessage(message).key;
+};
+
+export const normalizeError = (
+	language: UiLanguage,
+	error: unknown,
+): ErrorResolution & { message: string } => {
+	const rawMessage = error instanceof Error ? error.message : `${error ?? ""}`;
+	const resolved = resolveErrorMessage(rawMessage);
+	const translated = translate(language, resolved.key);
+	return {
+		...resolved,
+		type: resolved.type || "unexpected",
+		message:
+			translated === resolved.key
+				? translate(language, "validation.operationFailedFriendly")
+				: resolved.values
+					? formatMessageWithValues(translated, resolved.values)
+					: translated,
+	};
 };
 
 export const localizeErrorMessage = (

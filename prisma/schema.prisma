@@ -77,6 +77,10 @@ enum StockAdjustmentReason {
   SALE
   RETURN
   MANUAL_CORRECTION
+  INVENTORY_ADJUSTMENT_IN
+  INVENTORY_ADJUSTMENT_OUT
+  DAMAGED_STOCK
+  SCRAP_STOCK
 }
 
 enum ReturnCondition {
@@ -176,6 +180,8 @@ model InventoryItem {
   repairJobParts   RepairJobPart[]
   saleItems        SaleItem[]
   stockAdjustments StockAdjustmentLog[]
+  inventoryAdjustments InventoryAdjustment[]
+  damagedStock DamagedStock[]
 
   @@index([name])
   @@index([supplierId])
@@ -365,6 +371,14 @@ model StockAdjustmentLog {
   note             String?
   relatedRepairJobId Int?
   relatedSaleId    Int?
+  quantityBefore   Int?
+  quantityAfter    Int?
+  unitCost         Decimal               @default(0)
+  totalCost        Decimal               @default(0)
+  referenceType    String?
+  referenceId      Int?
+  userId           Int?
+  userName         String?
   createdAt        DateTime              @default(now())
   inventoryItem    InventoryItem         @relation(fields: [inventoryItemId], references: [id], onDelete: Cascade)
   relatedRepairJob RepairJob?            @relation(fields: [relatedRepairJobId], references: [id], onDelete: SetNull)
@@ -372,6 +386,44 @@ model StockAdjustmentLog {
 
   @@index([inventoryItemId])
   @@index([reason])
+  @@index([createdAt])
+}
+
+model InventoryAdjustment {
+  id                   Int           @id @default(autoincrement())
+  inventoryItemId      Int
+  adjustmentType       String
+  systemQuantityBefore Int
+  actualQuantity       Int
+  differenceQuantity   Int
+  unitCost             Decimal       @default(0)
+  totalCostImpact      Decimal       @default(0)
+  reason               String
+  notes                String?
+  userId               Int?
+  userName             String?
+  createdAt            DateTime      @default(now())
+  inventoryItem        InventoryItem @relation(fields: [inventoryItemId], references: [id], onDelete: Restrict)
+
+  @@index([inventoryItemId])
+  @@index([adjustmentType])
+  @@index([createdAt])
+}
+
+model DamagedStock {
+  id              Int           @id @default(autoincrement())
+  inventoryItemId Int
+  quantity        Int
+  unitCost        Decimal       @default(0)
+  totalLoss       Decimal       @default(0)
+  reason          String
+  notes           String?
+  userId          Int?
+  userName        String?
+  createdAt       DateTime      @default(now())
+  inventoryItem   InventoryItem @relation(fields: [inventoryItemId], references: [id], onDelete: Restrict)
+
+  @@index([inventoryItemId])
   @@index([createdAt])
 }
 

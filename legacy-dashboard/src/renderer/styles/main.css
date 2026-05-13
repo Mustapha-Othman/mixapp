@@ -1,0 +1,358 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(html[data-theme="dark"], html[data-theme="dark"] *));
+@custom-variant light (&:where(html[data-theme="light"], html[data-theme="light"] *));
+
+@font-face {
+	font-family: "Cairo";
+	font-style: normal;
+	font-weight: 500;
+	font-display: swap;
+	src: url("./fonts/cairo-v31-arabic-500.woff2") format("woff2");
+}
+
+@font-face {
+	font-family: "Cairo";
+	font-style: normal;
+	font-weight: 700;
+	font-display: swap;
+	src: url("./fonts/cairo-v31-arabic-700.woff2") format("woff2");
+}
+
+@font-face {
+	font-family: "Cairo";
+	font-style: normal;
+	font-weight: 900;
+	font-display: swap;
+	src: url("./fonts/cairo-v31-arabic-900.woff2") format("woff2");
+}
+@theme {
+  --color-main: #6366f1;
+  --color-main-black: #1a1a1f;
+  --text-md: 16px;
+  --text-md--line-height: 26px;
+}
+
+:root {
+	--bg: #0f0f10;
+	--surface: #1a1a1f;
+	--border: #2a2a35;
+	--primary: #6366f1;
+	--success: #22c55e;
+	--warning: #f59e0b;
+	--danger: #ef4444;
+	--text: #f1f1f3;
+	--muted: #6b7280;
+	--subtle: #9ca3af;
+	--bg-gradient-start: #171722;
+	--scroll-track: #121217;
+	--scroll-thumb: #2a2a35;
+	--scroll-thumb-hover: #3b3b4a;
+	color-scheme: dark;
+	font-family:
+		"Manrope",
+		"Avenir Next",
+		"Segoe UI",
+		sans-serif;
+}
+
+html[data-theme="light"] {
+	--bg: #f4f6fb;
+	--surface: #ffffff;
+	--border: #d7dce8;
+	--text: #141924;
+	--muted: #5f6a82;
+	--subtle: #74809a;
+	--bg-gradient-start: #eaf0ff;
+	--scroll-track: #e8edf7;
+	--scroll-thumb: #c4cede;
+	--scroll-thumb-hover: #aeb9ce;
+	color-scheme: light;
+}
+
+html[data-lang="ar"],
+html[data-lang="ar"] body {
+	font-family:
+		"Cairo",
+		"Tajawal",
+		"Noto Sans Arabic",
+		"Segoe UI",
+		sans-serif;
+}
+
+html {
+	overflow-y: scroll;
+	scroll-behavior: smooth;
+	-webkit-font-smoothing: antialiased;
+	-moz-osx-font-smoothing: grayscale;
+	scroll-padding-top: 80px;
+	scrollbar-gutter: stable both-edges;
+}
+
+* {
+	box-sizing: border-box;
+	scrollbar-width: thin;
+	scrollbar-color: var(--scroll-thumb) var(--scroll-track);
+}
+
+body {
+	margin: 0;
+	font-size: 22px;
+	color: var(--text);
+	overscroll-behavior: none;
+	background-color: var(--bg);
+	user-select: none;
+	cursor: default;
+}
+
+/* Re-enable selection for inputs, textareas, and specific selectable elements */
+input, textarea, [contenteditable="true"], .selectable, .selection-auto {
+	user-select: text;
+	cursor: text;
+}
+
+button, a, [role="button"], .cursor-pointer {
+	cursor: pointer !important;
+}
+
+input {
+  @apply text-md!
+}
+select,
+textarea {
+	font: inherit;
+  /* @apply: text-4xl!; */
+}
+button {
+  @apply text-md!
+}
+
+/* Snappy and premium interactive elements */
+button {
+	transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+button:active {
+	transform: scale(0.96);
+}
+
+.animate-page {
+	animation: none;
+}
+
+.page-swap {
+	animation: page-swap-in 90ms ease-out;
+}
+
+@keyframes page-swap-in {
+	from {
+		opacity: 0.92;
+		transform: translateY(2px);
+	}
+	to {
+		opacity: 1;
+		transform: translateY(0);
+	}
+}
+
+/* Premium Custom Scrollbars */
+::-webkit-scrollbar {
+	width: 8px;
+	height: 8px;
+}
+
+::-webkit-scrollbar-track {
+	background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+	background: var(--scroll-thumb);
+	border-radius: 10px;
+	border: 2px solid transparent;
+	background-clip: content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+	background: var(--scroll-thumb-hover);
+	border: 1px solid transparent;
+	background-clip: content-box;
+}
+
+/* Ensure all scrollable areas have the same behavior and prevent layout shifts */
+.overflow-y-auto, .overflow-auto, .overflow-y-scroll, [style*="overflow"] {
+	scroll-behavior: smooth !important;
+	-webkit-overflow-scrolling: touch;
+	scrollbar-gutter: stable;
+}
+
+.modal-overlay {
+	isolation: isolate;
+}
+
+.modal-panel {
+	contain: layout paint;
+	box-shadow: 0 18px 40px rgb(0 0 0 / 0.28);
+}
+
+.modal-scroll-area {
+	contain: layout paint;
+	overscroll-behavior: contain;
+	scroll-behavior: auto !important;
+	will-change: scroll-position;
+	transform: translateZ(0);
+}
+
+.modal-scroll-area * {
+	scroll-behavior: auto !important;
+}
+
+.modal-footer {
+	border-top: 1px solid var(--border);
+}
+
+html[data-theme="light"] .bg-\[\#0f0f10\] {
+	background-color: var(--bg) !important;
+}
+
+html[data-theme="light"] .bg-\[\#0f0f10\]\/95 {
+	background-color: color-mix(in srgb, var(--bg) 95%, transparent) !important;
+}
+
+html[data-theme="light"] .bg-\[\#1a1a1f\] {
+	background-color: var(--surface) !important;
+}
+
+html[data-theme="light"] .bg-\[\#2a2a35\]\/40 {
+	background-color: color-mix(in srgb, var(--border) 40%, transparent) !important;
+}
+
+html[data-theme="light"] .border-\[\#2a2a35\] {
+	border-color: var(--border) !important;
+}
+
+html[data-theme="light"] .border-\[\#2a2a35\]\/40 {
+	border-color: color-mix(in srgb, var(--border) 40%, transparent) !important;
+}
+
+html[data-theme="light"] .text-\[\#f1f1f3\] {
+	color: var(--text) !important;
+}
+
+html[data-theme="light"] .text-\[\#6b7280\] {
+	color: var(--muted) !important;
+}
+
+html[data-theme="light"] .text-\[\#9ca3af\] {
+	color: var(--subtle) !important;
+}
+
+html[data-theme="light"] .hover\:bg-\[\#2a2a35\]:hover {
+	background-color: color-mix(in srgb, var(--border) 65%, transparent) !important;
+}
+
+html[data-theme="light"] .hover\:bg-\[\#2a2a35\]\/40:hover {
+	background-color: color-mix(in srgb, var(--border) 40%, transparent) !important;
+}
+
+html[data-theme="light"] .hover\:border-\[\#6366f1\]:hover {
+	border-color: #6366f1 !important;
+}
+
+table {
+  font-size: 22px !important;
+}
+
+.appbg {
+  @apply dark:bg-black! bg-gray-100! dark:bg-[url('/img/bootbgblack.jpg')] bg-[url('/img/bootbg2.jpg')] bg-cover bg-top bg-no-repeat bg-fixed;
+}
+
+/* Settings readability: labels large, fields/body text medium */
+.settings-readable :is(input, select, textarea, button, p, span, td, th, li, a) {
+	font-size: 20px;
+	line-height: 30px;
+}
+
+.settings-readable label > :is(p, span) {
+	font-size: 20px;
+	/* line-height: 30px; */
+  @apply text-main! dark:text-main!;
+}
+
+
+.settings-readable h3, h1, h2, h4, h5 {
+  @apply text-main!;
+}
+.settingLabel {
+  @apply mt-4! block!;
+}
+
+.settings-readable label > :is(h3) {
+	font-size: 30px;
+	line-height: 30px;
+  @apply text-main! dark:text-main!;
+}
+.rtl {
+  direction:  rtl !important;
+}
+.ltr {
+  direction:  ltr !important;
+}
+
+.text-wrap {
+  text-wrap: wrap !important;
+}
+.text-nowrap {
+  text-wrap: nowrap !important;
+}
+.text-balance {
+  text-wrap: balance !important;}
+.text-pretty {
+  text-wrap: pretty !important;}
+
+/* ─── Print: barcode labels ─── */
+@media print {
+  body > *:not(.print-only-content) {
+    display: none !important;
+  }
+  .print-only-content {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    background: #fff !important;
+    color: #000 !important;
+    padding: 4mm !important;
+  }
+  .print-only-content .barcode-print-grid {
+    display: grid !important;
+    grid-template-columns: repeat(3, 1fr) !important;
+    gap: 0 !important;
+  }
+  .print-only-content .barcode-print-single {
+    text-align: center !important;
+    padding: 12mm 8mm !important;
+  }
+  .print-only-content .barcode-print-cell {
+    border: 0.5pt dashed #bbb !important;
+    padding: 3mm 2mm !important;
+    text-align: center !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+  }
+  .print-only-content svg {
+    max-width: 100% !important;
+    height: auto !important;
+  }
+  .print-only-content .barcode-label-name {
+    font-size: 9pt !important;
+    font-weight: bold !important;
+    margin: 0 0 2mm 0 !important;
+    color: #000 !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
+  }
+  html, body {
+    background: #fff !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+}

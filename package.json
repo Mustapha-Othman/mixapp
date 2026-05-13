@@ -6,10 +6,9 @@
 	"main": ".vite/build/main.js",
 	"private": true,
 	"scripts": {
-		"rebuild:native:electron": "electron-rebuild -f -w better-sqlite3",
-		"dev": "yarn rebuild:native:electron && electron-forge start",
+		"dev": "yarn rebuild:native && electron-forge start",
 		"start": "yarn dev",
-		"postinstall": "prisma generate && yarn rebuild:native:electron",
+		"postinstall": "prisma generate",
 		"package": "electron-forge package",
 		"package:mac": "electron-forge package --platform=darwin",
 		"package:win": "electron-forge package --platform=win32",
@@ -24,17 +23,19 @@
 		"test:reports:scope": "electron scripts/test-report-scopes.mjs",
 		"test:reports:payment-refresh": "electron scripts/test-report-payment-refresh.mjs",
 		"test:reports:returns": "node scripts/test-report-return-accounting.mjs",
+		"test:inventory:adjustments": "ELECTRON_RUN_AS_NODE=1 electron scripts/test-inventory-adjustments.mjs",
 		"db:studio": "prisma studio",
 		"typecheck": "tsc --noEmit",
 		"publish": "electron-forge publish",
-		"lint": "echo \"No linting configured\""
+		"lint": "echo \"No linting configured\"",
+		"rebuild:native": "electron-rebuild -f -w better-sqlite3"
 	},
 	"keywords": [],
 	"author": {
 		"name": "Mustapha Othman",
 		"email": "falcon.horizon52@gmail.com"
 	},
-	"packageManager": "yarn@4.13.0",
+	"packageManager": "yarn@4.14.1",
 	"license": "MIT",
 	"devDependencies": {
 		"@electron-forge/cli": "^7.11.1",
@@ -52,12 +53,12 @@
 		"@types/react-dom": "^19.2.3",
 		"@types/react-is": "^19.2.0",
 		"@vitejs/plugin-react": "^6.0.1",
-		"electron": "41.5.1",
-		"electron-forge-maker-nsis": "26.9.1",
+		"electron": "41.5.2",
+		"electron-forge-maker-nsis": "26.10.0",
 		"prisma": "^7.8.0",
 		"tailwindcss": "^4.3.0",
 		"typescript": "^6.0.3",
-		"vite": "^8.0.11"
+		"vite": "^8.0.12"
 	},
 	"dependencies": {
 		"@hookform/resolvers": "^5.2.2",
@@ -65,7 +66,7 @@
 		"@prisma/client": "^7.8.0",
 		"@zxing/browser": "^0.2.0",
 		"@zxing/library": "^0.23.0",
-		"better-sqlite3": "^12.9.0",
+		"better-sqlite3": "^12.10.0",
 		"chart.js": "^4.5.1",
 		"clsx": "^2.1.1",
 		"date-fns": "^4.1.0",
@@ -87,11 +88,11 @@
 		"react-router-dom": "^7.15.0",
 		"react-select": "^5.10.2",
 		"recharts": "^3.8.1",
-		"tailwind-merge": "^3.5.0",
+		"tailwind-merge": "^3.6.0",
 		"zod": "^4.4.3",
 		"zustand": "^5.0.13"
 	},
 	"resolutions": {
-		"better-sqlite3": "^12.8.0"
+		"better-sqlite3": "^12.10.0"
 	}
 }
