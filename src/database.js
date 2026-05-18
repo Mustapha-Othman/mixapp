@@ -11709,8 +11709,8 @@ export const parkSale = async (payload) => {
 		: null;
 	await prisma.$executeRawUnsafe(
 		`INSERT INTO "ParkedSale"
-		 ("reference", "customerId", "cartJson", "paymentDraftJson", "discountMode", "discountValue", "discountAmount", "notes", "createdByUserId")
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		 ("reference", "customerId", "cartJson", "paymentDraftJson", "discountMode", "discountValue", "discountAmount", "notes", "createdByUserId", "createdAt", "updatedAt")
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
 		reference,
 		customerId,
 		toJsonText(cart, "[]"),
@@ -11998,8 +11998,18 @@ export const createPurchaseOrder = async (payload) => {
 			"PO",
 		);
 		await tx.$executeRawUnsafe(
-			`INSERT INTO "PurchaseOrder" ("poNumber", "supplierId", "status", "amountPaid", "paymentStatus", "notes", "expectedDate")
-			 VALUES (?, ?, 'PENDING', ?, ?, ?, ?)`,
+			`INSERT INTO "PurchaseOrder" (
+				 "poNumber",
+				 "supplierId",
+				 "status",
+				 "amountPaid",
+				 "paymentStatus",
+				 "notes",
+				 "expectedDate",
+				 "createdAt",
+				 "updatedAt"
+			 )
+			 VALUES (?, ?, 'PENDING', ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
 			poNumber,
 			supplierId,
 			clampedAmountPaid,
