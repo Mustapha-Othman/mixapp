@@ -129,10 +129,9 @@ function CustomersPage() {
 
 	const [isWhatsAppModalOpen, setIsWhatsAppModalOpen] = useState(false);
 	const [whatsAppMessageDraft, setWhatsAppMessageDraft] = useState("");
-	const customerOutstandingDebit = (selectedCustomer?.sales || []).reduce(
-		(sum: number, sale: any) =>
-			sum + Math.max(0, Number(sale?.invoice?.amountDue || 0)),
+	const customerOutstandingDebit = Math.max(
 		0,
+		Number(selectedCustomer?.outstandingDebit || 0),
 	);
 
 	const handleOpenWhatsAppModal = () => {
@@ -204,6 +203,9 @@ function CustomersPage() {
 									<th className="px-3 py-2">{t("customers.totalRepairs")}</th>
 									<th className="px-3 py-2">{t("customers.totalInvoices")}</th>
 									<th className="px-3 py-2">{t("customers.totalSpent")}</th>
+									<th className="px-3 py-2">
+										{t("customers.outstandingdebit")}
+									</th>
 									<th className="px-3 py-2">{t("customers.lastVisit")}</th>
 									<th className="px-3 py-2">{t("common.actions")}</th>
 								</tr>
@@ -244,10 +246,13 @@ function CustomersPage() {
 										<td className="px-3 py-2 text-[#9ca3af] ">
 											{customer.totalInvoices || 0}
 										</td>
-										<td className="px-3 py-2 text-main dark:text-yellow-500 text-lg font-bold flex flex-row justify-start items-center">
+										<td className="px-3 py-2 text-main dark:text-yellow-500 text-lg font-bold ">
 											{money(customer.totalSpent || 0)}
 										</td>
-										<td className="px-3 py-2 text-[#9ca3af] text-sm">
+										<td className="px-3 py-2 text-red-400  text-lg font-bold">
+											{money(customer.outstandingDebit || 0)}
+										</td>
+										<td className="px-3 py-2 text-[#9ca3af] text-nowrap text-sm">
 											{safeDateLabel(customer.lastVisit)}
 										</td>
 										<td className="px-3 py-2">
@@ -287,7 +292,7 @@ function CustomersPage() {
 															]);
 														}, t("customers.customerDeleted"));
 													}}
-													className="rounded border  px-2 py-1 text-sm! bg-red-400 text-white border-red-700"
+													className="rounded border  px-2 py-1 text-sm! bg-rose-600 text-white border-rose-900"
 												>
 													{/* {t("common.delete")} */}
 													<Trash2 className="size-4" />
@@ -487,7 +492,7 @@ function CustomersPage() {
 								</span>
 							</p>
 							<p className="text-[#9ca3af] text-lg">
-								Outstanding debit:{" "}
+								{t("customers.outstandingdebit")}:{" "}
 								<span className="text-[#ef4444] font-bold">
 									{money(customerOutstandingDebit)}
 								</span>

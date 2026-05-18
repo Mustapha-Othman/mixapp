@@ -20,14 +20,15 @@ if (args.help || args.h) {
     --private-key license/keys/private.pem \\
     --customer "Acme Repairs" \\
     --expires-at 2027-12-31T23:59:59.000Z \\
-    --device-hash <hash> \\
+    --challenge /path/to/challenge.json \\
     --out license/acme-device-1.json
 
 Options:
-  --challenge <path>      Read device hash from an offline challenge file
+  --challenge <path>      Required v2 offline challenge file from the app
   --activation-code <code>  Hashes code into metadata.activationCodeHash
   --customer-email <mail>
   --grace-days <n>        Default 7
+  --allowed-offline-days <n> Default 90 for v2 licenses
   --max-devices <n>       Default 1 (tracked by your server tooling)
   --features a,b,c        Default "core"
   --license-id <id>       Default random UUID
@@ -44,7 +45,6 @@ const challengePath = normalizeText(args.challenge);
 const customerName = normalizeText(args.customer);
 const customerEmail = normalizeText(args["customer-email"]);
 const expiresAtRaw = normalizeText(args["expires-at"]);
-const deviceHashArg = normalizeText(args["device-hash"]).toLowerCase();
 const outputPath = path.resolve(process.cwd(), normalizeText(args.out) || "license/license.json");
 
 if (!privateKeyPath) {
@@ -56,18 +56,30 @@ if (!customerName) {
 if (!expiresAtRaw) {
 	throw new Error("--expires-at is required.");
 }
-
-let challengePayload = null;
-if (challengePath) {
-	const challengeContent = await fs.readFile(challengePath, "utf8");
-	challengePayload = JSON.parse(challengeContent);
+if (!challengePath) {
+	throw new Error("--challenge is required. Device-hash-only licenses are not supported.");
 }
 
-const challengeDeviceHash = normalizeText(challengePayload?.machine?.hash).toLowerCase();
+let challengePayload = null;
+const challengeContent = await fs.readFile(challengePath, "utf8");
+challengePayload = JSON.parse(challengeContent);
+
+const challengeFingerprintHash = normalizeText(
+	challengePayload?.machine?.fingerprintHash ||
+		challengePayload?.machine?.fingerprint?.hash,
+).toLowerCase();
+const challengeFingerprint =
+	challengePayload?.machine?.fingerprint &&
+	typeof challengePayload.machine.fingerprint === "object"
+		? challengePayload.machine.fingerprint
+			: null;
 const challengeActivationCode = normalizeText(challengePayload?.activationCode);
-const deviceHash = deviceHashArg || challengeDeviceHash;
-if (!deviceHash) {
-	throw new Error("Provide --device-hash or --challenge with machine.hash.");
+if (
+	!challengeFingerprintHash ||
+	!challengeFingerprint?.components ||
+	Object.keys(challengeFingerprint.components).length < 1
+) {
+	throw new Error("Challenge must include v2 machine.fingerprintHash and machine.fingerprint.components.");
 }
 
 const expiresAt = ensureIsoDate(expiresAtRaw, "expires-at");
@@ -78,6 +90,7 @@ const notBefore = args["not-before"]
 	? ensureIsoDate(args["not-before"], "not-before")
 	: issuedAt;
 const gracePeriodDays = ensurePositiveInteger(args["grace-days"], 7);
+const allowedOfflineDays = ensurePositiveInteger(args["allowed-offline-days"], 90);
 const maxDevices = Math.max(1, ensurePositiveInteger(args["max-devices"], 1));
 const features = normalizeText(args.features)
 	? normalizeText(args.features)
@@ -113,7 +126,7 @@ const metadata = {
 };
 
 const payload = {
-	version: 1,
+	version: 2,
 	licenseId:
 		normalizeText(args["license-id"]) ||
 		(typeof crypto.randomUUID === "function"
@@ -125,9 +138,15 @@ const payload = {
 	notBefore,
 	expiresAt,
 	gracePeriodDays,
+	allowedOfflineDays,
 	maxDevices,
 	features,
-	deviceHash,
+	deviceFingerprintHash: challengeFingerprintHash,
+	fingerprint: {
+		schema: normalizeText(challengeFingerprint.schema) || "unolitesystem-v2",
+		threshold: ensurePositiveInteger(challengeFingerprint.threshold, 75),
+		components: challengeFingerprint.components,
+	},
 	metadata,
 };
 
@@ -143,5 +162,6 @@ await fs.writeFile(outputPath, `${JSON.stringify(envelope, null, 2)}\n`, "utf8")
 
 console.log(`License written: ${outputPath}`);
 console.log(`License ID: ${payload.licenseId}`);
-console.log(`Device hash: ${payload.deviceHash}`);
+console.log(`Fingerprint hash: ${payload.deviceFingerprintHash}`);
+console.log(`Allowed offline days: ${payload.allowedOfflineDays}`);
 console.log(`Expires at: ${payload.expiresAt}`);

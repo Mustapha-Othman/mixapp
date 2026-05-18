@@ -65,6 +65,36 @@ const toNumber = (value, fallback = 0) => {
 
 const roundMoney = (value) => Math.round(toNumber(value, 0) * 100) / 100;
 
+const calculateRepairRecognition = ({
+	expectedRevenue = 0,
+	amountPaid = 0,
+	partsCost = 0,
+}) => {
+	const normalizedExpectedRevenue = roundMoney(Math.max(0, expectedRevenue));
+	const normalizedAmountPaid = roundMoney(
+		Math.max(0, Math.min(amountPaid, normalizedExpectedRevenue)),
+	);
+	const normalizedPartsCost = roundMoney(Math.max(0, partsCost));
+	const recognitionRatio =
+		normalizedExpectedRevenue > 0
+			? normalizedAmountPaid / normalizedExpectedRevenue
+			: 0;
+	const expectedProfit = roundMoney(
+		normalizedExpectedRevenue - normalizedPartsCost,
+	);
+	const actualPartsCost = roundMoney(normalizedPartsCost * recognitionRatio);
+	const actualProfit = roundMoney(normalizedAmountPaid - actualPartsCost);
+
+	return {
+		expectedRevenue: normalizedExpectedRevenue,
+		actualRevenue: normalizedAmountPaid,
+		expectedProfit,
+		actualProfit,
+		actualPartsCost,
+		recognitionRatio,
+	};
+};
+
 const normalizeText = (value) => `${value ?? ""}`.trim();
 
 const toSafeDate = (value, fallback = null) => {
@@ -784,13 +814,15 @@ export class ReportService {
 				      AND rj.status NOT IN ('DELIVERED', 'CANCELLED')
 				      AND rj."receivedAt" < ?
 				      ${repairCashierFilterSql}) as inProgress,
-				  (SELECT COALESCE(SUM(rj."finalCost"), 0)
-				     FROM "RepairJob" rj
-				     LEFT JOIN "Invoice" inv ON inv."repairJobId" = rj.id
+				  (SELECT COALESCE(SUM(inv."amountPaid"), 0)
+				     FROM "Invoice" inv
+				     JOIN "RepairJob" rj ON rj.id = inv."repairJobId"
 				    WHERE rj."deletedAt" IS NULL
-				      AND rj.status IN ('DELIVERED', 'COMPLETED')
-				      AND COALESCE(rj."deliveredAt", rj."completedAt", rj."createdAt") >= ?
-				      AND COALESCE(rj."deliveredAt", rj."completedAt", rj."createdAt") <= ?
+				      AND inv."deletedAt" IS NULL
+				      AND inv.status IN ('PAID', 'PARTIAL')
+				      AND COALESCE(inv."amountPaid", 0) > 0
+				      AND COALESCE(inv."paidAt", inv."createdAt") >= ?
+				      AND COALESCE(inv."paidAt", inv."createdAt") <= ?
 				      ${repairCashierFilterSql}) as repairRevenue`,
 				range.start.toISOString(),
 				range.end.toISOString(),
@@ -2020,7 +2052,11 @@ export class ReportService {
 			const laborCharge = roundMoney(
 				Math.max(0, totalCharged - partsSales),
 			);
-			const profit = roundMoney(totalCharged - partsCost);
+			const recognition = calculateRepairRecognition({
+				expectedRevenue: totalCharged,
+				amountPaid: roundMoney(row.amountPaid),
+				partsCost,
+			});
 			const openedAt = row.openedAt;
 			const completedAt = row.completedAt;
 			const completionHours =
@@ -2047,11 +2083,16 @@ export class ReportService {
 				commissionCost,
 				laborCharge,
 				totalCharged,
-				amountPaid: roundMoney(row.amountPaid),
+				expectedRevenue: recognition.expectedRevenue,
+				actualRevenue: recognition.actualRevenue,
+				expectedProfit: recognition.expectedProfit,
+				actualProfit: recognition.actualProfit,
+				actualPartsCost: recognition.actualPartsCost,
+				amountPaid: recognition.actualRevenue,
 				amountDue: roundMoney(row.amountDue),
 				paymentMethod: row.paymentMethod,
 				invoiceStatus: row.invoiceStatus,
-				profit,
+				profit: recognition.actualProfit,
 				status: row.status,
 				completionHours,
 			};
@@ -2062,7 +2103,10 @@ export class ReportService {
 			(row) => row.status === "DELIVERED",
 		).length;
 		const totalRepairRevenue = roundMoney(
-			tableRows.reduce((sum, row) => sum + row.totalCharged, 0),
+			tableRows.reduce((sum, row) => sum + row.actualRevenue, 0),
+		);
+		const totalExpectedRepairRevenue = roundMoney(
+			tableRows.reduce((sum, row) => sum + row.expectedRevenue, 0),
 		);
 		const totalPartsCost = roundMoney(
 			tableRows.reduce((sum, row) => sum + row.partsCost, 0),
@@ -2080,8 +2124,23 @@ export class ReportService {
 			tableRows.reduce((sum, row) => sum + row.commissionCost, 0),
 		);
 		const totalProfit = roundMoney(
-			tableRows.reduce((sum, row) => sum + row.profit, 0),
+			tableRows.reduce((sum, row) => sum + row.actualProfit, 0),
 		);
+		const totalExpectedProfit = roundMoney(
+			tableRows.reduce((sum, row) => sum + row.expectedProfit, 0),
+		);
+		const totalReceivables = roundMoney(
+			tableRows.reduce((sum, row) => sum + row.amountDue, 0),
+		);
+		const unpaidInvoicesCount = tableRows.filter(
+			(row) => row.invoiceStatus === "SENT" || row.paymentMethod === "CREDIT",
+		).length;
+		const partialInvoicesCount = tableRows.filter(
+			(row) => row.paymentMethod === "PARTIAL",
+		).length;
+		const readyToCollectCount = tableRows.filter(
+			(row) => row.status === "READY" && row.amountDue > 0,
+		).length;
 		const averageProfitPerJob =
 			totalJobs > 0 ? roundMoney(totalProfit / totalJobs) : 0;
 		const completionRows = tableRows.filter(
@@ -2112,14 +2171,12 @@ export class ReportService {
 				technician: key,
 				jobsCompleted:
 					previous.jobsCompleted + (row.status === "DELIVERED" ? 1 : 0),
-				revenueGenerated: roundMoney(
-					previous.revenueGenerated + row.totalCharged,
-				),
+				revenueGenerated: roundMoney(previous.revenueGenerated + row.actualRevenue),
 				partsUsedCost: roundMoney(previous.partsUsedCost + row.partsCost),
 				commissionPaid: roundMoney(
 					previous.commissionPaid + row.commissionCost,
 				),
-				profit: roundMoney(previous.profit + row.profit),
+				profit: roundMoney(previous.profit + row.actualProfit),
 			});
 		}
 
@@ -2139,12 +2196,18 @@ export class ReportService {
 				totalJobs,
 				totalJobsCompleted: completedJobs,
 				totalRepairRevenue,
+				totalExpectedRepairRevenue,
 				totalPartsCostUsed: totalPartsCost,
 				totalPartsSales,
 				totalPartsProfit,
 				totalLaborProfit,
 				totalCommissionCost,
 				grossProfitFromRepairs: totalProfit,
+				expectedGrossProfitFromRepairs: totalExpectedProfit,
+				customerReceivables: totalReceivables,
+				unpaidInvoicesCount,
+				partialInvoicesCount,
+				readyToCollectCount,
 				averageProfitPerJob,
 				averageJobCompletionTimeHours: averageCompletionTimeHours,
 			},
@@ -4443,12 +4506,33 @@ export class ReportService {
 			prisma.$queryRawUnsafe(
 				`SELECT
 				    COALESCE(COUNT(DISTINCT i.id), 0) as transactions,
-				    COALESCE(SUM(MAX(0, invoiceBase.originalRevenue - COALESCE(periodReturns.returnedRevenue, 0))), 0) as serviceRevenue,
+				    COALESCE(SUM(i."amountPaid"), 0) as serviceRevenue,
 				    COALESCE(SUM(i."amountPaid"), 0) as paidAmount,
 				    COALESCE(SUM(i."amountDue"), 0) as remainingAmount,
-				    COALESCE(SUM(MAX(0, COALESCE(parts.partsSales, 0) - COALESCE(periodReturns.returnedPartsSales, 0))), 0) as repairPartsSales,
-				    COALESCE(SUM(MAX(0, COALESCE(parts.partsCost, 0) - COALESCE(periodReturns.returnedPartsCost, 0))), 0) as repairPartsCost,
-				    COALESCE(SUM(MAX(0, invoiceBase.originalRevenue - COALESCE(parts.partsSales, 0) - COALESCE(periodReturns.returnedLaborAmount, 0))), 0) as repairLaborProfit
+				    COALESCE(SUM(
+				      CASE
+				        WHEN invoiceBase.originalRevenue > 0 THEN
+				          MAX(0, COALESCE(parts.partsSales, 0) - COALESCE(periodReturns.returnedPartsSales, 0))
+				          * MIN(1, COALESCE(i."amountPaid", 0) / invoiceBase.originalRevenue)
+				        ELSE 0
+				      END
+				    ), 0) as repairPartsSales,
+				    COALESCE(SUM(
+				      CASE
+				        WHEN invoiceBase.originalRevenue > 0 THEN
+				          MAX(0, COALESCE(parts.partsCost, 0) - COALESCE(periodReturns.returnedPartsCost, 0))
+				          * MIN(1, COALESCE(i."amountPaid", 0) / invoiceBase.originalRevenue)
+				        ELSE 0
+				      END
+				    ), 0) as repairPartsCost,
+				    COALESCE(SUM(
+				      CASE
+				        WHEN invoiceBase.originalRevenue > 0 THEN
+				          MAX(0, invoiceBase.originalRevenue - COALESCE(parts.partsSales, 0) - COALESCE(periodReturns.returnedLaborAmount, 0))
+				          * MIN(1, COALESCE(i."amountPaid", 0) / invoiceBase.originalRevenue)
+				        ELSE 0
+				      END
+				    ), 0) as repairLaborProfit
 				 FROM "Invoice" i
 				 JOIN "RepairJob" rj ON rj.id = i."repairJobId"
 				 LEFT JOIN (
@@ -5059,33 +5143,31 @@ export class ReportService {
 					lastMonthEnd.toISOString(),
 				),
 				prisma.$queryRawUnsafe(
-					`SELECT CAST(strftime('%d', COALESCE(rj."deliveredAt", rj."completedAt", rj."createdAt"), 'localtime') AS INTEGER) as day,
-					        COALESCE(SUM(COALESCE(rj."finalCost", inv."amountPaid", inv."total", 0)), 0) as revenue
-					 FROM "RepairJob" rj
-					 LEFT JOIN "Invoice" inv
-					   ON inv."repairJobId" = rj.id
-					  AND inv."deletedAt" IS NULL
-					  AND inv.status IN ('PAID', 'PARTIAL')
+					`SELECT CAST(strftime('%d', COALESCE(inv."paidAt", inv."createdAt"), 'localtime') AS INTEGER) as day,
+					        COALESCE(SUM(inv."amountPaid"), 0) as revenue
+					 FROM "Invoice" inv
+					 JOIN "RepairJob" rj ON rj.id = inv."repairJobId"
 					 WHERE rj."deletedAt" IS NULL
-					   AND rj.status IN ('DELIVERED', 'COMPLETED')
-					   AND COALESCE(rj."deliveredAt", rj."completedAt", rj."createdAt") >= ?
-					   AND COALESCE(rj."deliveredAt", rj."completedAt", rj."createdAt") <= ?
+					   AND inv."deletedAt" IS NULL
+					   AND inv.status IN ('PAID', 'PARTIAL')
+					   AND COALESCE(inv."amountPaid", 0) > 0
+					   AND COALESCE(inv."paidAt", inv."createdAt") >= ?
+					   AND COALESCE(inv."paidAt", inv."createdAt") <= ?
 					 GROUP BY day`,
 					thisMonthStart.toISOString(),
 					thisMonthEnd.toISOString(),
 				),
 				prisma.$queryRawUnsafe(
-					`SELECT CAST(strftime('%d', COALESCE(rj."deliveredAt", rj."completedAt", rj."createdAt"), 'localtime') AS INTEGER) as day,
-					        COALESCE(SUM(COALESCE(rj."finalCost", inv."amountPaid", inv."total", 0)), 0) as revenue
-					 FROM "RepairJob" rj
-					 LEFT JOIN "Invoice" inv
-					   ON inv."repairJobId" = rj.id
-					  AND inv."deletedAt" IS NULL
-					  AND inv.status IN ('PAID', 'PARTIAL')
+					`SELECT CAST(strftime('%d', COALESCE(inv."paidAt", inv."createdAt"), 'localtime') AS INTEGER) as day,
+					        COALESCE(SUM(inv."amountPaid"), 0) as revenue
+					 FROM "Invoice" inv
+					 JOIN "RepairJob" rj ON rj.id = inv."repairJobId"
 					 WHERE rj."deletedAt" IS NULL
-					   AND rj.status IN ('DELIVERED', 'COMPLETED')
-					   AND COALESCE(rj."deliveredAt", rj."completedAt", rj."createdAt") >= ?
-					   AND COALESCE(rj."deliveredAt", rj."completedAt", rj."createdAt") <= ?
+					   AND inv."deletedAt" IS NULL
+					   AND inv.status IN ('PAID', 'PARTIAL')
+					   AND COALESCE(inv."amountPaid", 0) > 0
+					   AND COALESCE(inv."paidAt", inv."createdAt") >= ?
+					   AND COALESCE(inv."paidAt", inv."createdAt") <= ?
 					 GROUP BY day`,
 					lastMonthStart.toISOString(),
 					lastMonthEnd.toISOString(),

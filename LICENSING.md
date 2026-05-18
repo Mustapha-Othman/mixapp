@@ -23,7 +23,7 @@ Envelope JSON:
 ```json
 {
   "payload": {
-    "version": 1,
+    "version": 2,
     "licenseId": "...",
     "customerName": "...",
     "customerEmail": "...",
@@ -31,9 +31,17 @@ Envelope JSON:
     "notBefore": "ISO",
     "expiresAt": "ISO",
     "gracePeriodDays": 7,
+    "allowedOfflineDays": 90,
     "maxDevices": 1,
     "features": ["core"],
-    "deviceHash": "sha256-hex",
+    "deviceFingerprintHash": "sha256-hex",
+    "fingerprint": {
+      "schema": "unolitesystem-v2",
+      "threshold": 75,
+      "components": {
+        "machineGuid": { "hash": "sha256-hex", "weight": 25, "stable": true }
+      }
+    },
     "metadata": {}
   },
   "signature": "base64",
@@ -41,7 +49,7 @@ Envelope JSON:
 }
 ```
 
-The app verifies the signature with a public key and rejects invalid or mismatched licenses.
+The app verifies the signature with a public key and rejects invalid, legacy v1, or low-score device matches.
 
 ## 1) Generate keys (one-time)
 
@@ -56,15 +64,19 @@ Files are generated under `license/keys/`:
 
 ## 2) Configure app public key
 
-Set one of these before building/running the app:
+For development, you may set one of these before running the app:
 
 - `UNOLITESYSTEM_LICENSE_PUBLIC_KEY` (PEM text; `\n` allowed)
 - `UNOLITESYSTEM_LICENSE_PUBLIC_KEY_B64` (base64 PEM)
 - `UNOLITESYSTEM_LICENSE_PUBLIC_KEY_PATH` (path to PEM)
 
-Optional online endpoint:
+For packaged production builds, environment public-key overrides are ignored. The app reads the bundled `license/public-key.pem` from inside the signed app package.
+
+Optional development online endpoint:
 
 - `UNOLITESYSTEM_LICENSE_ACTIVATION_ENDPOINT`
+
+For packaged production builds, the activation endpoint is fixed in the app code so users cannot redirect trusted time or activation checks with environment variables.
 
 ## 3) Offline challenge/response activation
 

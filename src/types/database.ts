@@ -66,9 +66,10 @@ export type LicenseSummary = {
 	notBefore: string;
 	expiresAt: string;
 	gracePeriodDays: number;
+	allowedOfflineDays: number;
 	maxDevices: number;
 	features: string[];
-	deviceHash: string;
+	deviceFingerprintHash: string;
 };
 
 export type LicenseStatus = {
@@ -81,8 +82,16 @@ export type LicenseStatus = {
 	reasonKey: string;
 	daysRemaining: number | null;
 	graceEndsAt: string | null;
+	offlineCheckInDueAt?: string | null;
 	checkedAt: string;
 	activationEndpoint: string;
+	isTimeSynced?: boolean;
+	fingerprintMatch?: {
+		score: number;
+		threshold: number;
+		matchedKeys: string[];
+		missingKeys: string[];
+	} | null;
 };
 
 export type OfflineActivationChallenge = {
@@ -96,7 +105,20 @@ export type OfflineActivationChallenge = {
 		version: string;
 	};
 	machine: {
-		hash: string;
+		fingerprintHash: string;
+		fingerprint: {
+			schema: string;
+			threshold: number;
+			hash?: string;
+			components: Record<
+				string,
+				{
+					hash: string;
+					weight: number;
+					stable: boolean;
+				}
+			>;
+		};
 		label: string;
 		platform: string;
 		arch: string;
@@ -125,6 +147,7 @@ export type Customer = {
 	totalRepairs?: number;
 	totalInvoices?: number;
 	totalSpent?: number;
+	outstandingDebit?: number;
 	lastVisit?: string | null;
 	loyaltyPoints?: number;
 	repairs?: RepairJob[];

@@ -13,7 +13,6 @@ import {
 	PlusCircle,
 	PrinterIcon,
 	RefreshCcw,
-	Search,
 	SlidersHorizontal,
 	Tag,
 	TrendingUp,
@@ -54,7 +53,8 @@ function InventoryPage() {
 	const [stockActionSearch, setStockActionSearch] = useState("");
 	const [stockActionItems, setStockActionItems] = useState<any[]>([]);
 	const [stockActionItemId, setStockActionItemId] = useState("");
-	const [stockActionSelectedItem, setStockActionSelectedItem] = useState<any>(null);
+	const [stockActionSelectedItem, setStockActionSelectedItem] =
+		useState<any>(null);
 	const [stockActionProductLabel, setStockActionProductLabel] = useState("");
 	const [stockActionQuantity, setStockActionQuantity] = useState("");
 	const [stockActionReason, setStockActionReason] = useState("");
@@ -125,7 +125,8 @@ function InventoryPage() {
 		stockActionSelectedItem ||
 		stockActionItems.find(
 			(item) => `${item.id}` === `${stockActionItemId || ""}`,
-		) || null;
+		) ||
+		null;
 	const stockActionProductOptionLabel = useCallback((item: any) => {
 		if (!item) return "";
 		return [item.name, item.sku, item.barcode].filter(Boolean).join(" - ");
@@ -191,17 +192,15 @@ function InventoryPage() {
 		return () => {
 			active = false;
 		};
-	}, [
-		api,
-		stockAction,
-		stockActionSearch,
-	]);
+	}, [api, stockAction, stockActionSearch]);
 
 	useEffect(() => {
 		if (!selectedStockActionItem) {
 			return;
 		}
-		const selectedLabel = stockActionProductOptionLabel(selectedStockActionItem);
+		const selectedLabel = stockActionProductOptionLabel(
+			selectedStockActionItem,
+		);
 		if (selectedLabel && stockActionProductLabel !== selectedLabel) {
 			setStockActionProductLabel(selectedLabel);
 			setStockActionSearch("");
@@ -612,9 +611,6 @@ function InventoryPage() {
 			<section className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm dark:border-[#2a2a35] dark:bg-[#15161a]">
 				<div className="flex flex-wrap items-start justify-between gap-3">
 					<div>
-						<p className="text-xs font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-							{localText("Desktop ERP inventory", "مخزون ERP Desktop")}
-						</p>
 						<h2 className="text-2xl font-black text-slate-950 dark:text-white">
 							{localText("Inventory", "المخزون")}
 						</h2>
@@ -684,129 +680,131 @@ function InventoryPage() {
 			<section className="rounded-lg border border-slate-200 bg-white p-3 shadow-sm dark:border-[#2a2a35] dark:bg-[#15161a]">
 				<div className="flex flex-wrap items-center justify-between gap-2">
 					<div className="flex flex-wrap gap-2">
-				<button
-					type="button"
-					onClick={openCreateInventoryModal}
+						<button
+							type="button"
+							onClick={openCreateInventoryModal}
 							className="inline-flex items-center gap-2 rounded-md bg-emerald-600 px-3 py-2 text-sm font-black text-white hover:bg-emerald-500"
-				>
-					{t("inventory.addItem")}
+						>
+							{t("inventory.addItem")}
 							<PlusCircle className="size-4" />
-				</button>
-				<button
-					type="button"
-					onClick={printAllBarcodes}
-					disabled={isPrintingAll}
-					className={mainButtonClass}
-					title={localText("Print All Barcodes", "طباعة كل الباركود")}
-				>
-					{isPrintingAll ? (
-						<>
-							<Loader2 className="animate-spin  size-7" />
-							{localText("Preparing...", "جاري العمل")}
-						</>
-					) : (
-						localText("Print All Barcodes", "طباعة كل الباركود")
-					)}
-					<PrinterIcon className="size-4 stroke-2" />
-				</button>
-				<button
-					type="button"
-					onClick={() => openStockActionModal("adjustment")}
-					className={mainButtonClass}
-					title={localText("Inventory adjustment", "تسوية جردية")}
-				>
-					{localText("Inventory adjustment", "تسوية جردية")}
-					<ClipboardCheck className="size-4 stroke-2" />
-				</button>
-				<button
-					type="button"
-					onClick={() => openStockActionModal("damaged")}
-					className={mainButtonClass}
-					title={localText("Add damaged stock", "إضافة هالك")}
-				>
-					{localText("Add damaged stock", "إضافة هالك")}
-					<TriangleAlert className="size-4 stroke-2" />
-				</button>
-				<button
-					type="button"
-					onClick={() =>
-						void runTask(async () => {
-							const result = await api.inventory.importCsv();
-							if (!result || result.cancelled) {
-								return;
+						</button>
+						<button
+							type="button"
+							onClick={printAllBarcodes}
+							disabled={isPrintingAll}
+							className={mainButtonClass}
+							title={localText("Print All Barcodes", "طباعة كل الباركود")}
+						>
+							{isPrintingAll ? (
+								<>
+									<Loader2 className="animate-spin  size-7" />
+									{localText("Preparing...", "جاري العمل")}
+								</>
+							) : (
+								localText("Print All Barcodes", "طباعة كل الباركود")
+							)}
+							<PrinterIcon className="size-4 stroke-2" />
+						</button>
+						<button
+							type="button"
+							onClick={() => openStockActionModal("adjustment")}
+							className={mainButtonClass}
+							title={localText("Inventory adjustment", "تسوية جردية")}
+						>
+							{localText("Inventory adjustment", "تسوية جردية")}
+							<ClipboardCheck className="size-4 stroke-2" />
+						</button>
+						<button
+							type="button"
+							onClick={() => openStockActionModal("damaged")}
+							className={mainButtonClass}
+							title={localText("Add damaged stock", "إضافة هالك")}
+						>
+							{localText("Add damaged stock", "إضافة هالك")}
+							<TriangleAlert className="size-4 stroke-2" />
+						</button>
+						<button
+							type="button"
+							onClick={() =>
+								void runTask(async () => {
+									const result = await api.inventory.importCsv();
+									if (!result || result.cancelled) {
+										return;
+									}
+									await Promise.all([
+										loadInventory(),
+										refreshLowStock(),
+										refreshBootstrap(),
+										loadReports(true),
+									]);
+								}, t("inventory.inventoryCsvImported"))
 							}
-							await Promise.all([
-								loadInventory(),
-								refreshLowStock(),
-								refreshBootstrap(),
-								loadReports(true),
-							]);
-						}, t("inventory.inventoryCsvImported"))
-					}
-					className={mainButtonClass}
-				>
-					{t("common.importCsv")}
-					<FileUp className="size-4 stroke-2" />
-				</button>
-				<button
-					type="button"
-					onClick={() =>
-						void runTask(
-							() => api.inventory.exportCsv().then(() => undefined),
-							t("inventory.inventoryExportedCsv"),
-						)
-					}
-					className={mainButtonClass}
-				>
-					{t("common.exportCsv")}
-					<FileDown className="size-4 stroke-2" />
-				</button>
+							className={mainButtonClass}
+						>
+							{t("common.importCsv")}
+							<FileUp className="size-4 stroke-2" />
+						</button>
+						<button
+							type="button"
+							onClick={() =>
+								void runTask(
+									() => api.inventory.exportCsv().then(() => undefined),
+									t("inventory.inventoryExportedCsv"),
+								)
+							}
+							className={mainButtonClass}
+						>
+							{t("common.exportCsv")}
+							<FileDown className="size-4 stroke-2" />
+						</button>
 					</div>
 					<div className="flex flex-wrap items-center gap-2">
-					<button
-						type="button"
-						onClick={() => setStockFilter("")}
-						className={cn(
+						<button
+							type="button"
+							onClick={() => setStockFilter("")}
+							className={cn(
 								"rounded-md border px-3 py-2 text-sm font-bold",
-							activeStockState.length < 1
+								activeStockState.length < 1
 									? "border-emerald-600 bg-emerald-600 text-white"
 									: "border-slate-200 bg-slate-50 text-slate-600 dark:border-[#2a2a35] dark:bg-[#0f0f10] dark:text-slate-300",
-						)}
-					>
+							)}
+						>
 							{localText("All", "الكل")}
-					</button>
-					<button
-						type="button"
-						onClick={() => setStockFilter("REFILL")}
-						className={cn(
+						</button>
+						<button
+							type="button"
+							onClick={() => setStockFilter("REFILL")}
+							className={cn(
 								"rounded-md border px-3 py-2 text-sm font-bold",
-							activeStockState === "REFILL"
+								activeStockState === "REFILL"
 									? "border-amber-500 bg-amber-500 text-amber-950"
 									: "border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-300",
-						)}
-					>
-							{localText("Low", "منخفض")} ({stockTotals.loading ? "..." : refillCountTotal})
-					</button>
-					<button
-						type="button"
-						onClick={() => setStockFilter("OUT")}
-						className={cn(
+							)}
+						>
+							{localText("Low", "منخفض")} (
+							{stockTotals.loading ? "..." : refillCountTotal})
+						</button>
+						<button
+							type="button"
+							onClick={() => setStockFilter("OUT")}
+							className={cn(
 								"rounded-md border px-3 py-2 text-sm font-bold",
-							activeStockState === "OUT"
+								activeStockState === "OUT"
 									? "border-rose-600 bg-rose-600 text-white"
 									: "border-rose-300 bg-rose-50 text-rose-700 dark:border-rose-500/40 dark:bg-rose-500/10 dark:text-rose-300",
-						)}
-					>
-							{localText("Out", "نافد")} ({stockTotals.loading ? "..." : outOfStockCountTotal})
-					</button>
-					<button
-						type="button"
-						onClick={resetAllFilters}
+							)}
+						>
+							{localText("Out", "نافد")} (
+							{stockTotals.loading ? "..." : outOfStockCountTotal})
+						</button>
+						<button
+							type="button"
+							onClick={resetAllFilters}
 							className="rounded-md border border-slate-200 bg-slate-50 p-2 text-slate-600 hover:bg-slate-100 dark:border-[#2a2a35] dark:bg-[#0f0f10] dark:text-slate-300"
-					>
+						>
 							<RefreshCcw className="size-4" />
-					</button>
-				</div>
+						</button>
+					</div>
 				</div>
 			</section>
 
@@ -815,27 +813,7 @@ function InventoryPage() {
 					<SlidersHorizontal className="size-4" />
 					{localText("Filters", "الفلاتر")}
 				</div>
-				<div className="grid gap-2 lg:grid-cols-[1.5fr_1fr_1fr_1fr_auto]">
-					<label className="relative">
-						<Search
-							className={cn(
-								"pointer-events-none absolute top-1/2 size-4 -translate-y-1/2 text-slate-400",
-								uiLanguage === "ar" ? "right-3" : "left-3",
-							)}
-						/>
-						<input
-							value={inventoryQuery.search}
-							onChange={(event) =>
-								setInventoryQuery((prev: any) => ({
-									...prev,
-									page: 1,
-									search: event.target.value,
-								}))
-							}
-							placeholder={localText("Quick search by name, SKU, barcode", "بحث سريع بالاسم أو SKU أو الباركود")}
-							className="h-10 w-full rounded-md border border-slate-200 bg-white px-10 text-sm font-bold outline-none focus:border-main focus:ring-2 focus:ring-main/20 dark:border-[#2a2a35] dark:bg-[#0f0f10]"
-						/>
-					</label>
+				<div className="grid gap-2 lg:grid-cols-[1fr_1fr_1fr_auto]">
 					<label>
 						<select
 							aria-label={t("common.category")}
@@ -901,7 +879,10 @@ function InventoryPage() {
 					</label>
 					<div className="flex items-center gap-2 rounded-md border border-slate-200 bg-slate-50 px-3 text-xs font-bold text-slate-500 dark:border-[#2a2a35] dark:bg-[#0f0f10] dark:text-slate-400">
 						<Eye className="size-4" />
-						{localText(`Showing ${inventory.rows.length} of ${inventory.total}`, `المعروض ${inventory.rows.length} من ${inventory.total}`)}
+						{localText(
+							`Showing ${inventory.rows.length} of ${inventory.total}`,
+							`المعروض ${inventory.rows.length} من ${inventory.total}`,
+						)}
 					</div>
 				</div>
 				<div className="mt-3 grid gap-2 md:grid-cols-2">
@@ -929,27 +910,51 @@ function InventoryPage() {
 								)}
 							>
 								<tr>
-									<th className="w-16 resize-x overflow-auto px-3 py-2">{t("common.image")}</th>
+									<th className="w-16 resize-x overflow-auto px-3 py-2">
+										{t("common.image")}
+									</th>
 									<th className="w-64 resize-x overflow-auto px-3 py-2">
-										<button type="button" onClick={() => setSort("name")} className="font-black">
+										<button
+											type="button"
+											onClick={() => setSort("name")}
+											className="font-black"
+										>
 											{t("common.name")}
 										</button>
 									</th>
-									<th className="w-40 resize-x overflow-auto px-3 py-2">{t("common.category")}</th>
-									<th className="w-32 resize-x overflow-auto px-3 py-2">{t("common.brand")}</th>
+									<th className="w-40 resize-x overflow-auto px-3 py-2">
+										{t("common.category")}
+									</th>
+									<th className="w-32 resize-x overflow-auto px-3 py-2">
+										{t("common.brand")}
+									</th>
 									<th className="w-24 resize-x overflow-auto px-3 py-2">
-										<button type="button" onClick={() => setSort("quantity")} className="font-black">
+										<button
+											type="button"
+											onClick={() => setSort("quantity")}
+											className="font-black"
+										>
 											{t("inventory.stockQty")}
 										</button>
 									</th>
-									<th className="w-24 resize-x overflow-auto px-3 py-2">{t("inventory.minQty")}</th>
+									<th className="w-24 resize-x overflow-auto px-3 py-2">
+										{t("inventory.minQty")}
+									</th>
 									<th className="w-32 resize-x overflow-auto px-3 py-2">
-										<button type="button" onClick={() => setSort("costPrice")} className="font-black">
+										<button
+											type="button"
+											onClick={() => setSort("costPrice")}
+											className="font-black"
+										>
 											{t("inventory.costPrice")}
 										</button>
 									</th>
 									<th className="w-32 resize-x overflow-auto px-3 py-2">
-										<button type="button" onClick={() => setSort("sellPrice")} className="font-black">
+										<button
+											type="button"
+											onClick={() => setSort("sellPrice")}
+											className="font-black"
+										>
 											{t("inventory.retailPrice")}
 										</button>
 									</th>
@@ -997,8 +1002,10 @@ function InventoryPage() {
 										key={item.id}
 										className={cn(
 											"border-t border-slate-100 bg-white transition-colors hover:bg-slate-50 dark:border-[#242630] dark:bg-[#15161a] dark:hover:bg-[#1f212b]",
-											item.stockStatus === "OUT" && "bg-rose-50 dark:bg-rose-500/10",
-											item.stockStatus === "LOW" && "bg-amber-50 dark:bg-amber-500/10",
+											item.stockStatus === "OUT" &&
+												"bg-rose-50 dark:bg-rose-500/10",
+											item.stockStatus === "LOW" &&
+												"bg-amber-50 dark:bg-amber-500/10",
 										)}
 									>
 										<td className="px-3 py-2">
@@ -1028,7 +1035,9 @@ function InventoryPage() {
 												? item.categories.join(" | ")
 												: item.category}
 										</td>
-										<td className="px-3 py-2 text-sm font-semibold">{item.brand || "-"}</td>
+										<td className="px-3 py-2 text-sm font-semibold">
+											{item.brand || "-"}
+										</td>
 										<td
 											className={cn(
 												"px-3 py-2 font-semibold",

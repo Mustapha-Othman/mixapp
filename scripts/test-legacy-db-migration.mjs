@@ -17,6 +17,7 @@ await fs.copyFile(sourcePath, testDbPath);
 process.env.DATABASE_URL = `file:${testDbPath}`;
 
 await app.whenReady();
+console.log("legacy-migration: app-ready");
 
 const database = await import("../src/database.js");
 const {
@@ -37,6 +38,7 @@ const {
 
 try {
 	const migrationReport = await initializeDatabase();
+	console.log("legacy-migration: initialized");
 	const prisma = await getPrismaClient();
 
 	const requiredTables = [
@@ -70,6 +72,7 @@ try {
 	await getIncomeReport({});
 	await getInventoryReport();
 	await getRepairPerformance({});
+	console.log("legacy-migration: core-reads-ok");
 
 	const saleRows = await prisma.$queryRawUnsafe(
 		`SELECT s.id, si.id AS saleItemId, si.quantity
@@ -97,6 +100,7 @@ try {
 			pin: "1234",
 		}));
 	}
+	console.log("legacy-migration: sale-return-ok");
 
 	const repairRows = await prisma.$queryRawUnsafe(
 		`SELECT r.id, i."amountPaid"
@@ -113,6 +117,7 @@ try {
 			pin: "1234",
 		}));
 	}
+	console.log("legacy-migration: repair-refund-ok");
 
 	const badNumberRows = await prisma.$queryRawUnsafe(
 		`SELECT
@@ -133,8 +138,8 @@ try {
 	);
 } finally {
 	await closeDatabase().catch(() => {});
-	await app.quit();
 	if (fssync.existsSync(tempDir)) {
 		await fs.rm(tempDir, { recursive: true, force: true }).catch(() => {});
 	}
+	app.exit(0);
 }

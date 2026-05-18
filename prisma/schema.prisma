@@ -599,3 +599,259 @@ model DebtPayment {
   @@index([debtId])
   @@index([paymentDate])
 }
+
+model ParkedSale {
+  id              Int       @id @default(autoincrement())
+  reference       String    @unique
+  customerId      Int?
+  cartJson        String
+  paymentDraftJson String?
+  discountMode    String?
+  discountValue   Float     @default(0)
+  discountAmount  Float     @default(0)
+  notes           String?
+  createdByUserId Int?
+  archivedAt      DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([createdAt])
+  @@index([archivedAt])
+}
+
+model PurchaseOrder {
+  id            Int       @id @default(autoincrement())
+  poNumber      String    @unique
+  supplierId    Int
+  status        String    @default("PENDING")
+  notes         String?
+  amountPaid    Float     @default(0)
+  paymentStatus String    @default("UNPAID")
+  expectedDate  DateTime?
+  receivedAt    DateTime?
+  isPaid        Int       @default(1) @map("is_paid")
+  paidAt        DateTime? @map("paid_at")
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  items         PurchaseOrderItem[]
+
+  @@index([supplierId])
+  @@index([isPaid])
+  @@index([paidAt])
+}
+
+model PurchaseOrderItem {
+  id              Int           @id @default(autoincrement())
+  purchaseOrderId Int
+  inventoryItemId Int
+  quantity        Int
+  unitCost        Float         @default(0)
+  createdAt       DateTime      @default(now())
+  purchaseOrder   PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+
+  @@index([purchaseOrderId])
+  @@index([inventoryItemId])
+}
+
+model FinancialPeriod {
+  id          Int       @id @default(autoincrement())
+  name        String?
+  periodType  String?   @map("period_type")
+  startDate   String    @map("start_date")
+  endDate     String    @map("end_date")
+  isClosed    Int?      @default(0) @map("is_closed")
+  closedBy    Int?      @map("closed_by")
+  closedAt    String?   @map("closed_at")
+  openingCash Float?    @default(0) @map("opening_cash")
+  notes       String?
+
+  @@index([startDate])
+  @@index([periodType])
+  @@map("financial_periods")
+}
+
+model CashRegisterSession {
+  id             Int      @id @default(autoincrement())
+  openedBy       Int      @map("opened_by")
+  openedAt       String   @map("opened_at")
+  closedBy       Int?     @map("closed_by")
+  closedAt       String?  @map("closed_at")
+  openingFloat   Float    @map("opening_float")
+  expectedCash   Float?   @map("expected_cash")
+  actualCash     Float?   @map("actual_cash")
+  cashDifference Float?   @map("cash_difference")
+  totalCashSales Float?   @default(0) @map("total_cash_sales")
+  totalCardSales Float?   @default(0) @map("total_card_sales")
+  totalMobileSales Float? @default(0) @map("total_mobile_sales")
+  totalRefunds   Float?   @default(0) @map("total_refunds")
+  notes          String?
+  status         String?  @default("open")
+
+  @@index([openedAt])
+  @@index([status])
+  @@map("cash_register_sessions")
+}
+
+model DashboardStatusSnapshot {
+  day                    String  @id
+  cashPosition           Float   @default(0) @map("cash_position")
+  outstandingRepairValue Float   @default(0) @map("outstanding_repair_value")
+  lowStockCount          Int     @default(0) @map("low_stock_count")
+  lowStockValueAtRisk    Float   @default(0) @map("low_stock_value_at_risk")
+  createdAt              String? @map("created_at")
+  updatedAt              String? @map("updated_at")
+
+  @@index([day])
+  @@map("dashboard_status_snapshots")
+}
+
+model RefundRecord {
+  id               Int       @id @default(autoincrement())
+  refundNumber     String    @unique
+  sourceType       String
+  saleId           Int?
+  repairJobId      Int?
+  invoiceId        Int?
+  customerId       Int?
+  amount           Float     @default(0)
+  reason           String?
+  paymentMethod    String?
+  oldAmountPaid    Float?
+  newAmountPaid    Float?
+  oldAmountDue     Float?
+  newAmountDue     Float?
+  oldStatus        String?
+  newStatus        String?
+  refundedByUserId Int?
+  refundedByName   String?
+  refundedByRole   String?
+  metadataJson     String?
+  createdAt        DateTime  @default(now())
+
+  @@index([createdAt])
+  @@index([sourceType])
+  @@index([saleId])
+  @@index([repairJobId])
+  @@index([invoiceId])
+  @@index([refundedByName])
+}
+
+model RepairReturn {
+  id                  Int       @id @default(autoincrement())
+  repairJobId         Int
+  invoiceId           Int?
+  refundRecordId      Int?
+  returnType          String    @default("PARTIAL")
+  cashRefundAmount    Float     @default(0)
+  returnedRevenue     Float     @default(0)
+  returnedPartsSales  Float     @default(0)
+  returnedPartsCost   Float     @default(0)
+  returnedLaborAmount Float     @default(0)
+  reason              String?
+  createdAt           DateTime  @default(now())
+
+  @@index([repairJobId])
+  @@index([invoiceId])
+  @@index([createdAt])
+}
+
+model RepairPartReturn {
+  id                Int      @id @default(autoincrement())
+  repairReturnId    Int
+  repairJobPartId   Int
+  repairJobId       Int
+  invoiceId         Int?
+  inventoryItemId   Int?
+  quantity          Int
+  unitSalePrice     Float    @default(0)
+  unitInventoryCost Float    @default(0)
+  createdAt         DateTime @default(now())
+
+  @@index([repairJobPartId])
+  @@index([repairJobId])
+}
+
+model InventoryCategoryOption {
+  id        Int       @id @default(autoincrement())
+  name      String
+  nameKey   String    @unique
+  deletedAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@index([name])
+  @@index([deletedAt])
+}
+
+model InventoryItemCategoryLink {
+  id              Int      @id @default(autoincrement())
+  inventoryItemId Int
+  categoryName    String
+  createdAt       DateTime @default(now())
+
+  @@unique([inventoryItemId, categoryName])
+  @@index([categoryName])
+}
+
+model ExpenseCategoryOption {
+  id        Int       @id @default(autoincrement())
+  name      String
+  nameKey   String    @unique
+  deletedAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@index([name])
+  @@index([deletedAt])
+}
+
+model AuditLog {
+  id          Int     @id @default(autoincrement())
+  timestamp   String
+  userId      Int     @map("user_id")
+  userName    String  @map("user_name")
+  userRole    String  @map("user_role")
+  action      String
+  module      String
+  entityType  String? @map("entity_type")
+  entityId    Int?    @map("entity_id")
+  entityLabel String? @map("entity_label")
+  oldValue    String? @map("old_value")
+  newValue    String? @map("new_value")
+  details     String?
+  ipAddress   String? @map("ip_address")
+  sessionId   String? @map("session_id")
+  prevHash    String? @map("prev_hash")
+  entryHash   String? @unique @map("entry_hash")
+
+  @@index([timestamp])
+  @@index([userId])
+  @@index([module])
+  @@index([action])
+  @@map("audit_logs")
+}
+
+model SchemaMigration {
+  id        Int      @id @default(autoincrement())
+  version   Int
+  name      String
+  appliedAt DateTime @default(now()) @map("applied_at")
+
+  @@index([version])
+  @@map("schema_migrations")
+}
+
+model MigrationReport {
+  id          Int       @id @default(autoincrement())
+  startedAt   DateTime  @map("started_at")
+  finishedAt  DateTime? @map("finished_at")
+  fromVersion Int?      @map("from_version")
+  toVersion   Int?      @map("to_version")
+  backupPath  String?   @map("backup_path")
+  summaryJson String    @map("summary_json")
+  warningsJson String   @default("[]") @map("warnings_json")
+  errorsJson  String    @default("[]") @map("errors_json")
+
+  @@index([startedAt])
+  @@map("migration_reports")
+}

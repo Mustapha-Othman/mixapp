@@ -24,13 +24,16 @@ if (args.help || args.h) {
     --port 8787
 
 POST /activate payload:
-  {
-    "activationCode": "CODE-123",
-    "challenge": {
-      "type": "UNOLITESYSTEM_OFFLINE_CHALLENGE",
-      "machine": { "hash": "..." }
-    }
-  }
+	  {
+	    "activationCode": "CODE-123",
+	    "challenge": {
+	      "type": "UNOLITESYSTEM_OFFLINE_CHALLENGE",
+	      "machine": {
+	        "fingerprintHash": "...",
+	        "fingerprint": { "components": { "...": { "hash": "...", "weight": 25 } } }
+	      }
+	    }
+	  }
 
 Response:
   { "license": { "payload": { ... }, "signature": "..." } }
@@ -97,21 +100,36 @@ const parseRequestBody = async (request) =>
 	});
 
 const buildLicenseFromRequest = ({ activationCode, challenge, codeEntry }) => {
-	const machineHash = normalizeText(challenge?.machine?.hash).toLowerCase();
-	if (!machineHash) {
-		throw new Error("Challenge machine hash is required.");
+	const fingerprint =
+		challenge?.machine?.fingerprint &&
+		typeof challenge.machine.fingerprint === "object"
+			? challenge.machine.fingerprint
+			: null;
+	const fingerprintHash = normalizeText(
+		challenge?.machine?.fingerprintHash || fingerprint?.hash,
+	).toLowerCase();
+	if (
+		!fingerprintHash ||
+		!fingerprint?.components ||
+		Object.keys(fingerprint.components).length < 1
+	) {
+		throw new Error("Valid v2 machine fingerprint is required.");
 	}
 
 	const expiresAt = ensureIsoDate(codeEntry.expiresAt, "codes.expiresAt");
 	const issuedAt = new Date().toISOString();
 	const gracePeriodDays = ensurePositiveInteger(codeEntry.gracePeriodDays, 7);
+	const allowedOfflineDays = ensurePositiveInteger(
+		codeEntry.allowedOfflineDays,
+		90,
+	);
 	const maxDevices = Math.max(1, ensurePositiveInteger(codeEntry.maxDevices, 1));
 	const features = Array.isArray(codeEntry.features)
 		? codeEntry.features.map((feature) => normalizeText(feature)).filter(Boolean)
 		: ["core"];
 
 	const payload = {
-		version: 1,
+		version: 2,
 		licenseId:
 			typeof crypto.randomUUID === "function"
 				? crypto.randomUUID()
@@ -122,9 +140,15 @@ const buildLicenseFromRequest = ({ activationCode, challenge, codeEntry }) => {
 		notBefore: issuedAt,
 		expiresAt,
 		gracePeriodDays,
+		allowedOfflineDays,
 		maxDevices,
 		features,
-		deviceHash: machineHash,
+		deviceFingerprintHash: fingerprintHash,
+		fingerprint: {
+			schema: normalizeText(fingerprint.schema) || "unolitesystem-v2",
+			threshold: ensurePositiveInteger(fingerprint.threshold, 75),
+			components: fingerprint.components,
+		},
 		metadata: {
 			issuedBy: "mock-license-server",
 			activationCodeHash: hashActivationCode(activationCode),
@@ -143,6 +167,23 @@ const server = http.createServer(async (request, response) => {
 	try {
 		if (request.method === "GET" && request.url === "/health") {
 			respondJson(response, 200, { ok: true });
+			return;
+		}
+		if (
+			(request.method === "GET" || request.method === "HEAD") &&
+			request.url === "/time"
+		) {
+			if (request.method === "HEAD") {
+				response.writeHead(200, {
+					"Content-Type": "application/json",
+				});
+				response.end();
+				return;
+			}
+			respondJson(response, 200, {
+				ok: true,
+				serverTime: new Date().toISOString(),
+			});
 			return;
 		}
 
@@ -170,16 +211,25 @@ const server = http.createServer(async (request, response) => {
 			return;
 		}
 
-		const machineHash = normalizeText(challenge?.machine?.hash).toLowerCase();
-		if (!machineHash) {
-			respondJson(response, 400, { error: "Challenge machine hash is required." });
+		const activationDeviceHash =
+			normalizeText(challenge?.machine?.fingerprintHash).toLowerCase() ||
+			normalizeText(challenge?.machine?.fingerprint?.hash).toLowerCase();
+		const challengeFingerprint = challenge?.machine?.fingerprint;
+		if (
+			!activationDeviceHash ||
+			!challengeFingerprint?.components ||
+			Object.keys(challengeFingerprint.components).length < 1
+		) {
+			respondJson(response, 400, { error: "Valid v2 machine fingerprint is required." });
 			return;
 		}
 
 		const maxDevices = Math.max(1, ensurePositiveInteger(codeEntry.maxDevices, 1));
 		const activations = Array.isArray(codeEntry.activations) ? codeEntry.activations : [];
 		const alreadyActivated = activations.some(
-			(item) => normalizeText(item?.deviceHash).toLowerCase() === machineHash,
+			(item) =>
+				normalizeText(item?.deviceFingerprintHash).toLowerCase() ===
+				activationDeviceHash,
 		);
 		if (!alreadyActivated && activations.length >= maxDevices) {
 			respondJson(response, 403, {
@@ -190,7 +240,7 @@ const server = http.createServer(async (request, response) => {
 
 		if (!alreadyActivated) {
 			activations.push({
-				deviceHash: machineHash,
+				deviceFingerprintHash: activationDeviceHash,
 				activatedAt: new Date().toISOString(),
 			});
 			codeEntry.activations = activations;

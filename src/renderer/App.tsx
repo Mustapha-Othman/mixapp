@@ -1175,9 +1175,13 @@ export default function App() {
 					usePosStore.getState().setPosProductSearch(value);
 					break;
 				case "invoices":
-					useOperationsStore
-						.getState()
-						.setInvoiceQuery((prev) => ({ ...prev, page: 1, search: value }));
+					useOperationsStore.getState().setInvoiceQuery((prev) => ({
+						...prev,
+						page: 1,
+						search: value,
+						invoiceNumber: "",
+						customerName: "",
+					}));
 					break;
 				case "expenses":
 					useOperationsStore
@@ -2037,7 +2041,10 @@ export default function App() {
 							? t("license.reason.publicKeyMissing")
 							: licenseStatus?.reasonKey === "validation.licenseClockRollback"
 								? t("license.reason.clockRollback")
-								: t("license.reason.validationFailed");
+								: licenseStatus?.reasonKey ===
+										"validation.licenseOfflineCheckInRequired"
+									? t("license.reason.offlineCheckInRequired")
+									: t("license.reason.validationFailed");
 	const licenseView = (
 		<div className="relative min-h-screen appbg">
 			<div
@@ -2212,6 +2219,23 @@ export default function App() {
 									{t("license.graceEnds")}:{" "}
 									<span className="text-black dark:text-main">
 										{safeDateLabel(licenseStatus.graceEndsAt)}
+									</span>
+								</p>
+							) : null}
+							{licenseStatus.offlineCheckInDueAt ? (
+								<p className="mt-1">
+									{t("license.offlineCheckInDue")}:{" "}
+									<span className="text-black dark:text-main">
+										{safeDateLabel(licenseStatus.offlineCheckInDueAt)}
+									</span>
+								</p>
+							) : null}
+							{licenseStatus.fingerprintMatch ? (
+								<p className="mt-1">
+									{t("license.fingerprintScore")}:{" "}
+									<span className="text-black dark:text-main">
+										{licenseStatus.fingerprintMatch.score}% /{" "}
+										{licenseStatus.fingerprintMatch.threshold}%
 									</span>
 								</p>
 							) : null}
@@ -3314,7 +3338,7 @@ export default function App() {
 					onSearchChange={handleTopSearchChange}
 				/>
 
-				<main key={page} className="px-6 py-5 page-swap">
+				<main key={page} className="px-3 py-5 page-swap">
 					{renderPage(page)}
 				</main>
 			</div>

@@ -103,29 +103,31 @@ const PAGE_PATHS = {
 	invoices: "/invoices",
 } as const;
 
-const ALERT_STYLES: Record<AlertLevel, { icon: DashboardIcon; className: string }> =
-	{
-		critical: {
-			icon: AlertTriangle,
-			className:
-				"border-[#ef4444]/45 bg-[#ef4444]/10 text-[#991b1b] dark:text-[#fecaca]",
-		},
-		warning: {
-			icon: BellRing,
-			className:
-				"border-[#f59e0b]/45 bg-[#f59e0b]/10 text-[#92400e] dark:text-[#fde68a]",
-		},
-		info: {
-			icon: Activity,
-			className:
-				"border-[#3b82f6]/40 bg-[#3b82f6]/10 text-[#1d4ed8] dark:text-[#bfdbfe]",
-		},
-		success: {
-			icon: CheckCircle2,
-			className:
-				"border-[#22c55e]/40 bg-[#22c55e]/10 text-[#166534] dark:text-[#bbf7d0]",
-		},
-	};
+const ALERT_STYLES: Record<
+	AlertLevel,
+	{ icon: DashboardIcon; className: string }
+> = {
+	critical: {
+		icon: AlertTriangle,
+		className:
+			"border-[#ef4444]/45 bg-[#ef4444]/10 text-[#991b1b] dark:text-[#fecaca]",
+	},
+	warning: {
+		icon: BellRing,
+		className:
+			"border-[#f59e0b]/45 bg-[#f59e0b]/10 text-[#92400e] dark:text-[#fde68a]",
+	},
+	info: {
+		icon: Activity,
+		className:
+			"border-[#3b82f6]/40 bg-[#3b82f6]/10 text-[#1d4ed8] dark:text-[#bfdbfe]",
+	},
+	success: {
+		icon: CheckCircle2,
+		className:
+			"border-[#22c55e]/40 bg-[#22c55e]/10 text-[#166534] dark:text-[#bbf7d0]",
+	},
+};
 
 const toNumber = (value: unknown, fallback = 0) => {
 	const parsed = Number.parseFloat(`${value ?? ""}`);
@@ -161,17 +163,14 @@ function DashboardPage() {
 			lowStockItems: state.lowStockItems,
 		})),
 	);
-	const {
-		setPage,
-		setInventoryWorkspaceTab,
-		setIsExpenseModalOpen,
-	} = useUiStore(
-		useShallow((state) => ({
-			setPage: state.setPage,
-			setInventoryWorkspaceTab: state.setInventoryWorkspaceTab,
-			setIsExpenseModalOpen: state.setIsExpenseModalOpen,
-		})),
-	);
+	const { setPage, setInventoryWorkspaceTab, setIsExpenseModalOpen } =
+		useUiStore(
+			useShallow((state) => ({
+				setPage: state.setPage,
+				setInventoryWorkspaceTab: state.setInventoryWorkspaceTab,
+				setIsExpenseModalOpen: state.setIsExpenseModalOpen,
+			})),
+		);
 	const setInventoryQuery = useInventoryStore(
 		(state) => state.setInventoryQuery,
 	);
@@ -266,9 +265,13 @@ function DashboardPage() {
 				activeDebts:
 					activeDebts.status === "fulfilled" ? activeDebts.value || null : null,
 				overdueDebts:
-					overdueDebts.status === "fulfilled" ? overdueDebts.value || null : null,
+					overdueDebts.status === "fulfilled"
+						? overdueDebts.value || null
+						: null,
 				upcomingDebts:
-					upcomingDebts.status === "fulfilled" ? upcomingDebts.value || null : null,
+					upcomingDebts.status === "fulfilled"
+						? upcomingDebts.value || null
+						: null,
 				openRepairs:
 					openRepairs.status === "fulfilled"
 						? (openRepairs.value?.rows || []).filter(
@@ -288,7 +291,16 @@ function DashboardPage() {
 	}, [api]);
 
 	const openPage = useCallback(
-		(page: "pos" | "repairs" | "inventory" | "customers" | "reports" | "debts" | "invoices") => {
+		(
+			page:
+				| "pos"
+				| "repairs"
+				| "inventory"
+				| "customers"
+				| "reports"
+				| "debts"
+				| "invoices",
+		) => {
 			setPage(page);
 			navigate(PAGE_PATHS[page]);
 		},
@@ -330,8 +342,14 @@ function DashboardPage() {
 		const openRepairs = toNumber(topRow?.activeRepairs, 0);
 		const readyRepairs = toNumber(topRow?.readyRepairsToday, 0);
 		const lowStockCount = toNumber(bottomRow?.lowStockAlerts?.count, 0);
-		const inventoryRetail = toNumber((dashboard as any)?.totalInventoryValueRetail, 0);
-		const inventoryCost = toNumber((dashboard as any)?.totalInventoryValueCost, 0);
+		const inventoryRetail = toNumber(
+			(dashboard as any)?.totalInventoryValueRetail,
+			0,
+		);
+		const inventoryCost = toNumber(
+			(dashboard as any)?.totalInventoryValueCost,
+			0,
+		);
 		const invoicesToday = toNumber(topRow?.todayTransactions, 0);
 		const overdueRepairs = focusData.openRepairs.filter((repair) =>
 			isPastDate(repair.estimatedCompletionDate),
@@ -364,8 +382,14 @@ function DashboardPage() {
 
 	const statusRows = useMemo(() => {
 		const cashPositionNow = toNumber(bottomRow?.cashPositionNow, 0);
-		const outstandingRepairValue = toNumber(bottomRow?.outstandingRepairValue, 0);
-		const lowStockRiskValue = toNumber(bottomRow?.lowStockAlerts?.valueAtRisk, 0);
+		const outstandingRepairValue = toNumber(
+			bottomRow?.outstandingRepairValue,
+			0,
+		);
+		const lowStockRiskValue = toNumber(
+			bottomRow?.lowStockAlerts?.valueAtRisk,
+			0,
+		);
 		const cashCriticalThreshold = toNumber(
 			appConfig?.dashboardCashCriticalAmount,
 			0,
@@ -391,7 +415,10 @@ function DashboardPage() {
 		);
 		const lowStockCountWarningThreshold = Math.min(
 			lowStockCountCriticalThreshold,
-			Math.max(0, Math.round(toNumber(appConfig?.dashboardLowStockCountWarning, 5))),
+			Math.max(
+				0,
+				Math.round(toNumber(appConfig?.dashboardLowStockCountWarning, 5)),
+			),
 		);
 		const lowStockValueCriticalThreshold = Math.max(
 			0,
@@ -399,7 +426,10 @@ function DashboardPage() {
 		);
 		const lowStockValueWarningThreshold = Math.min(
 			lowStockValueCriticalThreshold,
-			Math.max(0, toNumber(appConfig?.dashboardLowStockValueWarningAmount, 10000)),
+			Math.max(
+				0,
+				toNumber(appConfig?.dashboardLowStockValueWarningAmount, 10000),
+			),
 		);
 		const cashLevel: BusinessStatusLevel =
 			cashPositionNow < cashCriticalThreshold
@@ -550,7 +580,10 @@ function DashboardPage() {
 			actionLabel: string;
 			onClick: () => void;
 		}> = [];
-		const overdueDebtCount = toNumber(focusData.overdueDebts?.summary?.overdueCount, 0);
+		const overdueDebtCount = toNumber(
+			focusData.overdueDebts?.summary?.overdueCount,
+			0,
+		);
 		if (overdueDebtCount > 0) {
 			rows.push({
 				key: "overdue-debts",
@@ -563,7 +596,10 @@ function DashboardPage() {
 				onClick: () => openPage("debts"),
 			});
 		}
-		const upcomingDebtCount = toNumber(focusData.upcomingDebts?.summary?.upcomingCount, 0);
+		const upcomingDebtCount = toNumber(
+			focusData.upcomingDebts?.summary?.upcomingCount,
+			0,
+		);
 		if (upcomingDebtCount > 0) {
 			rows.push({
 				key: "upcoming-debts",
@@ -671,16 +707,16 @@ function DashboardPage() {
 	}));
 
 	return (
-		<div className="space-y-5 animate-page" dir={uiLanguage === "ar" ? "rtl" : "ltr"}>
+		<div
+			className="space-y-5 animate-page"
+			dir={uiLanguage === "ar" ? "rtl" : "ltr"}
+		>
 			<div className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
 				<div>
-					<p className="text-sm font-bold text-[#6366f1]">
-						{text("ERP command center", "مركز تحكم ERP")}
-					</p>
-					<h1 className="mt-1 text-2xl font-black text-[var(--text)]">
+					<h1 className="mt-1 text-2xl font-black text-(--text)">
 						{text("Business Dashboard", "لوحة التحكم الرئيسية")}
 					</h1>
-					<p className="mt-1 max-w-3xl text-sm text-[var(--subtle)]">
+					<p className="mt-1 max-w-3xl text-sm text-(--subtle)">
 						{text(
 							"Live operational view for finance, sales, debts, repairs, stock, and activity.",
 							"عرض تشغيلي مباشر للمالية والمبيعات والديون والصيانة والمخزون والنشاط.",
@@ -691,7 +727,7 @@ function DashboardPage() {
 					<button
 						type="button"
 						onClick={() => openPage("pos")}
-						className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#6366f1] px-3 py-2 text-sm! font-bold text-white shadow-sm"
+						className="inline-flex items-center justify-center gap-2 rounded-lg bg-main px-3 py-2 text-sm! font-bold text-white shadow-sm"
 					>
 						<ShoppingCart className="h-4 w-4" />
 						{text("New sale", "بيع جديد")}
@@ -699,7 +735,7 @@ function DashboardPage() {
 					<button
 						type="button"
 						onClick={openCreateRepairModal}
-						className="inline-flex items-center justify-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm! font-bold text-[var(--text)]"
+						className="inline-flex items-center justify-center gap-2 rounded-lg border border-(--border) bg-(--surface) px-3 py-2 text-sm! font-bold text-(--text)"
 					>
 						<Wrench className="h-4 w-4" />
 						{text("Repair", "صيانة")}
@@ -716,15 +752,24 @@ function DashboardPage() {
 			<div className="grid grid-cols-1 gap-5 xl:grid-cols-[1.45fr_0.9fr]">
 				<Section
 					title={text("Revenue analytics", "تحليلات الإيرادات")}
-					subtitle={text("Current month against previous month", "الشهر الحالي مقارنة بالسابق")}
+					subtitle={text(
+						"Current month against previous month",
+						"الشهر الحالي مقارنة بالسابق",
+					)}
 					icon={LineChartIcon}
 				>
 					<div className="h-72">
 						<ResponsiveContainer width="100%" height="100%">
 							<LineChart data={derived.revenueRows}>
 								<CartesianGrid strokeDasharray="3 3" stroke={chartGridColor} />
-								<XAxis dataKey="day" tick={{ fill: chartTextColor, fontSize: 12 }} />
-								<YAxis tick={{ fill: chartTextColor, fontSize: 12 }} width={48} />
+								<XAxis
+									dataKey="day"
+									tick={{ fill: chartTextColor, fontSize: 12 }}
+								/>
+								<YAxis
+									tick={{ fill: chartTextColor, fontSize: 12 }}
+									width={48}
+								/>
 								<Tooltip />
 								<Line
 									type="monotone"
@@ -782,19 +827,43 @@ function DashboardPage() {
 			<div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
 				<Section
 					title={text("Repair overview", "ملخص الصيانة")}
-					subtitle={text("Open workload and delivery pressure", "العمل المفتوح وضغط التسليم")}
+					subtitle={text(
+						"Open workload and delivery pressure",
+						"العمل المفتوح وضغط التسليم",
+					)}
 					icon={Wrench}
 				>
 					<div className="grid grid-cols-2 gap-3">
 						{[
-							{ label: text("Under repair", "تحت الصيانة"), value: repairCounts.open, color: "#6366f1" },
-							{ label: text("Ready", "جاهز"), value: repairCounts.ready, color: "#22c55e" },
-							{ label: text("Late", "متأخر"), value: repairCounts.late, color: "#ef4444" },
-							{ label: text("Waiting parts", "بانتظار قطع"), value: repairCounts.waiting, color: "#f59e0b" },
+							{
+								label: text("Under repair", "تحت الصيانة"),
+								value: repairCounts.open,
+								color: "#6366f1",
+							},
+							{
+								label: text("Ready", "جاهز"),
+								value: repairCounts.ready,
+								color: "#22c55e",
+							},
+							{
+								label: text("Late", "متأخر"),
+								value: repairCounts.late,
+								color: "#ef4444",
+							},
+							{
+								label: text("Waiting parts", "بانتظار قطع"),
+								value: repairCounts.waiting,
+								color: "#f59e0b",
+							},
 						].map((row) => (
-							<div key={row.label} className="rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3">
+							<div
+								key={row.label}
+								className="rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3"
+							>
 								<p className="text-xs text-[var(--subtle)]">{row.label}</p>
-								<p className="mt-1 text-xl font-black text-[var(--text)]">{row.value}</p>
+								<p className="mt-1 text-xl font-black text-[var(--text)]">
+									{row.value}
+								</p>
 								<div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--border)]">
 									<div
 										className="h-full rounded-full"
@@ -817,26 +886,36 @@ function DashboardPage() {
 							>
 								<span className="min-w-0">
 									<span className="block truncate text-sm font-bold text-[var(--text)]">
-										{repair.ticketNumber} - {repair.deviceBrand} {repair.deviceModel}
+										{repair.ticketNumber} - {repair.deviceBrand}{" "}
+										{repair.deviceModel}
 									</span>
 									<span className="block truncate text-xs text-[var(--subtle)]">
 										{repair.customer?.name || text("Customer", "عميل")}
 									</span>
 								</span>
 								<span className="shrink-0 rounded-full bg-[#6366f1]/10 px-2 py-1 text-xs font-bold text-[#6366f1]">
-									{REPAIR_STATUS_LABELS[repair.status]?.[uiLanguage] || repair.status}
+									{REPAIR_STATUS_LABELS[repair.status]?.[uiLanguage] ||
+										repair.status}
 								</span>
 							</button>
 						))}
 						{focusData.openRepairs.length < 1 ? (
-							<EmptyState text={text("No open repair sample loaded.", "لا توجد عينة صيانة مفتوحة.")} />
+							<EmptyState
+								text={text(
+									"No open repair sample loaded.",
+									"لا توجد عينة صيانة مفتوحة.",
+								)}
+							/>
 						) : null}
 					</div>
 				</Section>
 
 				<Section
 					title={text("Inventory status", "حالة المخزون")}
-					subtitle={text("Low stock, value, and top movers", "النواقص والقيمة والأعلى مبيعًا")}
+					subtitle={text(
+						"Low stock, value, and top movers",
+						"النواقص والقيمة والأعلى مبيعًا",
+					)}
 					icon={Boxes}
 					action={
 						<button
@@ -886,23 +965,40 @@ function DashboardPage() {
 							</button>
 						))}
 						{lowStockPreview.length < 1 ? (
-							<EmptyState text={text("No low-stock products right now.", "لا توجد نواقص مخزون حاليًا.")} />
+							<EmptyState
+								text={text(
+									"No low-stock products right now.",
+									"لا توجد نواقص مخزون حاليًا.",
+								)}
+							/>
 						) : null}
 					</div>
 				</Section>
 
 				<Section
 					title={text("Business health", "صحة العمل")}
-					subtitle={text("Cash, repair exposure, and stock risk", "النقدية ومخاطر الصيانة والمخزون")}
+					subtitle={text(
+						"Cash, repair exposure, and stock risk",
+						"النقدية ومخاطر الصيانة والمخزون",
+					)}
 					icon={BarChart3}
 				>
 					<div className="grid grid-cols-[120px_1fr] items-center gap-4">
 						<div className="h-32">
 							<ResponsiveContainer width="100%" height="100%">
 								<PieChart>
-									<Pie data={statusPieData} innerRadius={36} outerRadius={58} dataKey="value" stroke="none">
+									<Pie
+										data={statusPieData}
+										innerRadius={36}
+										outerRadius={58}
+										dataKey="value"
+										stroke="none"
+									>
 										{statusPieData.map((entry) => (
-											<Cell key={entry.name} fill={STATUS_COLORS[entry.level]} />
+											<Cell
+												key={entry.name}
+												fill={STATUS_COLORS[entry.level]}
+											/>
 										))}
 									</Pie>
 								</PieChart>
@@ -910,16 +1006,25 @@ function DashboardPage() {
 						</div>
 						<div className="space-y-2">
 							{statusRows.map((row) => (
-								<div key={row.key} className="rounded-lg border border-[var(--border)] bg-[var(--bg)] p-2">
+								<div
+									key={row.key}
+									className="rounded-lg border border-[var(--border)] bg-[var(--bg)] p-2"
+								>
 									<div className="flex items-center justify-between gap-2">
-										<p className="truncate text-xs font-bold text-[var(--subtle)]">{row.title}</p>
+										<p className="truncate text-xs font-bold text-[var(--subtle)]">
+											{row.title}
+										</p>
 										<span
 											className="h-2.5 w-2.5 shrink-0 rounded-full"
 											style={{ backgroundColor: STATUS_COLORS[row.level] }}
 										/>
 									</div>
-									<p className="mt-1 truncate text-sm font-black text-[var(--text)]">{row.value}</p>
-									<p className="truncate text-xs text-[var(--subtle)]">{row.helper}</p>
+									<p className="mt-1 truncate text-sm font-black text-[var(--text)]">
+										{row.value}
+									</p>
+									<p className="truncate text-xs text-[var(--subtle)]">
+										{row.helper}
+									</p>
 								</div>
 							))}
 						</div>
@@ -930,7 +1035,10 @@ function DashboardPage() {
 			<div className="grid grid-cols-1 gap-5 xl:grid-cols-[1fr_1fr_0.8fr]">
 				<Section
 					title={text("Profit vs expenses", "الأرباح مقابل المصروفات")}
-					subtitle={text("Month-to-date operating signal", "مؤشر تشغيلي للشهر الحالي")}
+					subtitle={text(
+						"Month-to-date operating signal",
+						"مؤشر تشغيلي للشهر الحالي",
+					)}
 					icon={TrendingDown}
 				>
 					<div className="h-64">
@@ -950,11 +1058,27 @@ function DashboardPage() {
 								]}
 							>
 								<CartesianGrid strokeDasharray="3 3" stroke={chartGridColor} />
-								<XAxis dataKey="name" tick={{ fill: chartTextColor, fontSize: 12 }} />
-								<YAxis tick={{ fill: chartTextColor, fontSize: 12 }} width={48} />
+								<XAxis
+									dataKey="name"
+									tick={{ fill: chartTextColor, fontSize: 12 }}
+								/>
+								<YAxis
+									tick={{ fill: chartTextColor, fontSize: 12 }}
+									width={48}
+								/>
 								<Tooltip />
-								<Bar dataKey="profit" name={text("Profit", "الأرباح")} fill="#22c55e" radius={[6, 6, 0, 0]} />
-								<Bar dataKey="expenses" name={text("Expenses", "المصروفات")} fill="#f59e0b" radius={[6, 6, 0, 0]} />
+								<Bar
+									dataKey="profit"
+									name={text("Profit", "الأرباح")}
+									fill="#22c55e"
+									radius={[6, 6, 0, 0]}
+								/>
+								<Bar
+									dataKey="expenses"
+									name={text("Expenses", "المصروفات")}
+									fill="#f59e0b"
+									radius={[6, 6, 0, 0]}
+								/>
 							</BarChart>
 						</ResponsiveContainer>
 					</div>
@@ -962,44 +1086,93 @@ function DashboardPage() {
 
 				<Section
 					title={text("Top selling products", "المنتجات الأعلى مبيعًا")}
-					subtitle={text("Real sales data from this week", "بيانات بيع فعلية لهذا الأسبوع")}
+					subtitle={text(
+						"Real sales data from this week",
+						"بيانات بيع فعلية لهذا الأسبوع",
+					)}
 					icon={ShoppingCart}
 				>
 					<div className="space-y-2">
 						{topSelling.map((row: any, index: number) => (
-							<div key={`${row.sku}-${row.productName}`} className="rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3">
+							<div
+								key={`${row.sku}-${row.productName}`}
+								className="rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3"
+							>
 								<div className="flex items-center justify-between gap-3">
 									<p className="min-w-0 truncate text-sm font-black text-[var(--text)]">
 										{index + 1}. {row.productName}
 									</p>
-									<p className="shrink-0 text-sm font-black text-[#22c55e]">{money(row.revenue)}</p>
+									<p className="shrink-0 text-sm font-black text-[#22c55e]">
+										{money(row.revenue)}
+									</p>
 								</div>
 								<p className="mt-1 text-xs text-[var(--subtle)]">
-									{row.sku} - {toNumber(row.unitsSold, 0).toFixed(0)} {text("units", "وحدة")}
+									{row.sku} - {toNumber(row.unitsSold, 0).toFixed(0)}{" "}
+									{text("units", "وحدة")}
 								</p>
 							</div>
 						))}
 						{topSelling.length < 1 ? (
-							<EmptyState text={text("No sales recorded this week.", "لا توجد مبيعات مسجلة هذا الأسبوع.")} />
+							<EmptyState
+								text={text(
+									"No sales recorded this week.",
+									"لا توجد مبيعات مسجلة هذا الأسبوع.",
+								)}
+							/>
 						) : null}
 					</div>
 				</Section>
 
 				<Section
 					title={text("Quick actions", "إجراءات سريعة")}
-					subtitle={text("Fast access to common work", "وصول سريع للعمليات اليومية")}
+					subtitle={text(
+						"Fast access to common work",
+						"وصول سريع للعمليات اليومية",
+					)}
 					icon={PackagePlus}
 				>
 					<div className="grid grid-cols-2 gap-2">
 						{[
-							{ label: text("Sale", "بيع"), icon: ShoppingCart, action: () => openPage("pos") },
-							{ label: text("Repair", "صيانة"), icon: Wrench, action: openCreateRepairModal },
-							{ label: text("Product", "منتج"), icon: PackagePlus, action: openCreateInventoryModal },
-							{ label: text("Debt", "دين"), icon: HandCoins, action: () => openPage("debts") },
-							{ label: text("Customers", "عملاء"), icon: Users, action: () => openPage("customers") },
-							{ label: text("Reports", "تقارير"), icon: BarChart3, action: () => openPage("reports") },
-							{ label: text("Invoice", "فاتورة"), icon: FilePlus2, action: openCreateInvoiceModal },
-							{ label: text("Expense", "مصروف"), icon: ReceiptText, action: () => setIsExpenseModalOpen(true) },
+							{
+								label: text("Sale", "بيع"),
+								icon: ShoppingCart,
+								action: () => openPage("pos"),
+							},
+							{
+								label: text("Repair", "صيانة"),
+								icon: Wrench,
+								action: openCreateRepairModal,
+							},
+							{
+								label: text("Product", "منتج"),
+								icon: PackagePlus,
+								action: openCreateInventoryModal,
+							},
+							{
+								label: text("Debt", "دين"),
+								icon: HandCoins,
+								action: () => openPage("debts"),
+							},
+							{
+								label: text("Customers", "عملاء"),
+								icon: Users,
+								action: () => openPage("customers"),
+							},
+							{
+								label: text("Reports", "تقارير"),
+								icon: BarChart3,
+								action: () => openPage("reports"),
+							},
+							{
+								label: text("Invoice", "فاتورة"),
+								icon: FilePlus2,
+								action: openCreateInvoiceModal,
+							},
+							{
+								label: text("Expense", "مصروف"),
+								icon: ReceiptText,
+								action: () => setIsExpenseModalOpen(true),
+							},
 						].map((action) => {
 							const Icon = action.icon;
 							return (
@@ -1021,7 +1194,10 @@ function DashboardPage() {
 			<div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
 				<Section
 					title={text("Recent activity", "النشاط الأخير")}
-					subtitle={text("Sales, invoices, and repair updates", "المبيعات والفواتير وتحديثات الصيانة")}
+					subtitle={text(
+						"Sales, invoices, and repair updates",
+						"المبيعات والفواتير وتحديثات الصيانة",
+					)}
 					icon={Activity}
 				>
 					<div className="space-y-3">
@@ -1063,7 +1239,10 @@ function DashboardPage() {
 									>
 										<span
 											className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full"
-											style={{ backgroundColor: `${activity.color}1a`, color: activity.color }}
+											style={{
+												backgroundColor: `${activity.color}1a`,
+												color: activity.color,
+											}}
 										>
 											<Icon className="h-4 w-4" />
 										</span>
@@ -1078,25 +1257,41 @@ function DashboardPage() {
 									</button>
 								);
 							})}
-						{recentTransactions.length + focusData.recentInvoices.length + focusData.openRepairs.length < 1 ? (
-							<EmptyState text={text("No recent activity found.", "لا يوجد نشاط حديث.")} />
+						{recentTransactions.length +
+							focusData.recentInvoices.length +
+							focusData.openRepairs.length <
+						1 ? (
+							<EmptyState
+								text={text("No recent activity found.", "لا يوجد نشاط حديث.")}
+							/>
 						) : null}
 					</div>
 				</Section>
 
 				<Section
 					title={text("Collections and debts", "التحصيلات والمديونيات")}
-					subtitle={text("Receivables, payables, and due pressure", "المستحقات والالتزامات ومواعيدها")}
+					subtitle={text(
+						"Receivables, payables, and due pressure",
+						"المستحقات والالتزامات ومواعيدها",
+					)}
 					icon={CalendarClock}
 				>
 					<div className="grid grid-cols-2 gap-3">
 						<div className="rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3">
-							<p className="text-xs text-[var(--subtle)]">{text("To collect", "للتحصيل")}</p>
-							<p className="mt-1 text-xl font-black text-[#22c55e]">{money(derived.owedToMe)}</p>
+							<p className="text-xs text-[var(--subtle)]">
+								{text("To collect", "للتحصيل")}
+							</p>
+							<p className="mt-1 text-xl font-black text-[#22c55e]">
+								{money(derived.owedToMe)}
+							</p>
 						</div>
 						<div className="rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3">
-							<p className="text-xs text-[var(--subtle)]">{text("To pay", "للسداد")}</p>
-							<p className="mt-1 text-xl font-black text-[#ef4444]">{money(derived.owe)}</p>
+							<p className="text-xs text-[var(--subtle)]">
+								{text("To pay", "للسداد")}
+							</p>
+							<p className="mt-1 text-xl font-black text-[#ef4444]">
+								{money(derived.owe)}
+							</p>
 						</div>
 					</div>
 					<div className="mt-3 space-y-2">
@@ -1108,7 +1303,9 @@ function DashboardPage() {
 								className="flex w-full items-center justify-between gap-3 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-start"
 							>
 								<span className="min-w-0">
-									<span className="block truncate text-sm font-bold text-[var(--text)]">{debt.title}</span>
+									<span className="block truncate text-sm font-bold text-[var(--text)]">
+										{debt.title}
+									</span>
 									<span className="block truncate text-xs text-[var(--subtle)]">
 										{debt.personName} - {safeDateLabel(debt.dueDate)}
 									</span>
@@ -1119,7 +1316,9 @@ function DashboardPage() {
 							</button>
 						))}
 						{(focusData.activeDebts?.rows || []).length < 1 ? (
-							<EmptyState text={text("No active debts found.", "لا توجد ديون نشطة.")} />
+							<EmptyState
+								text={text("No active debts found.", "لا توجد ديون نشطة.")}
+							/>
 						) : null}
 					</div>
 				</Section>

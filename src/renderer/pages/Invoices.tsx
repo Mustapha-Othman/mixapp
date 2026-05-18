@@ -11,7 +11,6 @@ import {
 	Printer,
 	PrinterIcon,
 	RefreshCcw,
-	Search,
 	Trash2,
 	Wrench,
 } from "lucide-react";
@@ -56,6 +55,7 @@ const getPaymentLabel = (
 function InvoicesPage() {
 	const { t, uiLanguage } = useLang();
 	const isLoading = useUiStore((state) => state.isLoading);
+	const setTopSearch = useUiStore((state) => state.setTopSearch);
 	const {
 		invoiceQuery,
 		setInvoiceQuery,
@@ -531,7 +531,8 @@ function InvoicesPage() {
 				return "border-indigo-500/30 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300";
 		}
 	};
-	const resetInvoiceFilters = () =>
+	const resetInvoiceFilters = () => {
+		setTopSearch("");
 		setInvoiceQuery((prev: any) => ({
 			...prev,
 			page: 1,
@@ -546,6 +547,7 @@ function InvoicesPage() {
 			from: "",
 			to: "",
 		}));
+	};
 	const summary = useMemo(() => {
 		const rows = invoiceRows;
 		return rows.reduce(
@@ -707,58 +709,8 @@ function InvoicesPage() {
 				</div>
 
 				<div className={`${CARD_CLASS} p-3`}>
-					<div className="grid grid-cols-1 gap-3 lg:grid-cols-[1fr_1fr_auto]">
-						<label className="space-y-1">
-							<span className={`text-xs font-medium ${MUTED_TEXT}`}>
-								{t("invoices.invoiceNumber")}
-							</span>
-							<div className="relative">
-								<Search className="pointer-events-none absolute top-1/2 size-4 -translate-y-1/2 text-gray-400 ltr:left-3 rtl:right-3" />
-								<input
-									aria-label={t("invoices.invoiceNumber")}
-									value={invoiceQuery.invoiceNumber || ""}
-									onChange={(event) =>
-										setInvoiceQuery((prev: any) => ({
-											...prev,
-											page: 1,
-											search: "",
-											invoiceNumber: event.target.value,
-										}))
-									}
-									placeholder={localText(
-										"Search invoice number",
-										"بحث برقم الفاتورة",
-									)}
-									className={cn(FIELD_CLASS, "ltr:pl-9 rtl:pr-9")}
-								/>
-							</div>
-						</label>
-						<label className="space-y-1">
-							<span className={`text-xs font-medium ${MUTED_TEXT}`}>
-								{t("common.customer")}
-							</span>
-							<div className="relative">
-								<Search className="pointer-events-none absolute top-1/2 size-4 -translate-y-1/2 text-gray-400 ltr:left-3 rtl:right-3" />
-								<input
-									aria-label={t("common.customer")}
-									value={invoiceQuery.customerName || ""}
-									onChange={(event) =>
-										setInvoiceQuery((prev: any) => ({
-											...prev,
-											page: 1,
-											search: "",
-											customerName: event.target.value,
-										}))
-									}
-									placeholder={localText(
-										"Search customer name",
-										"بحث باسم العميل",
-									)}
-									className={cn(FIELD_CLASS, "ltr:pl-9 rtl:pr-9")}
-								/>
-							</div>
-						</label>
-						<div className="flex items-end gap-2">
+					<div className="flex flex-wrap items-center justify-end gap-3">
+						<div className="flex items-center gap-2">
 							<button
 								type="button"
 								onClick={() => setAreAdvancedFiltersOpen((prev) => !prev)}
@@ -1049,7 +1001,7 @@ function InvoicesPage() {
 																		]);
 																	}, t("invoices.invoiceStatusUpdated"));
 																}}
-																className="rounded-md bg-emerald-600 px-2.5 py-2 text-xs font-semibold text-white"
+																className="rounded-md bg-emerald-600 px-2.5 py-1 text-sm! font-semibold text-white"
 															>
 																{t("common.receiptToPaid")}
 															</button>
@@ -1196,13 +1148,13 @@ function InvoicesPage() {
 								) : null}
 								{selectedInvoice?.repairJob ? (
 									<button
-										className="inline-flex items-center gap-2 rounded-md border border-[#2a2a35] bg-main px-3 py-2 text-sm font-medium text-white"
+										className="inline-flex w-full items-center gap-x-2 rounded-md border border-main bg-white px-0 py-0 text-sm font-bold! text-main overflow-hidden dark:bg-main-black dark:text-white"
 										type="button"
 										onClick={() =>
 											openRepairDetail(selectedInvoice?.repairJob?.id)
 										}
 									>
-										<Wrench className="size-4" />
+										<Wrench className="size-10 bg-main text-white p-2" />
 										{t("customers.openRepairJob")}{" "}
 										{selectedInvoice?.repairJob?.ticketNumber}
 									</button>
@@ -1282,14 +1234,25 @@ function InvoicesPage() {
 										</ul>
 									</div>
 								) : null}
-								<ComboBox
-									label={t("common.status")}
-									value={selectedInvoice.status}
-									onChange={updateSelectedInvoiceStatus}
-									options={statusOptions}
-									ariaLabel={t("common.status")}
-									allowCustomValue={false}
-								/>
+								<label className="space-y-1">
+									<span className={`text-xs font-medium ${MUTED_TEXT}`}>
+										{t("common.status")}
+									</span>
+									<select
+										aria-label={t("common.status")}
+										value={selectedInvoice.status}
+										onChange={(event) =>
+											updateSelectedInvoiceStatus(event.target.value)
+										}
+										className={cn(FIELD_CLASS, "text-sm! mb-10")}
+									>
+										{bootstrap.enums.invoiceStatus.map((status: string) => (
+											<option key={status} value={status}>
+												{invoicestatus(status, t)}
+											</option>
+										))}
+									</select>
+								</label>
 								<div className="grid grid-cols-2 gap-2">
 									<button
 										type="button"
@@ -1514,31 +1477,31 @@ function InvoicesPage() {
 						const preview = getItemRefundPreview(itemRefundInvoice);
 						return (
 							<div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3">
-								<p className="text-sm font-medium text-[#f1f1f3]">
-									Refund preview
+								<p className="text-md font-extrabold text-[#f1f1f3] ">
+									{t("invoices.refundPreview")}
 								</p>
-								<div className="mt-2 grid grid-cols-2 gap-2 text-xs text-[#cbd5e1]">
+								<div className="mt-2 grid grid-cols-2 gap-2 text-md dark:text-gray-400 text-gray-500">
 									<p>
-										Selected subtotal:{" "}
-										<span className="text-white">
+										{t("invoices.refundSelectedSubtotal")}:{" "}
+										<span className="dark:text-white text-main! font-extrabold">
 											{money(preview.refundSubtotal)}
 										</span>
 									</p>
 									<p>
-										Discount share:{" "}
-										<span className="text-white">
+										{t("invoices.refundDiscountShare")}:{" "}
+										<span className="dark:text-white text-main! font-extrabold">
 											{money(preview.refundedDiscountAmount)}
 										</span>
 									</p>
 									<p>
-										Refund amount:{" "}
-										<span className="text-white">
+										{t("invoices.refundCalculatedAmount")}:{" "}
+										<span className="dark:text-white text-main! font-extrabold">
 											{money(preview.refundAmount)}
 										</span>
 									</p>
 									<p>
-										New invoice total:{" "}
-										<span className="text-white">
+										{t("invoices.refundNextInvoiceTotal")}:{" "}
+										<span className="dark:text-white text-main! font-extrabold">
 											{money(preview.nextTotal)}
 										</span>
 									</p>

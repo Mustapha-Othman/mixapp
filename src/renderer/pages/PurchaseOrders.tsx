@@ -8,7 +8,6 @@ import {
 	RefreshCw,
 	RotateCcw,
 	Save,
-	Search,
 	ShoppingBasket,
 	Trash2,
 	Truck,
@@ -1097,15 +1096,8 @@ function PurchaseOrdersPage() {
 						<h3 className="text-lg font-black">
 							{localText("Purchase history", "سجل فواتير الشراء")}
 						</h3>
-						<p className="text-sm font-semibold text-slate-500 dark:text-slate-400">
-							{localText(
-								"Search is taken from the top search box.",
-								"البحث مرتبط بمربع البحث العلوي.",
-							)}
-						</p>
 					</div>
 					<div className="flex items-center gap-2">
-						<Search className="size-4 text-slate-400" />
 						<select
 							value={historyPageSize}
 							onChange={(event) => {

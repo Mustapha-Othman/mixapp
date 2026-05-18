@@ -81,7 +81,8 @@ function RepairJobDetailPage() {
 		profit: isArabic ? "الربح" : "Profit",
 		returnPart: isArabic ? "مرتجع" : "Return",
 		labor: isArabic ? "مصنعية" : "Labor",
-		openInvoice: isArabic ? "إنشاء / فتح فاتورة" : "Create / open invoice",
+		createInvoice: isArabic ? "إنشاء فاتورة" : "Create invoice",
+		viewInvoice: isArabic ? "عرض الفاتورة" : "View invoice",
 		paidAt: isArabic ? "آخر سداد" : "Last payment",
 		noTimeline: isArabic ? "لا توجد حركة بعد" : "No activity yet",
 		noPhotos: isArabic ? "لا توجد صور مرفوعة" : "No photos uploaded",
@@ -90,10 +91,17 @@ function RepairJobDetailPage() {
 	};
 
 	const { setSelectedCustomerId } = useCustomerStore(
-		useShallow((state) => ({ setSelectedCustomerId: state.setSelectedCustomerId })),
+		useShallow((state) => ({
+			setSelectedCustomerId: state.setSelectedCustomerId,
+		})),
 	);
-	const { bootstrap } = useOperationsStore(
-		useShallow((state) => ({ bootstrap: state.bootstrap })),
+	const { bootstrap, setSelectedInvoiceId, setSelectedInvoice } =
+		useOperationsStore(
+			useShallow((state) => ({
+				bootstrap: state.bootstrap,
+				setSelectedInvoiceId: state.setSelectedInvoiceId,
+				setSelectedInvoice: state.setSelectedInvoice,
+			})),
 	);
 	const whatsAppEnabled = Boolean(bootstrap?.settings?.whatsappEnabled);
 	const {
@@ -261,7 +269,8 @@ function RepairJobDetailPage() {
 	const canIssueRefund =
 		currentUser?.role === "ADMIN" || currentUser?.role === "CASHIER";
 	const partsCost = (selectedRepair.parts || []).reduce(
-		(sum: number, part: any) => sum + toNumber(part.unitCost, 0) * toNumber(part.quantity, 0),
+		(sum: number, part: any) =>
+			sum + toNumber(part.unitCost, 0) * toNumber(part.quantity, 0),
 		0,
 	);
 	const laborCost = Math.max(0, toNumber(selectedRepair.laborCost, 0));
@@ -271,7 +280,10 @@ function RepairJobDetailPage() {
 	);
 	const paidAmount = Math.max(
 		0,
-		toNumber(selectedRepair.invoice?.amountPaid, toNumber(selectedRepair.deposit, 0)),
+		toNumber(
+			selectedRepair.invoice?.amountPaid,
+			toNumber(selectedRepair.deposit, 0),
+		),
 	);
 	const dueAmount = Math.max(
 		0,
@@ -303,7 +315,9 @@ function RepairJobDetailPage() {
 		let shouldRequirePin = true;
 		try {
 			const appConfig = await api.appConfig.get();
-			shouldRequirePin = Boolean(appConfig?.refundPinConfirmationEnabled ?? true);
+			shouldRequirePin = Boolean(
+				appConfig?.refundPinConfirmationEnabled ?? true,
+			);
 		} catch {
 			shouldRequirePin = true;
 		}
@@ -320,20 +334,16 @@ function RepairJobDetailPage() {
 				laborCost: Number(laborCostDraft),
 				internalNotes: notesDraft,
 			});
-			await Promise.all([loadRepairDetail(selectedRepair.id), loadRepairs(), refreshBootstrap()]);
+			await Promise.all([
+				loadRepairDetail(selectedRepair.id),
+				loadRepairs(),
+				refreshBootstrap(),
+			]);
 		}, t("repairDetail.diagnosisUpdated"));
 
 	const markDelivered = () =>
 		void runTask(async () => {
 			await api.repairs.updateStatus(selectedRepair.id, "DELIVERED");
-			const linkedInvoiceId = selectedRepair.invoice?.id;
-			if (linkedInvoiceId) {
-				try {
-					await api.invoices.updateStatus(linkedInvoiceId, "PAID");
-				} catch {
-					// The repair delivery service already settles linked invoices when possible.
-				}
-			}
 			await Promise.all([
 				loadRepairDetail(selectedRepair.id),
 				loadRepairs(),
@@ -343,7 +353,11 @@ function RepairJobDetailPage() {
 			]);
 		}, t("repairDetail.markedAsDelivered"));
 
-	const openInvoice = () => {
+	const createInvoice = () => {
+		if (selectedRepair.invoice) {
+			addToast("error", t("validation.invoiceAlreadyCreatedForRepair"));
+			return;
+		}
 		openCreateInvoiceModal({
 			customerId: `${selectedRepair.customerId}`,
 			repairJobId: `${selectedRepair.id}`,
@@ -353,9 +367,19 @@ function RepairJobDetailPage() {
 		});
 	};
 
+	const viewInvoice = () => {
+		if (!selectedRepair.invoice) {
+			return;
+		}
+		setSelectedInvoiceId(selectedRepair.invoice.id);
+		setSelectedInvoice(null);
+		setPage("invoices");
+		navigate("/invoices");
+	};
+
 	const addPayment = () => {
 		if (!selectedRepair.invoice) {
-			openInvoice();
+			createInvoice();
 			return;
 		}
 		const invoice = selectedRepair.invoice;
@@ -365,28 +389,31 @@ function RepairJobDetailPage() {
 			return;
 		}
 		const nextPaid = Math.min(invoiceTotal, paidAmount + amount);
-		void runTask(async () => {
-			await api.invoices.update(invoice.id, {
-				customerId: invoice.customerId,
-				repairJobId: selectedRepair.id,
-				saleId: invoice.saleId || null,
-				subtotal: invoice.subtotal,
-				taxRate: invoice.taxRate,
-				discountAmount: invoice.discountAmount,
-				amountPaid: nextPaid,
-				dueDate: invoice.dueDate || null,
-				notes: invoice.notes || "",
-				status: nextPaid >= invoiceTotal ? "PAID" : "PARTIAL",
-			});
-			setPaymentDraft("");
-			await Promise.all([
-				loadRepairDetail(selectedRepair.id),
-				loadRepairs(),
-				loadInvoices(),
-				refreshBootstrap(),
-				loadReports(),
-			]);
-		}, isArabic ? "تم تسجيل الدفعة" : "Payment recorded");
+		void runTask(
+			async () => {
+				await api.invoices.update(invoice.id, {
+					customerId: invoice.customerId,
+					repairJobId: selectedRepair.id,
+					saleId: invoice.saleId || null,
+					subtotal: invoice.subtotal,
+					taxRate: invoice.taxRate,
+					discountAmount: invoice.discountAmount,
+					amountPaid: nextPaid,
+					dueDate: invoice.dueDate || null,
+					notes: invoice.notes || "",
+					status: nextPaid >= invoiceTotal ? "PAID" : "PARTIAL",
+				});
+				setPaymentDraft("");
+				await Promise.all([
+					loadRepairDetail(selectedRepair.id),
+					loadRepairs(),
+					loadInvoices(),
+					refreshBootstrap(),
+					loadReports(),
+				]);
+			},
+			isArabic ? "تم تسجيل الدفعة" : "Payment recorded",
+		);
 	};
 
 	const handleOpenWhatsAppModal = () => {
@@ -457,7 +484,12 @@ function RepairJobDetailPage() {
 			await new Promise((resolve) => window.setTimeout(resolve, 0));
 			const pin = await requestRefundPinIfRequired();
 			if (pin === "cancelled") return { cancelled: true } as const;
-			await api.repairs.refund(selectedRepair.id, refundAmount, refundReason || null, pin);
+			await api.repairs.refund(
+				selectedRepair.id,
+				refundAmount,
+				refundReason || null,
+				pin,
+			);
 			await Promise.all([
 				loadRepairDetail(selectedRepair.id),
 				loadRepairs(),
@@ -479,7 +511,9 @@ function RepairJobDetailPage() {
 		}
 		const maxQuantity = Math.max(0, Math.round(toNumber(part.quantity, 0)));
 		const rawQuantity = window.prompt(
-			isArabic ? `كمية القطعة المرتجعة؟ الحد الأقصى ${maxQuantity}` : `Quantity to return? Max ${maxQuantity}`,
+			isArabic
+				? `كمية القطعة المرتجعة؟ الحد الأقصى ${maxQuantity}`
+				: `Quantity to return? Max ${maxQuantity}`,
 			"1",
 		);
 		if (rawQuantity === null) return;
@@ -489,31 +523,43 @@ function RepairJobDetailPage() {
 			return;
 		}
 		const refundAmount = quantity * Math.max(0, toNumber(part.unitCost, 0));
-		const partName = part.inventoryItem?.name || part.partName || t("repairDetail.part");
-		void runTask(async () => {
-			const pin = await requestRefundPinIfRequired();
-			if (pin === "cancelled") return { cancelled: true } as const;
-			await api.repairs.refund(
-				selectedRepair.id,
-				Math.min(refundAmount, Math.max(0, toNumber(selectedRepair.invoice?.amountPaid, 0))),
-				isArabic ? `مرتجع قطعة صيانة: ${partName}` : `Repair part return: ${partName}`,
-				pin,
-				{ parts: [{ repairJobPartId: part.id, quantity }], laborAmount: 0 },
-			);
-			await Promise.all([
-				loadRepairDetail(selectedRepair.id),
-				loadRepairs(),
-				loadInvoices(),
-				loadInventory(500),
-				refreshLowStock(),
-				refreshBootstrap(),
-				loadReports(),
-			]);
-		}, isArabic ? "تم إرجاع قطعة الصيانة." : "Repair part returned.");
+		const partName =
+			part.inventoryItem?.name || part.partName || t("repairDetail.part");
+		void runTask(
+			async () => {
+				const pin = await requestRefundPinIfRequired();
+				if (pin === "cancelled") return { cancelled: true } as const;
+				await api.repairs.refund(
+					selectedRepair.id,
+					Math.min(
+						refundAmount,
+						Math.max(0, toNumber(selectedRepair.invoice?.amountPaid, 0)),
+					),
+					isArabic
+						? `مرتجع قطعة صيانة: ${partName}`
+						: `Repair part return: ${partName}`,
+					pin,
+					{ parts: [{ repairJobPartId: part.id, quantity }], laborAmount: 0 },
+				);
+				await Promise.all([
+					loadRepairDetail(selectedRepair.id),
+					loadRepairs(),
+					loadInvoices(),
+					loadInventory(500),
+					refreshLowStock(),
+					refreshBootstrap(),
+					loadReports(),
+				]);
+			},
+			isArabic ? "تم إرجاع قطعة الصيانة." : "Repair part returned.",
+		);
 	};
 
 	return (
-		<div className="animate-page space-y-3 text-slate-900 dark:text-slate-100" dir={isArabic ? "rtl" : "ltr"}>
+		<div
+			className="animate-page space-y-3 text-slate-900 dark:text-slate-100"
+			dir={isArabic ? "rtl" : "ltr"}
+		>
 			<div className="rounded-md border border-slate-200 bg-white p-2 shadow-sm dark:border-[#2a2a35] dark:bg-[#17171c]">
 				<div className="flex flex-wrap items-center gap-2">
 					<button
@@ -524,33 +570,53 @@ function RepairJobDetailPage() {
 						}}
 						className="inline-flex h-8 items-center gap-1 rounded border border-slate-200 px-2 text-base hover:bg-slate-50 dark:border-[#2a2a35] dark:hover:bg-[#23232a]"
 					>
-						{isArabic ? <ArrowRight className="size-4" /> : <ArrowLeft className="size-4" />}
+						{isArabic ? (
+							<ArrowRight className="size-4" />
+						) : (
+							<ArrowLeft className="size-4" />
+						)}
 						{labels.back}
 					</button>
-					<div className="min-w-[180px]">
+					<div className="min-w-45">
 						<div className="flex items-center gap-2">
-							<span className="text-lg font-black text-main">{selectedRepair.ticketNumber}</span>
-							<span className={cn("rounded border px-2 py-1 text-base font-bold", statusTone(selectedRepair.status))}>
+							<span className="text-lg font-black text-main">
+								{selectedRepair.ticketNumber}
+							</span>
+							<span
+								className={cn(
+									"rounded border px-2 py-1 text-base font-bold",
+									statusTone(selectedRepair.status),
+								)}
+							>
 								{RepairStatus(selectedRepair.status, t)}
 							</span>
 							<span className="rounded border border-slate-200 px-2 py-1 text-base dark:border-[#2a2a35]">
 								{RepairPrio(selectedRepair.priority, t)}
 							</span>
 						</div>
-						<p className="truncate text-base text-slate-500 dark:text-slate-400">
-							{selectedRepair.customer?.name || "-"} • {selectedRepair.customer?.phone || "-"}
-						</p>
+						{/* <p className="truncate text-base text-slate-500 dark:text-slate-400">
+							{selectedRepair.customer?.name || "-"} •{" "}
+							{selectedRepair.customer?.phone || "-"}
+						</p> */}
 					</div>
 					<select
 						aria-label={labels.status}
 						value={selectedRepair.status}
 						onChange={(event) =>
 							void runTask(async () => {
-								await api.repairs.updateStatus(selectedRepair.id, event.target.value);
-								await Promise.all([loadRepairDetail(selectedRepair.id), loadRepairs(), loadInvoices(), refreshBootstrap()]);
+								await api.repairs.updateStatus(
+									selectedRepair.id,
+									event.target.value,
+								);
+								await Promise.all([
+									loadRepairDetail(selectedRepair.id),
+									loadRepairs(),
+									loadInvoices(),
+									refreshBootstrap(),
+								]);
 							}, t("repairDetail.repairStatusUpdated"))
 						}
-						className="h-8 rounded border border-slate-200 bg-white px-2 text-base dark:border-[#2a2a35] dark:bg-[#0f0f10]"
+						className="rounded border border-slate-200 bg-white px-2 dark:border-[#2a2a35] dark:bg-[#0f0f10] text-md! py-0"
 					>
 						{repairStatusOptions.map((status: string) => (
 							<option key={status} value={status}>
@@ -559,23 +625,57 @@ function RepairJobDetailPage() {
 						))}
 					</select>
 					<div className="ms-auto flex flex-wrap items-center gap-1">
-						<button type="button" onClick={saveWork} className="inline-flex h-8 items-center gap-1 rounded bg-main px-3 text-base font-bold text-white">
+						<button
+							type="button"
+							onClick={saveWork}
+							className="inline-flex h-8 items-center gap-1 rounded bg-main px-3 text-base font-bold text-white"
+						>
 							<Save className="size-4" />
 							{labels.saveWork}
 						</button>
-						<button type="button" onClick={() => openEditRepairModal(selectedRepair)} className="inline-flex h-8 items-center gap-1 rounded border border-slate-200 px-2 text-base dark:border-[#2a2a35]">
+						<button
+							type="button"
+							onClick={() => openEditRepairModal(selectedRepair)}
+							className="inline-flex h-8 items-center gap-1 rounded border border-slate-200 px-2 text-base dark:border-[#2a2a35]"
+						>
 							<FileText className="size-4" />
 							{t("repairDetail.editRepair")}
 						</button>
-						<button type="button" onClick={() => void runTask(() => api.repairs.generateTicketPdf(selectedRepair.id).then(() => undefined), t("repairDetail.ticketGenerated"))} className="inline-flex h-8 items-center gap-1 rounded border border-slate-200 px-2 text-base dark:border-[#2a2a35]">
+						<button
+							type="button"
+							onClick={() =>
+								void runTask(
+									() =>
+										api.repairs
+											.generateTicketPdf(selectedRepair.id)
+											.then(() => undefined),
+									t("repairDetail.ticketGenerated"),
+								)
+							}
+							className="inline-flex h-8 items-center gap-1 rounded border border-slate-200 px-2 text-base dark:border-[#2a2a35]"
+						>
 							<Printer className="size-4" />
 							{t("repairDetail.printTicket")}
 						</button>
-						<button type="button" onClick={() => void runTask(async () => { await api.repairs.updateStatus(selectedRepair.id, "READY"); await loadRepairDetail(selectedRepair.id); await loadRepairs(); }, t("repairDetail.markedAsReady"))} className="inline-flex h-8 items-center gap-1 rounded border border-emerald-200 px-2 text-base text-emerald-700 dark:border-emerald-500/30 dark:text-emerald-300">
+						<button
+							type="button"
+							onClick={() =>
+								void runTask(async () => {
+									await api.repairs.updateStatus(selectedRepair.id, "READY");
+									await loadRepairDetail(selectedRepair.id);
+									await loadRepairs();
+								}, t("repairDetail.markedAsReady"))
+							}
+							className="inline-flex h-8 items-center gap-1 rounded border border-emerald-200 px-2 text-base text-emerald-700 dark:border-emerald-500/30 dark:text-emerald-300"
+						>
 							<CheckCircle2 className="size-4" />
 							{t("repairDetail.markReady")}
 						</button>
-						<button type="button" onClick={markDelivered} className="inline-flex h-8 items-center gap-1 rounded bg-emerald-600 px-3 text-base font-bold text-white">
+						<button
+							type="button"
+							onClick={markDelivered}
+							className="inline-flex h-8 items-center gap-1 rounded bg-emerald-600 px-3 text-base font-bold text-white"
+						>
 							<CheckCircle2 className="size-4" />
 							{t("repairDetail.markDelivered")}
 						</button>
@@ -594,11 +694,15 @@ function RepairJobDetailPage() {
 							<div className="grid grid-cols-2 gap-2 text-base">
 								<div>
 									<p className="text-slate-500">{t("r.customer")}</p>
-									<p className="font-bold">{selectedRepair.customer?.name || "-"}</p>
+									<p className="font-bold">
+										{selectedRepair.customer?.name || "-"}
+									</p>
 								</div>
 								<div>
 									<p className="text-slate-500">{t("common.phone")}</p>
-									<p className="font-bold" dir="ltr">{selectedRepair.customer?.phone || "-"}</p>
+									<p className="font-bold" dir="ltr">
+										{selectedRepair.customer?.phone || "-"}
+									</p>
 								</div>
 								<button
 									type="button"
@@ -622,21 +726,33 @@ function RepairJobDetailPage() {
 							<div className="grid grid-cols-4 gap-2 text-base">
 								<div>
 									<p className="text-slate-500">{t("r.device")}</p>
-									<p className="font-bold">{selectedRepair.deviceBrand} {selectedRepair.deviceModel}</p>
+									<p className="font-bold">
+										{selectedRepair.deviceBrand} {selectedRepair.deviceModel}
+									</p>
 								</div>
 								<div>
 									<p className="text-slate-500">{labels.serial}</p>
-									<p className="font-bold">{selectedRepair.serialNumber || "-"}</p>
+									<p className="font-bold">
+										{selectedRepair.serialNumber || "-"}
+									</p>
 								</div>
 								<div>
 									<p className="text-slate-500">{t("repairDetail.color")}</p>
-									<p className="font-bold">{selectedRepair.deviceColor || "-"}</p>
+									<p className="font-bold">
+										{selectedRepair.deviceColor || "-"}
+									</p>
 								</div>
 								<div>
-									<p className="text-slate-500">{t("repairDetail.pinPassword")}</p>
+									<p className="text-slate-500">
+										{t("repairDetail.pinPassword")}
+									</p>
 									<div className="flex items-center gap-1">
 										<p className="font-bold">
-											{selectedRepair.passwordPin ? selectedRepair.passwordPin : selectedRepair.hasPasswordPin ? "••••••" : "-"}
+											{selectedRepair.passwordPin
+												? selectedRepair.passwordPin
+												: selectedRepair.hasPasswordPin
+													? "••••••"
+													: "-"}
 										</p>
 										{selectedRepair.hasPasswordPin ? (
 											<button
@@ -645,26 +761,36 @@ function RepairJobDetailPage() {
 												disabled={isRevealingRepairPin}
 												className="rounded border border-slate-200 px-1 text-base disabled:opacity-50 dark:border-[#2a2a35]"
 											>
-												{selectedRepair.passwordPin ? t("repairDetail.hidePinPassword") : t("repairDetail.showPinPassword")}
+												{selectedRepair.passwordPin
+													? t("repairDetail.hidePinPassword")
+													: t("repairDetail.showPinPassword")}
 											</button>
 										) : null}
 									</div>
 								</div>
 								<div>
 									<p className="text-slate-500">{t("repairDetail.received")}</p>
-									<p className="font-bold">{safeDateLabel(selectedRepair.receivedAt)}</p>
+									<p className="font-bold">
+										{safeDateLabel(selectedRepair.receivedAt)}
+									</p>
 								</div>
 								<div>
 									<p className="text-slate-500">{t("r.est.completion")}</p>
-									<p className="font-bold">{safeDateLabel(selectedRepair.estimatedCompletionDate)}</p>
+									<p className="font-bold">
+										{safeDateLabel(selectedRepair.estimatedCompletionDate)}
+									</p>
 								</div>
 								<div>
 									<p className="text-slate-500">{t("repairDetail.daysLeft")}</p>
-									<p className={getDeliveryRemainingClass(selectedRepair)}>{getDeliveryRemainingLabel(selectedRepair)}</p>
+									<p className={getDeliveryRemainingClass(selectedRepair)}>
+										{getDeliveryRemainingLabel(selectedRepair)}
+									</p>
 								</div>
 								<div>
 									<p className="text-slate-500">{t("repairDetail.inRepair")}</p>
-									<p className={getRepairDurationClass(selectedRepair)}>{getRepairDurationLabel(selectedRepair)}</p>
+									<p className={getRepairDurationClass(selectedRepair)}>
+										{getRepairDurationLabel(selectedRepair)}
+									</p>
 								</div>
 							</div>
 						</section>
@@ -672,13 +798,17 @@ function RepairJobDetailPage() {
 
 					<div className="grid grid-cols-12 gap-3">
 						<section className="col-span-12 rounded-md border border-slate-200 bg-white p-3 dark:border-[#2a2a35] dark:bg-[#17171c] lg:col-span-6">
-							<header className="mb-2 text-base font-bold text-slate-500 dark:text-slate-400">{labels.issue}</header>
+							<header className="mb-2 text-base font-bold text-slate-500 dark:text-slate-400">
+								{labels.issue}
+							</header>
 							<div className="h-24 overflow-auto rounded border border-slate-200 bg-slate-50 p-2 text-base leading-6 dark:border-[#2a2a35] dark:bg-[#0f0f10]">
 								{selectedRepair.issueDescription || "-"}
 							</div>
 						</section>
 						<section className="col-span-12 rounded-md border border-slate-200 bg-white p-3 dark:border-[#2a2a35] dark:bg-[#17171c] lg:col-span-6">
-							<header className="mb-2 text-base font-bold text-slate-500 dark:text-slate-400">{labels.diagnosis}</header>
+							<header className="mb-2 text-base font-bold text-slate-500 dark:text-slate-400">
+								{labels.diagnosis}
+							</header>
 							<textarea
 								aria-label={labels.diagnosis}
 								value={diagnosisDraft}
@@ -689,13 +819,20 @@ function RepairJobDetailPage() {
 					</div>
 
 					<section className="rounded-md border border-slate-200 bg-white p-3 dark:border-[#2a2a35] dark:bg-[#17171c]">
-						<header className="mb-2 flex items-center justify-between gap-2">
-							<div className="text-base font-bold text-slate-500 dark:text-slate-400">{t("repairDetail.partsUsed")}</div>
-							<div className="flex items-end gap-2">
-								<div className="w-64">
+						<header className="mb-2">
+							<div className="text-base mb-2 font-bold text-slate-500 dark:text-slate-400">
+								{t("repairDetail.partsUsed")}
+							</div>
+							<div className="flex space-y-1 items-center justify-center gap-2">
+								<div className="flex-1 grow">
 									<ComboBox
 										value={partForm.inventoryItemId}
-										onChange={(value) => setPartForm((prev: any) => ({ ...prev, inventoryItemId: value }))}
+										onChange={(value) =>
+											setPartForm((prev: any) => ({
+												...prev,
+												inventoryItemId: value,
+											}))
+										}
 										options={inventoryOptions}
 										placeholder={t("repairDetail.selectInventoryOptional")}
 										ariaLabel={t("repairDetail.item")}
@@ -706,31 +843,58 @@ function RepairJobDetailPage() {
 								<input
 									aria-label={t("repairDetail.manualPartName")}
 									value={partForm.manualPartName}
-									onChange={(event) => setPartForm((prev: any) => ({ ...prev, manualPartName: event.target.value }))}
+									onChange={(event) =>
+										setPartForm((prev: any) => ({
+											...prev,
+											manualPartName: event.target.value,
+										}))
+									}
 									placeholder={t("repairDetail.manualPartName")}
-									className="h-9 w-44 rounded border border-slate-200 bg-white px-2 text-base dark:border-[#2a2a35] dark:bg-[#0f0f10]"
+									className="h-9 flex-1 rounded border border-slate-200 bg-white px-2 text-base dark:border-[#2a2a35] dark:bg-[#0f0f10]"
 								/>
 								<input
+									type="number"
 									aria-label={t("repairDetail.qty")}
 									value={partForm.qty}
-									onChange={(event) => setPartForm((prev: any) => ({ ...prev, qty: event.target.value }))}
-									className="h-9 w-16 rounded border border-slate-200 bg-white px-2 text-base dark:border-[#2a2a35] dark:bg-[#0f0f10]"
+									onChange={(event) =>
+										setPartForm((prev: any) => ({
+											...prev,
+											qty: event.target.value,
+										}))
+									}
+									className="h-9 w-16 rounded border border-slate-200 bg-white pr-2 text-base dark:border-[#2a2a35] dark:bg-[#0f0f10]"
 								/>
 								<input
 									aria-label={t("main.unitCost")}
 									value={partForm.unitCost}
-									onChange={(event) => setPartForm((prev: any) => ({ ...prev, unitCost: event.target.value }))}
+									onChange={(event) =>
+										setPartForm((prev: any) => ({
+											...prev,
+											unitCost: event.target.value,
+										}))
+									}
 									placeholder={t("main.unitCost")}
-									className="h-9 w-24 rounded border border-slate-200 bg-white px-2 text-base dark:border-[#2a2a35] dark:bg-[#0f0f10]"
+									className="h-9 w-34 rounded border text-md! border-slate-200 bg-white px-2 dark:border-[#2a2a35] dark:bg-[#0f0f10]"
 								/>
 								<button
 									type="button"
 									onClick={() =>
 										void runTask(async () => {
-											const parsedInventoryItemId = Number.parseInt(`${partForm.inventoryItemId || ""}`, 10);
-											const inventoryPartId = Number.isInteger(parsedInventoryItemId) && parsedInventoryItemId > 0 ? parsedInventoryItemId : null;
-											const manualPartName = `${partForm.manualPartName || ""}`.trim();
-											if (!inventoryPartId && !manualPartName) throw new Error("repairDetail.selectPartOrManualPartToAdd");
+											const parsedInventoryItemId = Number.parseInt(
+												`${partForm.inventoryItemId || ""}`,
+												10,
+											);
+											const inventoryPartId =
+												Number.isInteger(parsedInventoryItemId) &&
+												parsedInventoryItemId > 0
+													? parsedInventoryItemId
+													: null;
+											const manualPartName =
+												`${partForm.manualPartName || ""}`.trim();
+											if (!inventoryPartId && !manualPartName)
+												throw new Error(
+													"repairDetail.selectPartOrManualPartToAdd",
+												);
 											await api.repairs.addPart(
 												selectedRepair.id,
 												inventoryPartId,
@@ -738,8 +902,18 @@ function RepairJobDetailPage() {
 												partForm.unitCost ? Number(partForm.unitCost) : null,
 												manualPartName || null,
 											);
-											setPartForm({ inventoryItemId: "", manualPartName: "", qty: "1", unitCost: "" });
-											await Promise.all([loadRepairDetail(selectedRepair.id), loadInventory(500), refreshLowStock(), loadRepairs()]);
+											setPartForm({
+												inventoryItemId: "",
+												manualPartName: "",
+												qty: "1",
+												unitCost: "",
+											});
+											await Promise.all([
+												loadRepairDetail(selectedRepair.id),
+												loadInventory(500),
+												refreshLowStock(),
+												loadRepairs(),
+											]);
 										}, t("repairDetail.partAdded"))
 									}
 									className="inline-flex h-9 items-center gap-1 rounded bg-emerald-600 px-3 text-base font-bold text-white"
@@ -750,10 +924,12 @@ function RepairJobDetailPage() {
 							</div>
 						</header>
 						<div className="max-h-60 overflow-auto rounded border border-slate-200 dark:border-[#2a2a35]">
-							<table className="w-full min-w-[720px] text-base">
+							<table className="w-full min-w-180 text-base">
 								<thead className="sticky top-0 bg-slate-100 text-slate-600 dark:bg-[#0f0f10] dark:text-slate-300">
 									<tr>
-										<th className="px-2 py-2 text-start">{t("repairDetail.item")}</th>
+										<th className="px-2 py-2 text-start">
+											{t("repairDetail.item")}
+										</th>
 										<th className="px-2 py-2">{t("repairDetail.qty")}</th>
 										<th className="px-2 py-2">{labels.cost}</th>
 										<th className="px-2 py-2">{labels.sale}</th>
@@ -765,27 +941,54 @@ function RepairJobDetailPage() {
 									{(selectedRepair.parts || []).map((part: any) => {
 										const qty = toNumber(part.quantity, 0);
 										const unitSale = toNumber(part.unitCost, 0);
-										const unitInventory = toNumber(part.inventoryCost, toNumber(part.inventoryItem?.costPrice, 0));
+										const unitInventory = toNumber(
+											part.inventoryCost,
+											toNumber(part.inventoryItem?.costPrice, 0),
+										);
 										return (
 											<tr key={part.id}>
-												<td className="px-2 py-2 font-bold">{part.inventoryItem?.name || part.partName || t("repairDetail.part")}</td>
+												<td className="px-2 py-2 font-bold">
+													{part.inventoryItem?.name ||
+														part.partName ||
+														t("repairDetail.part")}
+												</td>
 												<td className="px-2 py-2 text-center">{qty}</td>
-												<td className="px-2 py-2 text-center">{money(unitInventory * qty)}</td>
-												<td className="px-2 py-2 text-center">{money(unitSale * qty)}</td>
-												<td className="px-2 py-2 text-center">{money((unitSale - unitInventory) * qty)}</td>
+												<td className="px-2 py-2 text-center">
+													{money(unitInventory * qty)}
+												</td>
+												<td className="px-2 py-2 text-center">
+													{money(unitSale * qty)}
+												</td>
+												<td className="px-2 py-2 text-center">
+													{money((unitSale - unitInventory) * qty)}
+												</td>
 												<td className="px-2 py-2">
 													<div className="flex justify-center gap-1">
-														<button type="button" onClick={() => handleReturnRepairPart(part)} className="inline-flex h-7 items-center gap-1 rounded border border-amber-200 px-2 text-base text-amber-700 dark:border-amber-500/30 dark:text-amber-300">
+														<button
+															type="button"
+															onClick={() => handleReturnRepairPart(part)}
+															className="inline-flex h-7 items-center gap-1 rounded border border-amber-200 px-2 text-base text-amber-700 dark:border-amber-500/30 dark:text-amber-300"
+														>
 															<Undo2 className="size-3.5" />
 															{labels.returnPart}
 														</button>
 														<button
 															type="button"
 															onClick={() => {
-																if (!window.confirm(t("repairDetail.deletePartConfirm"))) return;
+																if (
+																	!window.confirm(
+																		t("repairDetail.deletePartConfirm"),
+																	)
+																)
+																	return;
 																void runTask(async () => {
 																	await api.repairs.deletePart(part.id);
-																	await Promise.all([loadRepairDetail(selectedRepair.id), loadInventory(500), refreshLowStock(), loadRepairs()]);
+																	await Promise.all([
+																		loadRepairDetail(selectedRepair.id),
+																		loadInventory(500),
+																		refreshLowStock(),
+																		loadRepairs(),
+																	]);
 																}, t("repairDetail.partDeleted"));
 															}}
 															className="inline-flex h-7 items-center rounded border border-rose-200 px-2 text-base text-rose-600 dark:border-rose-500/30 dark:text-rose-300"
@@ -800,7 +1003,9 @@ function RepairJobDetailPage() {
 								</tbody>
 							</table>
 							{(selectedRepair.parts || []).length === 0 ? (
-								<div className="p-6 text-center text-base text-slate-500">{labels.noParts}</div>
+								<div className="p-6 text-center text-base text-slate-500">
+									{labels.noParts}
+								</div>
 							) : null}
 						</div>
 					</section>
@@ -836,22 +1041,46 @@ function RepairJobDetailPage() {
 								placeholder={labels.addPayment}
 								className="h-8 rounded border border-slate-200 bg-white px-2 text-base dark:border-[#2a2a35] dark:bg-[#0f0f10]"
 							/>
-							<button type="button" onClick={addPayment} className="h-8 rounded bg-main px-3 text-base font-bold text-white">
+							<button
+								type="button"
+								onClick={addPayment}
+								className="h-8 rounded bg-main px-3 text-base font-bold text-white"
+							>
 								{labels.addPayment}
 							</button>
 						</div>
 						<div className="mt-2 rounded border border-slate-200 p-2 text-base dark:border-[#2a2a35]">
-							<p className="text-slate-500">{selectedRepair.invoice ? `${labels.paidAt}: ${safeDateLabel(selectedRepair.invoice.paidAt)}` : labels.noInvoice}</p>
-							<button type="button" onClick={openInvoice} className="mt-2 h-7 w-full rounded border border-slate-200 text-base dark:border-[#2a2a35]">
-								{labels.openInvoice}
+							<p className="text-slate-500">
+								{selectedRepair.invoice
+									? `${labels.paidAt}: ${safeDateLabel(selectedRepair.invoice.paidAt)}`
+									: labels.noInvoice}
+							</p>
+							<button
+								type="button"
+								onClick={selectedRepair.invoice ? viewInvoice : createInvoice}
+								title={
+									selectedRepair.invoice
+										? t("validation.invoiceAlreadyCreatedForRepair")
+										: labels.createInvoice
+								}
+								className="mt-2 h-7 w-full rounded border border-slate-200 text-base dark:border-[#2a2a35]"
+							>
+								{selectedRepair.invoice
+									? labels.viewInvoice
+									: labels.createInvoice}
 							</button>
 						</div>
 					</section>
 
 					<section className="rounded-md border border-slate-200 bg-white p-3 dark:border-[#2a2a35] dark:bg-[#17171c]">
-						<header className="mb-2 text-base font-bold text-slate-500 dark:text-slate-400">{t("repairDetail.costBreakdown")}</header>
+						<header className="mb-2 text-base font-bold text-slate-500 dark:text-slate-400">
+							{t("repairDetail.costBreakdown")}
+						</header>
 						<div className="space-y-1 text-base">
-							<div className="flex justify-between"><span>{t("repairDetail.parts")}</span><b>{money(partsCost)}</b></div>
+							<div className="flex justify-between">
+								<span>{t("repairDetail.parts")}</span>
+								<b>{money(partsCost)}</b>
+							</div>
 							<div className="flex items-center justify-between gap-2">
 								<span>{labels.labor}</span>
 								<input
@@ -863,12 +1092,17 @@ function RepairJobDetailPage() {
 									className="h-7 w-28 rounded border border-slate-200 bg-white px-2 text-base dark:border-[#2a2a35] dark:bg-[#0f0f10]"
 								/>
 							</div>
-							<div className="flex justify-between border-t border-slate-200 pt-2 text-base dark:border-[#2a2a35]"><span>{labels.total}</span><b>{money(partsCost + laborCost)}</b></div>
+							<div className="flex justify-between border-t border-slate-200 pt-2 text-base dark:border-[#2a2a35]">
+								<span>{labels.total}</span>
+								<b>{money(partsCost + laborCost)}</b>
+							</div>
 						</div>
 					</section>
 
 					<section className="rounded-md border border-slate-200 bg-white p-3 dark:border-[#2a2a35] dark:bg-[#17171c]">
-						<header className="mb-2 text-base font-bold text-slate-500 dark:text-slate-400">{labels.notes}</header>
+						<header className="mb-2 text-base font-bold text-slate-500 dark:text-slate-400">
+							{labels.notes}
+						</header>
 						<textarea
 							aria-label={labels.notes}
 							value={notesDraft}
@@ -884,16 +1118,33 @@ function RepairJobDetailPage() {
 						</header>
 						<div className="max-h-44 space-y-1 overflow-auto">
 							{(selectedRepair.statusHistory || []).map((item: any) => (
-								<div key={item.id} className="rounded border border-slate-200 bg-slate-50 px-2 py-1.5 text-base dark:border-[#2a2a35] dark:bg-[#0f0f10]">
+								<div
+									key={item.id}
+									className="rounded border border-slate-200 bg-slate-50 px-2 py-1.5 text-base dark:border-[#2a2a35] dark:bg-[#0f0f10]"
+								>
 									<div className="flex items-center gap-1 font-bold">
-										<span>{item.fromStatus ? RepairStatus(item.fromStatus, t) : t("repairDetail.newStatus")}</span>
-										{isArabic ? <ChevronLeft className="size-4 text-main" /> : <ChevronRight className="size-4 text-main" />}
-										<span>{item.toStatus ? RepairStatus(item.toStatus, t) : "-"}</span>
+										<span>
+											{item.fromStatus
+												? RepairStatus(item.fromStatus, t)
+												: t("repairDetail.newStatus")}
+										</span>
+										{isArabic ? (
+											<ChevronLeft className="size-4 text-main" />
+										) : (
+											<ChevronRight className="size-4 text-main" />
+										)}
+										<span>
+											{item.toStatus ? RepairStatus(item.toStatus, t) : "-"}
+										</span>
 									</div>
-									<p className="text-base text-slate-500">{safeDateLabel(item.changedAt)}</p>
+									<p className="text-base text-slate-500">
+										{safeDateLabel(item.changedAt)}
+									</p>
 								</div>
 							))}
-							{(selectedRepair.statusHistory || []).length === 0 ? <p className="text-base text-slate-500">{labels.noTimeline}</p> : null}
+							{(selectedRepair.statusHistory || []).length === 0 ? (
+								<p className="text-base text-slate-500">{labels.noTimeline}</p>
+							) : null}
 						</div>
 					</section>
 
@@ -923,39 +1174,103 @@ function RepairJobDetailPage() {
 						{photoCount > 0 ? (
 							<div className="grid max-h-36 grid-cols-4 gap-1 overflow-auto">
 								{photoItems.map((photo: any, index: number) => (
-									<button key={photo.id} type="button" onClick={() => setActivePhotoIndex(index)} disabled={!photo.src} className="overflow-hidden rounded border border-slate-200 dark:border-[#2a2a35]">
-										{photo.src ? <img src={photo.src} alt={photo.caption || `${t("repairDetail.photo")} ${index + 1}`} className="h-16 w-full object-cover" /> : <div className="h-16" />}
+									<button
+										key={photo.id}
+										type="button"
+										onClick={() => setActivePhotoIndex(index)}
+										disabled={!photo.src}
+										className="overflow-hidden rounded border border-slate-200 dark:border-[#2a2a35]"
+									>
+										{photo.src ? (
+											<img
+												src={photo.src}
+												alt={
+													photo.caption ||
+													`${t("repairDetail.photo")} ${index + 1}`
+												}
+												className="h-16 w-full object-cover"
+											/>
+										) : (
+											<div className="h-16" />
+										)}
 									</button>
 								))}
 							</div>
 						) : (
-							<p className="rounded border border-dashed border-slate-200 p-3 text-center text-base text-slate-500 dark:border-[#2a2a35]">{labels.noPhotos}</p>
+							<p className="rounded border border-dashed border-slate-200 p-3 text-center text-base text-slate-500 dark:border-[#2a2a35]">
+								{labels.noPhotos}
+							</p>
 						)}
 					</section>
 
 					<div className="flex gap-2">
-						{whatsAppEnabled ? <button type="button" onClick={handleOpenWhatsAppModal} className="h-8 flex-1 rounded border border-slate-200 text-base dark:border-[#2a2a35]">{labels.whatsapp}</button> : null}
-						{canIssueRefund ? <button type="button" onClick={handleOpenRepairRefundModal} className="h-8 flex-1 rounded border border-amber-200 text-base text-amber-700 dark:border-amber-500/30 dark:text-amber-300">{labels.refund}</button> : null}
+						{whatsAppEnabled ? (
+							<button
+								type="button"
+								onClick={handleOpenWhatsAppModal}
+								className="h-8 flex-1 rounded border border-slate-200 text-base dark:border-[#2a2a35]"
+							>
+								{labels.whatsapp}
+							</button>
+						) : null}
+						{canIssueRefund ? (
+							<button
+								type="button"
+								onClick={handleOpenRepairRefundModal}
+								className="h-8 flex-1 rounded border border-amber-200 text-base text-amber-700 dark:border-amber-500/30 dark:text-amber-300"
+							>
+								{labels.refund}
+							</button>
+						) : null}
 					</div>
 				</aside>
 			</div>
 
 			{activePhoto ? (
-				<div className="fixed inset-0 z-[70] bg-black/90 p-3 md:p-6" onClick={() => setActivePhotoIndex(null)}>
-					<div className="mx-auto flex h-full w-full max-w-6xl flex-col" onClick={(event) => event.stopPropagation()}>
+				<div
+					className="fixed inset-0 z-[70] bg-black/90 p-3 md:p-6"
+					onClick={() => setActivePhotoIndex(null)}
+				>
+					<div
+						className="mx-auto flex h-full w-full max-w-6xl flex-col"
+						onClick={(event) => event.stopPropagation()}
+					>
 						<div className="mb-2 flex items-center justify-between gap-2">
-							<p className="text-base text-[#d1d5db]">{activePhotoIndex! + 1} / {photoCount}</p>
+							<p className="text-base text-[#d1d5db]">
+								{activePhotoIndex! + 1} / {photoCount}
+							</p>
 							<div className="flex items-center gap-2">
 								{photoCount > 1 ? (
 									<>
-										<button type="button" onClick={() => setActivePhotoIndex((i) => (i === null ? i : i - 1 < 0 ? photoCount - 1 : i - 1))} className="rounded border border-[#2a2a35] bg-[#11131b] px-3 py-1 text-base text-white">{t("common.prev")}</button>
-										<button type="button" onClick={() => setActivePhotoIndex((i) => (i === null ? i : i + 1 > photoCount - 1 ? 0 : i + 1))} className="rounded border border-[#2a2a35] bg-[#11131b] px-3 py-1 text-base text-white">{t("common.next")}</button>
+										<button
+											type="button"
+											onClick={() =>
+												setActivePhotoIndex((i) =>
+													i === null ? i : i - 1 < 0 ? photoCount - 1 : i - 1,
+												)
+											}
+											className="rounded border border-[#2a2a35] bg-[#11131b] px-3 py-1 text-base text-white"
+										>
+											{t("common.prev")}
+										</button>
+										<button
+											type="button"
+											onClick={() =>
+												setActivePhotoIndex((i) =>
+													i === null ? i : i + 1 > photoCount - 1 ? 0 : i + 1,
+												)
+											}
+											className="rounded border border-[#2a2a35] bg-[#11131b] px-3 py-1 text-base text-white"
+										>
+											{t("common.next")}
+										</button>
 									</>
 								) : null}
 								<button
 									type="button"
 									onClick={() => {
-										if (!window.confirm(t("repairDetail.deletePhotoConfirm"))) return;
+										if (!window.confirm(t("repairDetail.deletePhotoConfirm")))
+											return;
 										void runTask(async () => {
 											await api.repairs.deletePhoto(activePhoto.id);
 											setActivePhotoIndex(null);
@@ -966,19 +1281,38 @@ function RepairJobDetailPage() {
 								>
 									{t("common.delete")}
 								</button>
-								<button type="button" onClick={() => setActivePhotoIndex(null)} className="rounded border border-[#2a2a35] bg-[#11131b] px-3 py-1 text-base text-white">{t("common.close")}</button>
+								<button
+									type="button"
+									onClick={() => setActivePhotoIndex(null)}
+									className="rounded border border-[#2a2a35] bg-[#11131b] px-3 py-1 text-base text-white"
+								>
+									{t("common.close")}
+								</button>
 							</div>
 						</div>
 						<div className="flex min-h-0 flex-1 items-center justify-center rounded border border-[#2a2a35] bg-[#0f0f10]">
-							<img src={activePhoto.src || undefined} alt={activePhoto.caption || `${t("repairDetail.photo")} ${(activePhotoIndex || 0) + 1}`} className="h-full w-full object-contain" />
+							<img
+								src={activePhoto.src || undefined}
+								alt={
+									activePhoto.caption ||
+									`${t("repairDetail.photo")} ${(activePhotoIndex || 0) + 1}`
+								}
+								className="h-full w-full object-contain"
+							/>
 						</div>
 					</div>
 				</div>
 			) : null}
 
-			<Modal title={t("common.refund")} open={isRefundPinModalOpen} onClose={() => closeRefundPinModal("cancelled")}>
+			<Modal
+				title={t("common.refund")}
+				open={isRefundPinModalOpen}
+				onClose={() => closeRefundPinModal("cancelled")}
+			>
 				<div className="space-y-3">
-					<p className="text-base text-[#9ca3af]">{t("invoices.refundPinPrompt")}</p>
+					<p className="text-base text-[#9ca3af]">
+						{t("invoices.refundPinPrompt")}
+					</p>
 					<input
 						type="password"
 						inputMode="numeric"
@@ -989,33 +1323,99 @@ function RepairJobDetailPage() {
 							if (refundPinError) setRefundPinError("");
 						}}
 						onKeyDown={(event) => {
-							if (event.key === "Enter") closeRefundPinModal(refundPinValue.trim());
+							if (event.key === "Enter")
+								closeRefundPinModal(refundPinValue.trim());
 						}}
 						className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-base"
 					/>
-					{refundPinError ? <p className="text-base text-[#ef4444]">{refundPinError}</p> : null}
+					{refundPinError ? (
+						<p className="text-base text-[#ef4444]">{refundPinError}</p>
+					) : null}
 					<div className="flex justify-end gap-2">
-						<button type="button" onClick={() => closeRefundPinModal("cancelled")} className="rounded-md border border-[#2a2a35] px-3 py-1.5 text-base">{t("common.cancel")}</button>
-						<button type="button" onClick={() => closeRefundPinModal(refundPinValue.trim())} className="rounded-md bg-[#6366f1] px-3 py-1.5 text-base font-medium text-white">{t("common.save")}</button>
+						<button
+							type="button"
+							onClick={() => closeRefundPinModal("cancelled")}
+							className="rounded-md border border-[#2a2a35] px-3 py-1.5 text-base"
+						>
+							{t("common.cancel")}
+						</button>
+						<button
+							type="button"
+							onClick={() => closeRefundPinModal(refundPinValue.trim())}
+							className="rounded-md bg-[#6366f1] px-3 py-1.5 text-base font-medium text-white"
+						>
+							{t("common.save")}
+						</button>
 					</div>
 				</div>
 			</Modal>
-			<Modal title={t("common.refund")} open={isRepairRefundModalOpen} onClose={closeRepairRefundModal}>
+			<Modal
+				title={t("common.refund")}
+				open={isRepairRefundModalOpen}
+				onClose={closeRepairRefundModal}
+			>
 				<div className="space-y-3">
-					<input type="number" step="0.01" min={0} value={repairRefundAmountDraft} onChange={(event) => setRepairRefundAmountDraft(event.target.value)} className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-base" placeholder={t("common.amount")} />
-					<textarea value={repairRefundReasonDraft} onChange={(event) => setRepairRefundReasonDraft(event.target.value)} className="h-20 w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-base" placeholder={t("invoices.refundReasonOptional")} />
+					<input
+						type="number"
+						step="0.01"
+						min={0}
+						value={repairRefundAmountDraft}
+						onChange={(event) => setRepairRefundAmountDraft(event.target.value)}
+						className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-base"
+						placeholder={t("common.amount")}
+					/>
+					<textarea
+						value={repairRefundReasonDraft}
+						onChange={(event) => setRepairRefundReasonDraft(event.target.value)}
+						className="h-20 w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-base"
+						placeholder={t("invoices.refundReasonOptional")}
+					/>
 					<div className="flex justify-end gap-2">
-						<button type="button" onClick={closeRepairRefundModal} className="rounded-md border border-[#2a2a35] px-3 py-1.5 text-base">{t("common.cancel")}</button>
-						<button type="button" onClick={handleConfirmRepairRefund} className="rounded-md bg-[#f59e0b] px-3 py-1.5 text-base font-medium text-black">{t("common.refund")}</button>
+						<button
+							type="button"
+							onClick={closeRepairRefundModal}
+							className="rounded-md border border-[#2a2a35] px-3 py-1.5 text-base"
+						>
+							{t("common.cancel")}
+						</button>
+						<button
+							type="button"
+							onClick={handleConfirmRepairRefund}
+							className="rounded-md bg-[#f59e0b] px-3 py-1.5 text-base font-medium text-black"
+						>
+							{t("common.refund")}
+						</button>
 					</div>
 				</div>
 			</Modal>
-			<Modal title="WhatsApp message" open={isWhatsAppModalOpen} onClose={() => setIsWhatsAppModalOpen(false)}>
+			<Modal
+				title="WhatsApp message"
+				open={isWhatsAppModalOpen}
+				onClose={() => setIsWhatsAppModalOpen(false)}
+			>
 				<div className="space-y-3">
-					<textarea value={whatsAppMessageDraft} onChange={(event) => setWhatsAppMessageDraft(event.target.value)} className="h-32 w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-base" placeholder="Enter WhatsApp message" />
+					<textarea
+						value={whatsAppMessageDraft}
+						onChange={(event) => setWhatsAppMessageDraft(event.target.value)}
+						className="h-32 w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-base"
+						placeholder="Enter WhatsApp message"
+					/>
 					<div className="flex justify-end gap-2">
-						<button type="button" onClick={() => setIsWhatsAppModalOpen(false)} className="rounded-md border border-[#2a2a35] px-3 py-1.5 text-base">{t("common.cancel")}</button>
-						<button type="button" onClick={handleSendWhatsApp} disabled={!whatsAppMessageDraft.trim()} className="rounded-md bg-[#22c55e] px-3 py-1.5 text-base font-medium text-black disabled:opacity-50">Send</button>
+						<button
+							type="button"
+							onClick={() => setIsWhatsAppModalOpen(false)}
+							className="rounded-md border border-[#2a2a35] px-3 py-1.5 text-base"
+						>
+							{t("common.cancel")}
+						</button>
+						<button
+							type="button"
+							onClick={handleSendWhatsApp}
+							disabled={!whatsAppMessageDraft.trim()}
+							className="rounded-md bg-[#22c55e] px-3 py-1.5 text-base font-medium text-black disabled:opacity-50"
+						>
+							Send
+						</button>
 					</div>
 				</div>
 			</Modal>

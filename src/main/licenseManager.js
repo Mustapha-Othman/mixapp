@@ -1,13 +1,18 @@
-import { spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { app, safeStorage } from "electron";
+import {
+	buildDeviceFingerprint as buildCompositeDeviceFingerprint,
+	calculateFingerprintMatch,
+} from "./licensing/fingerprint.js";
+import { createTrustedTimeService } from "./licensing/trustedTime.js";
 
 const LICENSE_STORE_VERSION = 1;
 const LICENSE_FILE_NAME = "license-state.json";
 const OFFLINE_CHALLENGE_TYPE = "UNOLITESYSTEM_OFFLINE_CHALLENGE";
+const DEFAULT_ACTIVATION_ENDPOINT = "https://devmustapha.vercel.app/activate";
 
 const normalizeText = (value) => `${value ?? ""}`.trim();
 
@@ -15,6 +20,28 @@ const normalizeArray = (value) =>
 	Array.isArray(value)
 		? value.map((item) => normalizeText(item)).filter(Boolean)
 		: [];
+
+const normalizeComponentMap = (value) => {
+	if (!value || typeof value !== "object" || Array.isArray(value)) {
+		return {};
+	}
+	return Object.entries(value).reduce((output, [key, component]) => {
+		const normalizedKey = normalizeText(key);
+		const hash =
+			typeof component === "string"
+				? normalizeText(component).toLowerCase()
+				: normalizeText(component?.hash).toLowerCase();
+		if (!normalizedKey || !hash) {
+			return output;
+		}
+		output[normalizedKey] = {
+			hash,
+			weight: asPositiveInteger(component?.weight, 1),
+			stable: component?.stable !== false,
+		};
+		return output;
+	}, {});
+};
 
 const normalizeJsonForSignature = (value) => {
 	if (Array.isArray(value)) {
@@ -77,120 +104,24 @@ const readFileIfExists = async (filePath) => {
 	}
 };
 
-const runCommand = (command, args = []) => {
-	try {
-		const result = spawnSync(command, args, {
-			encoding: "utf8",
-			windowsHide: true,
-			timeout: 1500,
-		});
-		if (result.status !== 0) {
-			return "";
-		}
-		return normalizeText(result.stdout);
-	} catch {
-		return "";
-	}
-};
-
-const readPlatformMachineIdentifier = async () => {
-	if (process.platform === "linux") {
-		const linuxId =
-			normalizeText(await readFileIfExists("/etc/machine-id")) ||
-			normalizeText(await readFileIfExists("/var/lib/dbus/machine-id"));
-		return linuxId;
-	}
-	if (process.platform === "darwin") {
-		const output = runCommand("/usr/sbin/ioreg", [
-			"-rd1",
-			"-c",
-			"IOPlatformExpertDevice",
-		]);
-		const match = output.match(/"IOPlatformUUID"\s*=\s*"([^"]+)"/i);
-		return normalizeText(match?.[1]);
-	}
-	if (process.platform === "win32") {
-		const output = runCommand("wmic", ["csproduct", "get", "uuid"]);
-		const lines = output
-			.split(/\r?\n/g)
-			.map((line) => normalizeText(line))
-			.filter(Boolean);
-		if (lines.length > 1) {
-			return lines[1];
-		}
-	}
-	return "";
-};
-
-const getMacAddresses = () => {
-	const interfaces = os.networkInterfaces();
-	const macs = [];
-	for (const entries of Object.values(interfaces)) {
-		for (const details of entries || []) {
-			const mac = normalizeText(details?.mac).toLowerCase();
-			if (
-				mac &&
-				mac !== "00:00:00:00:00:00" &&
-				!details?.internal &&
-				/^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/.test(mac)
-			) {
-				macs.push(mac);
-			}
-		}
-	}
-	return Array.from(new Set(macs)).sort();
-};
-
-const buildDeviceFingerprint = async () => {
-	const machineIdentifier = await readPlatformMachineIdentifier();
-	const macAddresses = getMacAddresses();
-	const fingerprintSource = [
-		"UnoLiteSystem",
-		os.platform(),
-		os.arch(),
-		machineIdentifier,
-		os.hostname(),
-		...macAddresses,
-	]
-		.filter((part) => normalizeText(part).length > 0)
-		.join("|");
-
-	const deviceHash = crypto
-		.createHash("sha256")
-		.update(fingerprintSource || `${os.platform()}|${os.arch()}|fallback`)
-		.digest("hex");
-
-	const labelParts = [
-		normalizeText(os.hostname()),
-		`${os.platform()}-${os.arch()}`,
-	].filter(Boolean);
-	const deviceLabel = labelParts.join(" ").trim() || "unknown-device";
-
-	return {
-		deviceHash,
-		deviceLabel,
-		platform: os.platform(),
-		arch: os.arch(),
-		hostname: normalizeText(os.hostname()) || "unknown",
-	};
-};
-
 const resolvePublicKeyPem = async () => {
-	const inlinePem = normalizeText(
-		process.env.UNOLITESYSTEM_LICENSE_PUBLIC_KEY,
-	).replace(/\\n/g, "\n");
-	if (inlinePem) {
-		return inlinePem;
-	}
+	if (!app.isPackaged) {
+		const inlinePem = normalizeText(
+			process.env.UNOLITESYSTEM_LICENSE_PUBLIC_KEY,
+		).replace(/\\n/g, "\n");
+		if (inlinePem) {
+			return inlinePem;
+		}
 
-	const base64Pem = normalizeText(
-		process.env.UNOLITESYSTEM_LICENSE_PUBLIC_KEY_B64,
-	);
-	if (base64Pem) {
-		try {
-			return Buffer.from(base64Pem, "base64").toString("utf8");
-		} catch {
-			return "";
+		const base64Pem = normalizeText(
+			process.env.UNOLITESYSTEM_LICENSE_PUBLIC_KEY_B64,
+		);
+		if (base64Pem) {
+			try {
+				return Buffer.from(base64Pem, "base64").toString("utf8");
+			} catch {
+				return "";
+			}
 		}
 	}
 
@@ -210,17 +141,21 @@ const resolvePublicKeyPem = async () => {
 			.map((basePath) => path.resolve(basePath, normalizedPath));
 	};
 
-	const envPathCandidates = toAbsoluteCandidates(
-		process.env.UNOLITESYSTEM_LICENSE_PUBLIC_KEY_PATH,
-	);
+	const envPathCandidates = app.isPackaged
+		? []
+		: toAbsoluteCandidates(process.env.UNOLITESYSTEM_LICENSE_PUBLIC_KEY_PATH);
 	const candidatePaths = [
 		...envPathCandidates,
 		path.join(appPath, "license", "public-key.pem"),
 		path.join(appPath, "license", "keys", "public.pem"),
-		path.join(cwdPath, "license", "public-key.pem"),
-		path.join(cwdPath, "license", "keys", "public.pem"),
-		path.join(resourcesPath, "license", "public-key.pem"),
-		path.join(resourcesPath, "license", "keys", "public.pem"),
+		...(app.isPackaged
+			? []
+			: [
+					path.join(cwdPath, "license", "public-key.pem"),
+					path.join(cwdPath, "license", "keys", "public.pem"),
+					path.join(resourcesPath, "license", "public-key.pem"),
+					path.join(resourcesPath, "license", "keys", "public.pem"),
+				]),
 	];
 
 	for (const candidate of Array.from(new Set(candidatePaths.filter(Boolean)))) {
@@ -234,10 +169,13 @@ const resolvePublicKeyPem = async () => {
 };
 
 const resolveActivationEndpoint = () => {
+	if (app.isPackaged) {
+		return DEFAULT_ACTIVATION_ENDPOINT;
+	}
 	const endpoint = normalizeText(
 		process.env.UNOLITESYSTEM_LICENSE_ACTIVATION_ENDPOINT,
 	);
-	return endpoint || "";
+	return endpoint || DEFAULT_ACTIVATION_ENDPOINT;
 };
 
 const addDays = (dateIso, days) => {
@@ -262,18 +200,40 @@ const normalizePayload = (payload) => {
 	if (!payload || typeof payload !== "object") {
 		throw new Error("validation.licenseInvalid");
 	}
+	const version = asPositiveInteger(payload.version, 0);
 	const expiresAt = asIsoDate(payload.expiresAt);
 	const issuedAt = asIsoDate(payload.issuedAt) || new Date().toISOString();
 	const notBefore = asIsoDate(payload.notBefore) || issuedAt;
-	const deviceHash = normalizeText(payload.deviceHash).toLowerCase();
+	const deviceFingerprintHash = normalizeText(
+		payload.deviceFingerprintHash,
+	).toLowerCase();
 	const licenseId = normalizeText(payload.licenseId);
 	const customerName = normalizeText(payload.customerName);
+	const fingerprint = payload.fingerprint
+		? {
+				schema: normalizeText(payload.fingerprint.schema) || "unolitesystem-v2",
+				threshold: asPositiveInteger(payload.fingerprint.threshold, 75),
+				components: normalizeComponentMap(payload.fingerprint.components),
+			}
+		: null;
 
-	if (!licenseId || !customerName || !expiresAt || !deviceHash) {
+	if (
+		version < 2 ||
+		!licenseId ||
+		!customerName ||
+		!expiresAt ||
+		!deviceFingerprintHash ||
+		!fingerprint ||
+		Object.keys(fingerprint.components).length < 1
+	) {
 		throw new Error("validation.licenseInvalid");
 	}
 
 	const gracePeriodDays = asPositiveInteger(payload.gracePeriodDays, 0);
+	const allowedOfflineDays = asPositiveInteger(payload.allowedOfflineDays, 0);
+	if (allowedOfflineDays < 1) {
+		throw new Error("validation.licenseInvalid");
+	}
 	const maxDevices = Math.max(1, asPositiveInteger(payload.maxDevices, 1));
 	const features = (() => {
 		const normalized = normalizeFeatures(payload.features);
@@ -281,7 +241,7 @@ const normalizePayload = (payload) => {
 	})();
 
 	return {
-		version: asPositiveInteger(payload.version, 1),
+		version,
 		licenseId,
 		customerName,
 		customerEmail: normalizeText(payload.customerEmail) || null,
@@ -289,9 +249,11 @@ const normalizePayload = (payload) => {
 		notBefore,
 		expiresAt,
 		gracePeriodDays,
+		allowedOfflineDays,
 		maxDevices,
 		features,
-		deviceHash,
+		deviceFingerprintHash,
+		fingerprint,
 		metadata:
 			payload.metadata && typeof payload.metadata === "object"
 				? payload.metadata
@@ -355,9 +317,10 @@ const toPublicLicenseSummary = (payload) => ({
 	notBefore: payload.notBefore,
 	expiresAt: payload.expiresAt,
 	gracePeriodDays: payload.gracePeriodDays,
+	allowedOfflineDays: payload.allowedOfflineDays,
 	maxDevices: payload.maxDevices,
 	features: payload.features,
-	deviceHash: redactDeviceHash(payload.deviceHash),
+	deviceFingerprintHash: redactDeviceHash(payload.deviceFingerprintHash),
 });
 
 const normalizeFeatures = (featuresInput) => {
@@ -389,16 +352,19 @@ class LicenseManager {
 		this.lastSeenAt = null;
 		this.networkTimeOffset = 0; // ms difference: network - local
 		this.isSynced = false;
+		this.trustedTime = createTrustedTimeService({ app, safeStorage });
+		this.lastFingerprintMatch = null;
 	}
 
 	async initialize() {
-		this.machine = await buildDeviceFingerprint();
+		this.machine = await buildCompositeDeviceFingerprint();
 		this.storePath = path.join(
 			app.getPath("userData"),
 			"security",
 			LICENSE_FILE_NAME,
 		);
 		this.publicKeyPem = await resolvePublicKeyPem();
+		await this.trustedTime.initialize();
 		await this.loadInstalledLicense();
 
 		// Baseline: If this is the first run and we have a license, establish the clock baseline
@@ -421,20 +387,35 @@ class LicenseManager {
 		const controller = new AbortController();
 		const timeout = setTimeout(() => controller.abort(), 3500);
 		try {
-			// HEAD request to a trusted server to get Date header
-			// google.com and cloudflare.com are reliable cross-region sources
-			const response = await fetch("https://google.com", {
-				method: "HEAD",
-				signal: controller.signal,
-			});
-			const dateStr = response.headers.get("date");
-			if (dateStr) {
+			const candidates = [];
+			if (this.activationEndpoint) {
+				try {
+					const endpointUrl = new URL(this.activationEndpoint);
+					candidates.push(`${endpointUrl.origin}/time`);
+				} catch {
+					// Ignore invalid optional endpoint.
+				}
+			}
+			candidates.push("https://www.cloudflare.com", "https://www.google.com");
+
+			for (const endpoint of candidates) {
+				const response = await fetch(endpoint, {
+					method: "HEAD",
+					signal: controller.signal,
+				});
+				const dateStr = response.headers.get("date");
+				if (!dateStr) {
+					continue;
+				}
 				const networkTime = new Date(dateStr).getTime();
+				if (Number.isNaN(networkTime)) {
+					continue;
+				}
 				const localTime = Date.now();
 				this.networkTimeOffset = networkTime - localTime;
 				this.isSynced = true;
-				// After sync, refresh status to apply the corrected time
 				this.refreshStatus();
+				return;
 			}
 		} catch {
 			// Sync failed (offline), we fall back to local system clock
@@ -455,6 +436,7 @@ class LicenseManager {
 			enabledFeatures,
 			activationEndpoint: this.activationEndpoint,
 			isTimeSynced: this.isSynced,
+			fingerprintMatch: this.lastFingerprintMatch,
 		};
 	}
 
@@ -503,25 +485,109 @@ class LicenseManager {
 		throw new Error("validation.licenseFeatureNotEnabled");
 	}
 
-	refreshStatus() {
-		const machineHash = this.machine?.deviceHash || "";
-		const machineLabel = this.machine?.deviceLabel || "unknown-device";
-		const checkedAt = new Date(
-			Date.now() + this.networkTimeOffset,
-		).toISOString();
-		const nowTime = new Date(checkedAt).getTime();
+	getCurrentFingerprintForLicense() {
+		return {
+			schema: "unolitesystem-v2",
+			threshold: 75,
+			hash: this.machine?.compositeHash || "",
+			components: this.machine?.components || {},
+		};
+	}
 
-		// Enforce rollback checks only after network time is successfully synced.
-		// This keeps active licenses usable while the device is offline.
-		const shouldEnforceClockRollback = this.isSynced;
+	validateMachineBinding(payload) {
+		const currentCompositeHash = normalizeText(
+			this.machine?.compositeHash,
+		).toLowerCase();
+
+		if (payload.fingerprint?.components) {
+			const match = calculateFingerprintMatch(this.getCurrentFingerprintForLicense(), {
+				...payload.fingerprint,
+				hash: payload.deviceFingerprintHash,
+			});
+			this.lastFingerprintMatch = match;
+			if (match.score >= match.threshold) {
+				return true;
+			}
+			return false;
+		}
+		this.lastFingerprintMatch = {
+			score: 0,
+			threshold: 75,
+			matchedKeys: [],
+			missingKeys: currentCompositeHash ? ["fingerprint"] : ["currentFingerprint"],
+		};
+		return false;
+	}
+
+	getOfflineCheckInStatus(payload, nowTime, timeStatus) {
+		const allowedOfflineDays = asPositiveInteger(payload.allowedOfflineDays, 0);
+		if (allowedOfflineDays < 1 || this.isSynced) {
+			return {
+				ok: true,
+				inGrace: false,
+				dueAt: null,
+				daysRemaining: null,
+			};
+		}
+		const baselineIso =
+			asIsoDate(timeStatus.lastServerTime) ||
+			asIsoDate(payload.metadata?.lastServerTime) ||
+			asIsoDate(payload.issuedAt);
+		const dueAt = addDays(baselineIso, allowedOfflineDays);
+		const dueTime = dueAt ? new Date(dueAt).getTime() : Number.NaN;
+		if (!dueAt || Number.isNaN(dueTime)) {
+			return {
+				ok: true,
+				inGrace: false,
+				dueAt: null,
+				daysRemaining: null,
+			};
+		}
+		if (nowTime <= dueTime) {
+			return {
+				ok: true,
+				inGrace: false,
+				dueAt,
+				daysRemaining: daysBetween(new Date(nowTime).toISOString(), dueAt),
+			};
+		}
+		const graceDays = Math.max(3, asPositiveInteger(payload.gracePeriodDays, 0));
+		const graceEndsAt = addDays(dueAt, graceDays);
+		const graceEndsTime = graceEndsAt ? new Date(graceEndsAt).getTime() : Number.NaN;
+		return {
+			ok:
+				graceEndsAt && !Number.isNaN(graceEndsTime)
+					? nowTime <= graceEndsTime
+					: false,
+			inGrace:
+				graceEndsAt && !Number.isNaN(graceEndsTime)
+					? nowTime <= graceEndsTime
+					: false,
+			dueAt,
+			graceEndsAt,
+			daysRemaining:
+				graceEndsAt && !Number.isNaN(graceEndsTime)
+					? daysBetween(new Date(nowTime).toISOString(), graceEndsAt)
+					: null,
+		};
+	}
+
+	refreshStatus() {
+		const machineHash = this.machine?.compositeHash || "";
+		const machineLabel = this.machine?.deviceLabel || "unknown-device";
+		const timeStatus = this.trustedTime.evaluate({
+			networkTimeOffset: this.networkTimeOffset,
+			isSynced: this.isSynced,
+		});
+		const checkedAt = timeStatus.nowIso;
+		const nowTime = new Date(checkedAt).getTime();
 
 		const lastSeenTime = this.lastSeenAt
 			? new Date(this.lastSeenAt).getTime()
 			: 0;
 		if (
-			shouldEnforceClockRollback &&
-			lastSeenTime > 0 &&
-			nowTime < lastSeenTime - 60 * 60 * 1000
+			timeStatus.rollbackDetected ||
+			(lastSeenTime > 0 && nowTime < lastSeenTime - 60 * 60 * 1000)
 		) {
 			this.status = {
 				state: "INVALID",
@@ -614,7 +680,7 @@ class LicenseManager {
 			return this.status;
 		}
 
-		if (normalizeText(payload.deviceHash).toLowerCase() !== machineHash) {
+		if (!this.validateMachineBinding(payload)) {
 			this.status = {
 				state: "INVALID",
 				appUsable: false,
@@ -672,7 +738,51 @@ class LicenseManager {
 			return this.status;
 		}
 
+		const offlineCheckIn = this.getOfflineCheckInStatus(
+			payload,
+			nowTime,
+			timeStatus,
+		);
+		if (!offlineCheckIn.ok) {
+			this.status = {
+				state: "INVALID",
+				appUsable: false,
+				machineHash,
+				machineLabel,
+				license: toPublicLicenseSummary(payload),
+				reasonKey: "validation.licenseOfflineCheckInRequired",
+				daysRemaining: null,
+				graceEndsAt: offlineCheckIn.graceEndsAt || null,
+				offlineCheckInDueAt: offlineCheckIn.dueAt,
+				checkedAt,
+				activationEndpoint: this.activationEndpoint,
+			};
+			return this.status;
+		}
+		if (offlineCheckIn.inGrace) {
+			this.status = {
+				state: "GRACE",
+				appUsable: true,
+				machineHash,
+				machineLabel,
+				license: toPublicLicenseSummary(payload),
+				reasonKey: "validation.licenseOfflineCheckInRequired",
+				daysRemaining: offlineCheckIn.daysRemaining,
+				graceEndsAt: offlineCheckIn.graceEndsAt || null,
+				offlineCheckInDueAt: offlineCheckIn.dueAt,
+				checkedAt,
+				activationEndpoint: this.activationEndpoint,
+			};
+			if (nowTime > lastSeenTime) {
+				this.maybePersistLastSeen(checkedAt);
+			}
+			return this.status;
+		}
+
 		if (nowTime <= expiresTime) {
+			if (nowTime > lastSeenTime) {
+				this.maybePersistLastSeen(checkedAt);
+			}
 			this.status = {
 				state: "ACTIVE",
 				appUsable: true,
@@ -682,6 +792,7 @@ class LicenseManager {
 				reasonKey: "",
 				daysRemaining: daysBetween(nowIso, payload.expiresAt),
 				graceEndsAt,
+				offlineCheckInDueAt: offlineCheckIn.dueAt,
 				checkedAt,
 				activationEndpoint: this.activationEndpoint,
 			};
@@ -696,6 +807,9 @@ class LicenseManager {
 			!Number.isNaN(graceEndsTime) &&
 			nowTime <= graceEndsTime
 		) {
+			if (nowTime > lastSeenTime) {
+				this.maybePersistLastSeen(checkedAt);
+			}
 			this.status = {
 				state: "GRACE",
 				appUsable: true,
@@ -705,6 +819,7 @@ class LicenseManager {
 				reasonKey: "validation.licenseExpired",
 				daysRemaining: daysBetween(nowIso, graceEndsAt),
 				graceEndsAt,
+				offlineCheckInDueAt: offlineCheckIn.dueAt,
 				checkedAt,
 				activationEndpoint: this.activationEndpoint,
 			};
@@ -855,20 +970,19 @@ class LicenseManager {
 		if (!verifyEnvelopeSignature(envelope, this.publicKeyPem)) {
 			throw new Error("validation.licenseInvalid");
 		}
-		const currentMachineHash = normalizeText(
-			this.machine?.deviceHash,
-		).toLowerCase();
-		if (
-			normalizeText(envelope.payload.deviceHash).toLowerCase() !==
-			currentMachineHash
-		) {
+		if (!this.validateMachineBinding(envelope.payload)) {
 			throw new Error("validation.licenseMachineMismatch");
 		}
 		const expiresAt = asIsoDate(envelope.payload.expiresAt);
 		if (!expiresAt) {
 			throw new Error("validation.licenseInvalid");
 		}
-		const now = Date.now();
+		const now = new Date(
+			this.trustedTime.evaluate({
+				networkTimeOffset: this.networkTimeOffset,
+				isSynced: this.isSynced,
+			}).nowIso,
+		).getTime();
 		if (new Date(expiresAt).getTime() < now) {
 			const graceDays = Math.max(
 				0,
@@ -894,7 +1008,7 @@ class LicenseManager {
 		const trimmedCode = normalizeText(activationCode);
 		const challenge = {
 			type: OFFLINE_CHALLENGE_TYPE,
-			version: 1,
+			version: 2,
 			challengeId:
 				typeof crypto.randomUUID === "function"
 					? crypto.randomUUID()
@@ -905,7 +1019,8 @@ class LicenseManager {
 				version: app.getVersion(),
 			},
 			machine: {
-				hash: this.machine?.deviceHash || "",
+				fingerprintHash: this.machine?.compositeHash || "",
+				fingerprint: this.getCurrentFingerprintForLicense(),
 				label: this.machine?.deviceLabel || "unknown-device",
 				platform: this.machine?.platform || os.platform(),
 				arch: this.machine?.arch || os.arch(),
@@ -915,7 +1030,7 @@ class LicenseManager {
 		if (trimmedCode) {
 			challenge.activationCode = trimmedCode;
 		}
-		const shortHash = (this.machine?.deviceHash || "unknown").slice(0, 12);
+		const shortHash = (this.machine?.compositeHash || "unknown").slice(0, 12);
 		return {
 			challenge,
 			challengeText: `${JSON.stringify(challenge, null, 2)}\n`,

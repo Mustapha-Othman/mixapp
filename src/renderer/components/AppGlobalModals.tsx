@@ -736,11 +736,20 @@ function AppGlobalModals() {
 		let active = true;
 		void api.repairs
 			.getById(selectedRepairId)
-			.then((repair: RepairJob) => {
-				if (!active) {
-					return;
-				}
-				const partsCost = toNumber(repair.partsCost, 0);
+				.then((repair: RepairJob) => {
+					if (!active) {
+						return;
+					}
+					if (repair.invoice) {
+						addToast("error", t("validation.invoiceAlreadyCreatedForRepair"));
+						setInvoiceForm((prev) =>
+							`${prev.repairJobId || ""}` === `${selectedRepairId}`
+								? { ...prev, repairJobId: "" }
+								: prev,
+						);
+						return;
+					}
+					const partsCost = toNumber(repair.partsCost, 0);
 				const laborCost = toNumber(repair.laborCost, 0);
 				const computedSubtotal = Math.max(partsCost + laborCost, 0);
 				const fallbackSubtotal = toNumber(
@@ -774,10 +783,12 @@ function AppGlobalModals() {
 		api,
 		editingInvoiceId,
 		invoiceForm.repairJobId,
-		isInvoiceModalOpen,
-		setInvoiceForm,
-		toNumber,
-	]);
+			isInvoiceModalOpen,
+			setInvoiceForm,
+			toNumber,
+			addToast,
+			t,
+		]);
 
 	useEffect(() => {
 		if (!isInventoryModalOpen) {
@@ -1379,6 +1390,15 @@ function AppGlobalModals() {
 	]);
 
 	const submitInvoiceForm = useCallback(() => {
+		const selectedRepair = invoiceForm.repairJobId
+			? repairs.rows.find(
+					(repair) => `${repair.id}` === `${invoiceForm.repairJobId}`,
+				)
+			: null;
+		if (!editingInvoiceId && selectedRepair?.invoice) {
+			addToast("error", t("validation.invoiceAlreadyCreatedForRepair"));
+			return;
+		}
 		void runTask(
 			async () => {
 				const payload = {
@@ -1437,9 +1457,11 @@ function AppGlobalModals() {
 		loadInvoiceDetail,
 		loadReports,
 		refreshBootstrap,
-		setSelectedInvoiceId,
-		closeInvoiceModal,
-	]);
+			setSelectedInvoiceId,
+			closeInvoiceModal,
+			repairs.rows,
+			addToast,
+		]);
 
 	const saveTechnician = useCallback(() => {
 		if (editingTechnicianId) {
@@ -2988,11 +3010,14 @@ function AppGlobalModals() {
 							}))
 						}
 						disabled={Boolean(editingInvoiceId)}
-						options={repairs.rows.map((repair) => ({
-							value: `${repair.id}`,
-							label: repair.ticketNumber,
-							searchText: `${repair.id} ${repair.ticketNumber} ${repair.customer?.name || ""}`,
-						}))}
+							options={repairs.rows.map((repair) => ({
+								value: `${repair.id}`,
+								label: repair.invoice
+									? `${repair.ticketNumber} - ${t("validation.invoiceAlreadyCreatedForRepair")}`
+									: repair.ticketNumber,
+								searchText: `${repair.id} ${repair.ticketNumber} ${repair.customer?.name || ""}`,
+								disabled: Boolean(repair.invoice),
+							}))}
 						allowCustomValue={false}
 					/>
 					<ComboBox

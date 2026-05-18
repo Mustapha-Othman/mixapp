@@ -72,6 +72,7 @@ const REQUIRED_RUNTIME_TABLES = [
 	"Sale",
 	"SaleItem",
 	"SalePayment",
+	"LoyaltyLedger",
 	"Invoice",
 	"Expense",
 	"StockAdjustmentLog",
@@ -79,13 +80,21 @@ const REQUIRED_RUNTIME_TABLES = [
 	"DamagedStock",
 	"AppSetting",
 	"AppUser",
+	"WhatsAppMessageLog",
 	"Debt",
 	"DebtPayment",
+	"ParkedSale",
+	"PurchaseOrder",
+	"PurchaseOrderItem",
+	"financial_periods",
+	"cash_register_sessions",
+	"dashboard_status_snapshots",
 	"RefundRecord",
 	"RepairReturn",
 	"RepairPartReturn",
 	"Return",
 	"ReturnItem",
+	"EmployeeLedger",
 	"InventoryCategoryOption",
 	"InventoryItemCategoryLink",
 	"ExpenseCategoryOption",
@@ -2501,8 +2510,8 @@ const ensureInventoryCategorySchema = async (prisma) => {
 		}
 		seen.add(key);
 		await prisma.$executeRawUnsafe(
-			`INSERT OR IGNORE INTO "InventoryCategoryOption" ("name", "nameKey")
-			 VALUES (?, ?);`,
+			`INSERT OR IGNORE INTO "InventoryCategoryOption" ("name", "nameKey", "createdAt", "updatedAt")
+			 VALUES (?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);`,
 			name,
 			key,
 		);
@@ -2514,8 +2523,8 @@ const ensureInventoryCategorySchema = async (prisma) => {
 	if (!Array.isArray(existingRows) || existingRows.length < 1) {
 		for (const categoryName of DEFAULT_INVENTORY_CATEGORIES) {
 			await prisma.$executeRawUnsafe(
-				`INSERT INTO "InventoryCategoryOption" ("name", "nameKey")
-				 VALUES (?, ?);`,
+				`INSERT INTO "InventoryCategoryOption" ("name", "nameKey", "createdAt", "updatedAt")
+				 VALUES (?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);`,
 				categoryName,
 				categoryName.toLowerCase(),
 			);
@@ -2576,8 +2585,8 @@ const ensureExpenseCategorySchema = async (prisma) => {
 		}
 		seen.add(key);
 		await prisma.$executeRawUnsafe(
-			`INSERT OR IGNORE INTO "ExpenseCategoryOption" ("name", "nameKey")
-			 VALUES (?, ?);`,
+			`INSERT OR IGNORE INTO "ExpenseCategoryOption" ("name", "nameKey", "createdAt", "updatedAt")
+			 VALUES (?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);`,
 			name,
 			key,
 		);
@@ -2589,8 +2598,8 @@ const ensureExpenseCategorySchema = async (prisma) => {
 	if (!Array.isArray(existingRows) || existingRows.length < 1) {
 		for (const categoryName of APP_ENUMS.expenseCategory) {
 			await prisma.$executeRawUnsafe(
-				`INSERT INTO "ExpenseCategoryOption" ("name", "nameKey")
-				 VALUES (?, ?);`,
+				`INSERT INTO "ExpenseCategoryOption" ("name", "nameKey", "createdAt", "updatedAt")
+				 VALUES (?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);`,
 				categoryName,
 				categoryName.toLowerCase(),
 			);
@@ -2862,6 +2871,19 @@ const runDatabaseRepair = async (prisma) => {
 			 FROM "RepairJobPart"
 			 WHERE COALESCE("unitCost", 0) <= 0 OR COALESCE("inventoryCost", 0) <= 0;`,
 		);
+		await countRepairWarning(
+			tx,
+			warnings,
+			"طلبات صيانة لها أكثر من فاتورة مرتبطة وتحتاج مراجعة يدوية",
+			`SELECT COUNT(*) AS count
+			 FROM (
+			   SELECT "repairJobId"
+			   FROM "Invoice"
+			   WHERE "repairJobId" IS NOT NULL
+			   GROUP BY "repairJobId"
+			   HAVING COUNT(*) > 1
+			 ) duplicate_repair_invoices;`,
+		);
 
 		await executeRepairStep(
 			tx,
@@ -2932,14 +2954,19 @@ const runDatabaseRepair = async (prisma) => {
 			"invoicePaymentStatusRepaired",
 			`UPDATE "Invoice"
 			 SET "amountPaid" = MAX(COALESCE("amountPaid", 0), 0),
-			     "amountDue" = MAX(COALESCE("total", 0) - MAX(COALESCE("amountPaid", 0), 0), 0),
+			     "amountDue" = CASE
+			       WHEN COALESCE("status", '') = 'VOID' THEN 0
+			       ELSE MAX(COALESCE("total", 0) - MAX(COALESCE("amountPaid", 0), 0), 0)
+			     END,
 			     "status" = CASE
+			       WHEN COALESCE("status", '') = 'VOID' THEN 'VOID'
 			       WHEN COALESCE("total", 0) <= 0 THEN 'PAID'
 			       WHEN MAX(COALESCE("amountPaid", 0), 0) >= COALESCE("total", 0) THEN 'PAID'
 			       WHEN MAX(COALESCE("amountPaid", 0), 0) > 0 THEN 'PARTIAL'
 			       ELSE 'SENT'
 			     END,
 			     "paidAt" = CASE
+			       WHEN COALESCE("status", '') = 'VOID' THEN NULL
 			       WHEN MAX(COALESCE("amountPaid", 0), 0) >= COALESCE("total", 0)
 			         THEN COALESCE("paidAt", "createdAt", CURRENT_TIMESTAMP)
 			       ELSE "paidAt"
@@ -3706,17 +3733,9 @@ const markRepairDeliveredInvoice = async (
 	});
 
 	if (existingInvoice) {
-		return prisma.invoice.update({
-			where: { id: existingInvoice.id },
-			data: {
-				status: "PAID",
-				amountPaid: existingInvoice.total,
-				amountDue: 0,
-				paidAt: new Date(),
-				cashierName: existingInvoice.cashierName || asNullableText(cashierName),
-				deletedAt: null,
-			},
-		});
+		// Existing linked invoices are accounting records. Delivery must not
+		// silently rewrite payment state, totals, or linked debt history.
+		return existingInvoice;
 	}
 
 	const invoicePrefix = await getInvoicePrefix(prisma);
@@ -3788,24 +3807,7 @@ const markRepairDeliveredInvoice = async (
 			throw error;
 		}
 
-		return prisma.invoice.update({
-			where: { id: fallbackInvoice.id },
-			data: {
-				customerId: repairJob.customerId,
-				subtotal,
-				taxRate,
-				taxAmount,
-				discountAmount: 0,
-				total,
-				amountPaid: total,
-				amountDue: 0,
-				status: "PAID",
-				paidAt: new Date(),
-				cashierName: fallbackInvoice.cashierName || asNullableText(cashierName),
-				notes: fallbackInvoice.notes || settings?.invoiceNotesTemplate || null,
-				deletedAt: null,
-			},
-		});
+		return fallbackInvoice;
 	}
 };
 
@@ -3958,6 +3960,9 @@ const createRepairInvoiceOnDemand = async (prisma, payload) => {
 	}
 
 	const existingInvoice = existingRepairInvoice || existingSaleInvoice;
+	if (repairJobId && existingRepairInvoice) {
+		throw new Error("Repair job already has an invoice.");
+	}
 	const linkedRepairJobId = repairJobId ?? existingInvoice?.repairJobId ?? null;
 	const linkedSaleId = saleId ?? existingInvoice?.saleId ?? null;
 	const resolvedCashierName =
@@ -4045,6 +4050,10 @@ const createRepairInvoiceOnDemand = async (prisma, payload) => {
 
 		if (!fallbackInvoice) {
 			throw error;
+		}
+
+		if (repairJobId && fallbackInvoice.repairJobId === repairJobId) {
+			throw new Error("Repair job already has an invoice.");
 		}
 
 		return prisma.invoice.update({
@@ -6801,12 +6810,17 @@ export const getCustomers = async (filters = {}) => {
 			lastVisit: lastVisit || null,
 		};
 	});
+	const outstandingDebtByCustomerId = await getOutstandingDebtByCustomerIds(
+		prisma,
+		mappedRows.map((row) => row.id),
+	);
 	const loyaltyByCustomerId = await getLoyaltyBalancesByCustomerIds(
 		prisma,
 		mappedRows.map((row) => row.id),
 	);
 	const rowsWithLoyalty = mappedRows.map((row) => ({
 		...row,
+		outstandingDebit: outstandingDebtByCustomerId.get(row.id) || 0,
 		loyaltyPoints: loyaltyByCustomerId.get(row.id) || 0,
 	}));
 
@@ -6867,12 +6881,16 @@ export const getCustomerById = async (id) => {
 			deletedAt: null,
 		},
 	});
+	const outstandingDebtByCustomerId = await getOutstandingDebtByCustomerIds(prisma, [
+		customer.id,
+	]);
 
 	return toPlain({
 		...customer,
 		totalRepairs: customer.repairs.length,
 		totalInvoices,
 		totalSpent,
+		outstandingDebit: outstandingDebtByCustomerId.get(customer.id) || 0,
 		loyaltyPoints: loyaltyByCustomerId.get(customer.id) || 0,
 	});
 };
@@ -7334,8 +7352,8 @@ export const createInventoryCategory = async (payload) => {
 		);
 	} else {
 		await prisma.$executeRawUnsafe(
-			`INSERT INTO "InventoryCategoryOption" ("name", "nameKey")
-			 VALUES (?, ?);`,
+			`INSERT INTO "InventoryCategoryOption" ("name", "nameKey", "createdAt", "updatedAt")
+			 VALUES (?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);`,
 			categoryName,
 			categoryKey,
 		);
@@ -7566,8 +7584,8 @@ export const createExpenseCategory = async (payload) => {
 		);
 	} else {
 		await prisma.$executeRawUnsafe(
-			`INSERT INTO "ExpenseCategoryOption" ("name", "nameKey")
-			 VALUES (?, ?);`,
+			`INSERT INTO "ExpenseCategoryOption" ("name", "nameKey", "createdAt", "updatedAt")
+			 VALUES (?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);`,
 			categoryName,
 			categoryKey,
 		);
@@ -9424,6 +9442,10 @@ export const updateRepair = async (id, payload) => {
 			id: repairId,
 			deletedAt: null,
 		},
+		include: {
+			parts: true,
+			invoice: true,
+		},
 	});
 	if (!existing) {
 		throw new Error("Repair job not found.");
@@ -9503,11 +9525,133 @@ export const updateRepair = async (id, payload) => {
 			throw new Error("Customer not found.");
 		}
 	}
+	const touchesRepairPricing =
+		payload.estimatedCost !== undefined ||
+		payload.finalCost !== undefined ||
+		payload.laborCost !== undefined;
 
-	const repair = await prisma.repairJob.update({
-		where: { id: repairId },
-		data,
-		include: withRepairIncludes,
+	const repair = await prisma.$transaction(async (tx) => {
+		const current = await tx.repairJob.findFirst({
+			where: {
+				id: repairId,
+				deletedAt: null,
+			},
+			include: {
+				parts: true,
+				invoice: true,
+			},
+		});
+		if (!current) {
+			throw new Error("Repair job not found.");
+		}
+
+		const nextLaborCost =
+			data.laborCost !== undefined
+				? toNumber(data.laborCost, 0)
+				: toNumber(current.laborCost, 0);
+		const nextEstimatedCost =
+			data.estimatedCost !== undefined
+				? toNumber(data.estimatedCost, 0)
+				: toNumber(current.estimatedCost, 0);
+		const requestedFinalCost =
+			data.finalCost !== undefined
+				? toNumber(data.finalCost, 0)
+				: toNumber(current.finalCost, nextEstimatedCost);
+		const partsSalesTotal = roundMoney(
+			(current.parts || []).reduce(
+				(sum, part) =>
+					sum +
+					toNumber(part.quantity, 0) * Math.max(0, toNumber(part.unitCost, 0)),
+				0,
+			),
+		);
+		const recalculatedRepairTotal = roundMoney(partsSalesTotal + nextLaborCost);
+		if (touchesRepairPricing) {
+			data.finalCost =
+				recalculatedRepairTotal > 0 ? recalculatedRepairTotal : requestedFinalCost;
+		}
+
+		const updatedRepair = await tx.repairJob.update({
+			where: { id: repairId },
+			data,
+			include: withRepairIncludes,
+		});
+
+		const linkedInvoice =
+			updatedRepair.invoice && !updatedRepair.invoice.deletedAt
+				? updatedRepair.invoice
+				: null;
+		if (touchesRepairPricing && linkedInvoice && linkedInvoice.status !== "VOID") {
+			const repairReturnRows = await tx.$queryRawUnsafe(
+				`SELECT COUNT(*) as total
+				 FROM "RepairReturn"
+				 WHERE "repairJobId" = ?`,
+				updatedRepair.id,
+			);
+			if (toNumber(repairReturnRows?.[0]?.total, 0) > 0) {
+				throw new Error(
+					"Cannot change repair pricing after returns or cancellations exist.",
+				);
+			}
+			const nextInvoiceSubtotal = roundMoney(
+				Math.max(0, toNumber(updatedRepair.finalCost, nextEstimatedCost)),
+			);
+			const nextInvoiceTaxRate = Math.max(0, toNumber(linkedInvoice.taxRate, 0));
+			const nextInvoiceDiscountAmount = roundMoney(
+				Math.max(0, toNumber(linkedInvoice.discountAmount, 0)),
+			);
+			const nextInvoiceTaxAmount = roundMoney(
+				nextInvoiceSubtotal * (nextInvoiceTaxRate / 100),
+			);
+			const nextInvoiceTotal = roundMoney(
+				Math.max(
+					nextInvoiceSubtotal + nextInvoiceTaxAmount - nextInvoiceDiscountAmount,
+					0,
+				),
+			);
+			const currentAmountPaid = roundMoney(
+				Math.max(0, toNumber(linkedInvoice.amountPaid, 0)),
+			);
+			if (nextInvoiceTotal + 0.0001 < currentAmountPaid) {
+				throw new Error(
+					"Cannot reduce repair total below the amount already paid on its invoice.",
+				);
+			}
+			const nextInvoiceAmountDue = roundMoney(
+				Math.max(nextInvoiceTotal - currentAmountPaid, 0),
+			);
+			const nextInvoiceStatus =
+				nextInvoiceAmountDue <= 0
+					? "PAID"
+					: currentAmountPaid > 0
+						? "PARTIAL"
+						: "SENT";
+			const updatedInvoice = await tx.invoice.update({
+				where: { id: linkedInvoice.id },
+				data: {
+					subtotal: nextInvoiceSubtotal,
+					taxAmount: nextInvoiceTaxAmount,
+					total: nextInvoiceTotal,
+					amountDue: nextInvoiceAmountDue,
+					status: nextInvoiceStatus,
+					paidAt:
+						nextInvoiceStatus === "PAID"
+							? linkedInvoice.paidAt || new Date()
+							: currentAmountPaid > 0
+								? linkedInvoice.paidAt || linkedInvoice.createdAt
+								: null,
+				},
+			});
+			await syncLinkedDebtForInvoice(tx, updatedInvoice, new Date());
+		}
+
+		return tx.repairJob.findFirst({
+			where: {
+				id: repairId,
+				deletedAt: null,
+			},
+			include: withRepairIncludes,
+		});
 	});
 	await logDomainAction(prisma, {
 		action: "JOB_UPDATED",
@@ -9592,7 +9736,21 @@ export const updateRepairStatus = async (
 		});
 
 		if (status === "DELIVERED") {
-			await markRepairDeliveredInvoice(tx, updated, cashierName);
+			const deliveredInvoice = await markRepairDeliveredInvoice(
+				tx,
+				updated,
+				cashierName,
+			);
+			// Delivery confirms the receivable, but it is not a payment event.
+			// Keep any unpaid balance as linked debt without changing invoice payment state.
+			await syncLinkedDebtForInvoice(
+				tx,
+				deliveredInvoice,
+				deliveredInvoice.paidAt || updated.deliveredAt || new Date(),
+			);
+		}
+		if (status === "CANCELLED") {
+			await applyRepairCancellationAccounting(tx, updated);
 		}
 
 		return updated;
@@ -9643,6 +9801,7 @@ export const deleteRepair = async (id) => {
 				deletedAt: null,
 			},
 			include: {
+				invoice: true,
 				parts: true,
 			},
 		});
@@ -9650,8 +9809,168 @@ export const deleteRepair = async (id) => {
 			throw new Error("Repair job not found.");
 		}
 
-		// Restore part quantities deducted from inventory when the repair consumed parts.
-		for (const part of repair.parts) {
+		const returnedQuantityRows = await tx.$queryRawUnsafe(
+			`SELECT "repairJobPartId" as repairJobPartId,
+			        COALESCE(SUM(quantity), 0) as returnedQuantity
+			 FROM "RepairPartReturn"
+			 WHERE "repairJobId" = ?
+			 GROUP BY "repairJobPartId"`,
+			repair.id,
+		);
+		const returnedQuantityByPartId = new Map(
+			(returnedQuantityRows || []).map((row) => [
+				toNumber(row.repairJobPartId, 0),
+				toNumber(row.returnedQuantity, 0),
+			]),
+		);
+		const partsToRestore = (repair.parts || [])
+			.map((part) => ({
+				part,
+				quantity: Math.max(
+					0,
+					toNumber(part.quantity, 0) -
+						toNumber(returnedQuantityByPartId.get(part.id), 0),
+				),
+			}))
+			.filter((entry) => entry.quantity > 0);
+
+		const linkedInvoice = repair.invoice && !repair.invoice.deletedAt
+			? repair.invoice
+			: null;
+		const invoiceAmountPaid = roundMoney(
+			Math.max(0, toNumber(linkedInvoice?.amountPaid, 0)),
+		);
+		const invoiceAmountDue = roundMoney(
+			Math.max(0, toNumber(linkedInvoice?.amountDue, 0)),
+		);
+		const invoiceWasPaid = invoiceAmountPaid > 0.0001;
+		const invoiceTotal = roundMoney(Math.max(0, toNumber(linkedInvoice?.total, 0)));
+		const originalPartsSales = roundMoney(
+			(repair.parts || []).reduce(
+				(sum, part) =>
+					sum +
+					Math.max(0, toNumber(part.unitCost, 0)) *
+						Math.max(0, toNumber(part.quantity, 0)),
+				0,
+			),
+		);
+		const originalPartsCost = roundMoney(
+			(repair.parts || []).reduce(
+				(sum, part) =>
+					sum +
+					Math.max(0, toNumber(part.inventoryCost, 0)) *
+						Math.max(0, toNumber(part.quantity, 0)),
+				0,
+			),
+		);
+		const recognizedRatio =
+			invoiceTotal > 0 ? Math.min(1, invoiceAmountPaid / invoiceTotal) : 0;
+		const returnedRevenue = invoiceAmountPaid;
+		const returnedPartsSales = roundMoney(originalPartsSales * recognizedRatio);
+		const returnedPartsCost = roundMoney(originalPartsCost * recognizedRatio);
+		const returnedLaborAmount = roundMoney(
+			Math.max(0, returnedRevenue - returnedPartsSales),
+		);
+		const previousInvoiceSnapshot = linkedInvoice
+			? {
+					status: linkedInvoice.status,
+					total: roundMoney(linkedInvoice.total),
+					amountPaid: invoiceAmountPaid,
+					amountDue: invoiceAmountDue,
+				}
+			: null;
+		let nextInvoiceSnapshot = null;
+		let repairReturnId = null;
+
+		if (linkedInvoice && linkedInvoice.status !== "VOID") {
+			if (invoiceWasPaid) {
+				const refundRecord = await createRefundRecord(tx, {
+					sourceType: "REPAIR",
+					repairJobId: repair.id,
+					invoiceId: linkedInvoice.id,
+					customerId: repair.customerId,
+					amount: invoiceAmountPaid,
+					reason: "Repair cancelled",
+					paymentMethod: null,
+					oldAmountPaid: invoiceAmountPaid,
+					newAmountPaid: 0,
+					oldAmountDue: invoiceAmountDue,
+					newAmountDue: 0,
+					oldStatus: linkedInvoice.status,
+					newStatus: "VOID",
+					metadata: {
+						ticketNumber: repair.ticketNumber,
+						invoiceNumber: linkedInvoice.invoiceNumber,
+						returnType:
+							invoiceAmountDue > 0.0001 ? "PARTIAL_CANCEL" : "FULL_CANCEL",
+						cashRefundAmount: invoiceAmountPaid,
+						cancelledUnpaidAmount: invoiceAmountDue,
+						returnedRevenue,
+						returnedPartsSales,
+						returnedPartsCost,
+						returnedLaborAmount,
+					},
+				});
+				await tx.$executeRawUnsafe(
+					`INSERT INTO "RepairReturn"
+					 ("repairJobId", "invoiceId", "refundRecordId", "returnType",
+					  "cashRefundAmount", "returnedRevenue", "returnedPartsSales",
+					  "returnedPartsCost", "returnedLaborAmount", "reason")
+					 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+					repair.id,
+					linkedInvoice.id,
+					refundRecord.id || null,
+					invoiceAmountDue > 0.0001 ? "PARTIAL" : "FULL",
+					invoiceAmountPaid,
+					returnedRevenue,
+					returnedPartsSales,
+					returnedPartsCost,
+					returnedLaborAmount,
+					"Repair cancelled",
+				);
+			} else {
+				await tx.$executeRawUnsafe(
+					`INSERT INTO "RepairReturn"
+					 ("repairJobId", "invoiceId", "refundRecordId", "returnType",
+					  "cashRefundAmount", "returnedRevenue", "returnedPartsSales",
+					  "returnedPartsCost", "returnedLaborAmount", "reason")
+					 VALUES (?, ?, NULL, 'CANCELLED', 0, 0, 0, 0, 0, ?)`,
+					repair.id,
+					linkedInvoice.id,
+					"Repair cancelled before payment",
+				);
+			}
+			const returnRows = await tx.$queryRawUnsafe(
+				`SELECT last_insert_rowid() as id`,
+			);
+			repairReturnId = toPositiveInteger(
+				returnRows?.[0]?.id,
+				"Repair return id",
+			);
+			const updatedInvoice = await tx.invoice.update({
+				where: { id: linkedInvoice.id },
+				data: {
+					status: "VOID",
+					amountPaid: 0,
+					amountDue: 0,
+					paidAt: null,
+					notes: [linkedInvoice.notes, "Repair cancelled"]
+						.filter(Boolean)
+						.join("\n"),
+				},
+			});
+			await settleInvoiceLinkedDebts(tx, updatedInvoice.id, "repair cancelled");
+			nextInvoiceSnapshot = {
+				status: updatedInvoice.status,
+				total: roundMoney(updatedInvoice.total),
+				amountPaid: roundMoney(updatedInvoice.amountPaid),
+				amountDue: roundMoney(updatedInvoice.amountDue),
+			};
+		}
+
+		// Restore only quantities that have not already been returned, so repeated
+		// repair-side actions cannot duplicate stock restoration.
+		for (const { part, quantity } of partsToRestore) {
 			const partInventoryItemId = toNumber(part.inventoryItemId, 0);
 			if (partInventoryItemId < 1) {
 				continue;
@@ -9660,17 +9979,33 @@ export const deleteRepair = async (id) => {
 				where: { id: partInventoryItemId },
 				data: {
 					quantity: {
-						increment: toPositiveInteger(part.quantity, "Part quantity"),
+						increment: toPositiveInteger(quantity, "Part quantity"),
 					},
 				},
 			});
 			await createStockAdjustment(tx, {
 				inventoryItemId: partInventoryItemId,
-				delta: toPositiveInteger(part.quantity, "Part quantity"),
+				delta: toPositiveInteger(quantity, "Part quantity"),
 				reason: "RETURN",
-				note: `Restored from deleted repair ${repair.ticketNumber}`,
+				note: `Restored from cancelled repair ${repair.ticketNumber}`,
 				relatedRepairJobId: repair.id,
 			});
+			if (repairReturnId) {
+				await tx.$executeRawUnsafe(
+					`INSERT INTO "RepairPartReturn"
+					 ("repairReturnId", "repairJobPartId", "repairJobId", "invoiceId",
+					  "inventoryItemId", "quantity", "unitSalePrice", "unitInventoryCost")
+					 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+					repairReturnId,
+					part.id,
+					repair.id,
+					linkedInvoice?.id || null,
+					partInventoryItemId,
+					toPositiveInteger(quantity, "Part quantity"),
+					roundMoney(Math.max(0, toNumber(part.unitCost, 0))),
+					roundMoney(Math.max(0, toNumber(part.inventoryCost, 0))),
+				);
+			}
 		}
 
 		const deletedAt = new Date();
@@ -9690,6 +10025,8 @@ export const deleteRepair = async (id) => {
 			previousStatus,
 			status: "CANCELLED",
 			deletedAt: deletedAt.toISOString(),
+			previousInvoice: previousInvoiceSnapshot,
+			nextInvoice: nextInvoiceSnapshot,
 		};
 	});
 	if (deletedRepairSnapshot) {
@@ -9709,6 +10046,200 @@ export const deleteRepair = async (id) => {
 		});
 	}
 	return { ok: true };
+};
+
+const applyRepairCancellationAccounting = async (tx, repair) => {
+	const linkedInvoice =
+		repair.invoice && !repair.invoice.deletedAt ? repair.invoice : null;
+	const returnedQuantityRows = await tx.$queryRawUnsafe(
+		`SELECT "repairJobPartId" as repairJobPartId,
+		        COALESCE(SUM(quantity), 0) as returnedQuantity
+		 FROM "RepairPartReturn"
+		 WHERE "repairJobId" = ?
+		 GROUP BY "repairJobPartId"`,
+		repair.id,
+	);
+	const returnedQuantityByPartId = new Map(
+		(returnedQuantityRows || []).map((row) => [
+			toNumber(row.repairJobPartId, 0),
+			toNumber(row.returnedQuantity, 0),
+		]),
+	);
+	const partsToRestore = (repair.parts || [])
+		.map((part) => ({
+			part,
+			quantity: Math.max(
+				0,
+				toNumber(part.quantity, 0) -
+					toNumber(returnedQuantityByPartId.get(part.id), 0),
+			),
+		}))
+		.filter((entry) => entry.quantity > 0);
+
+	let repairReturnId = null;
+	if (linkedInvoice && linkedInvoice.status !== "VOID") {
+		const amountPaid = roundMoney(
+			Math.max(0, toNumber(linkedInvoice.amountPaid, 0)),
+		);
+		const amountDue = roundMoney(
+			Math.max(0, toNumber(linkedInvoice.amountDue, 0)),
+		);
+		const invoiceTotal = roundMoney(
+			Math.max(0, toNumber(linkedInvoice.total, 0)),
+		);
+		const partsSales = roundMoney(
+			(repair.parts || []).reduce(
+				(sum, part) =>
+					sum +
+					Math.max(0, toNumber(part.unitCost, 0)) *
+						Math.max(0, toNumber(part.quantity, 0)),
+				0,
+			),
+		);
+		const partsCost = roundMoney(
+			(repair.parts || []).reduce(
+				(sum, part) =>
+					sum +
+					Math.max(0, toNumber(part.inventoryCost, 0)) *
+						Math.max(0, toNumber(part.quantity, 0)),
+				0,
+			),
+		);
+		const recognizedRatio =
+			invoiceTotal > 0 ? Math.min(1, amountPaid / invoiceTotal) : 0;
+		const returnedRevenue = amountPaid;
+		const returnedPartsSales = roundMoney(partsSales * recognizedRatio);
+		const returnedPartsCost = roundMoney(partsCost * recognizedRatio);
+		const returnedLaborAmount = roundMoney(
+			Math.max(0, returnedRevenue - returnedPartsSales),
+		);
+
+		if (amountPaid > 0.0001) {
+			const refundRecord = await createRefundRecord(tx, {
+				sourceType: "REPAIR",
+				repairJobId: repair.id,
+				invoiceId: linkedInvoice.id,
+				customerId: repair.customerId,
+				amount: amountPaid,
+				reason: "Repair cancelled",
+				paymentMethod: null,
+				oldAmountPaid: amountPaid,
+				newAmountPaid: 0,
+				oldAmountDue: amountDue,
+				newAmountDue: 0,
+				oldStatus: linkedInvoice.status,
+				newStatus: "VOID",
+				metadata: {
+					ticketNumber: repair.ticketNumber,
+					invoiceNumber: linkedInvoice.invoiceNumber,
+					returnType: amountDue > 0.0001 ? "PARTIAL_CANCEL" : "FULL_CANCEL",
+					cashRefundAmount: amountPaid,
+					cancelledUnpaidAmount: amountDue,
+					returnedRevenue,
+					returnedPartsSales,
+					returnedPartsCost,
+					returnedLaborAmount,
+				},
+			});
+			await tx.$executeRawUnsafe(
+				`INSERT INTO "RepairReturn"
+				 ("repairJobId", "invoiceId", "refundRecordId", "returnType",
+				  "cashRefundAmount", "returnedRevenue", "returnedPartsSales",
+				  "returnedPartsCost", "returnedLaborAmount", "reason")
+				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				repair.id,
+				linkedInvoice.id,
+				refundRecord.id || null,
+				amountDue > 0.0001 ? "PARTIAL" : "FULL",
+				amountPaid,
+				returnedRevenue,
+				returnedPartsSales,
+				returnedPartsCost,
+				returnedLaborAmount,
+				"Repair cancelled",
+			);
+		} else {
+			await tx.$executeRawUnsafe(
+				`INSERT INTO "RepairReturn"
+				 ("repairJobId", "invoiceId", "refundRecordId", "returnType",
+				  "cashRefundAmount", "returnedRevenue", "returnedPartsSales",
+				  "returnedPartsCost", "returnedLaborAmount", "reason")
+				 VALUES (?, ?, NULL, 'CANCELLED', 0, 0, 0, 0, 0, ?)`,
+				repair.id,
+				linkedInvoice.id,
+				"Repair cancelled before payment",
+			);
+		}
+		const returnRows = await tx.$queryRawUnsafe(
+			`SELECT last_insert_rowid() as id`,
+		);
+		repairReturnId = toPositiveInteger(
+			returnRows?.[0]?.id,
+			"Repair return id",
+		);
+		const updatedInvoice = await tx.invoice.update({
+			where: { id: linkedInvoice.id },
+			data: {
+				status: "VOID",
+				amountPaid: 0,
+				amountDue: 0,
+				paidAt: null,
+				notes: [linkedInvoice.notes, "Repair cancelled"]
+					.filter(Boolean)
+					.join("\n"),
+			},
+		});
+		await settleInvoiceLinkedDebts(tx, updatedInvoice.id, "repair cancelled");
+	} else if (!linkedInvoice && partsToRestore.length > 0) {
+		await tx.$executeRawUnsafe(
+			`INSERT INTO "RepairReturn"
+			 ("repairJobId", "invoiceId", "refundRecordId", "returnType",
+			  "cashRefundAmount", "returnedRevenue", "returnedPartsSales",
+			  "returnedPartsCost", "returnedLaborAmount", "reason")
+			 VALUES (?, NULL, NULL, 'CANCELLED', 0, 0, 0, 0, 0, ?)`,
+			repair.id,
+			"Repair cancelled without invoice",
+		);
+		const returnRows = await tx.$queryRawUnsafe(
+			`SELECT last_insert_rowid() as id`,
+		);
+		repairReturnId = toPositiveInteger(
+			returnRows?.[0]?.id,
+			"Repair return id",
+		);
+	}
+
+	for (const { part, quantity } of partsToRestore) {
+		const inventoryItemId = toNumber(part.inventoryItemId, 0);
+		if (inventoryItemId < 1) continue;
+		await tx.inventoryItem.update({
+			where: { id: inventoryItemId },
+			data: { quantity: { increment: toPositiveInteger(quantity, "Part quantity") } },
+		});
+		await createStockAdjustment(tx, {
+			inventoryItemId,
+			delta: toPositiveInteger(quantity, "Part quantity"),
+			reason: "RETURN",
+			note: `Restored from cancelled repair ${repair.ticketNumber}`,
+			relatedRepairJobId: repair.id,
+		});
+		if (repairReturnId) {
+			await tx.$executeRawUnsafe(
+				`INSERT INTO "RepairPartReturn"
+				 ("repairReturnId", "repairJobPartId", "repairJobId", "invoiceId",
+				  "inventoryItemId", "quantity", "unitSalePrice", "unitInventoryCost")
+				 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+				repairReturnId,
+				part.id,
+				repair.id,
+				linkedInvoice?.id || null,
+				inventoryItemId,
+				toPositiveInteger(quantity, "Part quantity"),
+				roundMoney(Math.max(0, toNumber(part.unitCost, 0))),
+				roundMoney(Math.max(0, toNumber(part.inventoryCost, 0))),
+			);
+		}
+	}
 };
 
 export const revealRepairPin = async (id) => {
@@ -13429,6 +13960,32 @@ const mapDebtPaymentRow = (row = {}) => ({
 	notes: row.notes || null,
 	createdAt: row.created_at || null,
 });
+
+const getOutstandingDebtByCustomerIds = async (prisma, customerIds = []) => {
+	const uniqueIds = [...new Set((customerIds || []).map((id) => toNumber(id, 0)).filter((id) => id > 0))];
+	const totals = new Map();
+	if (uniqueIds.length < 1) {
+		return totals;
+	}
+	const debtRows = await prisma.$queryRawUnsafe(
+		`SELECT id, notes, remaining_amount, status, debt_type
+		 FROM "Debt"
+		 WHERE status IN ('OPEN', 'PARTIAL')
+		   AND debt_type = 'OWED_TO_ME'
+		   AND remaining_amount > 0`,
+	);
+	for (const row of debtRows || []) {
+		const linkedCustomerId = parseDebtInvoiceLink(row.notes)?.customerId || 0;
+		if (!uniqueIds.includes(linkedCustomerId)) {
+			continue;
+		}
+		totals.set(
+			linkedCustomerId,
+			roundMoney((totals.get(linkedCustomerId) || 0) + toNumber(row.remaining_amount, 0)),
+		);
+	}
+	return totals;
+};
 
 const getDebtByIdInternal = async (prisma, debtId) => {
 	const [debtRows, paymentRows] = await Promise.all([

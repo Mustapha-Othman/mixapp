@@ -23,7 +23,7 @@
 ```json
 {
   "payload": {
-    "version": 1,
+    "version": 2,
     "licenseId": "...",
     "customerName": "...",
     "customerEmail": "...",
@@ -31,9 +31,17 @@
     "notBefore": "ISO",
     "expiresAt": "ISO",
     "gracePeriodDays": 7,
+    "allowedOfflineDays": 90,
     "maxDevices": 1,
     "features": ["core"],
-    "deviceHash": "sha256-hex",
+    "deviceFingerprintHash": "sha256-hex",
+    "fingerprint": {
+      "schema": "unolitesystem-v2",
+      "threshold": 75,
+      "components": {
+        "machineGuid": { "hash": "sha256-hex", "weight": 25, "stable": true }
+      }
+    },
     "metadata": {}
   },
   "signature": "base64",
@@ -41,7 +49,7 @@
 }
 ```
 
-التطبيق يتحقق من التوقيع عبر المفتاح العام ويرفض أي ترخيص غير صالح أو لا يطابق الجهاز.
+التطبيق يتحقق من التوقيع عبر المفتاح العام ويرفض أي ترخيص غير صالح أو قديم v1 أو لا يحقق درجة مطابقة الجهاز المطلوبة.
 
 ## 1) إنشاء المفاتيح (مرة واحدة)
 
@@ -56,15 +64,19 @@ yarn license:keys
 
 ## 2) إعداد المفتاح العام داخل التطبيق
 
-اضبط واحدًا من المتغيرات التالية قبل تشغيل/بناء التطبيق:
+في وضع التطوير يمكن ضبط واحد من المتغيرات التالية قبل تشغيل التطبيق:
 
 - `UNOLITESYSTEM_LICENSE_PUBLIC_KEY` (نص PEM، ويدعم `\n`)
 - `UNOLITESYSTEM_LICENSE_PUBLIC_KEY_B64` (PEM بصيغة base64)
 - `UNOLITESYSTEM_LICENSE_PUBLIC_KEY_PATH` (مسار ملف PEM)
 
-اختياري للتفعيل عبر الإنترنت:
+في نسخ الإنتاج المجمعة يتم تجاهل override الخاص بالمفتاح العام من متغيرات البيئة. التطبيق يقرأ `license/public-key.pem` المضمن داخل حزمة التطبيق الموقعة.
+
+اختياري في التطوير للتفعيل عبر الإنترنت:
 
 - `UNOLITESYSTEM_LICENSE_ACTIVATION_ENDPOINT`
+
+في نسخ الإنتاج المجمعة يكون عنوان خادم التفعيل ثابتًا داخل كود التطبيق حتى لا يستطيع المستخدم توجيه التفعيل أو الوقت الموثوق عبر متغيرات البيئة.
 
 ## 3) التفعيل بدون إنترنت (Challenge/Response)
 

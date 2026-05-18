@@ -12,7 +12,6 @@ import {
 	ReceiptText,
 	RefreshCw,
 	RotateCcw,
-	Search,
 	Wallet,
 	XCircle,
 } from "lucide-react";
@@ -52,7 +51,6 @@ type PaymentFormState = {
 };
 
 type DebtFilters = {
-	search: string;
 	debtType: DebtTypeFilter;
 	status: StatusFilter;
 	createdFrom: string;
@@ -64,7 +62,6 @@ type DebtFilters = {
 };
 
 const emptyFilters: DebtFilters = {
-	search: "",
 	debtType: "ALL",
 	status: "ALL",
 	createdFrom: "",
@@ -218,15 +215,11 @@ function DebtsPage() {
 	const [isDetailsModalOpen, setIsDetailsModalOpen] = useState(false);
 	const [detailsDebt, setDetailsDebt] = useState<Debt | null>(null);
 
-	const effectiveSearch = useMemo(
-		() => filters.search.trim() || topSearch.trim(),
-		[filters.search, topSearch],
-	);
+	const effectiveSearch = useMemo(() => topSearch.trim(), [topSearch]);
 
 	const activeFilterCount = useMemo(
 		() =>
 			[
-				filters.search.trim(),
 				filters.debtType !== "ALL",
 				filters.status !== "ALL",
 				filters.createdFrom,
@@ -711,24 +704,6 @@ function DebtsPage() {
 			<div className="rounded-xl border border-gray-200 bg-white dark:border-[#2a2a35] dark:bg-[#1a1a1f]">
 				<div className="flex flex-col gap-3 border-b border-gray-200 p-3 dark:border-[#2a2a35] lg:flex-row lg:items-center lg:justify-between">
 					<div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-center">
-						<label className="relative min-w-[240px] flex-1">
-							<Search className="pointer-events-none absolute top-1/2 start-3 h-4 w-4 -translate-y-1/2 text-gray-400" />
-							<input
-								value={filters.search}
-								onChange={(event) =>
-									setFilters((prev) => ({
-										...prev,
-										search: event.target.value,
-									}))
-								}
-								placeholder={localText(
-									uiLanguage,
-									"Search by person, title, or notes",
-									"بحث باسم الشخص أو العنوان أو الملاحظات",
-								)}
-								className="h-10 w-full rounded-md border border-gray-200 bg-gray-50 px-9 text-sm text-gray-900 outline-none focus:border-green-500 dark:border-[#2a2a35] dark:bg-[#0f0f10] dark:text-[#f1f1f3]"
-							/>
-						</label>
 						<select
 							value={filters.debtType}
 							onChange={(event) =>

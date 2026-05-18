@@ -164,7 +164,8 @@ const iconClasses: Record<MetricTone, string> = {
 	amber:
 		"bg-[color-mix(in_srgb,var(--warning)_16%,transparent)] text-[var(--warning)]",
 	blue: "bg-[color-mix(in_srgb,var(--primary)_14%,transparent)] text-[var(--primary)]",
-	neutral: "bg-[color-mix(in_srgb,var(--muted)_18%,transparent)] text-[var(--subtle)]",
+	neutral:
+		"bg-[color-mix(in_srgb,var(--muted)_18%,transparent)] text-[var(--subtle)]",
 };
 
 const PAGE_SHELL =
@@ -576,8 +577,13 @@ function ReportsPage() {
 					label: rp("columns.repairStatus"),
 				},
 				{
-					key: "totalCharged",
-					label: rp("columns.invoiceTotal"),
+					key: "actualRevenue",
+					label: rp("columns.actualRevenue"),
+					money: true,
+				},
+				{
+					key: "expectedRevenue",
+					label: rp("columns.expectedRevenue"),
 					money: true,
 				},
 				{
@@ -605,8 +611,13 @@ function ReportsPage() {
 					money: true,
 				},
 				{
-					key: "profit",
-					label: rp("columns.invoiceProfit"),
+					key: "actualProfit",
+					label: rp("columns.actualProfit"),
+					money: true,
+				},
+				{
+					key: "expectedProfit",
+					label: rp("columns.expectedProfit"),
 					money: true,
 				},
 				{
@@ -946,7 +957,7 @@ function ReportsPage() {
 			},
 			{
 				key: "expenses",
-				title: t("reports.expenses"),
+				title: t("nav.expenses"),
 				help: rp("metrics.expenses.help"),
 				value: summary.expenses,
 				tone: "red",
@@ -1135,9 +1146,7 @@ function ReportsPage() {
 		<section className="space-y-3">
 			<div>
 				<h2 className="text-xl font-semibold text-[var(--text)]">{title}</h2>
-				<p className="mt-1 text-sm text-[var(--muted)]">
-					{description}
-				</p>
+				<p className="mt-1 text-sm text-[var(--muted)]">{description}</p>
 			</div>
 			<div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
 				{metrics.map((metric) => {
@@ -1203,7 +1212,12 @@ function ReportsPage() {
 
 		if (visibleRows.length < 1) {
 			return (
-				<div className={cn(PANEL_MUTED, "p-8 text-center text-sm text-[var(--muted)]")}>
+				<div
+					className={cn(
+						PANEL_MUTED,
+						"p-8 text-center text-sm text-[var(--muted)]",
+					)}
+				>
 					{detailLoading ? t("app.loading") : rp("states.noRecords")}
 				</div>
 			);
@@ -1290,7 +1304,9 @@ function ReportsPage() {
 							/>
 							<Tooltip
 								formatter={(value, name) => [
-									isMoneyKey(`${name}`) ? formatMoney(value) : valueLabel(value),
+									isMoneyKey(`${name}`)
+										? formatMoney(value)
+										: valueLabel(value),
 									humanizeKeyFromTokens(`${name}`, t),
 								]}
 								contentStyle={{
@@ -1337,7 +1353,12 @@ function ReportsPage() {
 	const renderGenericReport = () => {
 		if (detailLoading) {
 			return (
-				<div className={cn(PANEL_MUTED, "p-8 text-center text-sm text-[var(--muted)]")}>
+				<div
+					className={cn(
+						PANEL_MUTED,
+						"p-8 text-center text-sm text-[var(--muted)]",
+					)}
+				>
 					{rp("states.loadingReport")}
 				</div>
 			);
@@ -1384,10 +1405,7 @@ function ReportsPage() {
 				{summaryItems.length > 0 ? (
 					<div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
 						{summaryItems.map((item) => (
-							<div
-								key={item.key}
-								className={cn(PANEL_MUTED, "p-3")}
-							>
+							<div key={item.key} className={cn(PANEL_MUTED, "p-3")}>
 								<p className="truncate text-xs text-[var(--muted)]">
 									{humanizeKeyFromTokens(item.key, t)}
 								</p>
@@ -1413,7 +1431,12 @@ function ReportsPage() {
 						</div>
 					))
 				) : (
-					<div className={cn(PANEL_MUTED, "p-8 text-center text-sm text-[var(--muted)]")}>
+					<div
+						className={cn(
+							PANEL_MUTED,
+							"p-8 text-center text-sm text-[var(--muted)]",
+						)}
+					>
 						{rp("states.noRecords")}
 					</div>
 				)}
@@ -1478,9 +1501,7 @@ function ReportsPage() {
 					<label className="flex grow items-center gap-2 text-sm text-[var(--subtle)]">
 						<div className="mb-1 flex-1 flex flex-col text-nowrap items-center gap-2">
 							<CalendarDays size={15} />
-							<span className="text-nowrap">
-								{t("reports.fromDate")}
-							</span>
+							<span className="text-nowrap">{t("reports.fromDate")}</span>
 						</div>
 						<input
 							type="date"

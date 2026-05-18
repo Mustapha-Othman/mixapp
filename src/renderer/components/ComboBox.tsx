@@ -33,6 +33,7 @@ interface ComboBoxProps {
 	maxVisibleOptions?: number;
 	emptyText?: string;
 	allowCustomValue?: boolean;
+	className?: string;
 }
 
 const ComboBox = memo(function ComboBox({
@@ -47,6 +48,7 @@ const ComboBox = memo(function ComboBox({
 	maxVisibleOptions = 80,
 	emptyText,
 	allowCustomValue = true,
+	className,
 }: ComboBoxProps) {
 	const { t, uiLanguage } = useLang();
 
@@ -183,7 +185,8 @@ const ComboBox = memo(function ComboBox({
 		const inputElement = inputRef.current;
 		if (!inputElement) return;
 		const rect = inputElement.getBoundingClientRect();
-		const viewportHeight = window.innerHeight || document.documentElement.clientHeight;
+		const viewportHeight =
+			window.innerHeight || document.documentElement.clientHeight;
 		const availableBelow = viewportHeight - rect.bottom - 8;
 		const maxHeight = Math.max(180, Math.min(320, availableBelow));
 		setDropdownStyle({
@@ -219,7 +222,10 @@ const ComboBox = memo(function ComboBox({
 				style={dropdownStyle}
 				className="overflow-hidden rounded-md border border-gray-200 bg-white shadow-xl dark:border-main dark:bg-[#0f0f10]"
 			>
-				<div className="overflow-y-auto text-right" style={{ maxHeight: dropdownStyle.maxHeight }}>
+				<div
+					className="overflow-y-auto text-right"
+					style={{ maxHeight: dropdownStyle.maxHeight }}
+				>
 					{filteredOptions.map((option, index) => (
 						<button
 							key={option.value}
@@ -277,9 +283,10 @@ const ComboBox = memo(function ComboBox({
 					aria-expanded={isOpen}
 					aria-invalid={Boolean(error)}
 					className={cn(
-						"w-full rounded-md border border-[#2a2a35] bg-white px-3 py-2 pr-3 text-sm text-black outline-none transition focus:border-[#6366f1] focus:ring-2 focus:ring-[#6366f1]/20 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-[#0f0f10] dark:text-white",
+						"w-full rounded-md border border-[#2a2a35] bg-white px-3 py-1 pr-3 text-md! text-black outline-none transition focus:border-main focus:ring-2 focus:ring-main/20 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-[#0f0f10] dark:text-white",
 						error &&
 							"border-rose-400 bg-rose-50 focus:border-rose-500 focus:ring-rose-500/20 dark:border-rose-500/70 dark:bg-rose-500/10",
+						className,
 					)}
 				/>
 

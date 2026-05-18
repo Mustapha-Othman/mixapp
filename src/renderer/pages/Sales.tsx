@@ -28,6 +28,7 @@ import {
 	User,
 	UserPlus,
 	Wifi,
+	X,
 } from "lucide-react";
 import {
 	memo,
@@ -808,10 +809,10 @@ function SalesPage() {
 
 	return (
 		<div
-			className="min-h-[calc(100vh-7rem)] space-y-4 text-[var(--text)] animate-page"
+			className="min-h-[calc(100vh-7rem)] space-y-3 rounded-xl py-0 text-(--text) shadow-inner animate-page"
 			dir={uiLanguage === "ar" ? "rtl" : "ltr"}
 		>
-			<section className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-4 py-3 shadow-sm">
+			<section className="rounded-lg border border-(--border) bg-(--surface) px-3 py-2 shadow-sm">
 				<div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
 					<div className="min-w-0">
 						<div className="flex flex-wrap items-center gap-2 text-sm text-[var(--subtle)]">
@@ -830,10 +831,10 @@ function SalesPage() {
 								{text("Local database", "قاعدة بيانات محلية")}
 							</span>
 						</div>
-						<h2 className="mt-2 truncate text-2xl font-bold">
-							{text("Modern POS workspace", "واجهة البيع الحديثة")}
+						<h2 className="mt-1 truncate text-xl font-bold">
+							{text("POS Terminal", "واجهة الكاشير")}
 						</h2>
-						<p className="mt-1 text-sm text-[var(--muted)]">
+						<p className="text-xs text-[var(--muted)]">
 							{text(
 								"Search, add items, review payment, then finalize with the existing accounting flow.",
 								"ابحث، أضف المنتجات، راجع الدفع، ثم أتم البيع بنفس منطق الحسابات الحالي.",
@@ -841,7 +842,7 @@ function SalesPage() {
 						</p>
 					</div>
 					<div className="flex flex-wrap items-center gap-2">
-						<div className="rounded-lg border border-[var(--border)] px-3 py-2">
+						<div className="rounded-md border border-[var(--border)] px-2.5 py-1.5">
 							<p className="text-xs text-[var(--muted)]">
 								{text("Cashier", "الكاشير")}
 							</p>
@@ -854,7 +855,7 @@ function SalesPage() {
 						<button
 							type="button"
 							onClick={focusSearchInput}
-							className="inline-flex items-center gap-2 rounded-md bg-[var(--primary)] px-3 py-2 text-sm font-semibold text-white"
+							className="inline-flex items-center gap-2 rounded-md bg-[var(--primary)] px-3 py-1.5 text-sm font-semibold text-white"
 						>
 							<ScanLine className="size-4" />
 							{text("Focus search", "بحث سريع")}
@@ -866,7 +867,7 @@ function SalesPage() {
 								focusSearchInput();
 							}}
 							disabled={cart.length < 1}
-							className="inline-flex items-center gap-2 rounded-md border border-[var(--border)] px-3 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-45"
+							className="inline-flex items-center gap-2 rounded-md border border-[var(--border)] px-3 py-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-45"
 						>
 							<RefreshCcw className="size-4" />
 							{text("New invoice", "فاتورة جديدة")}
@@ -875,87 +876,27 @@ function SalesPage() {
 				</div>
 			</section>
 
-			<div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_390px]">
-				<main className="flex min-w-0 flex-col gap-4">
-					<section className="grid gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(280px,0.8fr)]">
-						<div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3">
-							<div className="flex flex-col gap-2">
+			<div className="flex flex-col gap-3 xl:flex-row">
+				<main className="flex min-w-0 flex-1 flex-col gap-3">
+					<section className="order-1 grid gap-3 lg:grid-cols-[minmax(0,1.2fr)_minmax(280px,0.8fr)]">
+						<div className="rounded-lg border border-(--border) bg-(--surface) p-3">
+							<div className="flex flex-col gap-2 mb-5">
 								<div className="flex flex-wrap items-center justify-between gap-2">
 									<div className="min-w-0">
 										<p className="text-sm font-semibold">
 											{text("Product filters", "فلاتر المنتجات")}
 										</p>
-										<p className="truncate text-xs text-[var(--muted)]">
+										<p className="truncate text-xs text-(--muted)">
 											{text(
 												"Use the top search bar for name, barcode, IMEI or serial. Press Enter to add the highlighted product.",
 												"استخدم بحث الشريط العلوي للاسم أو الباركود أو IMEI أو السيريال. اضغط Enter لإضافة المنتج المحدد.",
 											)}
 										</p>
 									</div>
-									<div className="flex flex-wrap gap-2">
-									<button
-										type="button"
-										onClick={() => {
-											setIsPosBarcodeMode((prev: boolean) => !prev);
-											window.setTimeout(() => {
-												const input =
-													document.getElementById("pos-barcode-input");
-												if (input instanceof HTMLInputElement) {
-													input.focus();
-												}
-											}, 0);
-										}}
-										className={cn(
-											"inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm",
-											isPosBarcodeMode
-												? "border-[var(--primary)] bg-[color-mix(in_srgb,var(--primary)_12%,transparent)] text-[var(--primary)]"
-												: "border-[var(--border)]",
-										)}
-									>
-										<Barcode className="size-4" />
-										{text("Barcode", "باركود")}
-									</button>
-									<button
-										type="button"
-										onClick={() => setIsPosScannerModalOpen(true)}
-										className="inline-flex items-center gap-2 rounded-md border border-[var(--border)] px-3 py-2 text-sm"
-									>
-										<Camera className="size-4" />
-										{text("Camera", "كاميرا")}
-									</button>
-									<div className="flex overflow-hidden rounded-md border border-[var(--border)]">
-										<button
-											type="button"
-											onClick={() => setPosProductViewMode("grid")}
-											className={cn(
-												"px-3 py-2",
-												posProductViewMode === "grid"
-													? "bg-[var(--primary)] text-white"
-													: "text-[var(--muted)]",
-											)}
-											title={t("sales.gridView")}
-										>
-											<Grid className="size-4" />
-										</button>
-										<button
-											type="button"
-											onClick={() => setPosProductViewMode("list")}
-											className={cn(
-												"border-s border-[var(--border)] px-3 py-2",
-												posProductViewMode === "list"
-													? "bg-[var(--primary)] text-white"
-													: "text-[var(--muted)]",
-											)}
-											title={t("sales.listView")}
-										>
-											<List className="size-4" />
-										</button>
-									</div>
-									</div>
 								</div>
 							</div>
 
-							{isPosBarcodeMode ? (
+							{/* {isPosBarcodeMode ? (
 								<input
 									id="pos-barcode-input"
 									aria-label={t("sales.scanBarcodeThenPressEnter")}
@@ -971,11 +912,11 @@ function SalesPage() {
 										focusSearchInput();
 									}}
 									placeholder={t("sales.scanBarcodeThenPressEnter")}
-									className="mt-3 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none focus:border-[var(--primary)]"
+									className="mt-3 w-full rounded-lg border border-(--border) bg-(--bg) px-3 py-2 text-sm outline-none focus:border-(--primary)"
 								/>
-							) : null}
+							) : null} */}
 
-								<div className="flex flex-wrap gap-2">
+							<div className="flex flex-wrap gap-2 mb-3">
 								{typeTabs.map((tab) => (
 									<button
 										key={tab.value || "sales.all"}
@@ -984,15 +925,15 @@ function SalesPage() {
 										className={cn(
 											"rounded-md border px-3 py-1.5 text-sm",
 											posTypeFilter === tab.value
-												? "border-[var(--primary)] bg-[var(--primary)] text-white"
-												: "border-[var(--border)] text-[var(--subtle)]",
+												? "border-(--primary) bg-(--primary) text-white"
+												: "border-(--border) text-(--subtle)",
 										)}
 									>
 										{tab.label}
 									</button>
 								))}
 							</div>
-								<div className="flex gap-2 overflow-x-auto pb-1">
+							<div className="flex gap-2 overflow-x-scroll pb-1">
 								{categoryTabs.map((tab) => (
 									<button
 										key={tab.value || "ALL"}
@@ -1001,8 +942,8 @@ function SalesPage() {
 										className={cn(
 											"shrink-0 rounded-md border px-3 py-1.5 text-sm",
 											posCategoryFilter === tab.value
-												? "border-[var(--primary)] bg-[color-mix(in_srgb,var(--primary)_16%,transparent)] text-[var(--primary)]"
-												: "border-[var(--border)] text-[var(--subtle)]",
+												? "border-(--primary) bg-[color-mix(in_srgb,var(--primary)_16%,transparent)] text-(--primary)"
+												: "border-(--border) text-(--subtle)",
 										)}
 									>
 										{tab.label}
@@ -1011,20 +952,23 @@ function SalesPage() {
 							</div>
 						</div>
 
-						<div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-4">
+						<div className="rounded-lg border border-(--border) bg-(--surface) p-4">
 							<div className="mb-3 flex items-center justify-between gap-2">
 								<div>
 									<p className="text-sm font-semibold">
 										{text("Customer", "العميل")}
 									</p>
-									<p className="text-xs text-[var(--muted)]">
-										{text("Walk-in is used when no customer is selected.", "يتم استخدام عميل مباشر عند عدم الاختيار.")}
+									<p className="text-xs text-(--muted)">
+										{text(
+											"Walk-in is used when no customer is selected.",
+											"يتم استخدام عميل مباشر عند عدم الاختيار.",
+										)}
 									</p>
 								</div>
 								<button
 									type="button"
 									onClick={openCreateCustomerModal}
-									className="rounded-md border border-[var(--border)] p-2 text-[var(--primary)]"
+									className="rounded-md border border-(--border) p-2 text-(--primary)"
 									title={text("Create customer", "إنشاء عميل")}
 								>
 									<UserPlus className="size-4" />
@@ -1034,17 +978,17 @@ function SalesPage() {
 								<button
 									type="button"
 									onClick={() => setIsPosCustomerMenuOpen((prev) => !prev)}
-									className="flex w-full items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-start text-sm"
+									className="flex w-full items-center justify-between gap-2 rounded-lg border border-(--border) bg-(--bg) px-3 py-2 text-start text-sm"
 								>
 									<span className="min-w-0 truncate">
 										{selectedPosCustomer
 											? `${selectedPosCustomer?.name} (${selectedPosCustomer?.phone})`
 											: t("sales.walkInCustomer")}
 									</span>
-									<User className="size-4 shrink-0 text-[var(--muted)]" />
+									<User className="size-4 shrink-0 text-(--muted)" />
 								</button>
 								{isPosCustomerMenuOpen ? (
-									<div className="absolute inset-x-0 top-[calc(100%+6px)] z-40 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-2 shadow-xl">
+									<div className="absolute inset-x-0 top-[calc(100%+6px)] z-40 rounded-lg border border-(--border) bg-(--surface) p-2 shadow-xl">
 										<input
 											aria-label={t("sales.searchCustomerByNameOrPhone")}
 											value={posCustomerSearch}
@@ -1052,7 +996,7 @@ function SalesPage() {
 												setPosCustomerSearch(event.target.value)
 											}
 											placeholder={t("sales.searchCustomerByNameOrPhone")}
-											className="mb-2 w-full rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none focus:border-[var(--primary)]"
+											className="mb-2 w-full rounded-md border border-(--border) bg-(--bg) px-3 py-2 text-sm outline-none focus:border-(--primary)"
 										/>
 										<div className="max-h-52 overflow-auto">
 											<button
@@ -1065,8 +1009,8 @@ function SalesPage() {
 												className={cn(
 													"block w-full rounded-md px-2 py-2 text-start text-sm",
 													!posCustomerId
-														? "bg-[var(--primary)] text-white"
-														: "text-[var(--subtle)] hover:bg-[var(--bg)]",
+														? "bg-(--primary) text-white"
+														: "text-(--subtle) hover:bg-(--bg)",
 												)}
 											>
 												{t("sales.walkInCustomer")}
@@ -1083,15 +1027,15 @@ function SalesPage() {
 													className={cn(
 														"block w-full rounded-md px-2 py-2 text-start text-sm",
 														`${customer.id}` === posCustomerId
-															? "bg-[var(--primary)] text-white"
-															: "text-[var(--subtle)] hover:bg-[var(--bg)]",
+															? "bg-(--primary) text-white"
+															: "text-(--subtle) hover:bg-(--bg)",
 													)}
 												>
 													{customer.name} ({customer.phone})
 												</button>
 											))}
 											{filteredPosCustomers.length < 1 ? (
-												<p className="px-2 py-3 text-sm text-[var(--muted)]">
+												<p className="px-2 py-3 text-sm text-(--muted)">
 													{t("sales.noCustomerMatches")}
 												</p>
 											) : null}
@@ -1100,8 +1044,8 @@ function SalesPage() {
 								) : null}
 							</div>
 							<div className="mt-3 grid grid-cols-2 gap-2 text-sm">
-								<div className="rounded-md border border-[var(--border)] bg-[var(--bg)] p-2">
-									<p className="text-xs text-[var(--muted)]">
+								<div className="rounded-md border border-(--border) bg-(--bg) p-2">
+									<p className="text-xs text-(--muted)">
 										{text("Status", "الحالة")}
 									</p>
 									<p className="font-semibold">
@@ -1110,8 +1054,8 @@ function SalesPage() {
 											: t("sales.walkInCustomer")}
 									</p>
 								</div>
-								<div className="rounded-md border border-[var(--border)] bg-[var(--bg)] p-2">
-									<p className="text-xs text-[var(--muted)]">
+								<div className="rounded-md border border-(--border) bg-(--bg) p-2">
+									<p className="text-xs text-(--muted)">
 										{text("Open debt", "مديونية مفتوحة")}
 									</p>
 									<p className="font-semibold">
@@ -1122,44 +1066,124 @@ function SalesPage() {
 						</div>
 					</section>
 
-					<section className="order-2 rounded-lg border border-[var(--border)] bg-[var(--surface)]">
-						<div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] px-4 py-3">
+					<section className="order-2 rounded-lg border border-(--border) bg-(--surface)">
+						<div className="flex flex-wrap items-center justify-between gap-2 border-b border-(--border) px-4 py-3">
 							<div>
 								<h3 className="flex items-center gap-2 text-lg font-bold">
-									<PackageOpen className="size-5 text-[var(--primary)]" />
+									<PackageOpen className="size-5 text-(--primary)" />
 									{text("Products", "المنتجات")}
 								</h3>
-								<p className="text-sm text-[var(--muted)]">
+								<p className="text-sm text-(--muted)">
 									{posVisibleStartIndex > 0
 										? `${posVisibleStartIndex}-${posVisibleEndIndex}`
 										: "0"}{" "}
 									/ {posProductsTotal} {t("sales.items")}
 								</p>
 							</div>
-							<button
-								type="button"
-								onClick={() => {
-									setShowAllPosProducts((prev) => !prev);
-									setPosProductsPage(1);
-								}}
-								className="rounded-md border border-[var(--border)] px-3 py-2 text-sm"
-							>
-								{showAllPosProducts
-									? t("sales.showPagedProducts")
-									: t("sales.showAllProducts")}
-							</button>
+							<div className="flex flex-wrap items-center gap-2">
+								{isPosBarcodeMode ? (
+									<input
+										id="pos-barcode-input"
+										aria-label={t("sales.scanBarcodeThenPressEnter")}
+										value={posBarcodeInput}
+										onChange={(event) => setPosBarcodeInput(event.target.value)}
+										onKeyDown={(event) => {
+											if (event.key !== "Enter") {
+												return;
+											}
+											event.preventDefault();
+											addProductByBarcode(normalizeDigits(posBarcodeInput));
+											setPosBarcodeInput("");
+											focusSearchInput();
+										}}
+										placeholder={t("sales.scanBarcodeThenPressEnter")}
+										className=" rounded-lg border border-(--border) bg-(--bg) px-3 py-2 text-sm outline-none focus:border-(--primary)"
+									/>
+								) : null}
+								<button
+									type="button"
+									onClick={() => {
+										setIsPosBarcodeMode((prev: boolean) => !prev);
+										window.setTimeout(() => {
+											const input =
+												document.getElementById("pos-barcode-input");
+											if (input instanceof HTMLInputElement) {
+												input.focus();
+											}
+										}, 0);
+									}}
+									className={cn(
+										"inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm",
+										isPosBarcodeMode
+											? "border-(--primary) bg-[color-mix(in_srgb,var(--primary)_12%,transparent)] text-(--primary)"
+											: "border-(--border)",
+									)}
+								>
+									<Barcode className="size-4" />
+									{text("Barcode", "باركود")}
+								</button>
+								<button
+									type="button"
+									onClick={() => setIsPosScannerModalOpen(true)}
+									className="inline-flex items-center gap-2 rounded-md border border-(--border) px-3 py-2 text-sm"
+								>
+									<Camera className="size-4" />
+									{text("Camera", "كاميرا")}
+								</button>
+
+								<button
+									type="button"
+									onClick={() => {
+										setShowAllPosProducts((prev) => !prev);
+										setPosProductsPage(1);
+									}}
+									className="rounded-md border border-(--border) px-3 py-2 text-sm"
+								>
+									{showAllPosProducts
+										? t("sales.showPagedProducts")
+										: t("sales.showAllProducts")}
+								</button>
+								<div className="flex overflow-hidden rounded-md border border-(--border)">
+									<button
+										type="button"
+										onClick={() => setPosProductViewMode("grid")}
+										className={cn(
+											"px-3 py-2",
+											posProductViewMode === "grid"
+												? "bg-(--primary) text-white"
+												: "text-(--muted)",
+										)}
+										title={t("sales.gridView")}
+									>
+										<Grid className="size-6" />
+									</button>
+									<button
+										type="button"
+										onClick={() => setPosProductViewMode("list")}
+										className={cn(
+											"border-s border-(--border) px-3 py-2",
+											posProductViewMode === "list"
+												? "bg-(--primary) text-white"
+												: "text-(--muted)",
+										)}
+										title={t("sales.listView")}
+									>
+										<List className="size-6" />
+									</button>
+								</div>
+							</div>
 						</div>
 						{isPosProductsLoading ? (
 							<div className="grid gap-3 p-4 md:grid-cols-2 xl:grid-cols-4">
 								{Array.from({ length: 8 }).map((_, index) => (
 									<div
 										key={`product-skeleton-${index}`}
-										className="h-36 animate-pulse rounded-lg border border-[var(--border)] bg-[var(--bg)]"
+										className="h-36 animate-pulse rounded-lg border border-(--border) bg-(--bg)"
 									/>
 								))}
 							</div>
 						) : visiblePosProducts.length < 1 ? (
-							<div className="flex min-h-64 flex-col items-center justify-center gap-2 p-8 text-center text-[var(--muted)]">
+							<div className="flex min-h-64 flex-col items-center justify-center gap-2 p-8 text-center text-(--muted)">
 								<PackageOpen className="size-12" />
 								<p className="font-semibold">
 									{text("No products found", "لا توجد منتجات مطابقة")}
@@ -1174,9 +1198,9 @@ function SalesPage() {
 						) : (
 							<div
 								className={cn(
-									"max-h-[34vh] overflow-auto p-3",
+									"max-h-[80vh] overflow-auto p-3",
 									posProductViewMode === "grid"
-										? "grid gap-2 sm:grid-cols-2 xl:grid-cols-4"
+										? "grid gap-3 sm:grid-cols-2 xl:grid-cols-5"
 										: "space-y-1.5",
 								)}
 							>
@@ -1192,10 +1216,10 @@ function SalesPage() {
 											onClick={() => addProductToInvoice(item)}
 											onMouseEnter={() => setFocusedProductIndex(index)}
 											className={cn(
-												"group w-full rounded-lg border bg-[var(--bg)] text-start transition disabled:cursor-not-allowed disabled:opacity-50",
+												"group w-full rounded-lg border bg-(--bg) text-start transition disabled:cursor-not-allowed disabled:opacity-50",
 												isFocused
-													? "border-[var(--primary)] shadow-sm"
-													: "border-[var(--border)] hover:border-[var(--primary)]",
+													? "border-(--primary) shadow-sm"
+													: "border-(--border) hover:border-(--primary)",
 												posProductViewMode === "list"
 													? "flex items-center gap-2 p-2"
 													: "p-2",
@@ -1203,10 +1227,10 @@ function SalesPage() {
 										>
 											<div
 												className={cn(
-													"relative overflow-hidden rounded-md border border-[var(--border)] bg-[var(--surface)]",
+													"relative overflow-hidden rounded-md border border-(--border) bg-(--surface)",
 													posProductViewMode === "list"
 														? "h-12 w-12 shrink-0"
-														: "mb-2 aspect-[4/3]",
+														: "mb-2 aspect-4/3",
 												)}
 											>
 												{item.imagePath ? (
@@ -1218,12 +1242,12 @@ function SalesPage() {
 														className="h-full w-full object-cover"
 													/>
 												) : (
-													<div className="flex h-full w-full items-center justify-center text-[var(--muted)]">
+													<div className="flex h-full w-full items-center justify-center text-(--muted)">
 														<PackageOpen className="size-8" />
 													</div>
 												)}
 												{isInCart ? (
-													<span className="absolute end-2 top-2 rounded-full bg-[var(--success)] p-1 text-white">
+													<span className="absolute inset-e-2 top-2 rounded-full bg-(--success) p-1 text-white">
 														<Check className="size-3" />
 													</span>
 												) : null}
@@ -1232,21 +1256,21 @@ function SalesPage() {
 												<p className="line-clamp-2 text-xs font-bold">
 													{item.name}
 												</p>
-												<p className="mt-1 truncate text-xs text-[var(--muted)]">
+												<p className="mt-1 truncate text-xs text-(--muted)">
 													{item.brand || item.sku}
 												</p>
 												<div className="mt-1.5 flex items-center justify-between gap-2 text-sm">
-													<span className="font-bold text-[var(--success)]">
+													<span className="font-bold text-(--success)">
 														{money(item.sellPrice)}
 													</span>
 													<span
 														className={cn(
 															"rounded-full px-2 py-0.5 text-xs font-semibold",
 															isOutOfStock
-																? "bg-[color-mix(in_srgb,var(--danger)_16%,transparent)] text-[var(--danger)]"
+																? "bg-[color-mix(in_srgb,var(--danger)_16%,transparent)] text-(--danger)"
 																: item.quantity <= 5
-																	? "bg-[color-mix(in_srgb,var(--warning)_18%,transparent)] text-[var(--warning)]"
-																	: "bg-[color-mix(in_srgb,var(--success)_16%,transparent)] text-[var(--success)]",
+																	? "bg-[color-mix(in_srgb,var(--warning)_18%,transparent)] text-(--warning)"
+																	: "bg-[color-mix(in_srgb,var(--success)_16%,transparent)] text-(--success)",
 														)}
 													>
 														{t("sales.stock")} {item.quantity}
@@ -1259,7 +1283,7 @@ function SalesPage() {
 							</div>
 						)}
 						{!showAllPosProducts && posProductsTotalPages > 1 ? (
-							<div className="border-t border-[var(--border)] px-4 py-3">
+							<div className="border-t border-(--border) px-4 py-3">
 								<Pager
 									page={posProductsPage}
 									totalPages={posProductsTotalPages}
@@ -1269,14 +1293,14 @@ function SalesPage() {
 						) : null}
 					</section>
 
-					<section className="order-1 rounded-lg border border-[var(--border)] bg-[var(--surface)]">
-							<div className="flex items-center justify-between gap-2 border-b border-[var(--border)] px-3 py-2">
+					<section className="hidden">
+						<div className="flex items-center justify-between gap-2 border-b border-(--border) px-3 py-2">
 							<div>
-									<h3 className="flex items-center gap-2 text-base font-bold">
-										<ShoppingCart className="size-4 text-[var(--primary)]" />
+								<h3 className="flex items-center gap-2 text-base font-bold">
+									<ShoppingCart className="size-4 text-(--primary)" />
 									{text("Invoice items", "بنود الفاتورة")}
 								</h3>
-									<p className="text-xs text-[var(--muted)]">
+								<p className="text-xs text-(--muted)">
 									{cart.length} {t("sales.items")}
 								</p>
 							</div>
@@ -1284,13 +1308,13 @@ function SalesPage() {
 								type="button"
 								onClick={() => clearCart(true)}
 								disabled={cart.length < 1}
-								className="rounded-md border border-[var(--border)] px-2.5 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-45"
+								className="rounded-md border border-(--border) px-2.5 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-45"
 							>
 								{t("common.clear")}
 							</button>
 						</div>
 						{cart.length < 1 ? (
-							<div className="flex min-h-44 flex-col items-center justify-center gap-2 p-5 text-center text-[var(--muted)]">
+							<div className="flex min-h-44 flex-col items-center justify-center gap-2 p-5 text-center text-(--muted)">
 								<Receipt className="size-10" />
 								<p className="font-semibold">{t("sales.cartEmpty")}</p>
 								<p className="max-w-md text-sm">
@@ -1302,8 +1326,8 @@ function SalesPage() {
 							</div>
 						) : (
 							<div className="max-h-[32vh] overflow-auto">
-								<table className="w-full min-w-[760px] text-xs">
-									<thead className="bg-[var(--bg)] text-xs text-[var(--muted)]">
+								<table className="w-full min-w-190 text-xs">
+									<thead className="bg-(--bg) text-xs text-(--muted)">
 										<tr>
 											<th className="px-3 py-2 text-start">
 												{text("Product", "المنتج")}
@@ -1311,9 +1335,7 @@ function SalesPage() {
 											<th className="px-2 py-2 text-center">
 												{t("inventory.quantity")}
 											</th>
-											<th className="px-2 py-2 text-end">
-												{t("common.sell")}
-											</th>
+											<th className="px-2 py-2 text-end">{t("common.sell")}</th>
 											<th className="px-2 py-2 text-center">
 												{t("sales.discount")}
 											</th>
@@ -1325,7 +1347,7 @@ function SalesPage() {
 											</th>
 										</tr>
 									</thead>
-									<tbody className="divide-y divide-[var(--border)]">
+									<tbody className="divide-y divide-(--border)">
 										{cart.map((item: any) => {
 											const availableQuantity = Number(item.available);
 											const maxAvailableQuantity = Number.isFinite(
@@ -1346,16 +1368,15 @@ function SalesPage() {
 															{item.imagePath ? (
 																<img
 																	src={
-																		toFileImageSrc(item.imagePath) ||
-																		undefined
+																		toFileImageSrc(item.imagePath) || undefined
 																	}
 																	alt={item.name}
 																	loading="lazy"
 																	decoding="async"
-																	className="size-8 rounded border border-[var(--border)] object-cover"
+																	className="size-8 rounded border border-(--border) object-cover"
 																/>
 															) : (
-																<div className="flex size-8 items-center justify-center rounded border border-dashed border-[var(--border)] text-[var(--muted)]">
+																<div className="flex size-8 items-center justify-center rounded border border-dashed border-(--border) text-(--muted)">
 																	<PackageOpen className="size-4" />
 																</div>
 															)}
@@ -1363,11 +1384,11 @@ function SalesPage() {
 																<p className="truncate font-semibold">
 																	{item.name}
 																</p>
-																<p className="truncate text-xs text-[var(--muted)]">
+																<p className="truncate text-xs text-(--muted)">
 																	{item.sku}
 																</p>
 																{isLowOrExceeded ? (
-																	<p className="mt-0.5 inline-flex items-center gap-1 rounded-full bg-[color-mix(in_srgb,var(--warning)_18%,transparent)] px-1.5 py-0.5 text-[10px] text-[var(--warning)]">
+																	<p className="mt-0.5 inline-flex items-center gap-1 rounded-full bg-[color-mix(in_srgb,var(--warning)_18%,transparent)] px-1.5 py-0.5 text-[10px] text-(--warning)">
 																		<AlertTriangle className="size-3" />
 																		{text("Stock limit", "حد المخزون")}
 																	</p>
@@ -1376,7 +1397,7 @@ function SalesPage() {
 														</div>
 													</td>
 													<td className="px-2 py-1.5">
-														<div className="mx-auto grid w-28 grid-cols-[28px_1fr_28px] overflow-hidden rounded-md border border-[var(--border)]">
+														<div className="mx-auto grid w-28 grid-cols-[28px_1fr_28px] overflow-hidden rounded-md border border-(--border)">
 															<button
 																type="button"
 																aria-label={`${item.name} ${t("sales.decreaseQuantity")}`}
@@ -1387,7 +1408,7 @@ function SalesPage() {
 																	)
 																}
 																disabled={!canDecreaseQuantity}
-																className="bg-[var(--bg)] disabled:opacity-35"
+																className="bg-(--bg) disabled:opacity-35"
 															>
 																-
 															</button>
@@ -1407,7 +1428,7 @@ function SalesPage() {
 																		Number(event.target.value),
 																	)
 																}
-																className="min-w-0 border-x border-[var(--border)] bg-[var(--surface)] px-1 py-1 text-center outline-none"
+																className="min-w-0 border-x border-(--border) bg-(--surface) px-1 py-1 text-center outline-none"
 															/>
 															<button
 																type="button"
@@ -1419,7 +1440,7 @@ function SalesPage() {
 																	)
 																}
 																disabled={!canIncreaseQuantity}
-																className="bg-[var(--bg)] disabled:opacity-35"
+																className="bg-(--bg) disabled:opacity-35"
 															>
 																+
 															</button>
@@ -1438,24 +1459,22 @@ function SalesPage() {
 																	Number(event.target.value),
 																)
 															}
-															className="w-24 rounded-md border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-end outline-none focus:border-[var(--primary)]"
+															className="w-24 rounded-md border border-(--border) bg-(--bg) px-2 py-1 text-end outline-none focus:border-(--primary)"
 														/>
 													</td>
 													<td className="px-2 py-1.5">
-														<div className="mx-auto grid w-32 grid-cols-[48px_1fr] overflow-hidden rounded-md border border-[var(--border)]">
+														<div className="mx-auto grid w-32 grid-cols-[48px_1fr] overflow-hidden rounded-md border border-(--border)">
 															<select
 																aria-label={`${item.name} ${t("sales.discount")} ${t("common.type")}`}
 																value={item.discountMode}
 																onChange={(event) =>
 																	updateCartItemDiscount(
 																		item.inventoryItemId,
-																		event.target.value as
-																			| "fixed"
-																			| "percent",
+																		event.target.value as "fixed" | "percent",
 																		item.discountValue,
 																	)
 																}
-																className="border-e border-[var(--border)] bg-[var(--bg)] px-1 outline-none"
+																className="border-e border-(--border) bg-(--bg) px-1 outline-none"
 															>
 																<option value="percent">%</option>
 																<option value="fixed">$</option>
@@ -1472,11 +1491,11 @@ function SalesPage() {
 																		Number(event.target.value),
 																	)
 																}
-																className="min-w-0 bg-[var(--surface)] px-2 py-1 outline-none"
+																className="min-w-0 bg-(--surface) px-2 py-1 outline-none"
 															/>
 														</div>
 													</td>
-													<td className="px-2 py-1.5 text-end font-bold text-[var(--success)]">
+													<td className="px-2 py-1.5 text-end font-bold text-(--success)">
 														{money(item.quantity * item.unitPrice)}
 													</td>
 													<td className="px-2 py-1.5 text-center">
@@ -1485,7 +1504,7 @@ function SalesPage() {
 															onClick={() =>
 																removeFromCart(item.inventoryItemId)
 															}
-															className="rounded-md border border-[var(--border)] p-1.5 text-[var(--danger)]"
+															className="rounded-md border border-(--border) p-1.5 text-(--danger)"
 															title={t("common.delete")}
 														>
 															<Trash2 className="size-4" />
@@ -1501,66 +1520,231 @@ function SalesPage() {
 					</section>
 				</main>
 
-				<aside className="space-y-3 xl:sticky xl:top-20 xl:max-h-[calc(100vh-6rem)] xl:self-start xl:overflow-auto xl:pb-2">
-					<section className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3 shadow-sm">
+				<aside className="space-y-3 xl:min-w-130! xl:sticky xl:top-20 xl:w-107.5 xl:max-h-[calc(100vh-6rem)] xl:self-start xl:overflow-auto xl:pb-2">
+					<section className="rounded-lg border border-(--border) bg-(--surface) shadow-sm">
+						<div className="flex items-center justify-between gap-2 border-b border-(--border) px-3 py-2">
+							<h3 className="flex items-center gap-2 text-base font-bold">
+								<ShoppingCart className="size-4 text-(--primary)" />
+								{text("Shop cart", "سلة البيع")}
+							</h3>
+							<span className="rounded-full bg-(--primary) px-2 py-0.5 text-xs font-bold text-white">
+								{cart.length}
+							</span>
+						</div>
+						{cart.length < 1 ? (
+							<div className="flex min-h-40 flex-col items-center justify-center gap-2 p-4 text-center text-(--muted)">
+								<Receipt className="size-9" />
+								<p className="text-sm font-semibold">{t("sales.cartEmpty")}</p>
+								<p className="text-xs">
+									{text(
+										"Search from the top bar, then press Enter.",
+										"ابحث من الشريط العلوي ثم اضغط Enter.",
+									)}
+								</p>
+							</div>
+						) : (
+							<div className="max-h-[42vh] overflow-auto">
+								{cart.map((item: any) => {
+									const availableQuantity = Number(item.available);
+									const maxAvailableQuantity = Number.isFinite(
+										availableQuantity,
+									)
+										? Math.max(1, availableQuantity)
+										: Number.MAX_SAFE_INTEGER;
+									return (
+										<div
+											key={item.inventoryItemId}
+											className="flex gap-2 border-b border-(--border) px-3 py-2 last:border-b-0"
+										>
+											<div className="min-w-0 flex-1">
+												<p className="truncate text-sm font-semibold">
+													{item.name}
+												</p>
+												<p className="truncate text-[11px] text-(--muted)">
+													{item.sku}
+												</p>
+												<div className="mt-1 flex gap-1">
+													<input
+														aria-label={`${item.name} ${t("common.sell")}`}
+														type="number"
+														min={0}
+														step="1.0"
+														value={item.unitPrice}
+														onChange={(event) =>
+															updateCartUnitPrice(
+																item.inventoryItemId,
+																Number(event.target.value),
+															)
+														}
+														className="max-w-20 rounded border border-(--border) bg-(--bg) px-1 py-0 text-sm! outline-none"
+													/>
+													<div className="grid grid-cols-[44px_1fr] overflow-hidden rounded border border-(--border)">
+														<select
+															aria-label={`${item.name} ${t("sales.discount")} ${t("common.type")}`}
+															value={item.discountMode}
+															onChange={(event) =>
+																updateCartItemDiscount(
+																	item.inventoryItemId,
+																	event.target.value as "fixed" | "percent",
+																	item.discountValue,
+																)
+															}
+															className="border-e max-w-10 border-(--border) bg-(--bg) px-1 text-sm! outline-none"
+														>
+															<option value="percent">%</option>
+															<option value="fixed">$</option>
+														</select>
+														<input
+															aria-label={`${item.name} ${t("sales.discount")} ${t("common.amount")}`}
+															type="number"
+															min={0}
+															value={item.discountValue}
+															onChange={(event) =>
+																updateCartItemDiscount(
+																	item.inventoryItemId,
+																	item.discountMode,
+																	Number(event.target.value),
+																)
+															}
+															className="min-w-0 max-w-14 bg-(--surface) px-1 py-0 text-sm! outline-none"
+														/>
+													</div>
+													<div className="grid grid-cols-[24px_1fr_24px] overflow-hidden rounded border border-(--border) text-xs">
+														<button
+															type="button"
+															onClick={() =>
+																updateCartQuantity(
+																	item.inventoryItemId,
+																	item.quantity - 1,
+																)
+															}
+															disabled={item.quantity <= 1}
+															className="bg-(--danger) disabled:opacity-35 text-sm! text-white"
+														>
+															-
+														</button>
+														<input
+															aria-label={`${item.name} ${t("inventory.quantity")}`}
+															// type="number"
+															min={1}
+															max={
+																Number.isFinite(availableQuantity)
+																	? maxAvailableQuantity
+																	: undefined
+															}
+															value={item.quantity}
+															onChange={(event) =>
+																updateCartQuantity(
+																	item.inventoryItemId,
+																	Number(event.target.value),
+																)
+															}
+															className="min-w-0 max-w-12 border-x border-(--border) bg-(--surface) px-1 py-1 text-center outline-none text-sm!"
+														/>
+														<button
+															type="button"
+															onClick={() =>
+																updateCartQuantity(
+																	item.inventoryItemId,
+																	item.quantity + 1,
+																)
+															}
+															disabled={item.quantity >= maxAvailableQuantity}
+															className="bg-(--success) disabled:opacity-35 text-sm! text-white"
+														>
+															+
+														</button>
+													</div>
+												</div>
+											</div>
+											{/* <div className="grid content-center gap-1">
+
+												<p className="text-center text-[10px] text-(--muted)">
+													{t("inventory.quantity")}
+												</p>
+											</div> */}
+											<p className="flex items-center justify-center text-end text-md font-bold text-(--success)">
+												{money(item.quantity * item.unitPrice)}
+											</p>
+											<div className="flex items-center justify-center">
+												<button
+													type="button"
+													onClick={() => removeFromCart(item.inventoryItemId)}
+													className="rounded border border-rose-900 p-1 hover:bg-rose-600 bg-rose-500 text-white flex items-center"
+													title={t("common.delete")}
+												>
+													<X className="size-6 stroke-3" />
+												</button>
+											</div>
+										</div>
+									);
+								})}
+							</div>
+						)}
+					</section>
+					<section className="rounded-lg border border-(--border) bg-(--surface) p-3 shadow-sm">
 						<h3 className="mb-2 flex items-center gap-2 text-base font-bold">
-							<Receipt className="size-4 text-[var(--primary)]" />
+							<Receipt className="size-4 text-(--primary)" />
 							{text("Invoice summary", "ملخص الفاتورة")}
 						</h3>
 						<div className="space-y-1.5 text-sm">
 							<div className="flex justify-between gap-3">
-								<span className="text-[var(--muted)]">{t("sales.subtotal")}</span>
+								<span className="text-(--muted)">{t("sales.subtotal")}</span>
 								<strong>{money(cartSubtotal)}</strong>
 							</div>
 							<div className="flex justify-between gap-3">
-								<span className="text-[var(--muted)]">{t("sales.discount")}</span>
-								<strong>{money(computedDiscount)}</strong>
+								<span className="text-(--danger)">{t("sales.discount")}</span>
+								<strong className="text-(--danger)">
+									{money(computedDiscount)}
+								</strong>
 							</div>
 							<div className="flex justify-between gap-3">
-								<span className="text-[var(--muted)]">{t("sales.tax")}</span>
+								<span className="text-(--muted)">{t("sales.tax")}</span>
 								<strong>{money(computedTax)}</strong>
 							</div>
 							{canViewProfit ? (
 								<div className="flex justify-between gap-3">
-									<span className="text-[var(--muted)]">
+									<span className="text-(--success)">
 										{t("reportFields.total_profit")}
 									</span>
-									<strong className="text-[var(--success)]">
+									<strong className="text-(--success)">
 										{money(cartProfit)}
 									</strong>
 								</div>
 							) : null}
-							<div className="my-2 border-t border-[var(--border)]" />
+							<div className="my-2 border-t border-(--border)" />
 							<div className="flex items-end justify-between gap-3">
-								<span className="text-[var(--muted)]">{t("sales.total")}</span>
-								<strong className="text-2xl text-[var(--primary)]">
+								<span className="text-(--muted)">{t("sales.total")}</span>
+								<strong className="text-2xl text-(--primary)">
 									{money(cartFinal)}
 								</strong>
 							</div>
 							<div className="grid grid-cols-3 gap-1.5 pt-1.5 text-center">
-								<div className="rounded-md border border-[var(--border)] bg-[var(--bg)] p-1.5">
-									<p className="text-xs text-[var(--muted)]">
+								<div className="rounded-md border border-(--border) bg-(--bg) p-1.5">
+									<p className="text-xs text-(--muted)">
 										{text("Paid", "مدفوع")}
 									</p>
-									<p className="font-semibold">{money(paidNow)}</p>
+									<p className="font-extrabold text-(--success)">
+										{money(paidNow)}
+									</p>
 								</div>
-								<div className="rounded-md border border-[var(--border)] bg-[var(--bg)] p-1.5">
-									<p className="text-xs text-[var(--muted)]">
+								<div className="rounded-md border border-(--border) bg-(--bg) p-1.5">
+									<p className="text-xs text-(--muted)">
 										{text("Due", "متبقي")}
 									</p>
-									<p className="font-semibold">{money(amountRemaining)}</p>
-								</div>
-								<div className="rounded-md border border-[var(--border)] bg-[var(--bg)] p-1.5">
-									<p className="text-xs text-[var(--muted)]">
-										{t("sales.change")}
+									<p className="font-extrabold text-(--danger)">
+										{money(amountRemaining)}
 									</p>
+								</div>
+								<div className="rounded-md border border-(--border) bg-(--bg) p-1.5">
+									<p className="text-xs text-(--muted)">{t("sales.change")}</p>
 									<p className="font-semibold">{money(cashChange)}</p>
 								</div>
 							</div>
 						</div>
 					</section>
 
-					<section className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3">
+					<section className="rounded-lg border border-(--border) bg-(--surface) p-3">
 						<h3 className="mb-2 text-base font-bold">
 							{text("Payment", "الدفع")}
 						</h3>
@@ -1573,18 +1757,14 @@ function SalesPage() {
 										type="button"
 										onClick={() =>
 											setPosPaymentMethod(
-												option.method as
-													| "CASH"
-													| "CARD"
-													| "MOBILE"
-													| "OTHER",
+												option.method as "CASH" | "CARD" | "MOBILE" | "OTHER",
 											)
 										}
 										className={cn(
-												"flex items-center justify-center gap-2 rounded-lg border px-2 py-2 text-sm font-semibold",
+											"flex items-center justify-start gap-2 rounded-lg border px-2 py-2 text-sm font-semibold",
 											posPaymentMethod === option.method
-												? "border-[var(--primary)] bg-[var(--primary)] text-white"
-												: "border-[var(--border)] text-[var(--subtle)]",
+												? "border-(--primary) bg-(--primary) text-white"
+												: "border-(--border) text-(--subtle)",
 										)}
 									>
 										<Icon className="size-4" />
@@ -1603,16 +1783,16 @@ function SalesPage() {
 									value={cashTendered}
 									onChange={(event) => setCashTendered(event.target.value)}
 									placeholder={t("sales.amountTendered")}
-									className="rounded-md border border-[var(--border)] bg-[var(--bg)] px-2 py-1.5 text-sm outline-none focus:border-[var(--primary)]"
+									className="rounded-md border border-(--border) bg-(--bg) px-2 py-1.5 text-sm outline-none focus:border-(--primary)"
 								/>
-								<div className="rounded-md border border-[var(--border)] bg-[var(--bg)] px-2 py-1.5 text-sm">
-									<span className="text-[var(--muted)]">{t("sales.change")}: </span>
+								<div className="rounded-md border border-(--border) bg-(--bg) px-2 py-1.5 text-sm">
+									<span className="text-(--muted)">{t("sales.change")}: </span>
 									<strong>{money(cashChange)}</strong>
 								</div>
 							</div>
 						) : null}
 
-						<div className="mt-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-2">
+						<div className="mt-2 rounded-lg border border-(--border) bg-(--bg) p-2">
 							<button
 								type="button"
 								role="switch"
@@ -1625,8 +1805,8 @@ function SalesPage() {
 									className={cn(
 										"relative h-6 w-11 rounded-full border transition-colors",
 										posDebitEnabled
-											? "border-[var(--primary)] bg-[var(--primary)]"
-											: "border-[var(--border)]",
+											? "border-(--primary) bg-(--primary)"
+											: "border-(--border)",
 									)}
 									dir="ltr"
 								>
@@ -1651,14 +1831,14 @@ function SalesPage() {
 										}
 										aria-label={t("sales.debitPaidNowPlaceholder")}
 										placeholder={t("sales.debitPaidNowPlaceholder")}
-										className="rounded-md border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm outline-none focus:border-[var(--primary)]"
+										className="rounded-md border border-(--border) bg-(--surface) px-3 py-2 text-sm outline-none focus:border-(--primary)"
 									/>
 									<input
 										type="date"
 										value={posDebitDueDate}
 										onChange={(event) => setPosDebitDueDate(event.target.value)}
 										aria-label={t("sales.debitDueDate")}
-										className="rounded-md border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm outline-none focus:border-[var(--primary)]"
+										className="rounded-md border border-(--border) bg-(--surface) px-3 py-2 text-sm outline-none focus:border-(--primary)"
 									/>
 									<div className="col-span-2 flex flex-wrap gap-1">
 										{[
@@ -1671,7 +1851,7 @@ function SalesPage() {
 												key={`${fraction}`}
 												type="button"
 												onClick={() => setDebitPaidFraction(Number(fraction))}
-												className="rounded-md border border-[var(--border)] px-2 py-1 text-xs text-[var(--subtle)]"
+												className="rounded-md border border-(--border) px-2 py-1 text-xs text-(--subtle)"
 											>
 												{label}
 											</button>
@@ -1679,7 +1859,7 @@ function SalesPage() {
 										<button
 											type="button"
 											onClick={selectCustomDebitPaidAmount}
-											className="rounded-md border border-[var(--border)] px-2 py-1 text-xs text-[var(--subtle)]"
+											className="rounded-md border border-(--border) px-2 py-1 text-xs text-(--subtle)"
 										>
 											{t("sales.customAmount")}
 										</button>
@@ -1689,7 +1869,7 @@ function SalesPage() {
 						</div>
 
 						{posPaymentMethod === "OTHER" ? (
-							<div className="mt-3 space-y-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3">
+							<div className="mt-3 space-y-2 rounded-lg border border-(--border) bg-(--bg) p-3">
 								{splitPayments.map((payment, index) => (
 									<div
 										key={`split-${index}`}
@@ -1715,7 +1895,7 @@ function SalesPage() {
 													),
 												)
 											}
-											className="min-w-0 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs"
+											className="min-w-0 rounded-md border border-(--border) bg-(--surface) px-2 py-1 text-xs"
 										>
 											<option value="CASH">{t("sales.paymentCash")}</option>
 											<option value="CARD">{t("sales.paymentCard")}</option>
@@ -1738,7 +1918,7 @@ function SalesPage() {
 													),
 												)
 											}
-											className="min-w-0 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs"
+											className="min-w-0 rounded-md border border-(--border) bg-(--surface) px-2 py-1 text-xs"
 										/>
 										<input
 											aria-label={`${t("sales.payment")} ${index + 1} ${t("sales.ref")}`}
@@ -1753,7 +1933,7 @@ function SalesPage() {
 												)
 											}
 											placeholder={t("sales.ref")}
-											className="min-w-0 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs"
+											className="min-w-0 rounded-md border border-(--border) bg-(--surface) px-2 py-1 text-xs"
 										/>
 										<button
 											type="button"
@@ -1762,7 +1942,7 @@ function SalesPage() {
 													prev.filter((_, itemIndex) => itemIndex !== index),
 												)
 											}
-											className="rounded-md border border-[var(--border)] text-[var(--danger)]"
+											className="rounded-md border border-(--border) text-(--danger)"
 										>
 											×
 										</button>
@@ -1777,23 +1957,24 @@ function SalesPage() {
 												{ method: "CASH", amount: 0, reference: "" },
 											])
 										}
-										className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] px-2 py-1 text-sm"
+										className="inline-flex items-center gap-1 rounded-md border border-(--border) px-2 py-1 text-sm"
 									>
 										<PlusCircle className="size-4" />
 										{text("Add", "إضافة")}
 									</button>
 									<p className="text-sm">
-										{t("sales.splitTotal")}: <strong>{money(splitTotal)}</strong>
+										{t("sales.splitTotal")}:{" "}
+										<strong>{money(splitTotal)}</strong>
 									</p>
 								</div>
 							</div>
 						) : null}
 					</section>
 
-					<section className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3">
+					<section className="rounded-lg border border-(--border) bg-(--surface) p-3">
 						<div className="grid grid-cols-2 gap-2">
 							<label className="space-y-1">
-								<span className="text-xs text-[var(--muted)]">
+								<span className="text-xs text-(--muted)">
 									{`${t("sales.discount")} ${t("common.type")}`}
 								</span>
 								<select
@@ -1804,14 +1985,14 @@ function SalesPage() {
 											event.target.value as "fixed" | "percent",
 										)
 									}
-									className="w-full rounded-md border border-[var(--border)] bg-[var(--bg)] px-2 py-2 text-sm"
+									className="w-full rounded-md text-xs! py-1 border border-(--border) bg-(--bg) px-2"
 								>
 									<option value="fixed">{t("sales.fixedDiscount")}</option>
 									<option value="percent">{t("sales.percentDiscount")}</option>
 								</select>
 							</label>
 							<label className="space-y-1">
-								<span className="text-xs text-[var(--muted)]">
+								<span className="text-xs text-(--muted)">
 									{`${t("sales.discount")} ${t("common.amount")}`}
 								</span>
 								<input
@@ -1819,16 +2000,17 @@ function SalesPage() {
 									type="number"
 									value={posDiscountValue}
 									onChange={(event) => setPosDiscountValue(event.target.value)}
-									className="w-full rounded-md border border-[var(--border)] bg-[var(--bg)] px-2 py-2 text-sm"
+									className="w-full rounded-md border border-(--border) bg-(--bg) px-2 py-2 text-xs!"
 								/>
 							</label>
 						</div>
 						<div className="mt-2 grid grid-cols-[120px_1fr] gap-2">
-							<label className="flex items-center gap-2 rounded-md border border-[var(--border)] bg-[var(--bg)] px-2 py-2 text-sm">
+							<label className="flex items-center gap-2 rounded-md border border-(--border) bg-(--bg) px-2 py-2 text-sm">
 								<input
 									type="checkbox"
 									checked={posTaxEnabled}
 									onChange={(event) => setPosTaxEnabled(event.target.checked)}
+									className="text-xs!"
 								/>
 								{t("sales.tax")}
 							</label>
@@ -1839,7 +2021,7 @@ function SalesPage() {
 								onChange={(event) => setPosTaxRate(event.target.value)}
 								disabled={!posTaxEnabled}
 								placeholder={t("sales.taxRatePlaceholder")}
-								className="rounded-md border border-[var(--border)] bg-[var(--bg)] px-2 py-2 text-sm disabled:opacity-45"
+								className="rounded-md border border-(--border) bg-(--bg) px-2 py-2 text-xs! disabled:opacity-45"
 							/>
 						</div>
 						<textarea
@@ -1848,23 +2030,23 @@ function SalesPage() {
 							rows={2}
 							onChange={(event) => setPosNotes(event.target.value)}
 							placeholder={t("common.notes")}
-								className="mt-2 w-full resize-none rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-sm outline-none focus:border-[var(--primary)]"
+							className="mt-2 w-full resize-none rounded-md border border-(--border) bg-(--bg) px-3 py-1.5 text-sm outline-none focus:border-(--primary)"
 						/>
 					</section>
 
-					<section className="sticky bottom-0 z-20 grid grid-cols-2 gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3 shadow-lg">
+					<section className="sticky bottom-0 z-20 grid grid-cols-2 gap-2 rounded-lg border border-(--border) bg-(--surface) p-3 shadow-lg">
 						<button
 							type="button"
 							onClick={holdSale}
 							disabled={cart.length < 1}
-							className="rounded-lg border border-[var(--border)] px-3 py-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-45"
+							className="rounded-lg border border-(--border) px-3 py-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-45"
 						>
 							{t("sales.hold")}
 						</button>
 						<button
 							type="button"
 							onClick={openParkedSales}
-							className="rounded-lg border border-[var(--border)] px-3 py-2 text-sm font-semibold"
+							className="rounded-lg border border-(--border) px-3 py-2 text-sm font-semibold"
 						>
 							{t("sales.resume")}
 						</button>
@@ -1872,7 +2054,7 @@ function SalesPage() {
 							type="button"
 							onClick={() => clearCart(true)}
 							disabled={cart.length < 1}
-							className="rounded-lg border border-[var(--border)] px-3 py-2 text-sm font-semibold text-[var(--danger)] disabled:cursor-not-allowed disabled:opacity-45"
+							className="rounded-lg border border-(--border) px-3 py-2 text-sm font-semibold text-(--danger) disabled:cursor-not-allowed disabled:opacity-45"
 						>
 							{text("Cancel", "إلغاء")}
 						</button>
@@ -1880,9 +2062,10 @@ function SalesPage() {
 							type="button"
 							onClick={finalizeSale}
 							disabled={cart.length < 1}
-							className="rounded-lg bg-[var(--primary)] px-3 py-2 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-45"
+							className="rounded-lg bg-(--success) px-3 py-2 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-45"
 						>
-							{t("sales.finalize")}
+							{/* {t("sales.finalize")} */}
+							{text("Sales", "بيع")}
 						</button>
 					</section>
 				</aside>
@@ -1894,19 +2077,20 @@ function SalesPage() {
 				onClose={() => setIsPosScannerModalOpen(false)}
 			>
 				<div className="space-y-3">
-					<div className="relative overflow-hidden rounded-lg border border-[var(--border)] bg-black">
+					<div className="relative overflow-hidden rounded-lg border border-(--border) bg-black">
+						{/** biome-ignore lint/a11y/useMediaCaption: video */}
 						<video ref={scannerVideoRef} className="h-72 w-full object-cover" />
 						<div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-							<div className="h-28 w-[80%] rounded-md border-2 border-[var(--success)] shadow-[0_0_0_9999px_rgba(0,0,0,0.28)]" />
+							<div className="h-28 w-[80%] rounded-md border-2 border-(--success) shadow-[0_0_0_9999px_rgba(0,0,0,0.28)]" />
 						</div>
 					</div>
-					<p className="text-xs text-[var(--muted)]">
+					<p className="text-xs text-(--muted)">
 						{t("sales.placeBarcodeInFrame")}
 					</p>
 					<button
 						type="button"
 						onClick={() => setIsPosScannerModalOpen(false)}
-						className="inline-flex items-center gap-2 rounded-md border border-[var(--border)] px-3 py-1.5 text-xs"
+						className="inline-flex items-center gap-2 rounded-md border border-(--border) px-3 py-1.5 text-xs"
 					>
 						<PlayCircle className="h-3.5 w-3.5" />
 						{t("sales.closeScanner")}
@@ -1920,8 +2104,10 @@ function SalesPage() {
 				onClose={() => setLabelItem(null)}
 			>
 				<div className="space-y-3 text-xs">
-					<p className="text-md">{labelItem?.name} ({labelItem?.sku})</p>
-					<div className="rounded border border-[var(--border)] bg-white p-4">
+					<p className="text-md">
+						{labelItem?.name} ({labelItem?.sku})
+					</p>
+					<div className="rounded border border-(--border) bg-white p-4">
 						<canvas ref={barcodeCanvasRef} />
 					</div>
 					<button
@@ -1977,7 +2163,7 @@ function SalesPage() {
 									window.print();
 								});
 						}}
-						className="rounded border border-[var(--border)] px-3 py-1"
+						className="rounded border border-(--border) px-3 py-1"
 					>
 						{t("inventory.printLabel")}
 					</button>
@@ -1985,7 +2171,6 @@ function SalesPage() {
 			</Modal>
 		</div>
 	);
-
 }
 
 export default memo(SalesPage);

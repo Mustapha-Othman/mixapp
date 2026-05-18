@@ -5,7 +5,6 @@ import {
 	Plus,
 	Printer,
 	RefreshCw,
-	Search,
 	Trash2,
 } from "lucide-react";
 import { memo } from "react";
@@ -16,14 +15,24 @@ import { useLang } from "../hooks/useLang";
 import { useAppActionsStore } from "../stores/appActionsStore";
 import { useOperationsStore } from "../stores/operationsStore";
 import { useRepairStore } from "../stores/repairStore";
+import { useUiStore } from "../stores/uiStore";
 
-const getPaymentValues = (repair: any, toNumber: (value: any, fallback?: number) => number) => {
+const getPaymentValues = (
+	repair: any,
+	toNumber: (value: any, fallback?: number) => number,
+) => {
 	const invoice = repair.invoice;
 	const total = Math.max(
 		0,
-		toNumber(invoice?.total, toNumber(repair.finalCost, toNumber(repair.estimatedCost, 0))),
+		toNumber(
+			invoice?.total,
+			toNumber(repair.finalCost, toNumber(repair.estimatedCost, 0)),
+		),
 	);
-	const paid = Math.max(0, toNumber(invoice?.amountPaid, toNumber(repair.deposit, 0)));
+	const paid = Math.max(
+		0,
+		toNumber(invoice?.amountPaid, toNumber(repair.deposit, 0)),
+	);
 	const due = Math.max(0, toNumber(invoice?.amountDue, total - paid));
 	return { total, paid, due };
 };
@@ -51,8 +60,8 @@ const statusTone = (status: string) => {
 function RepairJobsPage() {
 	const { t, uiLanguage } = useLang();
 	const isArabic = uiLanguage === "ar";
+	const setTopSearch = useUiStore((state) => state.setTopSearch);
 	const labels = {
-		search: isArabic ? "بحث عام" : "Search",
 		payment: isArabic ? "المدفوعات" : "Payment",
 		paid: isArabic ? "مدفوع" : "Paid",
 		partial: isArabic ? "عليه باقي" : "Balance Due",
@@ -64,6 +73,7 @@ function RepairJobsPage() {
 		paidDue: isArabic ? "المدفوع / المتبقي" : "Paid / due",
 		updated: isArabic ? "آخر تحديث" : "Updated",
 		open: isArabic ? "فتح" : "Open",
+		cancelRefund: isArabic ? "إلغاء / مرتجع" : "Cancel / refund",
 		statusQuick: isArabic ? "تغيير الحالة" : "Quick status",
 		empty: isArabic
 			? "لا توجد طلبات صيانة مطابقة للفلاتر الحالية."
@@ -137,7 +147,13 @@ function RepairJobsPage() {
 	}
 
 	const repairStatusOptions = bootstrap.enums.repairStatus;
-	const resetFilters = () =>
+	const quickStatusOptions = repairStatusOptions.filter(
+		(status: string) => status !== "CANCELLED",
+	);
+	const getQuickStatusValue = (repair: any) =>
+		repair.status === "CANCELLED" ? "" : repair.status;
+	const resetFilters = () => {
+		setTopSearch("");
 		setRepairQuery((prev: any) => ({
 			...prev,
 			page: 1,
@@ -148,9 +164,40 @@ function RepairJobsPage() {
 			from: "",
 			to: "",
 		}));
+	};
+	const cancelRepairFromTable = async (repair: any) => {
+		if (
+			!window.confirm(
+				`${t("repairJobs.deleteRepairTicketConfirm")}\n${repair.ticketNumber}`,
+			)
+		) {
+			return;
+		}
+		const invoicePaidAmount = toNumber(repair.invoice?.amountPaid, 0);
+		await runTask(
+			async () => {
+				await api.repairs.updateStatus(repair.id, "CANCELLED");
+				await Promise.all([
+					loadRepairs(),
+					loadInvoices(),
+					loadInventory(200),
+					refreshLowStock(),
+					refreshBootstrap(),
+				]);
+			},
+			repair.invoice
+				? invoicePaidAmount > 0
+					? t("repairJobs.repairCancelledWithRefund")
+					: t("repairJobs.repairCancelledWithVoidInvoice")
+				: t("repairJobs.repairDeleted"),
+		);
+	};
 
 	return (
-		<div className="animate-page space-y-3 text-slate-900 dark:text-slate-100" dir={isArabic ? "rtl" : "ltr"}>
+		<div
+			className="animate-page space-y-3 text-slate-900 dark:text-slate-100"
+			dir={isArabic ? "rtl" : "ltr"}
+		>
 			<div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2 dark:border-[#2a2a35]">
 				<div className="min-w-0">
 					<div className="flex items-center gap-2">
@@ -172,22 +219,6 @@ function RepairJobsPage() {
 			</div>
 
 			<div className="grid grid-cols-12 gap-2 rounded-md border border-slate-200 bg-white p-2 text-xs shadow-sm dark:border-[#2a2a35] dark:bg-[#17171c]">
-				<label className="col-span-12 flex h-8 items-center gap-2 rounded border border-slate-200 bg-slate-50 px-2 dark:border-[#2a2a35] dark:bg-[#0f0f10] lg:col-span-3">
-					<Search className="size-4 text-slate-400" />
-					<input
-						aria-label={labels.search}
-						value={repairQuery.search}
-						onChange={(event) =>
-							setRepairQuery((prev: any) => ({
-								...prev,
-								page: 1,
-								search: event.target.value,
-							}))
-						}
-						placeholder={labels.search}
-						className="h-full min-w-0 flex-1 bg-transparent text-xs outline-none"
-					/>
-				</label>
 				<select
 					aria-label={t("common.status")}
 					value={repairQuery.status}
@@ -198,7 +229,7 @@ function RepairJobsPage() {
 							status: event.target.value,
 						}))
 					}
-					className="col-span-6 h-8 rounded border border-slate-200 bg-white px-2 text-xs dark:border-[#2a2a35] dark:bg-[#0f0f10] lg:col-span-2"
+					className="col-span-6 h-8 rounded border border-slate-200 bg-white px-2 text-xs dark:border-[#2a2a35] dark:bg-[#0f0f10] lg:col-span-3"
 				>
 					<option value="">{t("all.statuses")}</option>
 					{repairStatusOptions.map((status: string) => (
@@ -217,7 +248,7 @@ function RepairJobsPage() {
 							technicianId: event.target.value,
 						}))
 					}
-					className="col-span-6 h-8 rounded border border-slate-200 bg-white px-2 text-xs dark:border-[#2a2a35] dark:bg-[#0f0f10] lg:col-span-2"
+					className="col-span-6 h-8 rounded border border-slate-200 bg-white px-2 text-xs dark:border-[#2a2a35] dark:bg-[#0f0f10] lg:col-span-3"
 				>
 					<option value="">{t("all.technicians")}</option>
 					{technicians.rows.map((tech: any) => (
@@ -248,7 +279,11 @@ function RepairJobsPage() {
 					type="date"
 					value={repairQuery.from}
 					onChange={(event) =>
-						setRepairQuery((prev: any) => ({ ...prev, page: 1, from: event.target.value }))
+						setRepairQuery((prev: any) => ({
+							...prev,
+							page: 1,
+							from: event.target.value,
+						}))
 					}
 					className="col-span-6 h-8 rounded border border-slate-200 bg-white px-2 text-xs dark:border-[#2a2a35] dark:bg-[#0f0f10] lg:col-span-1"
 				/>
@@ -257,7 +292,11 @@ function RepairJobsPage() {
 					type="date"
 					value={repairQuery.to}
 					onChange={(event) =>
-						setRepairQuery((prev: any) => ({ ...prev, page: 1, to: event.target.value }))
+						setRepairQuery((prev: any) => ({
+							...prev,
+							page: 1,
+							to: event.target.value,
+						}))
 					}
 					className="col-span-6 h-8 rounded border border-slate-200 bg-white px-2 text-xs dark:border-[#2a2a35] dark:bg-[#0f0f10] lg:col-span-1"
 				/>
@@ -272,12 +311,20 @@ function RepairJobsPage() {
 			</div>
 
 			<div className="overflow-hidden rounded-md border border-slate-200 bg-white shadow-sm dark:border-[#2a2a35] dark:bg-[#17171c]">
-				<div className="max-h-[calc(100vh-235px)] min-h-[360px] overflow-auto">
-					<table className={cn("w-full min-w-[980px] text-xs", isArabic ? "text-right" : "text-left")}>
+				<div className=" overflow-auto">
+					<table
+						className={cn(
+							"w-full min-w-245 text-xs",
+							isArabic ? "text-right" : "text-left",
+						)}
+					>
 						<thead className="sticky top-0 z-10 border-b border-slate-200 bg-slate-100 text-[11px] font-bold text-slate-600 dark:border-[#2a2a35] dark:bg-[#0f0f10] dark:text-slate-300">
 							<tr>
 								<th className="w-28 px-2 py-2">
-									<button type="button" onClick={() => setSort(setRepairQuery, "ticketNumber")}>
+									<button
+										type="button"
+										onClick={() => setSort(setRepairQuery, "ticketNumber")}
+									>
 										# {t("repair.code")}
 									</button>
 								</th>
@@ -286,7 +333,10 @@ function RepairJobsPage() {
 								<th className="px-2 py-2">{t("r.status")}</th>
 								<th className="px-2 py-2">{t("r.technician")}</th>
 								<th className="px-2 py-2">
-									<button type="button" onClick={() => setSort(setRepairQuery, "receivedAt")}>
+									<button
+										type="button"
+										onClick={() => setSort(setRepairQuery, "receivedAt")}
+									>
 										{t("r.received")}
 									</button>
 								</th>
@@ -303,24 +353,29 @@ function RepairJobsPage() {
 										onDoubleClick={() => openRepairDetail(repair.id)}
 										className="cursor-default hover:bg-slate-50 dark:hover:bg-[#23232a]"
 									>
-										<td className="whitespace-nowrap px-2 py-2 font-bold text-main">
+										<td className="whitespace-nowrap text-sm px-2 py-2 font-bold text-main">
 											{repair.ticketNumber}
 										</td>
-										<td className="max-w-[180px] truncate px-2 py-2 font-medium">
+										<td className="max-w-45 truncate px-2 py-2 font-medium">
 											{repair.customer?.name || "-"}
 										</td>
-										<td className="max-w-[180px] truncate px-2 py-2">
+										<td className="max-w-45 px-2 py-2 text-md truncate">
 											{repair.deviceBrand} {repair.deviceModel}
 										</td>
 										<td className="px-2 py-2">
-											<span className={cn("inline-flex rounded border px-2 py-1 text-[11px] font-bold", statusTone(repair.status))}>
+											<span
+												className={cn(
+													"inline-flex rounded border px-2 py-1 text-[11px] font-bold",
+													statusTone(repair.status),
+												)}
+											>
 												{RepairStatus(repair.status, t)}
 											</span>
 										</td>
-										<td className="whitespace-nowrap px-2 py-2 text-slate-600 dark:text-slate-300">
+										<td className="whitespace-nowrap text-md px-2 py-2 text-slate-600 dark:text-slate-300">
 											{repair.assignedTechnician?.name || "-"}
 										</td>
-										<td className="whitespace-nowrap px-2 py-2 text-slate-500">
+										<td className="whitespace-nowrap px-2 py-2 text-slate-500 text-sm">
 											{safeDateLabel(repair.receivedAt)}
 										</td>
 										<td className="whitespace-nowrap px-2 py-2">
@@ -328,32 +383,54 @@ function RepairJobsPage() {
 												{money(payment.paid)}
 											</span>
 											<span className="mx-1 text-slate-400">/</span>
-											<span className={payment.due > 0 ? "font-semibold text-rose-600 dark:text-rose-300" : "text-slate-400"}>
+											<span
+												className={
+													payment.due > 0
+														? "font-semibold text-rose-600 dark:text-rose-300"
+														: "text-slate-400"
+												}
+											>
 												{money(payment.due)}
 											</span>
 										</td>
-										<td className="px-2 py-2" onClick={(event) => event.stopPropagation()}>
-											<div className="flex items-center gap-1">
+										{/** biome-ignore lint/a11y/useKeyWithClickEvents: onclick */}
+										<td
+											className="px-2 py-2"
+											onClick={(event) => event.stopPropagation()}
+										>
+											<div className="flex items-center gap-2">
 												<button
 													type="button"
 													onClick={() => openRepairDetail(repair.id)}
-													className="inline-flex h-7 items-center gap-1 rounded border border-slate-200 px-2 text-[11px] hover:bg-slate-50 dark:border-[#2a2a35] dark:hover:bg-[#0f0f10]"
+													className="inline-flex items-center gap-1 rounded border border-slate-200 px-2 text-lg! hover:bg-slate-50 py-1 dark:border-[#2a2a35] dark:hover:bg-[#0f0f10]"
 												>
 													<Eye className="size-3.5" />
 													{labels.open}
 												</button>
 												<select
 													aria-label={labels.statusQuick}
-													value={repair.status}
-													onChange={(event) =>
+													value={getQuickStatusValue(repair)}
+													onChange={(event) => {
+														const nextStatus = event.target.value;
+														if (nextStatus === "CANCELLED") {
+															void cancelRepairFromTable(repair);
+															return;
+														}
 														void runTask(async () => {
-															await api.repairs.updateStatus(repair.id, event.target.value);
-															await Promise.all([loadRepairs(), loadInvoices(), refreshBootstrap()]);
-														}, t("repairDetail.repairStatusUpdated"))
-													}
-													className="h-7 rounded border border-slate-200 bg-white px-1 text-[11px] dark:border-[#2a2a35] dark:bg-[#0f0f10]"
+															await api.repairs.updateStatus(
+																repair.id,
+																nextStatus,
+															);
+															await Promise.all([
+																loadRepairs(),
+																loadInvoices(),
+																refreshBootstrap(),
+															]);
+														}, t("repairDetail.repairStatusUpdated"));
+													}}
+													className="rounded border border-slate-200 bg-white px-1 dark:border-[#2a2a35] dark:bg-[#0f0f10] text-lg!"
 												>
-													{repairStatusOptions.map((status: string) => (
+													{quickStatusOptions.map((status: string) => (
 														<option key={status} value={status}>
 															{RepairStatus(status, t)}
 														</option>
@@ -362,26 +439,45 @@ function RepairJobsPage() {
 												<button
 													type="button"
 													onClick={() => openEditRepairModal(repair)}
-													className="inline-flex h-7 items-center rounded border border-slate-200 px-2 text-[11px] hover:bg-slate-50 dark:border-[#2a2a35] dark:hover:bg-[#0f0f10]"
+													className="inline-flex py-1.5 items-center rounded border border-slate-200 px-2 text-lg! hover:bg-slate-50 dark:border-[#2a2a35] dark:hover:bg-[#0f0f10]"
 												>
-													<FileText className="size-3.5" />
+													<FileText className="size-6" />
 												</button>
 												<button
 													type="button"
 													onClick={() =>
 														void runTask(
-															() => api.repairs.generateTicketPdf(repair.id).then(() => undefined),
+															() =>
+																api.repairs
+																	.generateTicketPdf(repair.id)
+																	.then(() => undefined),
 															t("repairJobs.repairTicketExported"),
 														)
 													}
-													className="inline-flex h-7 items-center rounded border border-slate-200 px-2 text-[11px] hover:bg-slate-50 dark:border-[#2a2a35] dark:hover:bg-[#0f0f10]"
+													className="inline-flex py-1.5 items-center rounded border border-slate-200 px-2 text-[11px] hover:bg-slate-50 dark:border-[#2a2a35] dark:hover:bg-[#0f0f10]"
 												>
-													<Printer className="size-3.5" />
+													<Printer className="size-6" />
+												</button>
+												<button
+													type="button"
+													title={labels.cancelRefund}
+													onClick={() => void cancelRepairFromTable(repair)}
+													className="inline-flex py-1.5 items-center rounded border border-rose-200 px-2 text-[11px] font-semibold text-rose-700 hover:bg-rose-50 dark:border-rose-500/30 dark:text-rose-300 dark:hover:bg-rose-500/10"
+												>
+													{labels.cancelRefund}
 												</button>
 												<button
 													type="button"
 													onClick={() => {
-														if (!window.confirm(`${t("repairJobs.deleteRepairTicketConfirm")} ${repair.ticketNumber}?`)) {
+														const invoicePaidAmount = toNumber(
+															repair.invoice?.amountPaid,
+															0,
+														);
+														if (
+															!window.confirm(
+																`${t("repairJobs.deleteRepairTicketConfirm")}\n${repair.ticketNumber}`,
+															)
+														) {
 															return;
 														}
 														void runTask(async () => {
@@ -398,11 +494,17 @@ function RepairJobsPage() {
 																refreshLowStock(),
 																refreshBootstrap(),
 															]);
-														}, t("repairJobs.repairDeleted"));
+														},
+														repair.invoice
+															? invoicePaidAmount > 0
+																? t("repairJobs.repairCancelledWithRefund")
+																: t("repairJobs.repairCancelledWithVoidInvoice")
+															: t("repairJobs.repairDeleted"),
+														);
 													}}
-													className="inline-flex h-7 items-center rounded border border-rose-200 px-2 text-[11px] text-rose-600 hover:bg-rose-50 dark:border-rose-500/30 dark:text-rose-300 dark:hover:bg-rose-500/10"
+													className="inline-flex py-1.5 items-center rounded border border-rose-900 px-2 text-[11px] bg-rose-600 text-white hover:bg-rose-500 dark:border-rose-500/30 dark:text-rose-300 dark:hover:bg-rose-500/10"
 												>
-													<Trash2 className="size-3.5" />
+													<Trash2 className="size-6" />
 												</button>
 											</div>
 										</td>

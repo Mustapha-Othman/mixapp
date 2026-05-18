@@ -880,9 +880,12 @@ function SettingsPage() {
 						? t("license.reason.expired")
 						: licenseStatus?.reasonKey === "validation.licensePublicKeyMissing"
 							? t("license.reason.publicKeyMissing")
-							: licenseStatus?.reasonKey === "validation.licenseClockRollback"
-								? t("license.reason.clockRollback")
-								: t("license.reason.validationFailed");
+								: licenseStatus?.reasonKey === "validation.licenseClockRollback"
+									? t("license.reason.clockRollback")
+									: licenseStatus?.reasonKey ===
+										  "validation.licenseOfflineCheckInRequired"
+										? t("license.reason.offlineCheckInRequired")
+										: t("license.reason.validationFailed");
 	const localText = (en: string, ar: string) => (uiLanguage === "ar" ? ar : en);
 	return (
 		<div className="settings-readable settings-erp animate-page">
