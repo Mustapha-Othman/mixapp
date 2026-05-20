@@ -1932,9 +1932,13 @@ const registerHandlers = () => {
 		(filters) => getInventoryAdjustments(filters),
 		{ roles: ALL_ROLES },
 	);
-	register("api:inventory:getDamagedStock", (filters) => getDamagedStock(filters), {
-		roles: ALL_ROLES,
-	});
+	register(
+		"api:inventory:getDamagedStock",
+		(filters) => getDamagedStock(filters),
+		{
+			roles: ALL_ROLES,
+		},
+	);
 	register(
 		"api:inventory:getAdjustments",
 		(filters) => getStockAdjustments(filters),
@@ -3016,7 +3020,7 @@ if (process.platform === "win32") {
 }
 app.setAboutPanelOptions({
 	applicationName: "Uno Lite System",
-	applicationVersion: process.env.APP_VERSION || "1.0.8",
+	applicationVersion: process.env.APP_VERSION || "1.0.9",
 	copyright: "© 2026 Uno Lite. All rights reserved.",
 	website: "https://devmustapha.vercel.app",
 	iconPath: iconPath,

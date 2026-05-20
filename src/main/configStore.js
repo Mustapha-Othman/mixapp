@@ -26,6 +26,7 @@ const DEFAULT_APP_CONFIG = {
 	databaseAutoBackupOnClose: false,
 	databaseBackupReminderEnabled: true,
 	databaseBackupReminderDays: 7,
+	databaseBackupRetentionDays: 7,
 	databaseLastBackupAt: "",
 	purchasingMonthlyBudget: 0,
 	cashierOwnInvoicesOnly: true,
@@ -266,6 +267,25 @@ export const updateAppConfig = (payload = {}) => {
 				),
 			),
 		),
+		databaseBackupRetentionDays:
+			payload.databaseBackupRetentionDays === "KEEP_FOREVER" ||
+			payload.databaseBackupRetentionDays === 0
+				? 0
+				: [7, 14, 30].includes(
+							Math.round(
+								asNumber(
+									payload.databaseBackupRetentionDays,
+									current.databaseBackupRetentionDays,
+								),
+							),
+						)
+					? Math.round(
+							asNumber(
+								payload.databaseBackupRetentionDays,
+								current.databaseBackupRetentionDays,
+							),
+						)
+					: current.databaseBackupRetentionDays,
 		databaseLastBackupAt:
 			payload.databaseLastBackupAt === undefined
 				? current.databaseLastBackupAt

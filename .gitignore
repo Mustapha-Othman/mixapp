@@ -59,3 +59,4 @@ replace.mjs
 scripts/seed.mjs
 agent
 .agents
+graphify-out

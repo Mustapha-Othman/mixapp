@@ -33,6 +33,25 @@ export type StockAdjustmentReason =
 export type UserRole = "ADMIN" | "CASHIER" | "TECHNICIAN";
 export type DebtType = "OWE" | "OWED_TO_ME";
 export type DebtStatus = "OPEN" | "PARTIAL" | "PAID" | "CANCELLED";
+export type DataChangeDomain =
+	| "customers"
+	| "repairs"
+	| "sales"
+	| "invoices"
+	| "refunds"
+	| "expenses"
+	| "suppliers"
+	| "purchaseOrders"
+	| "inventory"
+	| "debts"
+	| "dashboard"
+	| "reports";
+
+export type DataChangeEvent = {
+	channel: string;
+	domains: DataChangeDomain[];
+	changedAt: string;
+};
 
 export type AuthUser = {
 	id: number;
@@ -391,6 +410,9 @@ export type PurchaseOrder = {
 		inventoryItemId: number;
 		quantity: number;
 		unitCost: Numeric;
+		sellPrice?: Numeric | null;
+		priceChangeReason?: string | null;
+		priceChangeType?: string | null;
 		itemName: string;
 		itemSku: string;
 	}>;
@@ -423,6 +445,7 @@ export type AppConfig = {
 	databaseAutoBackupOnClose: boolean;
 	databaseBackupReminderEnabled: boolean;
 	databaseBackupReminderDays: Numeric;
+	databaseBackupRetentionDays: Numeric;
 	databaseLastBackupAt: string;
 	purchasingMonthlyBudget: Numeric;
 	cashierOwnInvoicesOnly: boolean;
@@ -596,6 +619,25 @@ export type Expense = {
 	receiptPath: string | null;
 	createdAt: string;
 	updatedAt: string;
+};
+
+export type ExpenseCategorySummary = {
+	category: ExpenseCategory;
+	total: number;
+	count: number;
+	percent: number;
+};
+
+export type ExpenseSummary = {
+	totalAmount: number;
+	totalCount: number;
+	averageAmount: number;
+	topCategory: ExpenseCategorySummary | null;
+	categories: ExpenseCategorySummary[];
+};
+
+export type ExpenseListResult = ApiListResult<Expense> & {
+	summary?: ExpenseSummary;
 };
 
 export type DebtPayment = {
@@ -1151,7 +1193,7 @@ export type UnoLiteSystemApi = {
 		updateStatus: (id: number, status: InvoiceStatus) => Promise<Invoice>;
 	};
 	expenses: {
-		getAll: (filters?: Filters) => Promise<ApiListResult<Expense>>;
+		getAll: (filters?: Filters) => Promise<ExpenseListResult>;
 		categories: {
 			getAll: () => Promise<ExpenseCategoryOption[]>;
 			create: (data: {
@@ -1257,6 +1299,9 @@ export type UnoLiteSystemApi = {
 				inventoryItemId: number;
 				quantity: number;
 				unitCost: number;
+				sellPrice?: number | null;
+				priceChangeReason?: string | null;
+				priceChangeType?: string | null;
 			}>;
 			amountPaid?: number;
 			notes?: string;
@@ -1414,8 +1459,23 @@ export type UnoLiteSystemApi = {
 	};
 	onMenuAction: (
 		callback: (
-			event: "new-record" | "focus-search" | "navigate",
+			event:
+				| "new-record"
+				| "focus-search"
+				| "navigate"
+				| "quick-action:new-maintenance"
+				| "quick-action:new-sale"
+				| "quick-action:new-product"
+				| "quick-action:new-customer"
+				| "quick-action:new-supplier"
+				| "quick-action:new-expense"
+				| "quick-action:new-debt"
+				| "quick-action:new-purchase-order"
+				| "quick-action:open-settings"
+				| "quick-action:open-reports"
+				| "quick-action:focus-search",
 			...args: any[]
 		) => void,
 	) => () => void;
+	onDataChanged: (callback: (payload: DataChangeEvent) => void) => () => void;
 };

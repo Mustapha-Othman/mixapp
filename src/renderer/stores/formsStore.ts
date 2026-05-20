@@ -157,7 +157,7 @@ const INITIAL_INVENTORY_FORM: InventoryForm = {
 	type: "BOTH",
 	brand: "",
 	model: "",
-	quantity: "1",
+	quantity: "0",
 	minQuantity: "1",
 	costPrice: "0",
 	sellPrice: "0",

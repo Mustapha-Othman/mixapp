@@ -34,6 +34,10 @@ export type ToastItem = {
 
 export type UiTheme = "dark" | "light";
 export type InventoryWorkspaceTab = "stock" | "purchase-orders";
+export type QuickActionRequest = {
+	id: string;
+	sequence: number;
+};
 
 const PAGE_KEYS: PageKey[] = [
 	"dashboard",
@@ -91,6 +95,7 @@ export type UiStoreState = {
 	isSupplierModalOpen: boolean;
 	isTechnicianModalOpen: boolean;
 	isInvoiceModalOpen: boolean;
+	quickActionRequest: QuickActionRequest | null;
 	setPage: (nextValue: StateUpdater<PageKey>) => void;
 	setIsLoading: (nextValue: StateUpdater<boolean>) => void;
 	setIsBootLoading: (nextValue: StateUpdater<boolean>) => void;
@@ -111,6 +116,7 @@ export type UiStoreState = {
 	setIsSupplierModalOpen: (nextValue: StateUpdater<boolean>) => void;
 	setIsTechnicianModalOpen: (nextValue: StateUpdater<boolean>) => void;
 	setIsInvoiceModalOpen: (nextValue: StateUpdater<boolean>) => void;
+	requestQuickAction: (id: string) => void;
 	resetUiStore: () => void;
 };
 
@@ -133,6 +139,7 @@ export const useUiStore = create<UiStoreState>((set) => ({
 	isSupplierModalOpen: false,
 	isTechnicianModalOpen: false,
 	isInvoiceModalOpen: false,
+	quickActionRequest: null,
 	setPage: (nextValue) =>
 		set((state) => {
 			const nextPage = withUpdater(nextValue, state.page);
@@ -217,6 +224,13 @@ export const useUiStore = create<UiStoreState>((set) => ({
 		set((state) => ({
 			isInvoiceModalOpen: withUpdater(nextValue, state.isInvoiceModalOpen),
 		})),
+	requestQuickAction: (id) =>
+		set((state) => ({
+			quickActionRequest: {
+				id,
+				sequence: (state.quickActionRequest?.sequence || 0) + 1,
+			},
+		})),
 	resetUiStore: () =>
 		set((state) => ({
 			page: "dashboard",
@@ -235,6 +249,7 @@ export const useUiStore = create<UiStoreState>((set) => ({
 			isSupplierModalOpen: false,
 			isTechnicianModalOpen: false,
 			isInvoiceModalOpen: false,
+			quickActionRequest: null,
 			uiTheme: state.uiTheme,
 			uiLanguage: state.uiLanguage,
 		})),

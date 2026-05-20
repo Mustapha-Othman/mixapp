@@ -47,6 +47,7 @@ import type {
 	RepairStatus,
 } from "../../types/database";
 import { useLang } from "../hooks/useLang";
+import { formatShortcut, QUICK_ACTION_BY_CHANNEL } from "../quickActions";
 import { useAppActionsStore } from "../stores/appActionsStore";
 import { useInventoryStore } from "../stores/inventoryStore";
 import { useOperationsStore } from "../stores/operationsStore";
@@ -731,6 +732,11 @@ function DashboardPage() {
 					>
 						<ShoppingCart className="h-4 w-4" />
 						{text("New sale", "بيع جديد")}
+						<kbd className="rounded bg-white/20 px-1.5 py-0.5 text-[10px] font-black">
+							{formatShortcut(
+								QUICK_ACTION_BY_CHANNEL["quick-action:new-sale"].accelerator,
+							)}
+						</kbd>
 					</button>
 					<button
 						type="button"
@@ -739,6 +745,13 @@ function DashboardPage() {
 					>
 						<Wrench className="h-4 w-4" />
 						{text("Repair", "صيانة")}
+						<kbd className="rounded bg-black/10 px-1.5 py-0.5 text-[10px] font-black dark:bg-white/10">
+							{formatShortcut(
+								QUICK_ACTION_BY_CHANNEL[
+									"quick-action:new-maintenance"
+								].accelerator,
+							)}
+						</kbd>
 					</button>
 				</div>
 			</div>
@@ -748,6 +761,93 @@ function DashboardPage() {
 					<MetricCard key={metric.title} {...metric} />
 				))}
 			</div>
+
+			<Section
+				title={text("Quick actions", "إجراءات سريعة")}
+				subtitle={text(
+					"Fast access to common work",
+					"وصول سريع للعمليات اليومية",
+				)}
+				icon={PackagePlus}
+			>
+				<div className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-8">
+					{[
+						{
+							label: text("Sale", "بيع"),
+							shortcut:
+								QUICK_ACTION_BY_CHANNEL["quick-action:new-sale"].accelerator,
+							icon: ShoppingCart,
+							action: () => openPage("pos"),
+						},
+						{
+							label: text("Repair", "صيانة"),
+							shortcut:
+								QUICK_ACTION_BY_CHANNEL[
+									"quick-action:new-maintenance"
+								].accelerator,
+							icon: Wrench,
+							action: openCreateRepairModal,
+						},
+						{
+							label: text("Product", "منتج"),
+							shortcut:
+								QUICK_ACTION_BY_CHANNEL["quick-action:new-product"].accelerator,
+							icon: PackagePlus,
+							action: openCreateInventoryModal,
+						},
+						{
+							label: text("Debt", "دين"),
+							shortcut:
+								QUICK_ACTION_BY_CHANNEL["quick-action:new-debt"].accelerator,
+							icon: HandCoins,
+							action: () => openPage("debts"),
+						},
+						{
+							label: text("Customers", "عملاء"),
+							icon: Users,
+							action: () => openPage("customers"),
+						},
+						{
+							label: text("Reports", "تقارير"),
+							shortcut:
+								QUICK_ACTION_BY_CHANNEL["quick-action:open-reports"]
+									.accelerator,
+							icon: BarChart3,
+							action: () => openPage("reports"),
+						},
+						{
+							label: text("Invoice", "فاتورة"),
+							icon: FilePlus2,
+							action: openCreateInvoiceModal,
+						},
+						{
+							label: text("Expense", "مصروف"),
+							shortcut:
+								QUICK_ACTION_BY_CHANNEL["quick-action:new-expense"].accelerator,
+							icon: ReceiptText,
+							action: () => setIsExpenseModalOpen(true),
+						},
+					].map((action) => {
+						const Icon = action.icon;
+						return (
+							<button
+								type="button"
+								key={action.label}
+								onClick={action.action}
+								className="flex min-h-20 flex-col items-center justify-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3 text-center text-sm! font-bold text-[var(--text)] hover:border-[#6366f1]/50"
+							>
+								<Icon className="h-5 w-5 text-[#6366f1]" />
+								<span>{action.label}</span>
+								{"shortcut" in action && action.shortcut ? (
+									<kbd className="rounded bg-black/5 px-1.5 py-0.5 text-[10px] font-black text-[var(--subtle)] dark:bg-white/10">
+										{formatShortcut(action.shortcut)}
+									</kbd>
+								) : null}
+							</button>
+						);
+					})}
+				</div>
+			</Section>
 
 			<div className="grid grid-cols-1 gap-5 xl:grid-cols-[1.45fr_0.9fr]">
 				<Section
@@ -1032,7 +1132,7 @@ function DashboardPage() {
 				</Section>
 			</div>
 
-			<div className="grid grid-cols-1 gap-5 xl:grid-cols-[1fr_1fr_0.8fr]">
+			<div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
 				<Section
 					title={text("Profit vs expenses", "الأرباح مقابل المصروفات")}
 					subtitle={text(
@@ -1123,72 +1223,6 @@ function DashboardPage() {
 					</div>
 				</Section>
 
-				<Section
-					title={text("Quick actions", "إجراءات سريعة")}
-					subtitle={text(
-						"Fast access to common work",
-						"وصول سريع للعمليات اليومية",
-					)}
-					icon={PackagePlus}
-				>
-					<div className="grid grid-cols-2 gap-2">
-						{[
-							{
-								label: text("Sale", "بيع"),
-								icon: ShoppingCart,
-								action: () => openPage("pos"),
-							},
-							{
-								label: text("Repair", "صيانة"),
-								icon: Wrench,
-								action: openCreateRepairModal,
-							},
-							{
-								label: text("Product", "منتج"),
-								icon: PackagePlus,
-								action: openCreateInventoryModal,
-							},
-							{
-								label: text("Debt", "دين"),
-								icon: HandCoins,
-								action: () => openPage("debts"),
-							},
-							{
-								label: text("Customers", "عملاء"),
-								icon: Users,
-								action: () => openPage("customers"),
-							},
-							{
-								label: text("Reports", "تقارير"),
-								icon: BarChart3,
-								action: () => openPage("reports"),
-							},
-							{
-								label: text("Invoice", "فاتورة"),
-								icon: FilePlus2,
-								action: openCreateInvoiceModal,
-							},
-							{
-								label: text("Expense", "مصروف"),
-								icon: ReceiptText,
-								action: () => setIsExpenseModalOpen(true),
-							},
-						].map((action) => {
-							const Icon = action.icon;
-							return (
-								<button
-									type="button"
-									key={action.label}
-									onClick={action.action}
-									className="flex min-h-20 flex-col items-center justify-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3 text-center text-sm! font-bold text-[var(--text)] hover:border-[#6366f1]/50"
-								>
-									<Icon className="h-5 w-5 text-[#6366f1]" />
-									<span>{action.label}</span>
-								</button>
-							);
-						})}
-					</div>
-				</Section>
 			</div>
 
 			<div className="grid grid-cols-1 gap-5 xl:grid-cols-2">

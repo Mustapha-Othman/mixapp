@@ -18,10 +18,16 @@ import {
 import type { LucideIcon } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
-import type { Debt, DebtListResult, DebtStatus } from "../../types/database";
+import type {
+	DataChangeEvent,
+	Debt,
+	DebtListResult,
+	DebtStatus,
+} from "../../types/database";
 import Modal from "../components/Modal";
 import Pager from "../components/Pager";
 import { useLang } from "../hooks/useLang";
+import { formatShortcut, QUICK_ACTION_BY_CHANNEL } from "../quickActions";
 import { useAppActionsStore } from "../stores/appActionsStore";
 import { useOperationsStore } from "../stores/operationsStore";
 import { useUiStore } from "../stores/uiStore";
@@ -160,7 +166,12 @@ const isOverdue = (row: Debt) => {
 
 function DebtsPage() {
 	const { uiLanguage } = useLang();
-	const topSearch = useUiStore((state) => state.topSearch);
+	const { topSearch, quickActionRequest } = useUiStore(
+		useShallow((state) => ({
+			topSearch: state.topSearch,
+			quickActionRequest: state.quickActionRequest,
+		})),
+	);
 	// const setSelectedInvoiceId = useOperationsStore(
 	// 	(state) => state.setSelectedInvoiceId,
 	// );
@@ -336,6 +347,19 @@ function DebtsPage() {
 	}, [loadDebts]);
 
 	useEffect(() => {
+		if (!api?.onDataChanged) {
+			return;
+		}
+		return api.onDataChanged((payload: DataChangeEvent) => {
+			const domains = new Set(payload?.domains || []);
+			if (!domains.has("debts") && !domains.has("invoices")) {
+				return;
+			}
+			void loadDebts();
+		});
+	}, [api, loadDebts]);
+
+	useEffect(() => {
 		setPage(1);
 	}, [effectiveSearch, filters]);
 
@@ -382,11 +406,34 @@ function DebtsPage() {
 		};
 	};
 
-	const openCreateModal = () => {
+	const openCreateModal = useCallback(() => {
+		if (isCreateModalOpen) return;
 		setCreateErrors({});
 		setCreateForm(buildDefaultDebtForm());
 		setIsCreateModalOpen(true);
-	};
+	}, [isCreateModalOpen]);
+
+	useEffect(() => {
+		if (quickActionRequest?.id !== "new-debt") {
+			return;
+		}
+		if (isEditModalOpen || isPaymentModalOpen || isDetailsModalOpen) {
+			const shouldSwitch = window.confirm(
+				localText(
+					uiLanguage,
+					"A debt dialog is already open. Open a new debt instead?",
+					"توجد نافذة دين مفتوحة. هل تريد فتح دين جديد بدلًا منها؟",
+				),
+			);
+			if (!shouldSwitch) {
+				return;
+			}
+			setIsEditModalOpen(false);
+			setIsPaymentModalOpen(false);
+			setIsDetailsModalOpen(false);
+		}
+		openCreateModal();
+	}, [quickActionRequest?.sequence]);
 
 	const submitCreateDebt = () => {
 		void runTask(
@@ -531,12 +578,10 @@ function DebtsPage() {
 	const navigate = useNavigate();
 	const openLinkedInvoice = (row: Debt) => {
 		const invoiceId = Number(row.linkedInvoiceId || 0);
-		console.log(invoiceId);
 		if (invoiceId < 1) return;
 		void runTask(async () => {
 			setSelectedInvoiceId(invoiceId);
 			await loadInvoiceDetail(invoiceId);
-			console.log(true);
 			setAppPage("invoices");
 
 			setSelectedInvoiceId(invoiceId);
@@ -653,6 +698,11 @@ function DebtsPage() {
 					>
 						<PlusCircle className="h-4 w-4" />
 						{localText(uiLanguage, "New Debt", "دين جديد")}
+						<kbd className="rounded bg-white/20 px-1.5 py-0.5 text-[10px] font-black">
+							{formatShortcut(
+								QUICK_ACTION_BY_CHANNEL["quick-action:new-debt"].accelerator,
+							)}
+						</kbd>
 					</button>
 				</div>
 			</div>

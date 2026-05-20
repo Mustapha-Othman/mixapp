@@ -48,6 +48,7 @@ import type {
 	ApiListResult,
 	AppConfig,
 	AuthUser,
+	DataChangeEvent,
 	Filters,
 	InventoryItem,
 	LicenseStatus,
@@ -76,6 +77,12 @@ import ReportsPage from "./pages/Reports";
 import SalesPage from "./pages/Sales";
 import SettingsPage from "./pages/Settings";
 import DebtsPage from "./pages/Debts.tsx";
+import {
+	QUICK_ACTIONS,
+	QUICK_ACTION_BY_CHANNEL,
+	type QuickActionChannel,
+	type QuickActionDefinition,
+} from "./quickActions";
 import { useAppActionsStore } from "./stores/appActionsStore";
 import { useAuthStore } from "./stores/authStore";
 import { useCustomerStore } from "./stores/customerStore";
@@ -147,6 +154,23 @@ const NON_TEXT_INPUT_TYPES = new Set([
 	"reset",
 	"submit",
 ]);
+
+const isEditableShortcutTarget = (target: EventTarget | null) => {
+	if (!(target instanceof HTMLElement)) {
+		return false;
+	}
+	if (target.isContentEditable) {
+		return true;
+	}
+	const tagName = target.tagName.toLowerCase();
+	if (tagName === "textarea" || tagName === "select") {
+		return true;
+	}
+	if (target instanceof HTMLInputElement) {
+		return !NON_TEXT_INPUT_TYPES.has(target.type);
+	}
+	return false;
+};
 const LOCALIZED_DIGITS_REGEX = /[٠-٩۰-۹]/;
 const ARABIC_INDIC_DIGITS_REGEX = /[٠-٩]/g;
 const EXTENDED_ARABIC_INDIC_DIGITS_REGEX = /[۰-۹]/g;
@@ -717,6 +741,16 @@ export default function App() {
 		setUiLanguage,
 		setUiTheme,
 		setIsSetupWizardOpen,
+		setInventoryWorkspaceTab,
+		setIsExpenseModalOpen,
+		setIsSupplierModalOpen,
+		isCustomerModalOpen,
+		isRepairModalOpen,
+		isInventoryModalOpen,
+		isExpenseModalOpen,
+		isSupplierModalOpen,
+		isInvoiceModalOpen,
+		requestQuickAction,
 	} = useUiStore(
 		useShallow((state) => ({
 			page: state.page,
@@ -731,6 +765,16 @@ export default function App() {
 			setUiLanguage: state.setUiLanguage,
 			setUiTheme: state.setUiTheme,
 			setIsSetupWizardOpen: state.setIsSetupWizardOpen,
+			setInventoryWorkspaceTab: state.setInventoryWorkspaceTab,
+			setIsExpenseModalOpen: state.setIsExpenseModalOpen,
+			setIsSupplierModalOpen: state.setIsSupplierModalOpen,
+			isCustomerModalOpen: state.isCustomerModalOpen,
+			isRepairModalOpen: state.isRepairModalOpen,
+			isInventoryModalOpen: state.isInventoryModalOpen,
+			isExpenseModalOpen: state.isExpenseModalOpen,
+			isSupplierModalOpen: state.isSupplierModalOpen,
+			isInvoiceModalOpen: state.isInvoiceModalOpen,
+			requestQuickAction: state.requestQuickAction,
 		})),
 	);
 	const money = (value: Numeric) =>
@@ -769,6 +813,8 @@ export default function App() {
 		setNotesDraft,
 		setLaborCostDraft,
 		setIsRevealingRepairPin,
+		setEditingSupplierId,
+		setSupplierForm,
 	} = useFormsStore(
 		useShallow((state) => ({
 			settingsForm: state.settingsForm,
@@ -777,6 +823,8 @@ export default function App() {
 			setNotesDraft: state.setNotesDraft,
 			setLaborCostDraft: state.setLaborCostDraft,
 			setIsRevealingRepairPin: state.setIsRevealingRepairPin,
+			setEditingSupplierId: state.setEditingSupplierId,
+			setSupplierForm: state.setSupplierForm,
 		})),
 	);
 	const {
@@ -832,7 +880,6 @@ export default function App() {
 		openCreateInvoiceModal,
 		openEditInvoiceModal,
 		closeAllModals,
-		openNewRecordForPage,
 	} = useModalActions({ toNumber, toDateTimeInputValue });
 
 	const isArabic = uiLanguage === "ar";
@@ -1214,6 +1261,216 @@ export default function App() {
 	);
 
 	sidebarHandlerRef.current = handleSidebarSelect;
+
+	const isAnyPrimaryModalOpen =
+		isCustomerModalOpen ||
+		isRepairModalOpen ||
+		isInventoryModalOpen ||
+		isExpenseModalOpen ||
+		isSupplierModalOpen ||
+		isInvoiceModalOpen;
+
+	const confirmModalSwitch = useCallback(
+		(action: QuickActionDefinition) => {
+			if (!isAnyPrimaryModalOpen) {
+				return true;
+			}
+			return window.confirm(
+				uiLanguage === "ar"
+					? `هناك نافذة مفتوحة بالفعل. هل تريد فتح "${action.label.ar}"؟`
+					: `A modal is already open. Open "${action.label.en}"?`,
+			);
+		},
+		[isAnyPrimaryModalOpen, uiLanguage],
+	);
+
+	const showQuickActionDenied = useCallback(
+		(messageEn: string, messageAr: string) => {
+			addToast("error", uiLanguage === "ar" ? messageAr : messageEn);
+		},
+		[addToast, uiLanguage],
+	);
+
+	const executeQuickAction = useCallback(
+		(
+			action: QuickActionDefinition,
+			options: { source: "keyboard" | "menu"; target?: EventTarget | null },
+		) => {
+			if (isSessionLockedRef.current) {
+				return;
+			}
+			if (
+				!action.globalWhileTyping &&
+				isEditableShortcutTarget(options.target || document.activeElement)
+			) {
+				return;
+			}
+
+			const goToPage = (targetPage: PageKey) => {
+				if (!allowedPages.includes(targetPage)) {
+					showQuickActionDenied(
+						"You do not have permission to open this section.",
+						"لا توجد صلاحية لفتح هذا القسم.",
+					);
+					return false;
+				}
+				handleSidebarSelect(targetPage);
+				return true;
+			};
+
+			switch (action.id) {
+				case "new-maintenance":
+					if (!canViewRepairs) {
+						showQuickActionDenied(
+							"You do not have permission to create maintenance requests.",
+							"لا توجد صلاحية لإضافة صيانة.",
+						);
+						return;
+					}
+					if (isRepairModalOpen) return;
+					if (!confirmModalSwitch(action)) return;
+					if (goToPage("repairs")) openCreateRepairModal();
+					return;
+				case "new-sale":
+					if (!canViewPos) {
+						showQuickActionDenied(
+							"You do not have permission to create sales.",
+							"لا توجد صلاحية لإنشاء بيع جديد.",
+						);
+						return;
+					}
+					goToPage("pos");
+					return;
+				case "new-product":
+					if (!allowedPages.includes("inventory")) {
+						showQuickActionDenied(
+							"You do not have permission to create products.",
+							"لا توجد صلاحية لإضافة منتج.",
+						);
+						return;
+					}
+					if (isInventoryModalOpen) return;
+					if (!confirmModalSwitch(action)) return;
+					if (goToPage("inventory")) openCreateInventoryModal();
+					return;
+				case "new-customer":
+					if (!allowedPages.includes("customers")) {
+						showQuickActionDenied(
+							"You do not have permission to create customers.",
+							"لا توجد صلاحية لإضافة عميل.",
+						);
+						return;
+					}
+					if (isCustomerModalOpen) return;
+					if (!confirmModalSwitch(action)) return;
+					if (goToPage("customers")) openCreateCustomerModal();
+					return;
+				case "new-supplier":
+					if (!isAdmin) {
+						showQuickActionDenied(
+							"Only admins can create suppliers.",
+							"إضافة الموردين متاحة للمدير فقط.",
+						);
+						return;
+					}
+					if (isSupplierModalOpen) return;
+					if (!confirmModalSwitch(action)) return;
+					setEditingSupplierId(null);
+					setSupplierForm({
+						name: "",
+						contactPerson: "",
+						phone: "",
+						email: "",
+						address: "",
+					});
+					setIsSupplierModalOpen(true);
+					return;
+				case "new-expense":
+					if (!canViewExpenses) {
+						showQuickActionDenied(
+							"Only admins can create expenses.",
+							"إضافة المصروفات متاحة للمدير فقط.",
+						);
+						return;
+					}
+					if (isExpenseModalOpen) return;
+					if (!confirmModalSwitch(action)) return;
+					if (goToPage("expenses")) setIsExpenseModalOpen(true);
+					return;
+				case "new-debt":
+					if (!allowedPages.includes("debts")) {
+						showQuickActionDenied(
+							"You do not have permission to create debts.",
+							"لا توجد صلاحية لإضافة دين.",
+						);
+						return;
+					}
+					if (goToPage("debts")) requestQuickAction(action.id);
+					return;
+				case "new-purchase-order":
+					if (!isAdmin) {
+						showQuickActionDenied(
+							"Only admins can create purchase orders.",
+							"طلبات الشراء متاحة للمدير فقط.",
+						);
+						return;
+					}
+					setInventoryWorkspaceTab("purchase-orders");
+					if (goToPage("purchase-orders")) requestQuickAction(action.id);
+					return;
+				case "open-settings":
+					goToPage("settings");
+					return;
+				case "open-reports":
+					if (!canViewReports) {
+						showQuickActionDenied(
+							"Reports are not available for this user or license.",
+							"التقارير غير متاحة لهذا المستخدم أو لهذا الترخيص.",
+						);
+						return;
+					}
+					goToPage("reports");
+					return;
+				case "focus-search":
+					searchInputRef.current?.focus();
+					return;
+				default:
+					addToast(
+						"info",
+						uiLanguage === "ar"
+							? "هذا الاختصار غير متاح حالياً."
+							: "This shortcut is not available right now.",
+					);
+			}
+		},
+		[
+			addToast,
+			allowedPages,
+			canViewExpenses,
+			canViewPos,
+			canViewRepairs,
+			canViewReports,
+			confirmModalSwitch,
+			handleSidebarSelect,
+			isAdmin,
+			isCustomerModalOpen,
+			isExpenseModalOpen,
+			isInventoryModalOpen,
+			isRepairModalOpen,
+			isSupplierModalOpen,
+			openCreateCustomerModal,
+			openCreateInventoryModal,
+			openCreateRepairModal,
+			requestQuickAction,
+			setEditingSupplierId,
+			setInventoryWorkspaceTab,
+			setIsExpenseModalOpen,
+			setIsSupplierModalOpen,
+			setSupplierForm,
+			showQuickActionDenied,
+			uiLanguage,
+		],
+	);
 
 	const openBackupSettings = useCallback(() => {
 		const settingsPath = `${PAGE_PATHS.settings}?tab=system-data`;
@@ -1719,6 +1976,91 @@ export default function App() {
 		useOperationsStore.getState().setSelectedInvoice(detail);
 	};
 
+	const handleDataChanged = useCallback(
+		(payload: DataChangeEvent) => {
+			if (
+				!authSession.authenticated ||
+				isSessionLocked ||
+				!payload?.domains?.length
+			) {
+				return;
+			}
+			const domains = new Set(payload.domains);
+			const activePage = pageRef.current;
+			const tasks: Array<Promise<unknown>> = [];
+			const addTask = (task: Promise<unknown>) => {
+				tasks.push(task.catch(() => undefined));
+			};
+
+			if (domains.has("customers") && activePage === "customers") {
+				addTask(loadCustomers());
+				const selectedCustomerId =
+					useCustomerStore.getState().selectedCustomerId;
+				if (selectedCustomerId) {
+					addTask(loadCustomerDetail(selectedCustomerId));
+				}
+			}
+			if (
+				domains.has("repairs") &&
+				canViewRepairs &&
+				(activePage === "repairs" || activePage === "repair-detail")
+			) {
+				addTask(loadRepairs());
+				const selectedRepairId = useRepairStore.getState().selectedRepairId;
+				if (selectedRepairId) {
+					addTask(loadRepairDetail(selectedRepairId));
+				}
+			}
+			if (domains.has("inventory")) {
+				addTask(loadInventory(activePage === "pos" ? 500 : undefined));
+				addTask(refreshLowStock());
+				usePosStore.getState().triggerPosProductsRefresh();
+			}
+			if (domains.has("sales") && canViewPos && activePage === "pos") {
+				addTask(loadSales());
+			}
+			if (domains.has("invoices") && activePage === "invoices") {
+				addTask(loadInvoices());
+				const selectedInvoiceId =
+					useOperationsStore.getState().selectedInvoiceId;
+				if (selectedInvoiceId) {
+					addTask(loadInvoiceDetail(selectedInvoiceId));
+				}
+			}
+			if (domains.has("expenses") && canViewExpenses && activePage === "expenses") {
+				addTask(loadExpenses());
+			}
+			if (domains.has("suppliers") || domains.has("purchaseOrders")) {
+				addTask(loadSettingsLists());
+			}
+			if (domains.has("dashboard") || domains.has("suppliers")) {
+				addTask(refreshBootstrap());
+			}
+			if (domains.has("reports") && canViewReports) {
+				addTask(loadReports(true));
+			}
+
+			if (tasks.length > 0) {
+				void Promise.all(tasks);
+			}
+		},
+		[
+			canViewExpenses,
+			canViewPos,
+			canViewRepairs,
+			canViewReports,
+			authSession.authenticated,
+			isSessionLocked,
+		],
+	);
+
+	useEffect(() => {
+		if (!api?.onDataChanged) {
+			return;
+		}
+		return api.onDataChanged(handleDataChanged);
+	}, [api, handleDataChanged]);
+
 	const refreshLicenseStatus = async () => {
 		const status = await api.license.getStatus();
 		setLicenseStatus(status);
@@ -1819,8 +2161,18 @@ export default function App() {
 		void boot();
 
 		const unsubscribe = api.onMenuAction((menuEvent, ...args) => {
+			if (menuEvent.startsWith("quick-action:")) {
+				const action =
+					QUICK_ACTION_BY_CHANNEL[menuEvent as QuickActionChannel];
+				if (action) {
+					executeQuickAction(action, { source: "menu" });
+				}
+				return;
+			}
 			if (menuEvent === "new-record") {
-				openNewRecordForPage(pageRef.current);
+				executeQuickAction(QUICK_ACTION_BY_CHANNEL["quick-action:new-sale"], {
+					source: "menu",
+				});
 				return;
 			}
 			if (menuEvent === "navigate") {
@@ -1835,9 +2187,20 @@ export default function App() {
 				return;
 			}
 			const activePage = pageRef.current;
-			if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "n") {
+			const matchedQuickAction = QUICK_ACTIONS.find(
+				(action) =>
+					action.key === event.key.toLowerCase() &&
+					Boolean(action.shift) === event.shiftKey &&
+					Boolean(action.alt) === event.altKey &&
+					(event.ctrlKey || event.metaKey),
+			);
+			if (matchedQuickAction) {
 				event.preventDefault();
-				openNewRecordForPage(activePage);
+				executeQuickAction(matchedQuickAction, {
+					source: "keyboard",
+					target: event.target,
+				});
+				return;
 			}
 			if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f") {
 				event.preventDefault();
@@ -1893,7 +2256,7 @@ export default function App() {
 			unsubscribe();
 			window.removeEventListener("keydown", keyHandler);
 		};
-	}, []);
+	}, [api, executeQuickAction]);
 
 	useEffect(() => {
 		const nextPath =
@@ -2609,20 +2972,12 @@ export default function App() {
 	}, [dashboard, t]);
 
 	const expensesByCategory = useMemo(() => {
-		const hasDateFilter = Boolean(expenseQuery.from || expenseQuery.to);
-		const currentMonth = format(new Date(), "yyyy-MM");
-
-		return expenses.rows.reduce<Record<string, number>>((acc, item) => {
-			const itemDate = new Date(item.paidAt);
-			const itemMonth = format(itemDate, "yyyy-MM");
-
-			if (hasDateFilter || itemMonth === currentMonth) {
-				acc[item.category] =
-					(acc[item.category] || 0) + toNumber(item.amount, 0);
-			}
+		const summaryCategories = expenses.summary?.categories || [];
+		return summaryCategories.reduce<Record<string, number>>((acc, item) => {
+			acc[item.category] = toNumber(item.total, 0);
 			return acc;
 		}, {});
-	}, [expenses.rows, expenseQuery.from, expenseQuery.to]);
+	}, [expenses.summary?.categories, toNumber]);
 
 	const expenseDonutData = useMemo(
 		() => ({

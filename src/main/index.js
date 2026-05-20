@@ -140,6 +140,7 @@ import {
 } from "../database";
 import { formatHumanDateTime } from "../lib/dateTime";
 import { translate } from "../lib/lang";
+import { applyBackupRetention } from "./backupRetention.js";
 import { getAppConfig, updateAppConfig } from "./configStore";
 import { createLicenseManager } from "./licenseManager";
 import { resolveImagePath } from "./mediaStorage.js";
@@ -282,6 +283,38 @@ const buildBackupStamp = () => {
 		String(now.getMinutes()).padStart(2, "0"),
 		String(now.getSeconds()).padStart(2, "0"),
 	].join("");
+};
+
+const runBackupRetention = async (folderPath, currentBackupPath) => {
+	const appConfig = getAppConfig();
+	const retentionDays = Number(appConfig?.databaseBackupRetentionDays ?? 7);
+	await applyBackupRetention({
+		folderPath,
+		currentBackupPath,
+		retentionDays,
+		logger: console,
+		onBackupDeleted: (backup) =>
+			logAuditAction({
+				action: "BACKUP_DELETED",
+				module: "Settings",
+				entityType: "backup",
+				entityLabel: backup.filePath,
+				oldValue: { filePath: backup.filePath },
+				details: `Old backup deleted: ${backup.filePath}.`,
+			}).catch(() => undefined),
+		onBackupDeleteFailed: (backup, error) =>
+			logAuditAction({
+				action: "BACKUP_DELETE_FAILED",
+				module: "Settings",
+				entityType: "backup",
+				entityLabel: backup.filePath,
+				oldValue: { filePath: backup.filePath },
+				details: `Failed to delete backup: ${backup.filePath}. ${
+					error instanceof Error ? error.message : `${error ?? ""}`
+				}`,
+				isSuspicious: true,
+			}).catch(() => undefined),
+	});
 };
 
 const moneyLocalized = (value, language = "en") => {
@@ -1098,6 +1131,68 @@ const createWindow = () => {
 };
 
 const registerHandlers = () => {
+	const DATA_CHANGE_EVENTS = {
+		"api:customers:create": ["customers", "dashboard", "reports"],
+		"api:customers:update": ["customers", "dashboard", "reports"],
+		"api:customers:delete": ["customers", "dashboard", "reports"],
+		"api:repairs:create": ["repairs", "inventory", "dashboard", "reports"],
+		"api:repairs:update": ["repairs", "inventory", "dashboard", "reports"],
+		"api:repairs:delete": ["repairs", "inventory", "dashboard", "reports"],
+		"api:repairs:updateStatus": ["repairs", "invoices", "debts", "dashboard", "reports"],
+		"api:repairs:addPart": ["repairs", "inventory", "dashboard", "reports"],
+		"api:repairs:deletePart": ["repairs", "inventory", "dashboard", "reports"],
+		"api:repairs:refund": ["repairs", "invoices", "inventory", "debts", "dashboard", "reports"],
+		"api:sales:create": ["sales", "invoices", "inventory", "debts", "dashboard", "reports"],
+		"api:sales:void": ["sales", "invoices", "inventory", "debts", "dashboard", "reports"],
+		"api:sales:returnItems": ["sales", "refunds", "inventory", "dashboard", "reports"],
+		"api:invoices:create": ["invoices", "sales", "inventory", "debts", "dashboard", "reports"],
+		"api:invoices:update": ["invoices", "sales", "inventory", "debts", "dashboard", "reports"],
+		"api:invoices:delete": ["invoices", "sales", "inventory", "debts", "dashboard", "reports"],
+		"api:invoices:updateStatus": ["invoices", "debts", "dashboard", "reports"],
+		"api:expenses:create": ["expenses", "dashboard", "reports"],
+		"api:expenses:update": ["expenses", "dashboard", "reports"],
+		"api:expenses:delete": ["expenses", "dashboard", "reports"],
+		"api:suppliers:create": ["suppliers", "dashboard", "reports"],
+		"api:suppliers:update": ["suppliers", "dashboard", "reports"],
+		"api:suppliers:delete": ["suppliers", "dashboard", "reports"],
+		"api:purchaseOrders:create": ["purchaseOrders", "suppliers", "inventory", "debts", "dashboard", "reports"],
+		"api:purchaseOrders:receive": ["purchaseOrders", "suppliers", "inventory", "dashboard", "reports"],
+		"api:purchaseOrders:pay": ["purchaseOrders", "suppliers", "debts", "dashboard", "reports"],
+		"api:purchaseOrders:delete": ["purchaseOrders", "suppliers", "inventory", "debts", "dashboard", "reports"],
+		"api:inventory:create": ["inventory", "dashboard", "reports"],
+		"api:inventory:update": ["inventory", "dashboard", "reports"],
+		"api:inventory:delete": ["inventory", "dashboard", "reports"],
+		"api:inventory:adjustStock": ["inventory", "dashboard", "reports"],
+		"api:inventory:createAdjustment": ["inventory", "dashboard", "reports"],
+		"api:inventory:createDamagedStock": ["inventory", "dashboard", "reports"],
+		"api:inventory:importCsv": ["inventory", "dashboard", "reports"],
+		"api:inventory:categories:create": ["inventory", "dashboard", "reports"],
+		"api:inventory:categories:update": ["inventory", "dashboard", "reports"],
+		"api:inventory:categories:delete": ["inventory", "dashboard", "reports"],
+		"api:debts:create": ["debts", "dashboard", "reports"],
+		"api:debts:update": ["debts", "dashboard", "reports"],
+		"api:debts:cancel": ["debts", "dashboard", "reports"],
+		"api:debts:addPayment": ["debts", "invoices", "dashboard", "reports"],
+		"api:debts:markPaid": ["debts", "invoices", "dashboard", "reports"],
+	};
+
+	const emitDataChanged = (channel) => {
+		const domains = DATA_CHANGE_EVENTS[channel];
+		if (!domains) {
+			return;
+		}
+		const payload = {
+			channel,
+			domains,
+			changedAt: new Date().toISOString(),
+		};
+		for (const window of BrowserWindow.getAllWindows()) {
+			if (!window.isDestroyed()) {
+				window.webContents.send("data:changed", payload);
+			}
+		}
+	};
+
 	const register = (
 		channel,
 		handler,
@@ -1176,6 +1271,7 @@ const registerHandlers = () => {
 							user: currentSessionUser,
 							sessionId: currentSessionId,
 						});
+						emitDataChanged(channel);
 						if (authRequired && currentSessionUser) {
 							touchCurrentSession();
 						}
@@ -2720,6 +2816,8 @@ const registerHandlers = () => {
 
 			await backupDatabaseTo(backupPath);
 			updateAppConfig({ databaseLastBackupAt: new Date().toISOString() });
+			console.log(`Backup created: ${backupPath}`);
+			await runBackupRetention(path.dirname(backupPath), backupPath);
 			return { cancelled: false, path: backupPath };
 		},
 		{ roles: ADMIN_ONLY },
@@ -2912,19 +3010,83 @@ const registerHandlers = () => {
 };
 
 const createMenu = () => {
+	const quickAction = (channel) => () => mainWindow?.webContents.send(channel);
+	const quickActions = [
+		{
+			label: tMain("main.menuNewMaintenance"),
+			accelerator: "CmdOrCtrl+I",
+			click: quickAction("quick-action:new-maintenance"),
+		},
+		{
+			label: tMain("main.menuNewSale"),
+			accelerator: "CmdOrCtrl+N",
+			click: quickAction("quick-action:new-sale"),
+		},
+		{
+			label: tMain("main.menuNewProduct"),
+			accelerator: "CmdOrCtrl+P",
+			click: quickAction("quick-action:new-product"),
+		},
+		{
+			label: tMain("main.menuNewCustomer"),
+			accelerator: "CmdOrCtrl+U",
+			click: quickAction("quick-action:new-customer"),
+		},
+		{
+			label: tMain("main.menuNewSupplier"),
+			accelerator: "CmdOrCtrl+Shift+S",
+			click: quickAction("quick-action:new-supplier"),
+		},
+		{
+			label: tMain("main.menuNewExpense"),
+			accelerator: "CmdOrCtrl+E",
+			click: quickAction("quick-action:new-expense"),
+		},
+		{
+			label: tMain("main.menuNewDebt"),
+			accelerator: "CmdOrCtrl+D",
+			click: quickAction("quick-action:new-debt"),
+		},
+		{
+			label: tMain("main.menuNewPurchaseOrder"),
+			accelerator: "CmdOrCtrl+Shift+B",
+			click: quickAction("quick-action:new-purchase-order"),
+		},
+		{ type: "separator" },
+		{
+			label: tMain("main.menuSettings"),
+			accelerator: "CmdOrCtrl+,",
+			click: quickAction("quick-action:open-settings"),
+		},
+		{
+			label: tMain("main.menuReports"),
+			// CmdOrCtrl+R remains assigned to Electron's Reload role in the View menu.
+			accelerator: "CmdOrCtrl+Alt+R",
+			click: quickAction("quick-action:open-reports"),
+		},
+		{
+			label: tMain("main.menuCommandPalette"),
+			accelerator: "CmdOrCtrl+K",
+			click: quickAction("quick-action:focus-search"),
+		},
+	];
 	const template = [
 		{
 			label: tMain("main.menuFile"),
 			submenu: [
 				{
 					label: tMain("main.menuNewRecord"),
-					accelerator: "CmdOrCtrl+N",
-					click: () => mainWindow?.webContents.send("menu:new-record"),
+					click: quickAction("quick-action:new-sale"),
 				},
 				{
 					label: tMain("main.menuFocusSearch"),
 					accelerator: "CmdOrCtrl+F",
 					click: () => mainWindow?.webContents.send("menu:focus-search"),
+				},
+				{ type: "separator" },
+				{
+					label: tMain("main.menuQuickActions"),
+					submenu: quickActions,
 				},
 				{
 					label: "About",
@@ -3018,7 +3180,7 @@ if (process.platform === "win32") {
 }
 app.setAboutPanelOptions({
 	applicationName: "Uno Lite System",
-	applicationVersion: process.env.APP_VERSION || "1.0.8",
+	applicationVersion: process.env.APP_VERSION || "1.0.9",
 	copyright: "© 2026 Uno Lite. All rights reserved.",
 	website: "https://devmustapha.vercel.app",
 	iconPath: iconPath,
@@ -3083,6 +3245,8 @@ app.on("before-quit", (event) => {
 				);
 				await backupDatabaseTo(backupPath);
 				updateAppConfig({ databaseLastBackupAt: new Date().toISOString() });
+				console.log(`Backup created: ${backupPath}`);
+				await runBackupRetention(backupFolderPath, backupPath);
 			} else {
 				await closeDatabase();
 			}

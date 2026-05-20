@@ -2073,11 +2073,29 @@ const ensurePosEnhancementSchema = async (prisma) => {
 			"inventoryItemId" INTEGER NOT NULL,
 			"quantity" INTEGER NOT NULL,
 			"unitCost" REAL NOT NULL DEFAULT 0,
+			"sellPrice" REAL,
+			"priceChangeReason" TEXT,
+			"priceChangeType" TEXT,
 			"createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 			FOREIGN KEY ("purchaseOrderId") REFERENCES "PurchaseOrder"("id") ON DELETE CASCADE,
 			FOREIGN KEY ("inventoryItemId") REFERENCES "InventoryItem"("id") ON DELETE RESTRICT
 		);
 	`);
+	if (!(await hasColumn(prisma, "PurchaseOrderItem", "sellPrice"))) {
+		await prisma.$executeRawUnsafe(
+			`ALTER TABLE "PurchaseOrderItem" ADD COLUMN "sellPrice" REAL;`,
+		);
+	}
+	if (!(await hasColumn(prisma, "PurchaseOrderItem", "priceChangeReason"))) {
+		await prisma.$executeRawUnsafe(
+			`ALTER TABLE "PurchaseOrderItem" ADD COLUMN "priceChangeReason" TEXT;`,
+		);
+	}
+	if (!(await hasColumn(prisma, "PurchaseOrderItem", "priceChangeType"))) {
+		await prisma.$executeRawUnsafe(
+			`ALTER TABLE "PurchaseOrderItem" ADD COLUMN "priceChangeType" TEXT;`,
+		);
+	}
 	await prisma.$executeRawUnsafe(
 		`CREATE INDEX IF NOT EXISTS "PurchaseOrderItem_purchaseOrderId_idx" ON "PurchaseOrderItem"("purchaseOrderId");`,
 	);
@@ -6736,9 +6754,13 @@ export const getCustomers = async (filters = {}) => {
 		search
 			? {
 					OR: [
+						...(Number.isInteger(Number(search)) && Number(search) > 0
+							? [{ id: Number(search) }]
+							: []),
 						{ name: { contains: search } },
 						{ phone: { contains: search } },
 						{ email: { contains: search } },
+						{ address: { contains: search } },
 					],
 				}
 			: {},
@@ -6775,14 +6797,27 @@ export const getCustomers = async (filters = {}) => {
 						id: true,
 						finalAmount: true,
 						paidAt: true,
+						status: true,
+						invoice: {
+							select: {
+								id: true,
+								status: true,
+								deletedAt: true,
+							},
+						},
 					},
 				},
 				invoices: {
 					where: {
 						deletedAt: null,
+						status: {
+							not: "VOID",
+						},
 					},
 					select: {
 						id: true,
+						total: true,
+						amountPaid: true,
 					},
 				},
 			},
@@ -6790,12 +6825,20 @@ export const getCustomers = async (filters = {}) => {
 	]);
 
 	const mappedRows = rows.map((row) => {
-		const totalSpentFromSales = row.sales.reduce(
-			(acc, sale) => acc + toNumber(sale.finalAmount, 0),
+		const totalSpentFromInvoices = row.invoices.reduce(
+			(acc, invoice) =>
+				acc +
+				Math.min(
+					Math.max(0, toNumber(invoice.amountPaid, 0)),
+					Math.max(0, toNumber(invoice.total, 0)),
+				),
 			0,
 		);
-		const totalSpentFromRepairs = row.repairs.reduce(
-			(acc, repair) => acc + toNumber(repair.invoice?.total, 0),
+		const totalSpentFromLegacySales = row.sales.reduce(
+			(acc, sale) =>
+				sale.status !== "VOIDED" && !sale.invoice?.id
+					? acc + toNumber(sale.finalAmount, 0)
+					: acc,
 			0,
 		);
 		const lastVisit = row.sales
@@ -6806,7 +6849,7 @@ export const getCustomers = async (filters = {}) => {
 			...row,
 			totalRepairs: row.repairs.length,
 			totalInvoices: row.invoices.length,
-			totalSpent: totalSpentFromSales + totalSpentFromRepairs,
+			totalSpent: totalSpentFromInvoices + totalSpentFromLegacySales,
 			lastVisit: lastVisit || null,
 		};
 	});
@@ -6823,6 +6866,22 @@ export const getCustomers = async (filters = {}) => {
 		outstandingDebit: outstandingDebtByCustomerId.get(row.id) || 0,
 		loyaltyPoints: loyaltyByCustomerId.get(row.id) || 0,
 	}));
+	const computedSorters = {
+		lastVisit: (row) => (row.lastVisit ? new Date(row.lastVisit).getTime() : 0),
+		totalSpent: (row) => toNumber(row.totalSpent, 0),
+		outstandingDebit: (row) => toNumber(row.outstandingDebit, 0),
+		totalInvoices: (row) => toNumber(row.totalInvoices, 0),
+		totalRepairs: (row) => toNumber(row.totalRepairs, 0),
+	};
+	if (computedSorters[filters.sortBy]) {
+		const direction = filters.sortOrder === "asc" ? 1 : -1;
+		rowsWithLoyalty.sort(
+			(a, b) =>
+				(computedSorters[filters.sortBy](a) -
+					computedSorters[filters.sortBy](b)) *
+				direction,
+		);
+	}
 
 	return toListResult(rowsWithLoyalty, total, page, pageSize);
 };
@@ -6861,6 +6920,19 @@ export const getCustomerById = async (id) => {
 					paidAt: "desc",
 				},
 			},
+			invoices: {
+				where: {
+					deletedAt: null,
+					status: {
+						not: "VOID",
+					},
+				},
+				select: {
+					id: true,
+					total: true,
+					amountPaid: true,
+				},
+			},
 		},
 	});
 
@@ -6868,19 +6940,31 @@ export const getCustomerById = async (id) => {
 		throw new Error("Customer not found.");
 	}
 
-	const totalSpent = customer.sales.reduce(
-		(sum, sale) => sum + toNumber(sale.finalAmount, 0),
+	const totalSpentFromInvoices = customer.invoices.reduce(
+		(sum, invoice) =>
+			sum +
+			Math.min(
+				Math.max(0, toNumber(invoice.amountPaid, 0)),
+				Math.max(0, toNumber(invoice.total, 0)),
+			),
 		0,
 	);
+	const totalSpentFromLegacySales = customer.sales.reduce(
+		(sum, sale) =>
+			sale.status !== "VOIDED" && !sale.invoice?.id
+				? sum + toNumber(sale.finalAmount, 0)
+				: sum,
+		0,
+	);
+	const totalSpent = totalSpentFromInvoices + totalSpentFromLegacySales;
+	const lastVisit = customer.sales
+		.map((sale) => sale.paidAt)
+		.concat(customer.repairs.map((repair) => repair.receivedAt))
+		.filter(Boolean)
+		.sort((a, b) => new Date(b).getTime() - new Date(a).getTime())[0];
 	const loyaltyByCustomerId = await getLoyaltyBalancesByCustomerIds(prisma, [
 		customer.id,
 	]);
-	const totalInvoices = await prisma.invoice.count({
-		where: {
-			customerId: customer.id,
-			deletedAt: null,
-		},
-	});
 	const outstandingDebtByCustomerId = await getOutstandingDebtByCustomerIds(prisma, [
 		customer.id,
 	]);
@@ -6888,8 +6972,9 @@ export const getCustomerById = async (id) => {
 	return toPlain({
 		...customer,
 		totalRepairs: customer.repairs.length,
-		totalInvoices,
+		totalInvoices: customer.invoices.length,
 		totalSpent,
+		lastVisit: lastVisit || null,
 		outstandingDebit: outstandingDebtByCustomerId.get(customer.id) || 0,
 		loyaltyPoints: loyaltyByCustomerId.get(customer.id) || 0,
 	});
@@ -11837,6 +11922,37 @@ export const resumeParkedSale = async (id) => {
 	return resumed;
 };
 
+const normalizePurchasePriceChangeType = (value, fallback = "manual") => {
+	const normalized = normalizeText(value).toLowerCase();
+	if (["increase", "decrease", "manual"].includes(normalized)) {
+		return normalized;
+	}
+	return fallback;
+};
+
+const inferPurchasePriceChangeType = (costDifference, saleDifference) => {
+	if (costDifference > 0 || saleDifference > 0) return "increase";
+	if (costDifference < 0 || saleDifference < 0) return "decrease";
+	return "manual";
+};
+
+const calculateWeightedAverageCost = (
+	currentQuantity,
+	currentUnitCost,
+	incomingQuantity,
+	incomingUnitCost,
+) => {
+	const existingQuantity = Math.max(0, toNumber(currentQuantity, 0));
+	const newQuantity = Math.max(0, toNumber(incomingQuantity, 0));
+	const totalQuantity = existingQuantity + newQuantity;
+	if (totalQuantity <= 0) return roundMoney(incomingUnitCost);
+	return roundMoney(
+		(existingQuantity * Math.max(0, toNumber(currentUnitCost, 0)) +
+			newQuantity * Math.max(0, toNumber(incomingUnitCost, 0))) /
+			totalQuantity,
+	);
+};
+
 export const getPurchaseOrders = async (filters = {}) => {
 	const prisma = await getPrismaClient();
 	const { page, pageSize, skip, take } = toPageInput(filters);
@@ -11902,6 +12018,9 @@ export const getPurchaseOrders = async (filters = {}) => {
 					        poi.inventoryItemId,
 					        poi.quantity,
 					        poi.unitCost,
+					        poi.sellPrice,
+					        poi.priceChangeReason,
+					        poi.priceChangeType,
 					        ii.name as itemName,
 					        ii.sku as itemSku
 					 FROM "PurchaseOrderItem" poi
@@ -11922,6 +12041,12 @@ export const getPurchaseOrders = async (filters = {}) => {
 			inventoryItemId: toNumber(itemRow.inventoryItemId, 0),
 			quantity: toPositiveInteger(itemRow.quantity, "PO quantity"),
 			unitCost: roundMoney(itemRow.unitCost),
+			sellPrice:
+				itemRow.sellPrice === null || itemRow.sellPrice === undefined
+					? null
+					: roundMoney(itemRow.sellPrice),
+			priceChangeReason: itemRow.priceChangeReason || null,
+			priceChangeType: itemRow.priceChangeType || null,
 			itemName: itemRow.itemName,
 			itemSku: itemRow.itemSku,
 		});
@@ -11966,6 +12091,12 @@ export const createPurchaseOrder = async (payload) => {
 		),
 		quantity: toPositiveInteger(item.quantity, "Quantity"),
 		unitCost: roundMoney(Math.max(0, toNumber(item.unitCost, 0))),
+		sellPrice:
+			item.sellPrice === null || item.sellPrice === undefined || item.sellPrice === ""
+				? null
+				: roundMoney(Math.max(0, toNumber(item.sellPrice, 0))),
+		priceChangeReason: asNullableText(item.priceChangeReason),
+		priceChangeType: normalizePurchasePriceChangeType(item.priceChangeType),
 	}));
 
 	const totalCost = parsedItems.reduce(
@@ -12038,12 +12169,23 @@ export const createPurchaseOrder = async (payload) => {
 				);
 			}
 			await tx.$executeRawUnsafe(
-				`INSERT INTO "PurchaseOrderItem" ("purchaseOrderId", "inventoryItemId", "quantity", "unitCost")
-				 VALUES (?, ?, ?, ?)`,
+				`INSERT INTO "PurchaseOrderItem" (
+					 "purchaseOrderId",
+					 "inventoryItemId",
+					 "quantity",
+					 "unitCost",
+					 "sellPrice",
+					 "priceChangeReason",
+					 "priceChangeType"
+				 )
+				 VALUES (?, ?, ?, ?, ?, ?, ?)`,
 				purchaseOrderId,
 				item.inventoryItemId,
 				item.quantity,
 				item.unitCost,
+				item.sellPrice,
+				item.priceChangeReason,
+				item.priceChangeType,
 			);
 		}
 		return purchaseOrderId;
@@ -12114,15 +12256,46 @@ export const receivePurchaseOrder = async (id) => {
 			if (!inventoryBefore) {
 				throw new Error(`Inventory item ${inventoryItemId} not found.`);
 			}
+			const incomingUnitCost = roundMoney(Math.max(0, toNumber(item.unitCost, 0)));
+			const incomingSellPrice =
+				item.sellPrice === null || item.sellPrice === undefined
+					? null
+					: roundMoney(Math.max(0, toNumber(item.sellPrice, 0)));
+			const oldCostPrice = roundMoney(toNumber(inventoryBefore.costPrice, 0));
+			const oldSellPrice = roundMoney(toNumber(inventoryBefore.sellPrice, 0));
+			const nextCostPrice = calculateWeightedAverageCost(
+				inventoryBefore.quantity,
+				oldCostPrice,
+				quantity,
+				incomingUnitCost,
+			);
+			const nextSellPrice =
+				incomingSellPrice === null ? oldSellPrice : incomingSellPrice;
+			const costDifference = roundMoney(nextCostPrice - oldCostPrice);
+			const saleDifference = roundMoney(nextSellPrice - oldSellPrice);
+			const hasPriceChanged = costDifference !== 0 || saleDifference !== 0;
+			const priceChangeReason =
+				asNullableText(item.priceChangeReason) ||
+				(hasPriceChanged ? DEFAULT_PRICE_CHANGE_REASON : null);
+			const priceChangeType = normalizePurchasePriceChangeType(
+				item.priceChangeType,
+				inferPurchasePriceChangeType(costDifference, saleDifference),
+			);
 			const inventoryAfter = await tx.inventoryItem.update({
 				where: { id: inventoryItemId },
-				data: { quantity: { increment: quantity } },
+				data: {
+					quantity: { increment: quantity },
+					costPrice: nextCostPrice,
+					sellPrice: nextSellPrice,
+				},
 			});
 			await createStockAdjustment(tx, {
 				inventoryItemId,
 				delta: quantity,
 				reason: "RECEIVED_SHIPMENT",
 				note: `PO received (${purchaseOrder.poNumber})`,
+				unitCost: incomingUnitCost,
+				totalCost: roundMoney(quantity * incomingUnitCost),
 			});
 			await logDomainAction(tx, {
 				action: "STOCK_RECEIVED",
@@ -12130,10 +12303,56 @@ export const receivePurchaseOrder = async (id) => {
 				entityType: "product",
 				entityId: inventoryAfter.id,
 				entityLabel: inventoryAfter.name,
-				oldValue: { quantity: inventoryBefore.quantity },
-				newValue: { quantity: inventoryAfter.quantity, delta: quantity },
+				oldValue: {
+					quantity: inventoryBefore.quantity,
+					costPrice: oldCostPrice,
+					sellPrice: oldSellPrice,
+				},
+				newValue: {
+					quantity: inventoryAfter.quantity,
+					delta: quantity,
+					purchaseOrderId,
+					supplierId: toNumber(purchaseOrder.supplierId, 0),
+					unitCost: incomingUnitCost,
+					weightedAverageCost: nextCostPrice,
+				},
 				details: `Stock received from ${purchaseOrder.poNumber}.`,
 			});
+			if (hasPriceChanged) {
+				await logDomainAction(tx, {
+					action: "PRICE_CHANGED",
+					module: "Inventory",
+					entityType: "product",
+					entityId: inventoryAfter.id,
+					entityLabel: inventoryAfter.name,
+					oldValue: {
+						costPrice: oldCostPrice,
+						sellPrice: oldSellPrice,
+						quantity: inventoryBefore.quantity,
+					},
+					newValue: {
+						costPrice: nextCostPrice,
+						sellPrice: nextSellPrice,
+						purchaseOrderId,
+						purchaseInvoiceId: purchaseOrderId,
+						supplierId: toNumber(purchaseOrder.supplierId, 0),
+						oldCostPrice,
+						newCostPrice: nextCostPrice,
+						oldSalePrice: oldSellPrice,
+						newSalePrice: nextSellPrice,
+						oldSellPrice,
+						newSellPrice: nextSellPrice,
+						differenceCost: costDifference,
+						differenceSale: saleDifference,
+						changeType: priceChangeType,
+						reason: priceChangeReason,
+						incomingUnitCost,
+						incomingQuantity: quantity,
+						weightedAverageCost: nextCostPrice,
+					},
+					details: `Price changed from purchase order "${purchaseOrder.poNumber}". Reason: ${priceChangeReason}.`,
+				});
+			}
 		}
 		await tx.$executeRawUnsafe(
 			`UPDATE "PurchaseOrder"
@@ -12254,6 +12473,9 @@ export const deletePurchaseOrder = async (id) => {
 			        poi."inventoryItemId" as inventoryItemId,
 			        poi.quantity,
 			        poi."unitCost" as unitCost,
+			        poi."sellPrice" as sellPrice,
+			        poi."priceChangeReason" as priceChangeReason,
+			        poi."priceChangeType" as priceChangeType,
 			        ii.name as itemName,
 			        ii.sku as itemSku
 			 FROM "PurchaseOrderItem" poi
@@ -12287,6 +12509,12 @@ export const deletePurchaseOrder = async (id) => {
 			inventoryItemId: toNumber(item.inventoryItemId, 0),
 			quantity: toNumber(item.quantity, 0),
 			unitCost: roundMoney(item.unitCost),
+			sellPrice:
+				item.sellPrice === null || item.sellPrice === undefined
+					? null
+					: roundMoney(item.sellPrice),
+			priceChangeReason: item.priceChangeReason || null,
+			priceChangeType: item.priceChangeType || null,
 			itemName: item.itemName || null,
 			itemSku: item.itemSku || null,
 		})),
@@ -13636,11 +13864,31 @@ export const getExpenses = async (filters = {}) => {
 	const sortColumn = expenseSortColumns[sortBy] || expenseSortColumns.paidAt;
 	const sortOrder =
 		normalizeText(filters.sortOrder).toLowerCase() === "asc" ? "ASC" : "DESC";
-	const [countRows, rows] = await Promise.all([
+	const [countRows, summaryRows, categoryRows, rows] = await Promise.all([
 		prisma.$queryRawUnsafe(
 			`SELECT COUNT(*) as total
 			 FROM "Expense" e
 			 ${whereSql};`,
+			...params,
+		),
+		prisma.$queryRawUnsafe(
+			`SELECT
+				 COALESCE(SUM(e."amount"), 0) as totalAmount,
+				 COUNT(*) as totalCount,
+				 COALESCE(AVG(e."amount"), 0) as averageAmount
+			 FROM "Expense" e
+			 ${whereSql};`,
+			...params,
+		),
+		prisma.$queryRawUnsafe(
+			`SELECT
+				 TRIM(COALESCE(e."category", 'OTHER')) as category,
+				 COALESCE(SUM(e."amount"), 0) as total,
+				 COUNT(*) as count
+			 FROM "Expense" e
+			 ${whereSql}
+			 GROUP BY TRIM(COALESCE(e."category", 'OTHER'))
+			 ORDER BY total DESC;`,
 			...params,
 		),
 		prisma.$queryRawUnsafe(
@@ -13674,12 +13922,33 @@ export const getExpenses = async (filters = {}) => {
 		createdAt: row.createdAt,
 		updatedAt: row.updatedAt,
 	}));
-	return toListResult(
+	const summaryBase = summaryRows?.[0] || {};
+	const totalAmount = roundMoney(toNumber(summaryBase.totalAmount, 0));
+	const categories = toPlain(categoryRows || []).map((row) => {
+		const total = roundMoney(toNumber(row.total, 0));
+		return {
+			category: normalizeText(row.category) || "OTHER",
+			total,
+			count: toNumber(row.count, 0),
+			percent: totalAmount > 0 ? roundMoney((total / totalAmount) * 100) : 0,
+		};
+	});
+	const result = toListResult(
 		mappedRows,
 		toNumber(countRows?.[0]?.total, 0),
 		page,
 		pageSize,
 	);
+	return {
+		...result,
+		summary: {
+			totalAmount,
+			totalCount: toNumber(summaryBase.totalCount, 0),
+			averageAmount: roundMoney(toNumber(summaryBase.averageAmount, 0)),
+			topCategory: categories[0] || null,
+			categories,
+		},
+	};
 };
 
 export const createExpense = async (payload) => {

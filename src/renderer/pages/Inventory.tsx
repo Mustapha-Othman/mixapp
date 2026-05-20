@@ -964,7 +964,6 @@ function InventoryPage() {
 									<th className="w-28 px-3 py-2">{t("common.status")}</th>
 									<th className="w-32 px-3 py-2">{t("common.type")}</th>
 									<th className="w-24 px-3 py-2">{t("inventory.barcode")}</th>
-									<th className="w-28 px-3 py-2">{t("inventory.adjust")}</th>
 									<th className="w-32 px-3 py-2">{t("common.actions")}</th>
 								</tr>
 							</thead>
@@ -1091,54 +1090,6 @@ function InventoryPage() {
 											>
 												<Barcode className="size-5!" />
 											</button>
-										</td>
-										<td className="px-3 py-2">
-											<div className="flex gap-1">
-												<button
-													type="button"
-													onClick={() =>
-														void runTask(async () => {
-															await api.inventory.adjustStock(
-																item.id,
-																1,
-																"RECEIVED_SHIPMENT",
-																t("inventory.manualInlineIncrement"),
-															);
-															await Promise.all([
-																loadInventory(),
-																refreshLowStock(),
-																refreshBootstrap(),
-																loadReports(true),
-															]);
-														}, t("inventory.stockIncreased"))
-													}
-													className="rounded-md border border-slate-200 px-2 py-1 text-xs font-black hover:bg-emerald-600 hover:text-white dark:border-[#2a2a35]"
-												>
-													+1
-												</button>
-												<button
-													type="button"
-													onClick={() =>
-														void runTask(async () => {
-															await api.inventory.adjustStock(
-																item.id,
-																-1,
-																"MANUAL_CORRECTION",
-																t("inventory.manualInlineDecrement"),
-															);
-															await Promise.all([
-																loadInventory(),
-																refreshLowStock(),
-																refreshBootstrap(),
-																loadReports(true),
-															]);
-														}, t("inventory.stockDecreased"))
-													}
-													className="rounded-md border border-slate-200 px-2 py-1 text-xs font-black hover:bg-rose-600 hover:text-white dark:border-[#2a2a35]"
-												>
-													-1
-												</button>
-											</div>
 										</td>
 										<td className="px-3 py-2">
 											<div className="flex gap-1">

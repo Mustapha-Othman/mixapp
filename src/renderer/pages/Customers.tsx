@@ -1,7 +1,23 @@
-import { Trash2, User, UserPen, UserPlus2, UserRoundX } from "lucide-react";
-import { memo, useState } from "react";
+import {
+	ArrowDownUp,
+	BadgeDollarSign,
+	Copy,
+	CreditCard,
+	FileText,
+	MessageCircle,
+	Phone,
+	RefreshCw,
+	Search,
+	Trash2,
+	User,
+	UserPen,
+	UserPlus2,
+	Wrench,
+} from "lucide-react";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useShallow } from "zustand/react/shallow";
+import type { Customer } from "../../types/database";
 import { cn } from "../../lib/utils";
 import Modal from "../components/Modal";
 import Pager from "../components/Pager";
@@ -9,11 +25,40 @@ import { useLang } from "../hooks/useLang";
 import { useAppActionsStore } from "../stores/appActionsStore";
 import { useCustomerStore } from "../stores/customerStore";
 import { useOperationsStore } from "../stores/operationsStore";
+import { useRepairStore } from "../stores/repairStore";
+import { useUiStore } from "../stores/uiStore";
+
+type SortField =
+	| "name"
+	| "createdAt"
+	| "updatedAt"
+	| "lastVisit"
+	| "totalSpent"
+	| "outstandingDebit"
+	| "totalInvoices"
+	| "totalRepairs";
+
+const text = (isArabic: boolean, ar: string, en: string) => (isArabic ? ar : en);
+
+const searchableTextForCustomer = (customer: Customer) =>
+	[
+		customer.id,
+		customer.name,
+		customer.phone,
+		customer.whatsappNumber,
+		customer.email,
+		customer.address,
+	]
+		.filter(Boolean)
+		.join(" ")
+		.toLowerCase();
 
 function CustomersPage() {
 	const { t, uiLanguage } = useLang();
 	const navigate = useNavigate();
+	const isArabic = uiLanguage === "ar";
 	const {
+		customerQuery,
 		setCustomerQuery,
 		customers,
 		selectedCustomerId,
@@ -22,6 +67,7 @@ function CustomersPage() {
 		setSelectedCustomer,
 	} = useCustomerStore(
 		useShallow((state) => ({
+			customerQuery: state.customerQuery,
 			setCustomerQuery: state.setCustomerQuery,
 			customers: state.customers,
 			selectedCustomerId: state.selectedCustomerId,
@@ -64,15 +110,75 @@ function CustomersPage() {
 			isAdmin: state.actions.isAdmin,
 		})),
 	);
-	const { bootstrap, setSelectedInvoiceId, setSelectedInvoice } =
+	const { bootstrap, setSelectedInvoiceId, setSelectedInvoice, setInvoiceQuery } =
 		useOperationsStore(
 			useShallow((state) => ({
 				bootstrap: state.bootstrap,
 				setSelectedInvoiceId: state.setSelectedInvoiceId,
 				setSelectedInvoice: state.setSelectedInvoice,
+				setInvoiceQuery: state.setInvoiceQuery,
 			})),
 		);
 	const whatsAppEnabled = Boolean(bootstrap?.settings?.whatsappEnabled);
+
+	const [localSearch, setLocalSearch] = useState(customerQuery.search || "");
+	const [isBroadcastModalOpen, setIsBroadcastModalOpen] = useState(false);
+	const [broadcastMessageDraft, setBroadcastMessageDraft] = useState("");
+	const [broadcastOnlyOptedIn, setBroadcastOnlyOptedIn] = useState(true);
+	const [isWhatsAppModalOpen, setIsWhatsAppModalOpen] = useState(false);
+	const [whatsAppMessageDraft, setWhatsAppMessageDraft] = useState("");
+
+	useEffect(() => {
+		setLocalSearch(customerQuery.search || "");
+	}, [customerQuery.search]);
+
+	useEffect(() => {
+		const handle = window.setTimeout(() => {
+			if (localSearch === customerQuery.search) {
+				return;
+			}
+			setCustomerQuery((prev) => ({ ...prev, page: 1, search: localSearch }));
+		}, 180);
+		return () => window.clearTimeout(handle);
+	}, [customerQuery.search, localSearch, setCustomerQuery]);
+
+	const rows = customers.rows;
+	const filteredRows = useMemo(() => {
+		const search = localSearch.trim().toLowerCase();
+		if (!search) {
+			return rows;
+		}
+		return rows.filter((customer) =>
+			searchableTextForCustomer(customer).includes(search),
+		);
+	}, [localSearch, rows]);
+
+	const selectedRow = useMemo(
+		() => rows.find((customer) => customer.id === selectedCustomerId) || null,
+		[rows, selectedCustomerId],
+	);
+	const detailCustomer = selectedCustomer || selectedRow;
+	const customerOutstandingDebit = Math.max(
+		0,
+		Number(detailCustomer?.outstandingDebit || 0),
+	);
+	const totalPaid = Math.max(0, Number(detailCustomer?.totalSpent || 0));
+	const statusLabel =
+		customerOutstandingDebit > 0
+			? text(isArabic, "عليه متبقي", "Has balance")
+			: text(isArabic, "منتظم", "Clear");
+
+	const sortIconLabel = (field: SortField) => {
+		if (customerQuery.sortBy !== field) {
+			return "";
+		}
+		return customerQuery.sortOrder === "asc" ? " ↑" : " ↓";
+	};
+
+	const sortBy = (field: SortField) => {
+		setSort(setCustomerQuery, field);
+	};
+
 	const openInvoiceDetail = (invoiceId: number | null | undefined) => {
 		if (!invoiceId) {
 			return;
@@ -82,9 +188,106 @@ function CustomersPage() {
 		navigate("/invoices");
 	};
 
-	const [isBroadcastModalOpen, setIsBroadcastModalOpen] = useState(false);
-	const [broadcastMessageDraft, setBroadcastMessageDraft] = useState("");
-	const [broadcastOnlyOptedIn, setBroadcastOnlyOptedIn] = useState(true);
+	const viewCustomerInvoices = useCallback(() => {
+		if (!detailCustomer) {
+			return;
+		}
+		setInvoiceQuery(() => ({
+			page: 1,
+			pageSize: 25,
+			search: "",
+			invoiceNumber: "",
+			customerName: detailCustomer.name || "",
+			status: "",
+			type: "",
+			paymentMethod: "",
+			dueOnly: false,
+			refundedOnly: false,
+			from: "",
+			to: "",
+			sortBy: "createdAt",
+			sortOrder: "desc",
+		}));
+		navigate("/invoices");
+	}, [detailCustomer, navigate, setInvoiceQuery]);
+
+	const viewCustomerRepairs = useCallback(() => {
+		if (!detailCustomer) {
+			return;
+		}
+		useRepairStore.getState().setRepairQuery(() => ({
+			page: 1,
+			pageSize: 25,
+			search: detailCustomer.name || "",
+			status: "",
+			priority: "",
+			technicianId: "",
+			paymentState: "",
+			from: "",
+			to: "",
+			sortBy: "receivedAt",
+			sortOrder: "desc",
+		}));
+		navigate("/repairs");
+	}, [detailCustomer, navigate]);
+
+	const viewCustomerDebts = useCallback(() => {
+		if (!detailCustomer) {
+			return;
+		}
+		const searchValue = detailCustomer.name || "";
+		const ui = useUiStore.getState();
+		ui.setTopSearch(searchValue);
+		navigate("/debts");
+	}, [detailCustomer, navigate]);
+
+	const copyPhone = useCallback(() => {
+		const phone = detailCustomer?.phone?.trim();
+		if (!phone) {
+			return;
+		}
+		void navigator.clipboard
+			?.writeText(phone)
+			.then(() => addToast("success", text(isArabic, "تم نسخ رقم الهاتف", "Phone copied")))
+			.catch(() => addToast("error", text(isArabic, "تعذر نسخ رقم الهاتف", "Could not copy phone")));
+	}, [addToast, detailCustomer?.phone, isArabic]);
+
+	const handleDeleteCustomer = useCallback(
+		(customer: Customer) => {
+			if (
+				!window.confirm(
+					`${t("customers.deleteCustomerConfirm")} "${customer.name}"?`,
+				)
+			) {
+				return;
+			}
+			void runTask(async () => {
+				await api.customers.delete(customer.id);
+				if (selectedCustomerId === customer.id) {
+					setSelectedCustomerId(null);
+					setSelectedCustomer(null);
+				}
+				await Promise.all([
+					loadCustomers(),
+					loadRepairs(),
+					loadInvoices(),
+					refreshBootstrap(),
+				]);
+			}, t("customers.customerDeleted"));
+		},
+		[
+			api,
+			loadCustomers,
+			loadInvoices,
+			loadRepairs,
+			refreshBootstrap,
+			runTask,
+			selectedCustomerId,
+			setSelectedCustomer,
+			setSelectedCustomerId,
+			t,
+		],
+	);
 
 	const handleOpenBroadcastModal = () => {
 		setBroadcastMessageDraft(
@@ -127,182 +330,328 @@ function CustomersPage() {
 		});
 	};
 
-	const [isWhatsAppModalOpen, setIsWhatsAppModalOpen] = useState(false);
-	const [whatsAppMessageDraft, setWhatsAppMessageDraft] = useState("");
-	const customerOutstandingDebit = Math.max(
-		0,
-		Number(selectedCustomer?.outstandingDebit || 0),
-	);
-
 	const handleOpenWhatsAppModal = () => {
 		setWhatsAppMessageDraft(
-			`Hello ${selectedCustomer?.name || "customer"}, this is an update from our repair center.`,
+			`Hello ${detailCustomer?.name || "customer"}, this is an update from our repair center.`,
 		);
 		setIsWhatsAppModalOpen(true);
 	};
 
 	const handleSendWhatsApp = () => {
-		if (!whatsAppMessageDraft?.trim()) {
+		if (!whatsAppMessageDraft?.trim() || !detailCustomer?.id) {
 			return;
 		}
 		setIsWhatsAppModalOpen(false);
 		void runTask(
 			() =>
 				api.whatsapp.sendCustomerMessage({
-					customerId: selectedCustomer?.id,
+					customerId: detailCustomer.id,
 					message: whatsAppMessageDraft.trim(),
 				}),
 			"WhatsApp message sent",
 		);
 	};
 
+	const summaryItems = [
+		{
+			label: text(isArabic, "العملاء", "Customers"),
+			value: customers.total,
+		},
+		{
+			label: text(isArabic, "نتائج الصفحة", "Page results"),
+			value: filteredRows.length,
+		},
+		{
+			label: text(isArabic, "إجمالي مشتريات الصفحة", "Page purchases"),
+			value: money(rows.reduce((sum, customer) => sum + Number(customer.totalSpent || 0), 0)),
+		},
+		{
+			label: text(isArabic, "متبقي الصفحة", "Page balance"),
+			value: money(
+				rows.reduce(
+					(sum, customer) => sum + Number(customer.outstandingDebit || 0),
+					0,
+				),
+			),
+		},
+	];
+
 	return (
-		<div className="space-y-4 animate-page">
-			<div className={cn("flex gap-2 justify-start")}>
-				{isAdmin && whatsAppEnabled ? (
-					<button
-						type="button"
-						onClick={handleOpenBroadcastModal}
-						className="rounded-xl border border-[#2a2a35] px-5 py-2 text-xs font-medium text-[#f1f1f3]"
-					>
-						Broadcast WhatsApp
-					</button>
-				) : null}
-				<button
-					type="button"
-					onClick={openCreateCustomerModal}
-					className="rounded-lg drop-shadow-md bg-green-600 px-3 py-1.5 text-md! flex items-center justify-center font-bold text-white gap-1"
-				>
-					<UserPlus2 />
-					{t("new.customer")}
-				</button>
-			</div>
-			<div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
-				<div className="overflow-hidden rounded-xl border border-[#2a2a35] bg-[#1a1a1f] xl:col-span-2">
-					<div className="max-h-[68vh] overflow-auto">
-						<table className="w-full">
-							<thead
-								className={cn(
-									"bg-[#0f0f10] text-lg! text-[#9ca3af] sticky top-0 p-5!",
-									uiLanguage === "ar" ? "text-right" : "text-left",
-								)}
+		<div className="customers-workspace flex h-[calc(100vh-132px)] min-h-[620px] flex-col gap-3 text-[var(--text)]">
+			<header className="rounded-lg border border-[var(--border)] bg-[var(--surface)] shadow-sm">
+				<div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] px-3 py-2">
+					<div className="min-w-0">
+						<h1 className="text-lg font-black text-[var(--text)]">
+							{t("nav.customers")}
+						</h1>
+						<p className="text-xs text-[var(--muted)]">
+							{text(
+								isArabic,
+								"بحث وإدارة العملاء والربط مع الفواتير والصيانة والديون",
+								"Find customers and manage linked invoices, repairs, and balances",
+							)}
+						</p>
+					</div>
+					<div className="flex flex-wrap items-center gap-2">
+						{isAdmin && whatsAppEnabled ? (
+							<button
+								type="button"
+								onClick={handleOpenBroadcastModal}
+								className="inline-flex h-9 items-center gap-2 rounded-md border border-[var(--border)] px-3 text-xs! font-semibold text-[var(--text)] hover:bg-[var(--bg)]"
 							>
-								<tr>
-									<th className="px-3 py-2">
+								<MessageCircle className="size-4 text-[var(--success)]" />
+								Broadcast
+							</button>
+						) : null}
+						<button
+							type="button"
+							onClick={() => void loadCustomers()}
+							className="inline-flex h-9 items-center gap-2 rounded-md border border-[var(--border)] px-3 text-xs! font-semibold text-[var(--text)] hover:bg-[var(--bg)]"
+						>
+							<RefreshCw className="size-4" />
+							{text(isArabic, "تحديث", "Refresh")}
+						</button>
+						<button
+							type="button"
+							onClick={openCreateCustomerModal}
+							className="inline-flex h-9 items-center gap-2 rounded-md bg-[var(--primary)] px-3 text-xs! font-bold text-white shadow-sm"
+						>
+							<UserPlus2 className="size-4" />
+							{t("new.customer")}
+						</button>
+					</div>
+				</div>
+				<div className="grid gap-2 px-3 py-2 lg:grid-cols-[minmax(320px,1fr)_auto]">
+					<label className="relative block">
+						<Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-[var(--muted)]" />
+						<input
+							value={localSearch}
+							onChange={(event) => setLocalSearch(event.target.value)}
+							onKeyDown={(event) => {
+								if (event.key === "Enter" && filteredRows[0]) {
+									setSelectedCustomerId(filteredRows[0].id);
+								}
+							}}
+							placeholder={text(
+								isArabic,
+								"بحث بالاسم، الهاتف، رقم العميل، البريد أو العنوان",
+								"Search name, phone, customer ID, email, or address",
+							)}
+							className="h-10 w-full rounded-md border border-[var(--border)] bg-[var(--bg)] px-10 text-sm! font-semibold text-[var(--text)] outline-none placeholder:text-[var(--muted)] focus:border-[var(--primary)] focus:ring-2 focus:ring-[color-mix(in_srgb,var(--primary)_20%,transparent)]"
+						/>
+					</label>
+					<div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+						{summaryItems.map((item) => (
+							<div
+								key={item.label}
+								className="min-w-32 rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-2"
+							>
+								<p className="truncate text-[11px] font-bold text-[var(--muted)]">
+									{item.label}
+								</p>
+								<p className="mt-0.5 truncate text-sm font-black text-[var(--text)]">
+									{item.value}
+								</p>
+							</div>
+						))}
+					</div>
+				</div>
+			</header>
+
+			<div className="grid min-h-0 flex-1 grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1fr)_360px] 2xl:grid-cols-[minmax(0,1fr)_420px]">
+				<section className="flex min-h-0 flex-col overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface)] shadow-sm">
+					<div className="flex items-center justify-between gap-2 border-b border-[var(--border)] px-3 py-2">
+						<div>
+							<h2 className="text-sm font-black text-[var(--text)]">
+								{text(isArabic, "جدول العملاء", "Customer table")}
+							</h2>
+							<p className="text-xs text-[var(--muted)]">
+								{text(isArabic, "اختر صفاً لعرض التفاصيل", "Select a row to view details")}
+							</p>
+						</div>
+						<span className="rounded-md border border-[var(--border)] px-2 py-1 text-xs font-bold text-[var(--muted)]">
+							{customers.page} / {customers.totalPages}
+						</span>
+					</div>
+					<div className="min-h-0 flex-1 overflow-auto">
+						<table className="w-full min-w-[980px] table-fixed">
+							<thead className="sticky top-0 z-10 border-b border-[var(--border)] bg-[color-mix(in_srgb,var(--surface)_86%,var(--bg))] text-xs text-[var(--muted)]">
+								<tr className={cn(isArabic ? "text-right" : "text-left")}>
+									<th className="w-[220px] px-3 py-2">
 										<button
 											type="button"
-											onClick={() => setSort(setCustomerQuery, "name")}
+											onClick={() => sortBy("name")}
+											className="inline-flex items-center gap-1 font-black"
 										>
 											{t("common.name")}
+											<ArrowDownUp className="size-3" />
+											{sortIconLabel("name")}
 										</button>
 									</th>
-									<th className="px-3 py-2">{t("common.phone")}</th>
-									{whatsAppEnabled ? (
-										<th className="px-3 py-2">WhatsApp</th>
-									) : null}
-									<th className="px-3 py-2">{t("customers.totalRepairs")}</th>
-									<th className="px-3 py-2">{t("customers.totalInvoices")}</th>
-									<th className="px-3 py-2">{t("customers.totalSpent")}</th>
-									<th className="px-3 py-2">
-										{t("customers.outstandingdebit")}
+									<th className="w-[145px] px-3 py-2">{t("common.phone")}</th>
+									<th className="w-[135px] px-3 py-2">
+										<button
+											type="button"
+											onClick={() => sortBy("lastVisit")}
+											className="inline-flex items-center gap-1 font-black"
+										>
+											{text(isArabic, "آخر تعامل", "Last activity")}
+											<ArrowDownUp className="size-3" />
+											{sortIconLabel("lastVisit")}
+										</button>
 									</th>
-									<th className="px-3 py-2">{t("customers.lastVisit")}</th>
-									<th className="px-3 py-2">{t("common.actions")}</th>
+									<th className="w-[145px] px-3 py-2">
+										<button
+											type="button"
+											onClick={() => sortBy("totalSpent")}
+											className="inline-flex items-center gap-1 font-black"
+										>
+											{text(isArabic, "إجمالي المشتريات", "Total purchases")}
+											<ArrowDownUp className="size-3" />
+											{sortIconLabel("totalSpent")}
+										</button>
+									</th>
+									<th className="w-[130px] px-3 py-2">
+										<button
+											type="button"
+											onClick={() => sortBy("outstandingDebit")}
+											className="inline-flex items-center gap-1 font-black"
+										>
+											{text(isArabic, "المتبقي", "Balance")}
+											<ArrowDownUp className="size-3" />
+											{sortIconLabel("outstandingDebit")}
+										</button>
+									</th>
+									<th className="w-[95px] px-3 py-2">{t("customers.totalInvoices")}</th>
+									<th className="w-[95px] px-3 py-2">{t("customers.totalRepairs")}</th>
+									<th className="w-[105px] px-3 py-2">{text(isArabic, "الحالة", "Status")}</th>
+									<th className="w-[132px] px-3 py-2">{t("common.actions")}</th>
 								</tr>
 							</thead>
-							<tbody
-								className={cn(
-									"",
-									uiLanguage === "ar" ? "text-right" : "text-left",
-								)}
-							>
-								{customers.rows.map((customer: any) => (
-									<tr
-										key={customer.id}
-										onClick={() => setSelectedCustomerId(customer.id)}
-										className={cn(
-											"cursor-pointer border-t border-[#2a2a35] hover:bg-[#2a2a35]/40 dark:hover:bg-gray-600",
-											selectedCustomerId === customer.id
-												? "bg-[#2a2a35]/40 dark:bg-gray-600"
-												: "",
-										)}
-									>
-										<td className="px-3 py-2 text-[#f1f1f3] text-sm whitespace-nowrap">
-											{customer.name}
-										</td>
-										<td className="px-3 py-2 text-[#f1f1f3] ltr! whitespace-nowrap">
-											<span dir="ltr" className="ltr!">
-												{customer.phone}
-											</span>
-										</td>
-										{whatsAppEnabled ? (
-											<td className="px-3 py-2 text-[#9ca3af]">
-												{customer.whatsappOptIn ? "Opted in" : "Opted out"}
+							<tbody className={cn("divide-y divide-[var(--border)] text-sm", isArabic ? "text-right" : "text-left")}>
+								{filteredRows.map((customer) => {
+									const hasDebt = Number(customer.outstandingDebit || 0) > 0;
+									return (
+										<tr
+											key={customer.id}
+											tabIndex={0}
+											onClick={() => setSelectedCustomerId(customer.id)}
+											onKeyDown={(event) => {
+												if (event.key === "Enter") {
+													setSelectedCustomerId(customer.id);
+												}
+											}}
+											className={cn(
+												"cursor-pointer bg-[var(--surface)] outline-none transition hover:bg-[color-mix(in_srgb,var(--primary)_8%,var(--surface))] focus:bg-[color-mix(in_srgb,var(--primary)_10%,var(--surface))]",
+												selectedCustomerId === customer.id
+													? "bg-[color-mix(in_srgb,var(--primary)_14%,var(--surface))]"
+													: "",
+											)}
+										>
+											<td className="px-3 py-2">
+												<div className="min-w-0">
+													<p className="truncate font-black text-[var(--text)]">
+														{customer.name}
+													</p>
+													<p className="truncate text-[11px] text-[var(--muted)]">
+														#{customer.id} {customer.email ? `- ${customer.email}` : ""}
+													</p>
+												</div>
 											</td>
-										) : null}
-										<td className="px-3 py-2 text-[#9ca3af]">
-											{customer.totalRepairs || 0}
-										</td>
-										<td className="px-3 py-2 text-[#9ca3af] ">
-											{customer.totalInvoices || 0}
-										</td>
-										<td className="px-3 py-2 text-main dark:text-yellow-500 text-lg font-bold ">
-											{money(customer.totalSpent || 0)}
-										</td>
-										<td className="px-3 py-2 text-red-400  text-lg font-bold">
-											{money(customer.outstandingDebit || 0)}
-										</td>
-										<td className="px-3 py-2 text-[#9ca3af] text-nowrap text-sm">
-											{safeDateLabel(customer.lastVisit)}
-										</td>
-										<td className="px-3 py-2">
-											<div className="flex gap-1">
-												<button
-													type="button"
-													onClick={(event) => {
-														event.stopPropagation();
-														openEditCustomerModal(customer);
-													}}
-													className="rounded border bg-main text-white px-2 py-1 text-sm!"
+											<td className="px-3 py-2">
+												<span dir="ltr" className="block truncate font-bold text-[var(--text)]">
+													{customer.phone || "-"}
+												</span>
+											</td>
+											<td className="px-3 py-2 text-xs text-[var(--subtle)]">
+												{safeDateLabel(customer.lastVisit)}
+											</td>
+											<td className="px-3 py-2 font-black text-[var(--success)]">
+												{money(customer.totalSpent || 0)}
+											</td>
+											<td className={cn("px-3 py-2 font-black", hasDebt ? "text-[var(--danger)]" : "text-[var(--subtle)]")}>
+												{money(customer.outstandingDebit || 0)}
+											</td>
+											<td className="px-3 py-2 text-center font-bold text-[var(--text)]">
+												{customer.totalInvoices || 0}
+											</td>
+											<td className="px-3 py-2 text-center font-bold text-[var(--text)]">
+												{customer.totalRepairs || 0}
+											</td>
+											<td className="px-3 py-2">
+												<span
+													className={cn(
+														"inline-flex rounded-full px-2 py-1 text-[11px] font-black",
+														hasDebt
+															? "bg-[color-mix(in_srgb,var(--danger)_14%,transparent)] text-[var(--danger)]"
+															: "bg-[color-mix(in_srgb,var(--success)_14%,transparent)] text-[var(--success)]",
+													)}
 												>
-													{t("common.edit")}
-												</button>
-												<button
-													type="button"
-													onClick={(event) => {
-														event.stopPropagation();
-														if (
-															!window.confirm(
-																`${t("customers.deleteCustomerConfirm")} "${customer.name}"?`,
-															)
-														) {
-															return;
-														}
-														void runTask(async () => {
-															await api.customers.delete(customer.id);
-															if (selectedCustomerId === customer.id) {
-																setSelectedCustomerId(null);
-																setSelectedCustomer(null);
-															}
-															await Promise.all([
-																loadCustomers(),
-																loadRepairs(),
-																loadInvoices(),
-																refreshBootstrap(),
-															]);
-														}, t("customers.customerDeleted"));
-													}}
-													className="rounded border  px-2 py-1 text-sm! bg-rose-600 text-white border-rose-900"
-												>
-													{/* {t("common.delete")} */}
-													<Trash2 className="size-4" />
-												</button>
-											</div>
-										</td>
-									</tr>
-								))}
+													{hasDebt
+														? text(isArabic, "مديون", "Due")
+														: text(isArabic, "منتظم", "Clear")}
+												</span>
+											</td>
+											<td className="px-3 py-2">
+												<div className="flex items-center gap-1">
+													<button
+														type="button"
+														title={t("common.edit")}
+														onClick={(event) => {
+															event.stopPropagation();
+															openEditCustomerModal(customer);
+														}}
+														className="inline-flex size-8 items-center justify-center rounded-md border border-[var(--border)] text-[var(--text)] hover:bg-[var(--bg)]"
+													>
+														<UserPen className="size-4" />
+													</button>
+													<button
+														type="button"
+														title={text(isArabic, "نسخ الهاتف", "Copy phone")}
+														onClick={(event) => {
+															event.stopPropagation();
+															setSelectedCustomerId(customer.id);
+															void navigator.clipboard?.writeText(customer.phone || "");
+														}}
+														className="inline-flex size-8 items-center justify-center rounded-md border border-[var(--border)] text-[var(--text)] hover:bg-[var(--bg)]"
+													>
+														<Copy className="size-4" />
+													</button>
+													<button
+														type="button"
+														title={t("common.delete")}
+														onClick={(event) => {
+															event.stopPropagation();
+															handleDeleteCustomer(customer);
+														}}
+														className="inline-flex size-8 items-center justify-center rounded-md border border-[color-mix(in_srgb,var(--danger)_45%,var(--border))] text-[var(--danger)] hover:bg-[color-mix(in_srgb,var(--danger)_10%,var(--surface))]"
+													>
+														<Trash2 className="size-4" />
+													</button>
+												</div>
+											</td>
+										</tr>
+									);
+								})}
 							</tbody>
 						</table>
+						{filteredRows.length < 1 ? (
+							<div className="flex min-h-72 flex-col items-center justify-center gap-2 p-8 text-center text-[var(--muted)]">
+								<User className="size-10" />
+								<p className="text-sm font-black text-[var(--text)]">
+									{localSearch.trim()
+										? text(isArabic, "لا توجد نتائج مطابقة", "No matching customers")
+										: text(isArabic, "لا يوجد عملاء حتى الآن", "No customers yet")}
+								</p>
+								<p className="max-w-md text-xs">
+									{text(
+										isArabic,
+										"استخدم زر إضافة عميل أو غيّر كلمات البحث الحالية.",
+										"Use New Customer or adjust the current search terms.",
+									)}
+								</p>
+							</div>
+						) : null}
 					</div>
 					<Pager
 						page={customers.page}
@@ -311,206 +660,288 @@ function CustomersPage() {
 							setCustomerQuery((prev: any) => ({ ...prev, page: nextPage }))
 						}
 					/>
-				</div>
-				<div className="rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-4">
-					<h3 className="mb-2 text-lg font-semibold text-[#f1f1f3]">
-						{t("customers.customerProfile")}
-					</h3>
-					{selectedCustomer ? (
-						<div className="space-y-2 text-xs">
-							<div className="rounded-xl border flex flex-row border-[#2a2a35] bg-[#0f0f10] p-3 items-center">
-								<div className="flex-1 text-md">
-									<p className="text-main dark:text-yellow-400 font-bold text-2xl">
-										{selectedCustomer.name}
-									</p>
-									<p className="text-black dark:text-white  text-lg font-bold">
-										{selectedCustomer.phone}
-									</p>
-									{whatsAppEnabled ? (
-										<p className="text-[#9ca3af]">
-											WA:{" "}
-											{selectedCustomer.whatsappNumber ||
-												selectedCustomer.phone}
+				</section>
+
+				<aside className="flex min-h-0 flex-col overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface)] shadow-sm">
+					<div className="border-b border-[var(--border)] px-3 py-2">
+						<h2 className="text-sm font-black text-[var(--text)]">
+							{t("customers.customerProfile")}
+						</h2>
+						<p className="text-xs text-[var(--muted)]">
+							{text(isArabic, "البيانات المالية والتعاملات", "Financial and activity details")}
+						</p>
+					</div>
+					{detailCustomer ? (
+						<div className="min-h-0 flex-1 overflow-auto p-3">
+							<div className="rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3">
+								<div className="flex items-start gap-3">
+									<span className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-[color-mix(in_srgb,var(--primary)_16%,transparent)] text-[var(--primary)]">
+										<User className="size-6" />
+									</span>
+									<div className="min-w-0 flex-1">
+										<p className="truncate text-lg font-black text-[var(--text)]">
+											{detailCustomer.name}
 										</p>
-									) : null}
-									{whatsAppEnabled ? (
-										<p className="text-[#9ca3af]">
-											{selectedCustomer.whatsappOptIn
-												? "Opted in for WhatsApp alerts"
-												: "Not opted in for WhatsApp alerts"}
+										<p dir="ltr" className="truncate text-sm font-bold text-[var(--text)]">
+											{detailCustomer.phone || "-"}
 										</p>
-									) : null}
-									<p className="text-[#9ca3af]">
-										{selectedCustomer.email || "-"}
-									</p>
-									<p className="text-[#9ca3af]">
-										{selectedCustomer.address || "-"}
-									</p>
-									<p className="text-[#9ca3af]">
-										{t("customers.totalRepairs")}:{" "}
-										<span className="dark:text-white text-black font-bold">
-											{selectedCustomer.totalRepairs ||
-												selectedCustomer.repairs?.length ||
-												0}
-										</span>{" "}
-										• {t("customers.totalInvoices")}:{" "}
-										<span className="dark:text-white text-black font-bold">
-											{selectedCustomer.totalInvoices || 0}
-										</span>
-									</p>
-									<div className="flex gap-2 mt-2">
-										<button
-											type="button"
-											onClick={() => openEditCustomerModal(selectedCustomer)}
-											className="rounded border flex gap-2 items-center justify-center border-[#2a2a35] px-2 py-1 text-[11px]"
-										>
-											<UserPen />
-											{t("customers.editCustomer")}
-										</button>
-										{whatsAppEnabled ? (
-											<button
-												type="button"
-												onClick={handleOpenWhatsAppModal}
-												className="rounded border flex gap-2 items-center justify-center border-[#2a2a35] px-2 py-1 text-[11px]"
-											>
-												WhatsApp
-											</button>
-										) : null}
-										<button
-											type="button"
-											onClick={() => {
-												if (
-													!window.confirm(
-														`${t("customers.deleteCustomerConfirm")} "${selectedCustomer.name}"?`,
-													)
-												) {
-													return;
-												}
-												void runTask(async () => {
-													await api.customers.delete(selectedCustomer.id);
-													setSelectedCustomerId(null);
-													setSelectedCustomer(null);
-													await Promise.all([
-														loadCustomers(),
-														loadRepairs(),
-														loadInvoices(),
-														refreshBootstrap(),
-													]);
-												}, t("customers.customerDeleted"));
-											}}
-											className="rounded border border-[#ef4444]/50 px-2 py-1 text-[11px] text-[#ef4444] flex gap-2 items-center justify-center"
-										>
-											<UserRoundX />
-											{t("customers.deleteCustomer")}
-										</button>
+										<p className="mt-1 text-xs text-[var(--muted)]">
+											#{detailCustomer.id} - {statusLabel}
+										</p>
 									</div>
 								</div>
-								<div className="size-40 rounded-full bg-white dark:bg-main-black flex justify-center items-center border-gray-200 border dark:border-gray-800">
-									<User className="size-30 dark:text-black/70 dark:fill-main fill-gray-500" />
+								<div className="mt-3 grid grid-cols-2 gap-2">
+									<button
+										type="button"
+										onClick={() => openEditCustomerModal(detailCustomer)}
+										className="inline-flex items-center justify-center gap-2 rounded-md border border-[var(--border)] px-2 py-2 text-xs! font-bold text-[var(--text)] hover:bg-[var(--surface)]"
+									>
+										<UserPen className="size-4" />
+										{t("common.edit")}
+									</button>
+									<button
+										type="button"
+										onClick={copyPhone}
+										className="inline-flex items-center justify-center gap-2 rounded-md border border-[var(--border)] px-2 py-2 text-xs! font-bold text-[var(--text)] hover:bg-[var(--surface)]"
+									>
+										<Copy className="size-4" />
+										{text(isArabic, "نسخ الهاتف", "Copy phone")}
+									</button>
+									{whatsAppEnabled ? (
+										<button
+											type="button"
+											onClick={handleOpenWhatsAppModal}
+											className="inline-flex items-center justify-center gap-2 rounded-md border border-[var(--border)] px-2 py-2 text-xs! font-bold text-[var(--text)] hover:bg-[var(--surface)]"
+										>
+											<MessageCircle className="size-4 text-[var(--success)]" />
+											WhatsApp
+										</button>
+									) : null}
+									<button
+										type="button"
+										onClick={() => handleDeleteCustomer(detailCustomer)}
+										className="inline-flex items-center justify-center gap-2 rounded-md border border-[color-mix(in_srgb,var(--danger)_45%,var(--border))] px-2 py-2 text-xs! font-bold text-[var(--danger)] hover:bg-[color-mix(in_srgb,var(--danger)_10%,var(--surface))]"
+									>
+										<Trash2 className="size-4" />
+										{t("common.delete")}
+									</button>
 								</div>
 							</div>
-							<div>
-								<p className="mb-1 font-medium text-[#f1f1f3] text-xl">
+
+							<div className="mt-3 grid grid-cols-2 gap-2">
+								{[
+									{
+										label: text(isArabic, "إجمالي المشتريات", "Total purchases"),
+										value: money(detailCustomer.totalSpent || 0),
+										icon: BadgeDollarSign,
+										tone: "text-[var(--success)]",
+									},
+									{
+										label: text(isArabic, "إجمالي المدفوع", "Total paid"),
+										value: money(totalPaid),
+										icon: CreditCard,
+										tone: "text-[var(--primary)]",
+									},
+									{
+										label: text(isArabic, "المتبقي عليه", "Outstanding"),
+										value: money(customerOutstandingDebit),
+										icon: CreditCard,
+										tone: customerOutstandingDebit > 0 ? "text-[var(--danger)]" : "text-[var(--subtle)]",
+									},
+									{
+										label: text(isArabic, "آخر تعامل", "Last activity"),
+										value: safeDateLabel(detailCustomer.lastVisit),
+										icon: FileText,
+										tone: "text-[var(--subtle)]",
+									},
+								].map((item) => {
+									const Icon = item.icon;
+									return (
+										<div
+											key={item.label}
+											className="rounded-md border border-[var(--border)] bg-[var(--bg)] p-2"
+										>
+											<div className="flex items-center gap-2">
+												<Icon className={cn("size-4 shrink-0", item.tone)} />
+												<p className="truncate text-[11px] font-bold text-[var(--muted)]">
+													{item.label}
+												</p>
+											</div>
+											<p className="mt-1 truncate text-sm font-black text-[var(--text)]">
+												{item.value}
+											</p>
+										</div>
+									);
+								})}
+							</div>
+
+							<div className="mt-3 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3">
+								<div className="grid gap-2 text-xs">
+									<div className="grid grid-cols-[120px_1fr] gap-2">
+										<span className="text-[var(--muted)]">{t("common.email")}</span>
+										<span className="min-w-0 truncate text-[var(--text)]">
+											{detailCustomer.email || "-"}
+										</span>
+									</div>
+									<div className="grid grid-cols-[120px_1fr] gap-2">
+										<span className="text-[var(--muted)]">{t("customers.address")}</span>
+										<span className="min-w-0 text-[var(--text)]">
+											{detailCustomer.address || "-"}
+										</span>
+									</div>
+									{whatsAppEnabled ? (
+										<>
+											<div className="grid grid-cols-[120px_1fr] gap-2">
+												<span className="text-[var(--muted)]">WhatsApp</span>
+												<span dir="ltr" className="min-w-0 truncate text-[var(--text)]">
+													{detailCustomer.whatsappNumber || detailCustomer.phone || "-"}
+												</span>
+											</div>
+											<div className="grid grid-cols-[120px_1fr] gap-2">
+												<span className="text-[var(--muted)]">{text(isArabic, "تنبيهات واتساب", "WhatsApp opt-in")}</span>
+												<span className="min-w-0 truncate text-[var(--text)]">
+													{detailCustomer.whatsappOptIn
+														? text(isArabic, "مفعل", "Opted in")
+														: text(isArabic, "غير مفعل", "Opted out")}
+												</span>
+											</div>
+										</>
+									) : null}
+								</div>
+							</div>
+
+							<div className="mt-3 grid grid-cols-3 gap-2">
+								<button
+									type="button"
+									onClick={viewCustomerInvoices}
+									className="rounded-md border border-[var(--border)] bg-[var(--bg)] p-2 text-center text-xs! font-bold text-[var(--text)] hover:border-[var(--primary)]"
+								>
+									<FileText className="mx-auto mb-1 size-4 text-[var(--primary)]" />
+									{detailCustomer.totalInvoices || 0}
+									<span className="block text-[10px] text-[var(--muted)]">
+										{text(isArabic, "فواتير", "Invoices")}
+									</span>
+								</button>
+								<button
+									type="button"
+									onClick={viewCustomerRepairs}
+									className="rounded-md border border-[var(--border)] bg-[var(--bg)] p-2 text-center text-xs! font-bold text-[var(--text)] hover:border-[var(--primary)]"
+								>
+									<Wrench className="mx-auto mb-1 size-4 text-[var(--warning)]" />
+									{detailCustomer.totalRepairs || detailCustomer.repairs?.length || 0}
+									<span className="block text-[10px] text-[var(--muted)]">
+										{text(isArabic, "صيانات", "Repairs")}
+									</span>
+								</button>
+								<button
+									type="button"
+									onClick={viewCustomerDebts}
+									className="rounded-md border border-[var(--border)] bg-[var(--bg)] p-2 text-center text-xs! font-bold text-[var(--text)] hover:border-[var(--primary)]"
+								>
+									<CreditCard className="mx-auto mb-1 size-4 text-[var(--danger)]" />
+									{money(customerOutstandingDebit)}
+									<span className="block text-[10px] text-[var(--muted)]">
+										{text(isArabic, "ديون", "Debts")}
+									</span>
+								</button>
+							</div>
+
+							<div className="mt-3">
+								<p className="mb-2 text-xs font-black text-[var(--muted)]">
 									{t("customers.repairHistory")}
 								</p>
-								<div className="max-h-32 space-y-1 overflow-auto">
-									{selectedCustomer.repairs?.map((repair: any) => (
-										<div
-											key={repair.id}
-											className="rounded border border-[#2a2a35] bg-[#0f0f10] p-2"
-										>
-											<div className="flex items-center justify-between gap-2">
-												<p className="text-lg text-[#f1f1f3]">
-													{repair.ticketNumber} • {repair.status}
-													{repair.invoice?.invoiceNumber
-														? ` • ${repair.invoice.invoiceNumber}`
-														: ""}
-												</p>
-												<div className="flex items-center gap-1">
+								<div className="max-h-36 space-y-1 overflow-auto">
+									{detailCustomer.repairs?.length ? (
+										detailCustomer.repairs.map((repair: any) => (
+											<div
+												key={repair.id}
+												className="rounded-md border border-[var(--border)] bg-[var(--bg)] p-2"
+											>
+												<div className="flex items-center justify-between gap-2">
+													<p className="min-w-0 truncate text-xs font-bold text-[var(--text)]">
+														{repair.ticketNumber} - {repair.status}
+													</p>
 													<button
 														type="button"
 														onClick={() => openRepairDetail(repair.id)}
-														className="rounded border border-[#2a2a35] px-2 py-1 text-[10px] text-[#f1f1f3]"
+														className="shrink-0 rounded border border-[var(--border)] px-2 py-1 text-[10px]! font-bold text-[var(--text)]"
 													>
 														{t("customers.openRepairJob")}
 													</button>
-													{repair.invoice?.id ? (
+												</div>
+												{repair.invoice?.id ? (
+													<button
+														type="button"
+														onClick={() => openInvoiceDetail(repair.invoice.id)}
+														className="mt-1 text-[10px]! font-bold text-[var(--primary)]"
+													>
+														{repair.invoice.invoiceNumber || t("customers.openInvoice")}
+													</button>
+												) : null}
+											</div>
+										))
+									) : (
+										<p className="rounded-md border border-dashed border-[var(--border)] p-3 text-center text-xs text-[var(--muted)]">
+											{text(isArabic, "لا توجد طلبات صيانة مرتبطة", "No linked repair jobs")}
+										</p>
+									)}
+								</div>
+							</div>
+
+							<div className="mt-3">
+								<p className="mb-2 text-xs font-black text-[var(--muted)]">
+									{t("customers.purchaseHistory")}
+								</p>
+								<div className="max-h-36 space-y-1 overflow-auto">
+									{detailCustomer.sales?.length ? (
+										detailCustomer.sales.map((sale: any) => (
+											<div
+												key={sale.id}
+												className="rounded-md border border-[var(--border)] bg-[var(--bg)] p-2"
+											>
+												<div className="flex items-center justify-between gap-2">
+													<p className="min-w-0 truncate text-xs font-bold text-[var(--text)]">
+														{sale.saleNumber} - {money(sale.finalAmount)}
+													</p>
+													{sale.invoice?.id ? (
 														<button
 															type="button"
-															onClick={() =>
-																openInvoiceDetail(repair.invoice.id)
-															}
-															className="rounded border border-[#2a2a35] px-2 py-1 text-[10px] text-[#f1f1f3]"
+															onClick={() => openInvoiceDetail(sale.invoice.id)}
+															className="shrink-0 rounded border border-[var(--border)] px-2 py-1 text-[10px]! font-bold text-[var(--text)]"
 														>
 															{t("customers.openInvoice")}
 														</button>
 													) : null}
 												</div>
 											</div>
-										</div>
-									))}
+										))
+									) : (
+										<p className="rounded-md border border-dashed border-[var(--border)] p-3 text-center text-xs text-[var(--muted)]">
+											{text(isArabic, "لا توجد مشتريات مرتبطة", "No linked purchases")}
+										</p>
+									)}
 								</div>
 							</div>
-							<div>
-								<p className="mb-1 font-medium text-[#f1f1f3] text-xl">
-									{t("customers.purchaseHistory")}
-								</p>
-								<div className="max-h-32 space-y-1 overflow-auto">
-									{selectedCustomer.sales?.map((sale: any) => (
-										<div
-											key={sale.id}
-											className="rounded border border-[#2a2a35] bg-[#0f0f10] p-2"
-										>
-											<div className="flex items-center justify-between gap-2">
-												<p className="text-lg text-[#f1f1f3]">
-													{sale.saleNumber} •{" "}
-													<span className="text-main dark:text-yellow-400">
-														{money(sale.finalAmount)}
-													</span>
-													{sale.invoice?.invoiceNumber
-														? ` • ${sale.invoice.invoiceNumber}`
-														: ""}
-												</p>
-												{sale.invoice?.id ? (
-													<button
-														type="button"
-														onClick={() => openInvoiceDetail(sale.invoice.id)}
-														className="rounded border border-[#2a2a35] px-2 py-1 text-[10px] text-[#f1f1f3]"
-													>
-														{t("customers.openInvoice")}
-													</button>
-												) : null}
-											</div>
-										</div>
-									))}
-								</div>
-							</div>
-							<p className="text-[#f1f1f3] text-lg py-3">
-								{t("customers.lifetimeSpend")}:{" "}
-								<span className="text-green-600 font-bold">
-									{money(selectedCustomer.totalSpent || 0)}
-								</span>
-							</p>
-							<p className="text-[#9ca3af] text-lg">
-								{t("customers.outstandingdebit")}:{" "}
-								<span className="text-[#ef4444] font-bold">
-									{money(customerOutstandingDebit)}
-								</span>
-							</p>
-							<p className="text-[#9ca3af] text-lg">
-								{t("customers.loyaltyPoints")}:{" "}
-								<span className="dark:text-white text-black font-bold">
-									{selectedCustomer.loyaltyPoints || 0}
-								</span>
-							</p>
+
 						</div>
 					) : (
-						<p className="text-xs text-[#6b7280]">
-							{t("customers.selectCustomerRow")}
-						</p>
+						<div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 p-8 text-center text-[var(--muted)]">
+							<Phone className="size-10" />
+							<p className="text-sm font-black text-[var(--text)]">
+								{t("customers.selectCustomerRow")}
+							</p>
+							<p className="text-xs">
+								{text(
+									isArabic,
+									"استخدم البحث أو اختر عميلاً من الجدول لعرض التفاصيل.",
+									"Use search or select a customer from the table to show details.",
+								)}
+							</p>
+						</div>
 					)}
-				</div>
+				</aside>
 			</div>
+
 			<Modal
 				title="Broadcast WhatsApp message"
 				open={isBroadcastModalOpen}
@@ -518,11 +949,11 @@ function CustomersPage() {
 			>
 				<div className="space-y-3">
 					<label className="space-y-1">
-						<span className="text-[11px] text-[#9ca3af]">Message</span>
+						<span className="text-[11px] text-[var(--muted)]">Message</span>
 						<textarea
 							value={broadcastMessageDraft}
 							onChange={(event) => setBroadcastMessageDraft(event.target.value)}
-							className="h-32 w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+							className="h-32 w-full rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
 							placeholder="Enter broadcast message"
 						/>
 					</label>
@@ -533,9 +964,9 @@ function CustomersPage() {
 							onChange={(event) =>
 								setBroadcastOnlyOptedIn(event.target.checked)
 							}
-							className="rounded border-[#2a2a35] bg-[#0f0f10]"
+							className="rounded border-[var(--border)] bg-[var(--bg)]"
 						/>
-						<span className="text-sm text-[#9ca3af]">
+						<span className="text-sm text-[var(--muted)]">
 							Send only to opted-in customers
 						</span>
 					</label>
@@ -543,7 +974,7 @@ function CustomersPage() {
 						<button
 							type="button"
 							onClick={() => setIsBroadcastModalOpen(false)}
-							className="rounded-md border border-[#2a2a35] px-3 py-1.5 text-xs"
+							className="rounded-md border border-[var(--border)] px-3 py-1.5 text-xs"
 						>
 							{t("common.cancel")}
 						</button>
@@ -551,7 +982,7 @@ function CustomersPage() {
 							type="button"
 							onClick={handleSendBroadcast}
 							disabled={!broadcastMessageDraft.trim()}
-							className="rounded-md bg-[#6366f1] px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50"
+							className="rounded-md bg-[var(--primary)] px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50"
 						>
 							Send
 						</button>
@@ -566,11 +997,11 @@ function CustomersPage() {
 			>
 				<div className="space-y-3">
 					<label className="space-y-1">
-						<span className="text-[11px] text-[#9ca3af]">Message</span>
+						<span className="text-[11px] text-[var(--muted)]">Message</span>
 						<textarea
 							value={whatsAppMessageDraft}
 							onChange={(event) => setWhatsAppMessageDraft(event.target.value)}
-							className="h-32 w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+							className="h-32 w-full rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
 							placeholder="Enter WhatsApp message"
 						/>
 					</label>
@@ -578,7 +1009,7 @@ function CustomersPage() {
 						<button
 							type="button"
 							onClick={() => setIsWhatsAppModalOpen(false)}
-							className="rounded-md border border-[#2a2a35] px-3 py-1.5 text-xs"
+							className="rounded-md border border-[var(--border)] px-3 py-1.5 text-xs"
 						>
 							{t("common.cancel")}
 						</button>
@@ -586,7 +1017,7 @@ function CustomersPage() {
 							type="button"
 							onClick={handleSendWhatsApp}
 							disabled={!whatsAppMessageDraft.trim()}
-							className="rounded-md bg-[#22c55e] px-3 py-1.5 text-xs font-medium text-black disabled:opacity-50"
+							className="rounded-md bg-[var(--success)] px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50"
 						>
 							Send
 						</button>

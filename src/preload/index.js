@@ -276,6 +276,24 @@ contextBridge.exposeInMainWorld("api", {
 		const newRecordListener = () => callback("new-record");
 		const focusSearchListener = () => callback("focus-search");
 		const navigateListener = (_event, page) => callback("navigate", page);
+		const quickActionChannels = [
+			"quick-action:new-maintenance",
+			"quick-action:new-sale",
+			"quick-action:new-product",
+			"quick-action:new-customer",
+			"quick-action:new-supplier",
+			"quick-action:new-expense",
+			"quick-action:new-debt",
+			"quick-action:new-purchase-order",
+			"quick-action:open-settings",
+			"quick-action:open-reports",
+			"quick-action:focus-search",
+		];
+		const quickActionListeners = quickActionChannels.map((channel) => {
+			const listener = () => callback(channel);
+			ipcRenderer.on(channel, listener);
+			return { channel, listener };
+		});
 
 		ipcRenderer.on("menu:new-record", newRecordListener);
 		ipcRenderer.on("menu:focus-search", focusSearchListener);
@@ -285,6 +303,21 @@ contextBridge.exposeInMainWorld("api", {
 			ipcRenderer.removeListener("menu:new-record", newRecordListener);
 			ipcRenderer.removeListener("menu:focus-search", focusSearchListener);
 			ipcRenderer.removeListener("menu:navigate", navigateListener);
+			quickActionListeners.forEach(({ channel, listener }) => {
+				ipcRenderer.removeListener(channel, listener);
+			});
+		};
+	},
+	onDataChanged: (callback) => {
+		if (typeof callback !== "function") {
+			return () => {};
+		}
+
+		const listener = (_event, payload) => callback(payload);
+		ipcRenderer.on("data:changed", listener);
+
+		return () => {
+			ipcRenderer.removeListener("data:changed", listener);
 		};
 	},
 });

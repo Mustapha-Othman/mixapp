@@ -646,6 +646,9 @@ model PurchaseOrderItem {
   inventoryItemId Int
   quantity        Int
   unitCost        Float         @default(0)
+  sellPrice       Float?
+  priceChangeReason String?
+  priceChangeType   String?
   createdAt       DateTime      @default(now())
   purchaseOrder   PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
 

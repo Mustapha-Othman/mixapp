@@ -29,10 +29,15 @@ import {
 	Banknote,
 	Boxes,
 	CalendarDays,
+	Check,
+	ChevronDown,
+	ChevronUp,
 	CircleDollarSign,
+	Columns3,
 	CreditCard,
 	FileBarChart,
 	FileText,
+	Grid2X2,
 	Landmark,
 	PackageSearch,
 	Receipt,
@@ -40,6 +45,7 @@ import {
 	RotateCcw,
 	ShoppingBag,
 	Store,
+	Table2,
 	TrendingDown,
 	TrendingUp,
 	Users,
@@ -47,16 +53,25 @@ import {
 	Warehouse,
 	Wrench,
 } from "lucide-react";
-import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import {
+	Fragment,
+	memo,
+	useCallback,
+	useEffect,
+	useMemo,
+	useState,
+} from "react";
 import { useShallow } from "zustand/react/shallow";
 import { formatHumanDateTime } from "../../lib/dateTime";
 import { localizeErrorMessage } from "../../lib/lang";
 import { cn } from "../../lib/utils";
+import type { DataChangeEvent } from "../../types/database";
 import { useLang } from "../hooks/useLang";
 import { useAppActionsStore } from "../stores/appActionsStore";
 
 type DatePreset = "today" | "yesterday" | "week" | "month" | "year" | "custom";
 type ViewMode = "simple" | "details";
+type ReportDataViewMode = "table" | "cards";
 type MetricTone = "green" | "red" | "amber" | "blue" | "neutral";
 type DetailGroupKey =
 	| "profit"
@@ -77,6 +92,8 @@ type DetailColumn = {
 	label: string;
 	money?: boolean;
 	date?: boolean;
+	primary?: boolean;
+	hiddenByDefault?: boolean;
 };
 
 type DetailReportConfig = {
@@ -110,6 +127,12 @@ type ChartSection = {
 	valueKeys: string[];
 	rows: Array<Record<string, unknown>>;
 	isTimeSeries: boolean;
+};
+
+type ReportTableGroup = {
+	key: string;
+	label: string;
+	rows: Array<{ row: Record<string, unknown>; index: number }>;
 };
 
 const toIsoDate = (date: Date) => format(date, "yyyy-MM-dd");
@@ -183,6 +206,16 @@ const CHART_COLORS = [
 	"var(--danger)",
 	"var(--subtle)",
 ];
+const PRIMARY_KEY_PATTERNS = [
+	/date|time|timestamp|createdAt|created_at|paid_at|invoiceDate/i,
+	/invoice|saleNumber|po_number|ticket|reference|number/i,
+	/customer|supplier|product|item|device|entity_label|user/i,
+	/status|type|method|direction|source/i,
+	/total|actualRevenue|returnValue|amount$|gross|net|value/i,
+	/paid|amountPaid|cashIn|cashOut/i,
+	/remaining|due|balance|debt|owed/i,
+];
+const DETAIL_STORAGE_PREFIX = "unoliteSystem.reports.detailView.";
 
 const valueLabel = (value: unknown, fallback = "-") => {
 	if (value === null || value === undefined || value === "") {
@@ -322,6 +355,546 @@ const buildChartSection = (
 	};
 };
 
+const isPrimaryReportKey = (key: string) =>
+	PRIMARY_KEY_PATTERNS.some((pattern) => pattern.test(key));
+
+const makeColumnSignature = (columns: DetailColumn[]) =>
+	columns.map((column) => column.key).join("|");
+
+const safeReadDetailPrefs = (
+	storageKey: string,
+	columnSignature: string,
+): { visibleKeys?: string[]; viewMode?: ReportDataViewMode } => {
+	if (typeof window === "undefined") {
+		return {};
+	}
+	try {
+		const raw = window.localStorage.getItem(storageKey);
+		if (!raw) {
+			return {};
+		}
+		const parsed = JSON.parse(raw) as {
+			columns?: string;
+			visibleKeys?: unknown;
+			viewMode?: unknown;
+		};
+		if (parsed.columns !== columnSignature) {
+			return {};
+		}
+		return {
+			visibleKeys: Array.isArray(parsed.visibleKeys)
+				? parsed.visibleKeys.filter(
+						(value): value is string => typeof value === "string",
+					)
+				: undefined,
+			viewMode:
+				parsed.viewMode === "cards" || parsed.viewMode === "table"
+					? parsed.viewMode
+					: undefined,
+		};
+	} catch {
+		return {};
+	}
+};
+
+const safeWriteDetailPrefs = (
+	storageKey: string,
+	columnSignature: string,
+	visibleKeys: string[],
+	viewMode: ReportDataViewMode,
+) => {
+	if (typeof window === "undefined") {
+		return;
+	}
+	try {
+		window.localStorage.setItem(
+			storageKey,
+			JSON.stringify({ columns: columnSignature, visibleKeys, viewMode }),
+		);
+	} catch {
+		// localStorage can be unavailable in restricted runtime contexts.
+	}
+};
+
+const groupRowsForReportTable = (
+	rows: Array<{ row: Record<string, unknown>; index: number }>,
+	columns: DetailColumn[],
+	formatCell: (key: string, value: unknown, column?: DetailColumn) => string,
+): ReportTableGroup[] => {
+	if (rows.length < 30) {
+		return [{ key: "all", label: "", rows }];
+	}
+	const groupColumn =
+		columns.find((column) => column.date) ||
+		columns.find((column) => isDateKey(column.key)) ||
+		columns.find((column) => /status|type|method/i.test(column.key));
+	if (!groupColumn) {
+		return [{ key: "all", label: "", rows }];
+	}
+	const groups = new Map<string, ReportTableGroup>();
+	rows.forEach((entry) => {
+		const rawLabel = formatCell(
+			groupColumn.key,
+			entry.row[groupColumn.key],
+			groupColumn,
+		);
+		const label = rawLabel || "-";
+		const key = `${groupColumn.key}:${label}`;
+		const group = groups.get(key) || { key, label, rows: [] };
+		group.rows.push(entry);
+		groups.set(key, group);
+	});
+	return Array.from(groups.values());
+};
+
+function ReportDataView({
+	reportKey,
+	rows,
+	columns,
+	isRtl,
+	formatCell,
+	t,
+	rp,
+}: {
+	reportKey: string;
+	rows: Array<Record<string, unknown>>;
+	columns?: DetailColumn[];
+	isRtl: boolean;
+	formatCell: (key: string, value: unknown, column?: DetailColumn) => string;
+	t: (key: string) => string;
+	rp: (key: string) => string;
+}) {
+	const visibleRows = useMemo(
+		() => rows.slice(0, 250).map((row, index) => ({ row, index })),
+		[rows],
+	);
+	const resolvedColumns = useMemo<DetailColumn[]>(() => {
+		if (columns?.length) {
+			return columns.map((column) => ({
+				...column,
+				primary:
+					column.primary ??
+					(column.hiddenByDefault ? false : isPrimaryReportKey(column.key)),
+				hiddenByDefault:
+					column.hiddenByDefault ??
+					(!column.primary && !isPrimaryReportKey(column.key)),
+			}));
+		}
+		const inferred = Array.from(
+			new Set(
+				visibleRows
+					.slice(0, 20)
+					.flatMap((entry) => Object.keys(entry.row || {}).slice(0, 14)),
+			),
+		);
+		return inferred.map((key) => ({
+			key,
+			label: humanizeKeyFromTokens(key, t),
+			money: isMoneyKey(key),
+			date: isDateKey(key),
+			primary: isPrimaryReportKey(key),
+			hiddenByDefault: !isPrimaryReportKey(key),
+		}));
+	}, [columns, t, visibleRows]);
+	const primaryColumns = useMemo(() => {
+		const preferred = resolvedColumns.filter((column) => column.primary);
+		return (preferred.length > 0 ? preferred : resolvedColumns).slice(0, 7);
+	}, [resolvedColumns]);
+	const defaultVisibleKeys = useMemo(() => {
+		const defaults = resolvedColumns
+			.filter((column) => !column.hiddenByDefault)
+			.map((column) => column.key);
+		return defaults.length > 0
+			? defaults.slice(0, 8)
+			: primaryColumns.map((column) => column.key);
+	}, [primaryColumns, resolvedColumns]);
+	const columnSignature = useMemo(
+		() => makeColumnSignature(resolvedColumns),
+		[resolvedColumns],
+	);
+	const storageKey = `${DETAIL_STORAGE_PREFIX}${reportKey}`;
+	const initialPrefs = useMemo(
+		() => safeReadDetailPrefs(storageKey, columnSignature),
+		[columnSignature, storageKey],
+	);
+	const [visibleKeys, setVisibleKeys] = useState<string[]>(
+		() => initialPrefs.visibleKeys || defaultVisibleKeys,
+	);
+	const [dataViewMode, setDataViewMode] = useState<ReportDataViewMode>(
+		() => initialPrefs.viewMode || "table",
+	);
+	const [isColumnPanelOpen, setIsColumnPanelOpen] = useState(false);
+	const [expandedRows, setExpandedRows] = useState<Set<number>>(() => new Set());
+	const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(
+		() => new Set(),
+	);
+
+	useEffect(() => {
+		setVisibleKeys((current) => {
+			const allowed = new Set(resolvedColumns.map((column) => column.key));
+			const next = current.filter((key) => allowed.has(key));
+			return next.length > 0 ? next : defaultVisibleKeys;
+		});
+	}, [defaultVisibleKeys, resolvedColumns]);
+
+	useEffect(() => {
+		safeWriteDetailPrefs(
+			storageKey,
+			columnSignature,
+			visibleKeys,
+			dataViewMode,
+		);
+	}, [columnSignature, dataViewMode, storageKey, visibleKeys]);
+
+	const displayColumns = useMemo(() => {
+		const keySet = new Set(visibleKeys);
+		const selected = resolvedColumns.filter((column) => keySet.has(column.key));
+		return (selected.length > 0 ? selected : primaryColumns).slice(0, 8);
+	}, [primaryColumns, resolvedColumns, visibleKeys]);
+	const detailColumns = useMemo(() => {
+		const visible = new Set(displayColumns.map((column) => column.key));
+		return resolvedColumns.filter((column) => !visible.has(column.key));
+	}, [displayColumns, resolvedColumns]);
+	const groupedRows = useMemo(
+		() => groupRowsForReportTable(visibleRows, resolvedColumns, formatCell),
+		[formatCell, resolvedColumns, visibleRows],
+	);
+
+	const toggleColumn = useCallback(
+		(key: string) => {
+			setVisibleKeys((current) => {
+				if (current.includes(key)) {
+					const next = current.filter((item) => item !== key);
+					return next.length > 0 ? next : current;
+				}
+				return [...current, key];
+			});
+		},
+		[setVisibleKeys],
+	);
+	const toggleRow = useCallback((index: number) => {
+		setExpandedRows((current) => {
+			const next = new Set(current);
+			if (next.has(index)) {
+				next.delete(index);
+			} else {
+				next.add(index);
+			}
+			return next;
+		});
+	}, []);
+	const toggleGroup = useCallback((key: string) => {
+		setCollapsedGroups((current) => {
+			const next = new Set(current);
+			if (next.has(key)) {
+				next.delete(key);
+			} else {
+				next.add(key);
+			}
+			return next;
+		});
+	}, []);
+
+	if (visibleRows.length < 1) {
+		return (
+			<div
+				className={cn(
+					PANEL_MUTED,
+					"p-8 text-center text-sm text-[var(--muted)]",
+				)}
+			>
+				{rp("states.noRecords")}
+			</div>
+		);
+	}
+
+	const renderDetails = (row: Record<string, unknown>) => {
+		if (detailColumns.length < 1) {
+			return null;
+		}
+		return (
+			<div className="grid gap-2 md:grid-cols-2 xl:grid-cols-4">
+				{detailColumns.map((column) => (
+					<div
+						key={column.key}
+						className="rounded-md border border-[var(--border)] bg-[var(--bg)] p-2"
+					>
+						<p className="text-xs font-semibold text-[var(--muted)]">
+							{column.label}
+						</p>
+						<p className="mt-1 break-words text-sm font-semibold text-[var(--text)]">
+							{formatCell(column.key, row[column.key], column)}
+						</p>
+					</div>
+				))}
+			</div>
+		);
+	};
+
+	const renderToolbar = () => (
+		<div className="flex flex-wrap items-center justify-between gap-2">
+			<div className="text-xs font-semibold text-[var(--muted)]">
+				{visibleRows.length} {rp("dataView.records")}
+			</div>
+			<div className="flex flex-wrap items-center gap-2">
+				<div className="flex rounded-md border border-[var(--border)] bg-[var(--bg)] p-1">
+					<button
+						type="button"
+						onClick={() => setDataViewMode("table")}
+						className={cn(
+							"inline-flex h-8 items-center gap-1 rounded px-2 text-xs font-semibold",
+							dataViewMode === "table"
+								? "bg-[var(--primary)] text-white"
+								: "text-[var(--subtle)] hover:bg-[color-mix(in_srgb,var(--primary)_8%,var(--surface))]",
+						)}
+						aria-label={rp("dataView.tableView")}
+					>
+						<Table2 size={14} />
+						{rp("dataView.tableView")}
+					</button>
+					<button
+						type="button"
+						onClick={() => setDataViewMode("cards")}
+						className={cn(
+							"inline-flex h-8 items-center gap-1 rounded px-2 text-xs font-semibold",
+							dataViewMode === "cards"
+								? "bg-[var(--primary)] text-white"
+								: "text-[var(--subtle)] hover:bg-[color-mix(in_srgb,var(--primary)_8%,var(--surface))]",
+						)}
+						aria-label={rp("dataView.cardView")}
+					>
+						<Grid2X2 size={14} />
+						{rp("dataView.cardView")}
+					</button>
+				</div>
+				<div className="relative">
+					<button
+						type="button"
+						onClick={() => setIsColumnPanelOpen((current) => !current)}
+						className="inline-flex h-10 items-center gap-2 rounded-md border border-[var(--border)] bg-[var(--surface)] px-3 text-xs font-semibold text-[var(--text)] hover:bg-[color-mix(in_srgb,var(--primary)_8%,var(--surface))]"
+						aria-label={rp("dataView.customizeColumns")}
+					>
+						<Columns3 size={15} />
+						{rp("dataView.customizeColumns")}
+						<ChevronDown size={14} />
+					</button>
+					{isColumnPanelOpen ? (
+						<div
+							className={cn(
+								"absolute top-11 z-30 w-72 rounded-md border border-[var(--border)] bg-[var(--surface)] p-2 shadow-xl",
+								isRtl ? "left-0" : "right-0",
+							)}
+						>
+							<div className="mb-2 flex items-center justify-between gap-2 border-b border-[var(--border)] pb-2">
+								<p className="text-sm font-semibold text-[var(--text)]">
+									{rp("dataView.visibleColumns")}
+								</p>
+								<button
+									type="button"
+									onClick={() => setVisibleKeys(defaultVisibleKeys)}
+									className="rounded border border-[var(--border)] px-2 py-1 text-xs text-[var(--muted)] hover:text-[var(--text)]"
+								>
+									{rp("dataView.resetColumns")}
+								</button>
+							</div>
+							<div className="grid max-h-80 gap-1 overflow-y-auto">
+								{resolvedColumns.map((column) => {
+									const checked = visibleKeys.includes(column.key);
+									return (
+										<button
+											key={column.key}
+											type="button"
+											onClick={() => toggleColumn(column.key)}
+											className="flex items-center justify-between gap-3 rounded px-2 py-1.5 text-start text-sm text-[var(--text)] hover:bg-[var(--bg)]"
+										>
+											<span>{column.label}</span>
+											<span
+												className={cn(
+													"flex size-5 items-center justify-center rounded border",
+													checked
+														? "border-[var(--primary)] bg-[var(--primary)] text-white"
+														: "border-[var(--border)] text-transparent",
+												)}
+											>
+												<Check size={13} />
+											</span>
+										</button>
+									);
+								})}
+							</div>
+						</div>
+					) : null}
+				</div>
+			</div>
+		</div>
+	);
+
+	const renderCards = () => (
+		<div className="grid gap-3 xl:grid-cols-2">
+			{visibleRows.map(({ row, index }) => {
+				const isExpanded = expandedRows.has(index);
+				return (
+					<div key={index} className={cn(PANEL_MUTED, "p-3")}>
+						<div className="grid gap-2 md:grid-cols-2">
+							{displayColumns.map((column, columnIndex) => (
+								<div
+									key={column.key}
+									className={cn(
+										"min-w-0",
+										columnIndex === 0 ? "md:col-span-2" : "",
+									)}
+								>
+									<p className="text-xs font-semibold text-[var(--muted)]">
+										{column.label}
+									</p>
+									<p className="mt-0.5 break-words text-sm font-bold text-[var(--text)]">
+										{formatCell(column.key, row[column.key], column)}
+									</p>
+								</div>
+							))}
+						</div>
+						{detailColumns.length > 0 ? (
+							<div className="mt-3">
+								<button
+									type="button"
+									onClick={() => toggleRow(index)}
+									className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] px-2 py-1 text-xs font-semibold text-[var(--subtle)] hover:text-[var(--text)]"
+								>
+									{isExpanded
+										? rp("dataView.hideDetails")
+										: rp("dataView.showDetails")}
+									{isExpanded ? (
+										<ChevronUp size={14} />
+									) : (
+										<ChevronDown size={14} />
+									)}
+								</button>
+								{isExpanded ? (
+									<div className="mt-3">{renderDetails(row)}</div>
+								) : null}
+							</div>
+						) : null}
+					</div>
+				);
+			})}
+		</div>
+	);
+
+	const renderTable = () => (
+		<div className="space-y-2">
+			{groupedRows.map((group) => {
+				const collapsed = collapsedGroups.has(group.key);
+				return (
+					<div key={group.key} className="overflow-hidden rounded-md border border-[var(--border)] bg-[var(--surface)]">
+						{group.label ? (
+							<button
+								type="button"
+								onClick={() => toggleGroup(group.key)}
+								className="flex w-full items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-start text-sm font-semibold text-[var(--text)]"
+							>
+								<span>{group.label}</span>
+								<span className="inline-flex items-center gap-2 text-xs text-[var(--muted)]">
+									{group.rows.length} {rp("dataView.records")}
+									{collapsed ? (
+										<ChevronDown size={15} />
+									) : (
+										<ChevronUp size={15} />
+									)}
+								</span>
+							</button>
+						) : null}
+						{collapsed ? null : (
+							<table className="w-full table-fixed border-collapse text-sm">
+								<thead>
+									<tr className="border-b border-[var(--border)] bg-[color-mix(in_srgb,var(--surface)_82%,var(--bg))] text-[var(--subtle)]">
+										{displayColumns.map((column) => (
+											<th
+												key={column.key}
+												className="px-3 py-2 text-start text-xs font-semibold"
+											>
+												{column.label}
+											</th>
+										))}
+										<th className="w-32 px-3 py-2 text-end text-xs font-semibold">
+											{t("reports.details")}
+										</th>
+									</tr>
+								</thead>
+								<tbody>
+									{group.rows.map(({ row, index }) => {
+										const isExpanded = expandedRows.has(index);
+										return (
+											<Fragment key={`entry-${index}`}>
+												<tr
+													key={`row-${index}`}
+													className="border-b border-[var(--border)] text-[var(--text)] transition hover:bg-[color-mix(in_srgb,var(--primary)_8%,var(--surface))]"
+												>
+													{displayColumns.map((column) => (
+														<td
+															key={column.key}
+															className="min-w-0 px-3 py-2 align-top"
+														>
+															<div className="truncate font-semibold">
+																{formatCell(
+																	column.key,
+																	row[column.key],
+																	column,
+																)}
+															</div>
+														</td>
+													))}
+													<td className="px-3 py-2 text-end align-top">
+														<button
+															type="button"
+															onClick={() => toggleRow(index)}
+															className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] px-2 py-1 text-xs font-semibold text-[var(--subtle)] hover:text-[var(--text)]"
+														>
+															{isExpanded
+																? rp("dataView.hideDetails")
+																: rp("dataView.showDetails")}
+															{isExpanded ? (
+																<ChevronUp size={14} />
+															) : (
+																<ChevronDown size={14} />
+															)}
+														</button>
+													</td>
+												</tr>
+												{isExpanded ? (
+													<tr key={`details-${index}`}>
+														<td
+															colSpan={displayColumns.length + 1}
+															className="border-b border-[var(--border)] bg-[var(--bg)] p-3"
+														>
+															{renderDetails(row)}
+														</td>
+													</tr>
+												) : null}
+											</Fragment>
+										);
+									})}
+								</tbody>
+							</table>
+						)}
+					</div>
+				);
+			})}
+		</div>
+	);
+
+	return (
+		<div className="space-y-3">
+			{renderToolbar()}
+			{dataViewMode === "cards" ? renderCards() : renderTable()}
+			{rows.length > visibleRows.length ? (
+				<div className="rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-xs text-[var(--muted)]">
+					{rp("dataView.showingFirst")} {visibleRows.length}
+				</div>
+			) : null}
+		</div>
+	);
+}
+
 function ReportsPage() {
 	const { t, uiLanguage } = useLang();
 	const isRtl = uiLanguage === "ar";
@@ -400,76 +973,90 @@ function ReportsPage() {
 				{
 					key: "invoiceNumber",
 					label: rp("columns.invoice"),
+					primary: true,
 				},
 				{
 					key: "date",
 					label: t("common.date"),
 					date: true,
+					primary: true,
 				},
-				{ key: "customer", label: t("common.customer") },
+				{ key: "customer", label: t("common.customer"), primary: true },
 				{
 					key: "paymentType",
 					label: rp("columns.payment"),
+					primary: true,
 				},
 				{
 					key: "total",
 					label: t("common.total"),
 					money: true,
+					primary: true,
 				},
 				{
 					key: "paid",
 					label: rp("columns.paid"),
 					money: true,
+					primary: true,
 				},
 				{
 					key: "remaining",
 					label: rp("columns.due"),
 					money: true,
+					primary: true,
 				},
 				{
 					key: "expectedProfit",
 					label: rp("columns.profit"),
 					money: true,
+					hiddenByDefault: true,
 				},
 				{
 					key: "returnedAmount",
 					label: rp("columns.returned"),
 					money: true,
+					hiddenByDefault: true,
 				},
 			],
 			returns: [
-				{ key: "saleNumber", label: rp("columns.invoice") },
+				{ key: "saleNumber", label: rp("columns.invoice"), primary: true },
 				{
 					key: "date",
 					label: t("common.date"),
 					date: true,
+					primary: true,
 				},
-				{ key: "product", label: rp("columns.product") },
-				{ key: "quantity", label: rp("columns.quantity") },
+				{ key: "product", label: rp("columns.product"), primary: true },
+				{ key: "quantity", label: rp("columns.quantity"), primary: true },
 				{
 					key: "returnValue",
 					label: rp("columns.returnValue"),
 					money: true,
+					primary: true,
 				},
 				{
 					key: "returnedCost",
 					label: rp("columns.returnedCost"),
 					money: true,
+					hiddenByDefault: true,
 				},
 				{
 					key: "profitImpact",
 					label: rp("columns.profitImpact"),
 					money: true,
+					hiddenByDefault: true,
 				},
 				{
 					key: "cashRefund",
 					label: rp("columns.cashRefund"),
 					money: true,
+					primary: true,
 				},
 				{
 					key: "debtReduction",
 					label: rp("columns.debtReduction"),
 					money: true,
+					primary: true,
 				},
 			],
 			inventoryMovements: [
@@ -477,22 +1064,26 @@ function ReportsPage() {
 					key: "date",
 					label: t("common.date"),
 					date: true,
+					primary: true,
 				},
-				{ key: "product", label: rp("columns.product") },
+				{ key: "product", label: rp("columns.product"), primary: true },
 				{
 					key: "movementType",
 					label: rp("columns.movement"),
+					primary: true,
 				},
-				{ key: "delta", label: rp("columns.change") },
+				{ key: "delta", label: rp("columns.change"), primary: true },
 				{
 					key: "unitCost",
 					label: rp("columns.unitCost"),
 					money: true,
+					hiddenByDefault: true,
 				},
 				{
 					key: "affectedValue",
 					label: rp("columns.affectedValue"),
 					money: true,
+					primary: true,
 				},
 			],
 			inventoryAdjustments: [
@@ -500,139 +1091,163 @@ function ReportsPage() {
 					key: "date",
 					label: t("common.date"),
 					date: true,
+					primary: true,
 				},
-				{ key: "product", label: rp("columns.product") },
-				{ key: "quantityBefore", label: rp("columns.before") },
+				{ key: "product", label: rp("columns.product"), primary: true },
+				{ key: "quantityBefore", label: rp("columns.before"), primary: true },
 				{
 					key: "actualQuantity",
 					label: rp("columns.actual"),
+					primary: true,
 				},
-				{ key: "difference", label: rp("columns.difference") },
-				{ key: "adjustmentType", label: t("common.type") },
+				{ key: "difference", label: rp("columns.difference"), primary: true },
+				{ key: "adjustmentType", label: t("common.type"), primary: true },
 				{
 					key: "unitCost",
 					label: rp("columns.unitCost"),
 					money: true,
+					hiddenByDefault: true,
 				},
 				{
 					key: "financialImpact",
 					label: rp("columns.financialImpact"),
 					money: true,
+					primary: true,
 				},
-				{ key: "reason", label: rp("columns.reason") },
-				{ key: "user", label: t("reports.user") },
+				{ key: "reason", label: rp("columns.reason"), hiddenByDefault: true },
+				{ key: "user", label: t("reports.user"), hiddenByDefault: true },
 			],
 			damagedStock: [
 				{
 					key: "date",
 					label: t("common.date"),
 					date: true,
+					primary: true,
 				},
-				{ key: "product", label: rp("columns.product") },
-				{ key: "quantity", label: rp("columns.quantity") },
+				{ key: "product", label: rp("columns.product"), primary: true },
+				{ key: "quantity", label: rp("columns.quantity"), primary: true },
 				{
 					key: "unitCost",
 					label: rp("columns.unitCost"),
 					money: true,
+					hiddenByDefault: true,
 				},
 				{
 					key: "totalLoss",
 					label: rp("columns.totalLoss"),
 					money: true,
+					primary: true,
 				},
-				{ key: "reason", label: rp("columns.reason") },
-				{ key: "user", label: t("reports.user") },
-				{ key: "notes", label: t("common.notes") },
+				{ key: "reason", label: rp("columns.reason"), primary: true },
+				{ key: "user", label: t("reports.user"), hiddenByDefault: true },
+				{ key: "notes", label: t("common.notes"), hiddenByDefault: true },
 			],
 			cashMovements: [
 				{
 					key: "date",
 					label: t("common.date"),
 					date: true,
+					primary: true,
 				},
-				{ key: "direction", label: rp("columns.direction") },
-				{ key: "source", label: rp("columns.source") },
-				{ key: "method", label: rp("columns.method") },
+				{ key: "direction", label: rp("columns.direction"), primary: true },
+				{ key: "source", label: rp("columns.source"), primary: true },
+				{ key: "method", label: rp("columns.method"), primary: true },
 				{
 					key: "amount",
 					label: t("reportFields.amount"),
 					money: true,
+					primary: true,
 				},
-				{ key: "reference", label: rp("columns.reference") },
+				{ key: "reference", label: rp("columns.reference"), primary: true },
 			],
 			repairJobsFinancial: [
 				{
 					key: "invoiceNumber",
 					label: rp("columns.invoice"),
+					primary: true,
 				},
 				{
 					key: "invoiceDate",
 					label: t("common.date"),
 					date: true,
+					primary: true,
 				},
-				{ key: "customer", label: t("common.customer") },
-				{ key: "device", label: t("reportFields.device") },
+				{ key: "customer", label: t("common.customer"), primary: true },
+				{ key: "device", label: t("reportFields.device"), primary: true },
 				{
 					key: "status",
 					label: rp("columns.repairStatus"),
+					primary: true,
 				},
 				{
 					key: "actualRevenue",
 					label: rp("columns.actualRevenue"),
 					money: true,
+					primary: true,
 				},
 				{
 					key: "expectedRevenue",
 					label: rp("columns.expectedRevenue"),
 					money: true,
+					hiddenByDefault: true,
 				},
 				{
 					key: "partsUsed",
 					label: rp("columns.partsUsed"),
+					hiddenByDefault: true,
 				},
 				{
 					key: "partsSales",
 					label: rp("columns.partsSales"),
 					money: true,
+					hiddenByDefault: true,
 				},
 				{
 					key: "partsCost",
 					label: t("reportFields.parts_cost"),
 					money: true,
+					hiddenByDefault: true,
 				},
 				{
 					key: "partsProfit",
 					label: rp("columns.partsProfit"),
 					money: true,
+					hiddenByDefault: true,
 				},
 				{
 					key: "laborCharge",
 					label: rp("columns.laborProfit"),
 					money: true,
+					hiddenByDefault: true,
 				},
 				{
 					key: "actualProfit",
 					label: rp("columns.actualProfit"),
 					money: true,
+					primary: true,
 				},
 				{
 					key: "expectedProfit",
 					label: rp("columns.expectedProfit"),
 					money: true,
+					hiddenByDefault: true,
 				},
 				{
 					key: "paymentMethod",
 					label: rp("columns.payment"),
+					hiddenByDefault: true,
 				},
 				{
 					key: "amountPaid",
 					label: rp("columns.paid"),
 					money: true,
+					primary: true,
 				},
 				{
 					key: "amountDue",
 					label: rp("columns.remaining"),
 					money: true,
+					primary: true,
 				},
 			],
 		}),
@@ -903,6 +1518,19 @@ function ReportsPage() {
 	useEffect(() => {
 		void loadDetailReport();
 	}, [loadDetailReport]);
+
+	useEffect(() => {
+		if (!api?.onDataChanged) {
+			return;
+		}
+		return api.onDataChanged((payload: DataChangeEvent) => {
+			if (!payload?.domains?.includes("reports")) {
+				return;
+			}
+			void loadOperationalReport();
+			void loadDetailReport();
+		});
+	}, [api, loadDetailReport, loadOperationalReport]);
 
 	const summary = report.summary || {};
 	const periodMetrics = useMemo<MetricCard[]>(
@@ -1198,65 +1826,19 @@ function ReportsPage() {
 	const renderRowsTable = (
 		rows: Array<Record<string, unknown>>,
 		columns?: DetailColumn[],
+		tableKey = selectedReport?.key || "report",
 	) => {
-		const visibleRows = rows.slice(0, 250);
-		const resolvedColumns =
-			columns ||
-			Array.from(
-				new Set(
-					visibleRows
-						.slice(0, 20)
-						.flatMap((row) => Object.keys(row || {}).slice(0, 12)),
-				),
-			).map((key) => ({ key, label: humanizeKeyFromTokens(key, t) }));
-
-		if (visibleRows.length < 1) {
-			return (
-				<div
-					className={cn(
-						PANEL_MUTED,
-						"p-8 text-center text-sm text-[var(--muted)]",
-					)}
-				>
-					{detailLoading ? t("app.loading") : rp("states.noRecords")}
-				</div>
-			);
-		}
-
 		return (
-			<div className="overflow-x-auto rounded-md border border-[var(--border)] bg-[var(--surface)]">
-				<table className="min-w-full border-collapse text-sm">
-					<thead>
-						<tr className="border-b border-[var(--border)] bg-[color-mix(in_srgb,var(--surface)_82%,var(--bg))] text-[var(--subtle)]">
-							{resolvedColumns.map((column) => (
-								<th
-									key={column.key}
-									className="whitespace-nowrap px-3 py-3 text-start font-medium"
-								>
-									{column.label}
-								</th>
-							))}
-						</tr>
-					</thead>
-					<tbody>
-						{visibleRows.map((row, index) => (
-							<tr
-								key={index}
-								className="border-b border-[var(--border)] text-[var(--text)] transition hover:bg-[color-mix(in_srgb,var(--primary)_8%,var(--surface))]"
-							>
-								{resolvedColumns.map((column) => (
-									<td
-										key={column.key}
-										className="max-w-[340px] whitespace-nowrap px-3 py-3"
-									>
-										{formatCell(column.key, row[column.key], column)}
-									</td>
-								))}
-							</tr>
-						))}
-					</tbody>
-				</table>
-			</div>
+			<ReportDataView
+				key={tableKey}
+				reportKey={tableKey}
+				rows={rows}
+				columns={columns}
+				isRtl={isRtl}
+				formatCell={formatCell}
+				t={t}
+				rp={rp}
+			/>
 		);
 	};
 
@@ -1427,7 +2009,7 @@ function ReportsPage() {
 								{humanizeKeyFromTokens(table.key, t)}
 							</h3>
 							{renderChart(buildChartSection(table.key, table.rows))}
-							{renderRowsTable(table.rows)}
+							{renderRowsTable(table.rows, undefined, `${selectedReport.key}.${table.key}`)}
 						</div>
 					))
 				) : (

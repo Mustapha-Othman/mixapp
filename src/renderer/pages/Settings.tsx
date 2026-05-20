@@ -31,6 +31,7 @@ import type {
 } from "../../types/database";
 import Modal from "../components/Modal";
 import { useLang } from "../hooks/useLang";
+import { formatShortcut, QUICK_ACTIONS } from "../quickActions";
 import { useAppActionsStore } from "../stores/appActionsStore";
 import { useAuthStore } from "../stores/authStore";
 import { useFormsStore } from "../stores/formsStore";
@@ -51,7 +52,8 @@ type SettingsTabKey =
 	| "operations"
 	| "people-catalog"
 	| "system-data"
-	| "license";
+	| "license"
+	| "shortcuts";
 
 const SETTINGS_TAB_KEYS: SettingsTabKey[] = [
 	"store",
@@ -59,6 +61,7 @@ const SETTINGS_TAB_KEYS: SettingsTabKey[] = [
 	"people-catalog",
 	"system-data",
 	"license",
+	"shortcuts",
 ];
 
 const resolveSettingsTabFromSearch = (
@@ -721,6 +724,10 @@ function SettingsPage() {
 						1,
 						Math.round(Number(appConfig?.databaseBackupReminderDays || 7)) || 7,
 					),
+					databaseBackupRetentionDays:
+						Number(appConfig?.databaseBackupRetentionDays ?? 7) === 0
+							? 0
+							: Number(appConfig?.databaseBackupRetentionDays ?? 7),
 				});
 				setAppConfig(updated);
 				setAppConfigBaseline(JSON.stringify(updated || {}));
@@ -794,6 +801,15 @@ function SettingsPage() {
 			description: settingsText(
 				"Activation status, offline challenge, license import, and device binding.",
 				"حالة التفعيل والتفعيل غير المتصل واستيراد الترخيص وربط الجهاز.",
+			),
+			visible: true,
+		},
+		{
+			key: "shortcuts",
+			label: settingsText("Keyboard Shortcuts", "اختصارات لوحة المفاتيح"),
+			description: settingsText(
+				"Quick actions available from the app menu and keyboard.",
+				"الإجراءات السريعة المتاحة من قائمة البرنامج ولوحة المفاتيح.",
 			),
 			visible: true,
 		},
@@ -2280,6 +2296,34 @@ function SettingsPage() {
 											className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
 										/>
 									</label>
+									<label className="settingLabel">
+										<p>{settingsText("Retention Period", "مدة الاحتفاظ")}</p>
+										<select
+											value={Number(appConfig?.databaseBackupRetentionDays ?? 7)}
+											onChange={(event) =>
+												setAppConfig((prev: any) => ({
+													...(prev || {}),
+													databaseBackupRetentionDays: Number(
+														event.target.value,
+													),
+												}))
+											}
+											className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+										>
+											<option value={7}>
+												{settingsText("7 days", "7 أيام")}
+											</option>
+											<option value={14}>
+												{settingsText("14 days", "14 يوم")}
+											</option>
+											<option value={30}>
+												{settingsText("30 days", "30 يوم")}
+											</option>
+											<option value={0}>
+												{settingsText("Keep forever", "الاحتفاظ دائماً")}
+											</option>
+										</select>
+									</label>
 									<div className="flex gap-2">
 										<input
 											value={appConfig?.databaseBackupFolderPath || ""}
@@ -2764,6 +2808,55 @@ function SettingsPage() {
 										</div>
 									) : null}
 								</div>
+							</div>
+						) : null}
+
+						{activeSettingsTab === "shortcuts" ? (
+							<div className="overflow-hidden rounded-lg border border-[#2a2a35] bg-[#0f0f10]">
+								<table className="w-full text-sm">
+									<thead className="bg-[#1a1a1f] text-[#9ca3af]">
+										<tr>
+											<th className="px-3 py-2 text-start">
+												{settingsText("Action", "الإجراء")}
+											</th>
+											<th className="px-3 py-2 text-start">
+												{settingsText("Shortcut", "الاختصار")}
+											</th>
+											<th className="px-3 py-2 text-start">
+												{settingsText("Notes", "ملاحظات")}
+											</th>
+										</tr>
+									</thead>
+									<tbody>
+										{QUICK_ACTIONS.map((action) => (
+											<tr
+												key={action.id}
+												className="border-t border-[#2a2a35] text-[#f1f1f3]"
+											>
+												<td className="px-3 py-2 font-bold">
+													{uiLanguage === "ar"
+														? action.label.ar
+														: action.label.en}
+												</td>
+												<td className="px-3 py-2">
+													<kbd className="rounded-md border border-[#2a2a35] bg-[#15161a] px-2 py-1 text-xs font-black">
+														{formatShortcut(action.accelerator)}
+													</kbd>
+												</td>
+												<td className="px-3 py-2 text-xs text-[#9ca3af]">
+													{action.note
+														? uiLanguage === "ar"
+															? action.note.ar
+															: action.note.en
+														: settingsText(
+																"Available from File > Quick Actions.",
+																"متاح من ملف > إجراءات سريعة.",
+															)}
+												</td>
+											</tr>
+										))}
+									</tbody>
+								</table>
 							</div>
 						) : null}
 

@@ -237,6 +237,7 @@ export const UI_TRANSLATIONS: TranslationNode = {
 		refund: { en: "Refund", ar: "استرجاع" },
 		save: { en: "Save", ar: "حفظ" },
 		saving: { en: "Saving...", ar: "جاري الحفظ..." },
+		search: { en: "Search", ar: "بحث" },
 		sell: { en: "Sell", ar: "بيع" },
 		sku: { en: "SKU", ar: "SKU" },
 		status: { en: "Status", ar: "الحالة" },
@@ -270,7 +271,7 @@ export const UI_TRANSLATIONS: TranslationNode = {
 		loyaltyPoints: { en: "Loyalty Points", ar: "نقاط الولاء" },
 		openInvoice: { en: "Open Invoice", ar: "فتح الفاتورة" },
 		openRepairJob: { en: "Open Repair", ar: "فتح الصيانة" },
-		purchaseHistory: { en: "Purchase History", ar: "تاريخ الشراء" },
+		purchaseHistory: { en: "Purchase History", ar: "سجل الشراء" },
 		repairHistory: { en: "Repair History", ar: "سجل الصيانة" },
 		selectCustomerRow: {
 			en: "Select a customer row to view full profile.",
@@ -414,11 +415,33 @@ export const UI_TRANSLATIONS: TranslationNode = {
 	// Expenses
 	expenses: {
 		addExpense: { en: "Add Expense", ar: "أضف النفقات" },
+		addNewCategory: { en: "Add New Category", ar: "إضافة فئة جديدة" },
 		allCategories: { en: "All Categories", ar: "جميع الفئات" },
+		averageExpense: { en: "Average Expense", ar: "متوسط المصروف" },
+		categoryAlreadyExists: {
+			en: "This category already exists.",
+			ar: "هذه الفئة موجودة بالفعل.",
+		},
+		categoryCreateFailed: {
+			en: "Could not add the category. Try again.",
+			ar: "تعذر إضافة الفئة، حاول مرة أخرى.",
+		},
+		categoryNameRequired: {
+			en: "Category name is required.",
+			ar: "اسم الفئة مطلوب.",
+		},
+		clearFilters: { en: "Clear Filters", ar: "مسح الفلاتر" },
+		deleteExpense: { en: "Delete Expense", ar: "حذف المصروف" },
 		categoryTotals: {
 			en: "Category Totals",
 			ar: "إجماليات الفئة",
 		},
+		distributionByCategory: {
+			en: "Distribution by Category",
+			ar: "توزيع المصروفات حسب البند",
+		},
+		editExpense: { en: "Edit Expense", ar: "تعديل المصروف" },
+		expenseDetails: { en: "Expense Details", ar: "تفاصيل المصروف" },
 		categoryRent: { en: "Rent", ar: "إيجار" },
 		categoryUtilities: { en: "Utilities", ar: "مرافق" },
 		categorySupplies: { en: "Supplies", ar: "مستلزمات" },
@@ -432,6 +455,10 @@ export const UI_TRANSLATIONS: TranslationNode = {
 		},
 		expenseDeleted: { en: "Expense deleted.", ar: "تم حذف النفقة." },
 		expenseSaved: { en: "Expense saved.", ar: "تم حفظ النفقات." },
+		expenseUpdated: { en: "Expense updated.", ar: "تم تحديث المصروف." },
+		filteredTotal: { en: "Filtered Total", ar: "الإجمالي حسب الفلاتر" },
+		noExpenses: { en: "No expenses found.", ar: "لا توجد مصروفات." },
+		newCategoryName: { en: "New category name", ar: "اسم الفئة الجديدة" },
 		monthlyCategoryTotals: {
 			en: "Monthly Category Totals",
 			ar: "إجماليات الفئة الشهرية",
@@ -449,6 +476,24 @@ export const UI_TRANSLATIONS: TranslationNode = {
 			ar: "مسار صورة الاستلام (اختياري)",
 		},
 		saveExpense: { en: "Save Expense", ar: "حفظ النفقات" },
+		searchPlaceholder: {
+			en: "Search description or notes",
+			ar: "ابحث في الوصف أو الملاحظات",
+		},
+		topCategory: { en: "Top Category", ar: "أعلى بند مصروف" },
+		totalOperations: { en: "Operations", ar: "عدد العمليات" },
+		validationCategoryRequired: {
+			en: "Choose an expense category.",
+			ar: "يجب اختيار بند المصروف.",
+		},
+		validationDateRequired: {
+			en: "Choose an expense date.",
+			ar: "يجب اختيار تاريخ المصروف.",
+		},
+		validationValidAmount: {
+			en: "Enter a valid amount.",
+			ar: "يجب إدخال مبلغ صحيح.",
+		},
 	},
 
 	// Generate
@@ -856,8 +901,20 @@ export const UI_TRANSLATIONS: TranslationNode = {
 		menuEdit: { en: "Edit", ar: "تعديل" },
 		menuFile: { en: "File", ar: "ملف" },
 		menuFocusSearch: { en: "Focus Search", ar: "بحث التركيز" },
+		menuCommandPalette: { en: "Global Search", ar: "البحث العام" },
 		menuNewRecord: { en: "New Record", ar: "سجل جديد" },
+		menuNewCustomer: { en: "New Customer", ar: "عميل جديد" },
+		menuNewDebt: { en: "New Debt", ar: "دين جديد" },
+		menuNewExpense: { en: "New Expense", ar: "مصروف جديد" },
+		menuNewMaintenance: { en: "New Maintenance Request", ar: "صيانة جديدة" },
+		menuNewProduct: { en: "New Product", ar: "منتج جديد" },
+		menuNewPurchaseOrder: { en: "New Purchase Order", ar: "طلب شراء جديد" },
+		menuNewSale: { en: "New Sale", ar: "بيع جديد" },
+		menuNewSupplier: { en: "New Supplier", ar: "مورد جديد" },
+		menuQuickActions: { en: "Quick Actions", ar: "إجراءات سريعة" },
 		menuQuit: { en: "Quit", ar: "خروج" },
+		menuReports: { en: "Reports", ar: "التقارير" },
+		menuSettings: { en: "Settings", ar: "الإعدادات" },
 		menuView: { en: "View", ar: "عرض" },
 		menuWindow: { en: "Window", ar: "نافذة" },
 		noPartsUsedYet: { en: "No parts used yet.", ar: "لسه مفيش قطع مستخدمة." },
@@ -1403,6 +1460,20 @@ export const UI_TRANSLATIONS: TranslationNode = {
 		viewModes: {
 			simple: { en: "Executive summary", ar: "ملخص تنفيذي" },
 			details: { en: "Detailed reports", ar: "تقارير تفصيلية" },
+		},
+		dataView: {
+			tableView: { en: "Table", ar: "جدول" },
+			cardView: { en: "Cards", ar: "بطاقات" },
+			customizeColumns: { en: "Columns", ar: "الأعمدة" },
+			visibleColumns: { en: "Visible columns", ar: "الأعمدة الظاهرة" },
+			resetColumns: { en: "Reset", ar: "إعادة ضبط" },
+			showDetails: { en: "Details", ar: "التفاصيل" },
+			hideDetails: { en: "Hide details", ar: "إخفاء التفاصيل" },
+			records: { en: "records", ar: "سجل" },
+			showingFirst: {
+				en: "Showing the first records for faster review:",
+				ar: "يتم عرض أول سجلات لتسريع المراجعة:",
+			},
 		},
 		states: {
 			loadingReport: { en: "Loading report...", ar: "جاري تحميل التقرير..." },

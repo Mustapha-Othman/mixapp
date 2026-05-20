@@ -5,6 +5,7 @@ import type {
 	BootstrapPayload,
 	DashboardOverview,
 	Expense,
+	ExpenseListResult,
 	InventoryItem,
 	Invoice,
 	Sale,
@@ -125,7 +126,7 @@ export type OperationsStoreState = {
 	dashboard: DashboardOverview | null;
 	sales: ApiListResult<Sale>;
 	invoices: ApiListResult<Invoice>;
-	expenses: ApiListResult<Expense>;
+	expenses: ExpenseListResult;
 	suppliers: ApiListResult<Supplier>;
 	technicians: ApiListResult<Technician>;
 	lowStockItems: InventoryItem[];
@@ -164,7 +165,7 @@ export type OperationsStoreState = {
 	setDashboard: (nextValue: StateUpdater<DashboardOverview | null>) => void;
 	setSales: (nextValue: StateUpdater<ApiListResult<Sale>>) => void;
 	setInvoices: (nextValue: StateUpdater<ApiListResult<Invoice>>) => void;
-	setExpenses: (nextValue: StateUpdater<ApiListResult<Expense>>) => void;
+	setExpenses: (nextValue: StateUpdater<ExpenseListResult>) => void;
 	setSuppliers: (nextValue: StateUpdater<ApiListResult<Supplier>>) => void;
 	setTechnicians: (nextValue: StateUpdater<ApiListResult<Technician>>) => void;
 	setLowStockItems: (nextValue: StateUpdater<InventoryItem[]>) => void;
@@ -210,7 +211,7 @@ export const useOperationsStore = create<OperationsStoreState>((set) => ({
 	dashboard: null,
 	sales: emptyResult<Sale>(),
 	invoices: emptyResult<Invoice>(),
-	expenses: emptyResult<Expense>(),
+	expenses: emptyResult<Expense>() as ExpenseListResult,
 	suppliers: emptyResult<Supplier>(),
 	technicians: emptyResult<Technician>(),
 	lowStockItems: [],
