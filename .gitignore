@@ -60,3 +60,5 @@ scripts/seed.mjs
 agent
 .agents
 graphify-out
+legacy-dashboard
+backups

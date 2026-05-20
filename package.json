@@ -1,7 +1,7 @@
 {
 	"name": "unolitesystem",
 	"productName": "Uno Lite System",
-	"version": "1.0.9s",
+	"version": "1.0.9",
 	"description": "Uno Lite System desktop management system for smartphone repair shops",
 	"main": ".vite/build/main.js",
 	"private": true,
