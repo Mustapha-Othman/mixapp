@@ -1571,14 +1571,24 @@ function RepairJobDetailPage() {
 							</div>
 							<div className="flex items-center justify-between gap-2">
 								<span>{labels.labor}</span>
-								<input
-									aria-label={t("repairDetail.laborCostPlaceholder")}
-									type="number"
-									step="0.01"
-									value={laborCostDraft}
-									onChange={(event) => setLaborCostDraft(event.target.value)}
-									className="h-7 w-28 rounded border border-slate-200 bg-white px-2 text-base dark:border-[#2a2a35] dark:bg-[#0f0f10]"
-								/>
+								<div className="flex gap-2">
+									<input
+										aria-label={t("repairDetail.laborCostPlaceholder")}
+										type="number"
+										step="0.01"
+										value={laborCostDraft}
+										onChange={(event) => setLaborCostDraft(event.target.value)}
+										className="h-7 w-24 rounded border border-slate-200 bg-white px-2 text-base dark:border-[#2a2a35] dark:bg-[#0f0f10]"
+									/>
+									<button
+										type="button"
+										onClick={saveWork}
+										className="inline-flex h-7 items-center gap-1 rounded bg-main px-3 text-base font-bold text-white"
+									>
+										<Save className="size-4" />
+										{t("common.save")}
+									</button>
+								</div>
 							</div>
 							<div className="flex justify-between border-t border-slate-200 pt-2 text-base dark:border-[#2a2a35]">
 								<span>{labels.total}</span>

@@ -219,8 +219,35 @@ const toPlain = (value) =>
 	);
 
 const toNumber = (value, fallback = 0) => {
+	if (typeof value === "boolean") {
+		return value ? 1 : 0;
+	}
+	const normalizedText = `${value ?? ""}`.trim().toLowerCase();
+	if (normalizedText === "true") {
+		return 1;
+	}
+	if (normalizedText === "false") {
+		return 0;
+	}
 	const parsedValue = Number.parseFloat(`${value ?? ""}`);
 	return Number.isFinite(parsedValue) ? parsedValue : fallback;
+};
+
+const toBoolean = (value, fallback = false) => {
+	if (typeof value === "boolean") {
+		return value;
+	}
+	if (value === null || value === undefined) {
+		return fallback;
+	}
+	const normalizedText = `${value}`.trim().toLowerCase();
+	if (normalizedText === "true") {
+		return true;
+	}
+	if (normalizedText === "false") {
+		return false;
+	}
+	return toNumber(value, fallback ? 1 : 0) !== 0;
 };
 
 const toPositiveInteger = (value, fieldName) => {
@@ -1335,7 +1362,7 @@ const mapRepairServiceCatalogRow = (row = {}) => ({
 		row.defaultInternalCost ?? row.default_internal_cost,
 	),
 	description: row.description || null,
-	isActive: Boolean(toNumber(row.isActive ?? row.is_active, 0)),
+	isActive: toBoolean(row.isActive ?? row.is_active, false),
 	sortOrder: toNumber(row.sortOrder ?? row.sort_order, 0),
 	createdAt: row.createdAt ?? row.created_at ?? null,
 	updatedAt: row.updatedAt ?? row.updated_at ?? null,
@@ -11230,7 +11257,9 @@ export const updateRepairServiceCatalogItem = async (id, payload = {}) => {
 			? asNullableText(payload.description ?? payload.notes)
 			: existing.description;
 	const nextIsActive =
-		payload.isActive !== undefined ? Boolean(payload.isActive) : Boolean(existing.isActive);
+		payload.isActive !== undefined
+			? toBoolean(payload.isActive, true)
+			: toBoolean(existing.isActive, true);
 	const nextSortOrder =
 		payload.sortOrder !== undefined
 			? Math.max(0, Math.round(toNumber(payload.sortOrder, 0)))
