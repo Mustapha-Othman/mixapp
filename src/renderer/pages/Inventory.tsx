@@ -901,8 +901,8 @@ function InventoryPage() {
 
 			{inventoryView === "catalog" ? (
 				<div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm dark:border-[#2a2a35] dark:bg-[#15161a]">
-					<div className="max-h-[58vh] overflow-auto">
-						<table className="w-full min-w-[1180px] table-fixed text-left text-sm">
+					<div className="max-h-auto overflow-auto">
+						<table className="w-full min-w-295 table-fixed text-left text-sm">
 							<thead
 								className={cn(
 									"sticky top-0 z-10 bg-slate-100 text-xs font-black uppercase text-slate-500 dark:bg-[#0f0f10] dark:text-slate-400",

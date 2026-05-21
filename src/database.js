@@ -1300,6 +1300,129 @@ const withInvoiceIncludes = {
 	},
 };
 
+const mapRepairServiceRow = (row = {}) => ({
+	id: toNumber(row.id, 0),
+	repairJobId: toNumber(row.repairJobId ?? row.repair_job_id, 0),
+	serviceCatalogId:
+		row.serviceCatalogId === null || row.service_catalog_id === null
+			? null
+			: toNumber(row.serviceCatalogId ?? row.service_catalog_id, 0) || null,
+	name: normalizeText(row.name),
+	quantity: toNumber(row.quantity, 1),
+	unitPrice: roundMoney(row.unitPrice ?? row.unit_price),
+	internalCost: roundMoney(row.internalCost ?? row.internal_cost),
+	notes: row.notes || null,
+	technicianId:
+		row.technicianId === null || row.technician_id === null
+			? null
+			: toNumber(row.technicianId ?? row.technician_id, 0) || null,
+	technician:
+		row.technicianName || row.technician_name
+			? {
+					id: toNumber(row.technicianId ?? row.technician_id, 0) || null,
+					name: row.technicianName || row.technician_name,
+				}
+			: null,
+	createdAt: row.createdAt ?? row.created_at ?? null,
+	updatedAt: row.updatedAt ?? row.updated_at ?? null,
+});
+
+const mapRepairServiceCatalogRow = (row = {}) => ({
+	id: toNumber(row.id, 0),
+	name: normalizeText(row.name),
+	defaultPrice: roundMoney(row.defaultPrice ?? row.default_price),
+	defaultInternalCost: roundMoney(
+		row.defaultInternalCost ?? row.default_internal_cost,
+	),
+	description: row.description || null,
+	isActive: Boolean(toNumber(row.isActive ?? row.is_active, 0)),
+	sortOrder: toNumber(row.sortOrder ?? row.sort_order, 0),
+	createdAt: row.createdAt ?? row.created_at ?? null,
+	updatedAt: row.updatedAt ?? row.updated_at ?? null,
+});
+
+const getRepairServicesForRepairIds = async (prisma, repairIds = []) => {
+	const ids = [
+		...new Set(
+			(repairIds || []).map((id) => toNumber(id, 0)).filter((id) => id > 0),
+		),
+	];
+	const servicesByRepairId = new Map();
+	if (ids.length < 1) {
+		return servicesByRepairId;
+	}
+	const placeholders = ids.map(() => "?").join(", ");
+	const rows = await prisma.$queryRawUnsafe(
+		`SELECT s."id" as id,
+		        s."repairJobId" as repairJobId,
+		        s."serviceCatalogId" as serviceCatalogId,
+		        s."name" as name,
+		        s."quantity" as quantity,
+		        s."unitPrice" as unitPrice,
+		        s."internalCost" as internalCost,
+		        s."notes" as notes,
+		        s."technicianId" as technicianId,
+		        s."createdAt" as createdAt,
+		        s."updatedAt" as updatedAt,
+		        t."name" as technicianName
+		 FROM "RepairJobService" s
+		 LEFT JOIN "Technician" t ON t.id = s."technicianId"
+		 WHERE s."repairJobId" IN (${placeholders})
+		 ORDER BY s."createdAt" ASC, s.id ASC`,
+		...ids,
+	);
+	for (const row of rows || []) {
+		const service = mapRepairServiceRow(row);
+		const list = servicesByRepairId.get(service.repairJobId) || [];
+		list.push(service);
+		servicesByRepairId.set(service.repairJobId, list);
+	}
+	return servicesByRepairId;
+};
+
+const sumRepairServices = (services = []) => ({
+	serviceRevenue: roundMoney(
+		(services || []).reduce(
+			(sum, service) =>
+				sum + toNumber(service.quantity, 1) * toNumber(service.unitPrice, 0),
+			0,
+		),
+	),
+	serviceCost: roundMoney(
+		(services || []).reduce(
+			(sum, service) =>
+				sum + toNumber(service.quantity, 1) * toNumber(service.internalCost, 0),
+			0,
+		),
+	),
+});
+
+const attachRepairServicesToInvoices = async (prisma, invoices = []) => {
+	const invoiceList = Array.isArray(invoices) ? invoices : [invoices].filter(Boolean);
+	const repairIds = [
+		...new Set(
+			invoiceList
+				.map((invoice) => toNumber(invoice?.repairJob?.id || invoice?.repairJobId, 0))
+				.filter((id) => id > 0),
+		),
+	];
+	if (repairIds.length < 1) {
+		return invoices;
+	}
+	const servicesByRepairId = await getRepairServicesForRepairIds(prisma, repairIds);
+	for (const invoice of invoiceList) {
+		if (!invoice?.repairJob) {
+			continue;
+		}
+		const repairServices = servicesByRepairId.get(invoice.repairJob.id) || [];
+		invoice.repairJob.services = repairServices;
+		const totals = sumRepairServices(repairServices);
+		invoice.repairJob.servicesTotal = totals.serviceRevenue;
+		invoice.repairJob.servicesCost = totals.serviceCost;
+	}
+	return invoices;
+};
+
 const getSalePaymentsBySaleIds = async (prisma, saleIds) => {
 	const uniqueSaleIds = [...new Set((saleIds || []).filter(Boolean))];
 	if (uniqueSaleIds.length < 1) {
@@ -1714,6 +1837,239 @@ const ensureRepairManualPartSchema = async (prisma) => {
 	await prisma.$executeRawUnsafe(
 		`CREATE INDEX IF NOT EXISTS "RepairJobPart_inventoryItemId_idx" ON "RepairJobPart"("inventoryItemId");`,
 	);
+};
+
+const ensureRepairServiceSchema = async (prisma) => {
+	await prisma.$executeRawUnsafe(`
+		CREATE TABLE IF NOT EXISTS "RepairServiceCatalog" (
+			"id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+			"name" TEXT NOT NULL,
+			"defaultPrice" DECIMAL NOT NULL DEFAULT 0,
+			"defaultInternalCost" DECIMAL NOT NULL DEFAULT 0,
+			"description" TEXT,
+			"isActive" BOOLEAN NOT NULL DEFAULT true,
+			"sortOrder" INTEGER NOT NULL DEFAULT 0,
+			"createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			"updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+		);
+	`);
+	await prisma.$executeRawUnsafe(
+		`CREATE INDEX IF NOT EXISTS "RepairServiceCatalog_name_idx" ON "RepairServiceCatalog"("name");`,
+	);
+	await prisma.$executeRawUnsafe(
+		`CREATE INDEX IF NOT EXISTS "RepairServiceCatalog_isActive_idx" ON "RepairServiceCatalog"("isActive");`,
+	);
+	await prisma.$executeRawUnsafe(
+		`CREATE INDEX IF NOT EXISTS "RepairServiceCatalog_sortOrder_idx" ON "RepairServiceCatalog"("sortOrder");`,
+	);
+	await prisma.$executeRawUnsafe(`
+		CREATE TABLE IF NOT EXISTS "RepairJobService" (
+			"id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+			"repairJobId" INTEGER NOT NULL,
+			"serviceCatalogId" INTEGER,
+			"name" TEXT NOT NULL,
+			"quantity" DECIMAL NOT NULL DEFAULT 1,
+			"unitPrice" DECIMAL NOT NULL DEFAULT 0,
+			"internalCost" DECIMAL NOT NULL DEFAULT 0,
+			"notes" TEXT,
+			"technicianId" INTEGER,
+			"createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			"updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			FOREIGN KEY ("repairJobId") REFERENCES "RepairJob"("id") ON DELETE CASCADE,
+			FOREIGN KEY ("serviceCatalogId") REFERENCES "RepairServiceCatalog"("id") ON DELETE SET NULL,
+			FOREIGN KEY ("technicianId") REFERENCES "Technician"("id") ON DELETE SET NULL
+		);
+	`);
+	if (!(await hasColumn(prisma, "RepairJobService", "serviceCatalogId"))) {
+		await prisma.$executeRawUnsafe(
+			`ALTER TABLE "RepairJobService" ADD COLUMN "serviceCatalogId" INTEGER;`,
+		);
+	}
+
+	const repairServiceCatalogColumns = await prisma.$queryRawUnsafe(
+		`PRAGMA table_info("RepairServiceCatalog");`,
+	);
+	const repairJobServiceColumns = await prisma.$queryRawUnsafe(
+		`PRAGMA table_info("RepairJobService");`,
+	);
+	const catalogDefaultPriceType = normalizeText(
+		repairServiceCatalogColumns.find((column) => column?.name === "defaultPrice")
+			?.type,
+	).toUpperCase();
+	const catalogDefaultInternalCostType = normalizeText(
+		repairServiceCatalogColumns.find(
+			(column) => column?.name === "defaultInternalCost",
+		)?.type,
+	).toUpperCase();
+	const catalogIsActiveType = normalizeText(
+		repairServiceCatalogColumns.find((column) => column?.name === "isActive")
+			?.type,
+	).toUpperCase();
+	const jobServiceQuantityType = normalizeText(
+		repairJobServiceColumns.find((column) => column?.name === "quantity")?.type,
+	).toUpperCase();
+	const jobServiceUnitPriceType = normalizeText(
+		repairJobServiceColumns.find((column) => column?.name === "unitPrice")?.type,
+	).toUpperCase();
+	const jobServiceInternalCostType = normalizeText(
+		repairJobServiceColumns.find((column) => column?.name === "internalCost")
+			?.type,
+	).toUpperCase();
+
+	const shouldRebuildRepairServiceCatalog =
+		catalogDefaultPriceType === "REAL" ||
+		catalogDefaultInternalCostType === "REAL" ||
+		catalogIsActiveType === "INTEGER";
+	const shouldRebuildRepairJobService =
+		jobServiceQuantityType === "REAL" ||
+		jobServiceUnitPriceType === "REAL" ||
+		jobServiceInternalCostType === "REAL";
+
+	if (shouldRebuildRepairServiceCatalog || shouldRebuildRepairJobService) {
+		await prisma.$executeRawUnsafe(`PRAGMA foreign_keys = OFF;`);
+		try {
+			if (shouldRebuildRepairServiceCatalog) {
+				await prisma.$executeRawUnsafe(
+					`DROP TABLE IF EXISTS "RepairServiceCatalog_new";`,
+				);
+				await prisma.$executeRawUnsafe(`
+					CREATE TABLE "RepairServiceCatalog_new" (
+						"id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+						"name" TEXT NOT NULL,
+						"defaultPrice" DECIMAL NOT NULL DEFAULT 0,
+						"defaultInternalCost" DECIMAL NOT NULL DEFAULT 0,
+						"description" TEXT,
+						"isActive" BOOLEAN NOT NULL DEFAULT true,
+						"sortOrder" INTEGER NOT NULL DEFAULT 0,
+						"createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+						"updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+					);
+				`);
+				await prisma.$executeRawUnsafe(`
+					INSERT INTO "RepairServiceCatalog_new" (
+						"id",
+						"name",
+						"defaultPrice",
+						"defaultInternalCost",
+						"description",
+						"isActive",
+						"sortOrder",
+						"createdAt",
+						"updatedAt"
+					)
+					SELECT
+						"id",
+						"name",
+						COALESCE("defaultPrice", 0),
+						COALESCE("defaultInternalCost", 0),
+						"description",
+						CASE WHEN COALESCE("isActive", 0) = 0 THEN 0 ELSE 1 END,
+						COALESCE("sortOrder", 0),
+						COALESCE("createdAt", CURRENT_TIMESTAMP),
+						COALESCE("updatedAt", CURRENT_TIMESTAMP)
+					FROM "RepairServiceCatalog";
+				`);
+				await prisma.$executeRawUnsafe(`DROP TABLE "RepairServiceCatalog";`);
+				await prisma.$executeRawUnsafe(
+					`ALTER TABLE "RepairServiceCatalog_new" RENAME TO "RepairServiceCatalog";`,
+				);
+			}
+
+			if (shouldRebuildRepairJobService) {
+				await prisma.$executeRawUnsafe(
+					`DROP TABLE IF EXISTS "RepairJobService_new";`,
+				);
+				await prisma.$executeRawUnsafe(`
+					CREATE TABLE "RepairJobService_new" (
+						"id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+						"repairJobId" INTEGER NOT NULL,
+						"serviceCatalogId" INTEGER,
+						"name" TEXT NOT NULL,
+						"quantity" DECIMAL NOT NULL DEFAULT 1,
+						"unitPrice" DECIMAL NOT NULL DEFAULT 0,
+						"internalCost" DECIMAL NOT NULL DEFAULT 0,
+						"notes" TEXT,
+						"technicianId" INTEGER,
+						"createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+						"updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+						FOREIGN KEY ("repairJobId") REFERENCES "RepairJob"("id") ON DELETE CASCADE,
+						FOREIGN KEY ("serviceCatalogId") REFERENCES "RepairServiceCatalog"("id") ON DELETE SET NULL,
+						FOREIGN KEY ("technicianId") REFERENCES "Technician"("id") ON DELETE SET NULL
+					);
+				`);
+				await prisma.$executeRawUnsafe(`
+					INSERT INTO "RepairJobService_new" (
+						"id",
+						"repairJobId",
+						"serviceCatalogId",
+						"name",
+						"quantity",
+						"unitPrice",
+						"internalCost",
+						"notes",
+						"technicianId",
+						"createdAt",
+						"updatedAt"
+					)
+					SELECT
+						"id",
+						"repairJobId",
+						"serviceCatalogId",
+						"name",
+						COALESCE("quantity", 1),
+						COALESCE("unitPrice", 0),
+						COALESCE("internalCost", 0),
+						"notes",
+						"technicianId",
+						COALESCE("createdAt", CURRENT_TIMESTAMP),
+						COALESCE("updatedAt", CURRENT_TIMESTAMP)
+					FROM "RepairJobService";
+				`);
+				await prisma.$executeRawUnsafe(`DROP TABLE "RepairJobService";`);
+				await prisma.$executeRawUnsafe(
+					`ALTER TABLE "RepairJobService_new" RENAME TO "RepairJobService";`,
+				);
+			}
+		} finally {
+			await prisma.$executeRawUnsafe(`PRAGMA foreign_keys = ON;`);
+		}
+	}
+
+	await prisma.$executeRawUnsafe(
+		`CREATE INDEX IF NOT EXISTS "RepairJobService_repairJobId_idx" ON "RepairJobService"("repairJobId");`,
+	);
+	await prisma.$executeRawUnsafe(
+		`CREATE INDEX IF NOT EXISTS "RepairJobService_serviceCatalogId_idx" ON "RepairJobService"("serviceCatalogId");`,
+	);
+	await prisma.$executeRawUnsafe(
+		`CREATE INDEX IF NOT EXISTS "RepairJobService_technicianId_idx" ON "RepairJobService"("technicianId");`,
+	);
+	const catalogCountRows = await prisma.$queryRawUnsafe(
+		`SELECT COUNT(*) as total FROM "RepairServiceCatalog";`,
+	);
+	if (toNumber(catalogCountRows?.[0]?.total, 0) < 1) {
+		const defaults = [
+			["تنظيف بوردة", 250, 0, "تنظيف وفحص بوردة الجهاز", 10],
+			["سوفت وير", 150, 0, "تثبيت أو معالجة نظام التشغيل", 20],
+			["فك وتركيب", 100, 0, "فك وتركيب الجهاز", 30],
+			["لحام", 200, 0, "خدمة لحام أو إعادة تثبيت", 40],
+			["فحص", 100, 0, "قياس وفحص فني", 50],
+			["تغيير سوكت", 250, 0, "خدمة تغيير سوكت بدون قطعة مخزنية", 60],
+			["شحن خارجي", 100, 0, "شحن بطارية خارجي", 70],
+		];
+		for (const [name, price, internalCost, description, sortOrder] of defaults) {
+			await prisma.$executeRawUnsafe(
+				`INSERT INTO "RepairServiceCatalog"
+				 ("name", "defaultPrice", "defaultInternalCost", "description", "isActive", "sortOrder", "createdAt", "updatedAt")
+				 VALUES (?, ?, ?, ?, 1, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+				name,
+				price,
+				internalCost,
+				description,
+				sortOrder,
+			);
+		}
+	}
 };
 
 const ensureAuditLogSchema = async (prisma) => {
@@ -2273,6 +2629,8 @@ const ensureRepairReturnSchema = async (prisma) => {
 			"returnedRevenue" REAL NOT NULL DEFAULT 0,
 			"returnedPartsSales" REAL NOT NULL DEFAULT 0,
 			"returnedPartsCost" REAL NOT NULL DEFAULT 0,
+			"returnedServiceRevenue" REAL NOT NULL DEFAULT 0,
+			"returnedServiceCost" REAL NOT NULL DEFAULT 0,
 			"returnedLaborAmount" REAL NOT NULL DEFAULT 0,
 			"reason" TEXT,
 			"createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -2309,6 +2667,16 @@ const ensureRepairReturnSchema = async (prisma) => {
 	await prisma.$executeRawUnsafe(
 		`CREATE INDEX IF NOT EXISTS "RepairReturn_createdAt_idx" ON "RepairReturn"("createdAt");`,
 	);
+	for (const [columnName, definition] of Object.entries({
+		returnedServiceRevenue: "REAL NOT NULL DEFAULT 0",
+		returnedServiceCost: "REAL NOT NULL DEFAULT 0",
+	})) {
+		if (!(await hasColumn(prisma, "RepairReturn", columnName))) {
+			await prisma.$executeRawUnsafe(
+				`ALTER TABLE "RepairReturn" ADD COLUMN "${columnName}" ${definition};`,
+			);
+		}
+	}
 	await prisma.$executeRawUnsafe(
 		`CREATE INDEX IF NOT EXISTS "RepairPartReturn_repairJobPartId_idx" ON "RepairPartReturn"("repairJobPartId");`,
 	);
@@ -3764,12 +4132,20 @@ const markRepairDeliveredInvoice = async (
 		invoicePrefix,
 	);
 	const settings = await prisma.appSetting.findUnique({ where: { id: 1 } });
+	const servicesByRepairId = await getRepairServicesForRepairIds(prisma, [
+		repairJob.id,
+	]);
+	const serviceTotals = sumRepairServices(
+		servicesByRepairId.get(repairJob.id) || [],
+	);
 	const computedSubtotal =
 		(repairJob.parts || []).reduce(
 			(sum, part) =>
 				sum + toNumber(part.unitCost, 0) * toNumber(part.quantity, 0),
 			0,
-		) + toNumber(repairJob.laborCost, 0);
+		) +
+		serviceTotals.serviceRevenue +
+		toNumber(repairJob.laborCost, 0);
 	const fallbackSubtotal = toNumber(
 		repairJob.finalCost,
 		toNumber(repairJob.estimatedCost, 0),
@@ -3872,12 +4248,20 @@ const createRepairInvoiceOnDemand = async (prisma, payload) => {
 			derivedCustomerId = repair.customerId;
 		}
 		if (derivedSubtotal == null) {
+			const servicesByRepairId = await getRepairServicesForRepairIds(prisma, [
+				repair.id,
+			]);
+			const serviceTotals = sumRepairServices(
+				servicesByRepairId.get(repair.id) || [],
+			);
 			const computedRepairSubtotal =
 				repair.parts.reduce(
 					(sum, part) =>
 						sum + toNumber(part.unitCost, 0) * toNumber(part.quantity, 0),
 					0,
-				) + toNumber(repair.laborCost, 0);
+				) +
+				serviceTotals.serviceRevenue +
+				toNumber(repair.laborCost, 0);
 			const fallbackRepairSubtotal = toNumber(
 				repair.finalCost,
 				toNumber(repair.estimatedCost, 0),
@@ -5169,6 +5553,7 @@ const ensureCurrentRuntimeSchema = async (
 		await ensureSoftDeleteSchema(prisma);
 		await ensureAuditLogSchema(prisma);
 		await ensureRepairManualPartSchema(prisma);
+		await ensureRepairServiceSchema(prisma);
 		await ensureRepairPriorityMigration(prisma);
 		await ensureReturnAndLedgerSchema(prisma);
 		await ensureInventoryAdjustmentSchema(prisma);
@@ -9405,13 +9790,22 @@ export const getRepairById = async (id) => {
 			sum + toNumber(part.unitCost, 0) * toNumber(part.quantity, 0),
 		0,
 	);
+	const servicesByRepairId = await getRepairServicesForRepairIds(prisma, [
+		repairJob.id,
+	]);
+	const services = servicesByRepairId.get(repairJob.id) || [];
+	const serviceTotals = sumRepairServices(services);
 
 	return toPlain({
 		...repairJob,
+		services,
 		hasPasswordPin: Boolean(repairJob.passwordPin),
 		passwordPin: null,
 		partsCost,
-		totalCost: partsCost + toNumber(repairJob.laborCost, 0),
+		servicesTotal: serviceTotals.serviceRevenue,
+		servicesCost: serviceTotals.serviceCost,
+		totalCost:
+			partsCost + serviceTotals.serviceRevenue + toNumber(repairJob.laborCost, 0),
 	});
 };
 
@@ -9650,7 +10044,15 @@ export const updateRepair = async (id, payload) => {
 				0,
 			),
 		);
-		const recalculatedRepairTotal = roundMoney(partsSalesTotal + nextLaborCost);
+		const servicesByRepairId = await getRepairServicesForRepairIds(tx, [
+			current.id,
+		]);
+		const serviceTotals = sumRepairServices(
+			servicesByRepairId.get(current.id) || [],
+		);
+		const recalculatedRepairTotal = roundMoney(
+			partsSalesTotal + serviceTotals.serviceRevenue + nextLaborCost,
+		);
 		if (touchesRepairPricing) {
 			data.finalCost =
 				recalculatedRepairTotal > 0 ? recalculatedRepairTotal : requestedFinalCost;
@@ -9792,6 +10194,9 @@ export const updateRepairStatus = async (
 			throw new Error("Repair job not found.");
 		}
 		previousStatus = existing.status;
+		if (status === "CANCELLED" && existing.status === "CANCELLED") {
+			throw new Error("Repair return has already been processed for this job.");
+		}
 
 		const updates = {
 			status,
@@ -9948,13 +10353,22 @@ export const deleteRepair = async (id) => {
 				0,
 			),
 		);
+		const serviceTotals = sumRepairServices(
+			(await getRepairServicesForRepairIds(tx, [repair.id])).get(repair.id) || [],
+		);
 		const recognizedRatio =
 			invoiceTotal > 0 ? Math.min(1, invoiceAmountPaid / invoiceTotal) : 0;
 		const returnedRevenue = invoiceAmountPaid;
 		const returnedPartsSales = roundMoney(originalPartsSales * recognizedRatio);
 		const returnedPartsCost = roundMoney(originalPartsCost * recognizedRatio);
+		const returnedServiceRevenue = roundMoney(
+			serviceTotals.serviceRevenue * recognizedRatio,
+		);
+		const returnedServiceCost = roundMoney(
+			serviceTotals.serviceCost * recognizedRatio,
+		);
 		const returnedLaborAmount = roundMoney(
-			Math.max(0, returnedRevenue - returnedPartsSales),
+			Math.max(0, returnedRevenue - returnedPartsSales - returnedServiceRevenue),
 		);
 		const previousInvoiceSnapshot = linkedInvoice
 			? {
@@ -9993,6 +10407,8 @@ export const deleteRepair = async (id) => {
 						returnedRevenue,
 						returnedPartsSales,
 						returnedPartsCost,
+						returnedServiceRevenue,
+						returnedServiceCost,
 						returnedLaborAmount,
 					},
 				});
@@ -10000,8 +10416,9 @@ export const deleteRepair = async (id) => {
 					`INSERT INTO "RepairReturn"
 					 ("repairJobId", "invoiceId", "refundRecordId", "returnType",
 					  "cashRefundAmount", "returnedRevenue", "returnedPartsSales",
-					  "returnedPartsCost", "returnedLaborAmount", "reason")
-					 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+					  "returnedPartsCost", "returnedServiceRevenue", "returnedServiceCost",
+					  "returnedLaborAmount", "reason")
+					 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 					repair.id,
 					linkedInvoice.id,
 					refundRecord.id || null,
@@ -10010,6 +10427,8 @@ export const deleteRepair = async (id) => {
 					returnedRevenue,
 					returnedPartsSales,
 					returnedPartsCost,
+					returnedServiceRevenue,
+					returnedServiceCost,
 					returnedLaborAmount,
 					"Repair cancelled",
 				);
@@ -10018,8 +10437,9 @@ export const deleteRepair = async (id) => {
 					`INSERT INTO "RepairReturn"
 					 ("repairJobId", "invoiceId", "refundRecordId", "returnType",
 					  "cashRefundAmount", "returnedRevenue", "returnedPartsSales",
-					  "returnedPartsCost", "returnedLaborAmount", "reason")
-					 VALUES (?, ?, NULL, 'CANCELLED', 0, 0, 0, 0, 0, ?)`,
+					  "returnedPartsCost", "returnedServiceRevenue", "returnedServiceCost",
+					  "returnedLaborAmount", "reason")
+					 VALUES (?, ?, NULL, 'CANCELLED', 0, 0, 0, 0, 0, 0, 0, ?)`,
 					repair.id,
 					linkedInvoice.id,
 					"Repair cancelled before payment",
@@ -10133,6 +10553,75 @@ export const deleteRepair = async (id) => {
 	return { ok: true };
 };
 
+const syncRepairInvoiceForPricing = async (tx, repairId) => {
+	const repair = await tx.repairJob.findFirst({
+		where: {
+			id: toPositiveInteger(repairId, "Repair job id"),
+			deletedAt: null,
+		},
+		include: {
+			parts: true,
+			invoice: true,
+		},
+	});
+	if (!repair || !repair.invoice || repair.invoice.deletedAt || repair.invoice.status === "VOID") {
+		return;
+	}
+	const returnRows = await tx.$queryRawUnsafe(
+		`SELECT COUNT(*) as total
+		 FROM "RepairReturn"
+		 WHERE "repairJobId" = ?`,
+		repair.id,
+	);
+	if (toNumber(returnRows?.[0]?.total, 0) > 0) {
+		throw new Error("Cannot change repair pricing after returns or cancellations exist.");
+	}
+	const partsSales = roundMoney(
+		(repair.parts || []).reduce(
+			(sum, part) =>
+				sum + toNumber(part.quantity, 0) * Math.max(0, toNumber(part.unitCost, 0)),
+			0,
+		),
+	);
+	const serviceTotals = sumRepairServices(
+		(await getRepairServicesForRepairIds(tx, [repair.id])).get(repair.id) || [],
+	);
+	const subtotal = roundMoney(
+		partsSales + serviceTotals.serviceRevenue + toNumber(repair.laborCost, 0),
+	);
+	const taxRate = Math.max(0, toNumber(repair.invoice.taxRate, 0));
+	const discountAmount = roundMoney(Math.max(0, toNumber(repair.invoice.discountAmount, 0)));
+	const taxAmount = roundMoney(subtotal * (taxRate / 100));
+	const total = roundMoney(Math.max(subtotal + taxAmount - discountAmount, 0));
+	const amountPaid = roundMoney(Math.max(0, toNumber(repair.invoice.amountPaid, 0)));
+	if (total + 0.0001 < amountPaid) {
+		throw new Error("Cannot reduce repair total below the amount already paid on its invoice.");
+	}
+	const amountDue = roundMoney(Math.max(total - amountPaid, 0));
+	const status = amountDue <= 0 ? "PAID" : amountPaid > 0 ? "PARTIAL" : "SENT";
+	const updatedInvoice = await tx.invoice.update({
+		where: { id: repair.invoice.id },
+		data: {
+			subtotal,
+			taxAmount,
+			total,
+			amountDue,
+			status,
+			paidAt:
+				status === "PAID"
+					? repair.invoice.paidAt || new Date()
+					: amountPaid > 0
+						? repair.invoice.paidAt || repair.invoice.createdAt
+						: null,
+		},
+	});
+	await tx.repairJob.update({
+		where: { id: repair.id },
+		data: { finalCost: subtotal },
+	});
+	await syncLinkedDebtForInvoice(tx, updatedInvoice, new Date());
+};
+
 const applyRepairCancellationAccounting = async (tx, repair) => {
 	const linkedInvoice =
 		repair.invoice && !repair.invoice.deletedAt ? repair.invoice : null;
@@ -10190,13 +10679,22 @@ const applyRepairCancellationAccounting = async (tx, repair) => {
 				0,
 			),
 		);
+		const serviceTotals = sumRepairServices(
+			(await getRepairServicesForRepairIds(tx, [repair.id])).get(repair.id) || [],
+		);
 		const recognizedRatio =
 			invoiceTotal > 0 ? Math.min(1, amountPaid / invoiceTotal) : 0;
 		const returnedRevenue = amountPaid;
 		const returnedPartsSales = roundMoney(partsSales * recognizedRatio);
 		const returnedPartsCost = roundMoney(partsCost * recognizedRatio);
+		const returnedServiceRevenue = roundMoney(
+			serviceTotals.serviceRevenue * recognizedRatio,
+		);
+		const returnedServiceCost = roundMoney(
+			serviceTotals.serviceCost * recognizedRatio,
+		);
 		const returnedLaborAmount = roundMoney(
-			Math.max(0, returnedRevenue - returnedPartsSales),
+			Math.max(0, returnedRevenue - returnedPartsSales - returnedServiceRevenue),
 		);
 
 		if (amountPaid > 0.0001) {
@@ -10223,6 +10721,8 @@ const applyRepairCancellationAccounting = async (tx, repair) => {
 					returnedRevenue,
 					returnedPartsSales,
 					returnedPartsCost,
+					returnedServiceRevenue,
+					returnedServiceCost,
 					returnedLaborAmount,
 				},
 			});
@@ -10230,8 +10730,9 @@ const applyRepairCancellationAccounting = async (tx, repair) => {
 				`INSERT INTO "RepairReturn"
 				 ("repairJobId", "invoiceId", "refundRecordId", "returnType",
 				  "cashRefundAmount", "returnedRevenue", "returnedPartsSales",
-				  "returnedPartsCost", "returnedLaborAmount", "reason")
-				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				  "returnedPartsCost", "returnedServiceRevenue", "returnedServiceCost",
+				  "returnedLaborAmount", "reason")
+				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 				repair.id,
 				linkedInvoice.id,
 				refundRecord.id || null,
@@ -10240,6 +10741,8 @@ const applyRepairCancellationAccounting = async (tx, repair) => {
 				returnedRevenue,
 				returnedPartsSales,
 				returnedPartsCost,
+				returnedServiceRevenue,
+				returnedServiceCost,
 				returnedLaborAmount,
 				"Repair cancelled",
 			);
@@ -10248,8 +10751,9 @@ const applyRepairCancellationAccounting = async (tx, repair) => {
 				`INSERT INTO "RepairReturn"
 				 ("repairJobId", "invoiceId", "refundRecordId", "returnType",
 				  "cashRefundAmount", "returnedRevenue", "returnedPartsSales",
-				  "returnedPartsCost", "returnedLaborAmount", "reason")
-				 VALUES (?, ?, NULL, 'CANCELLED', 0, 0, 0, 0, 0, ?)`,
+				  "returnedPartsCost", "returnedServiceRevenue", "returnedServiceCost",
+				  "returnedLaborAmount", "reason")
+				 VALUES (?, ?, NULL, 'CANCELLED', 0, 0, 0, 0, 0, 0, 0, ?)`,
 				repair.id,
 				linkedInvoice.id,
 				"Repair cancelled before payment",
@@ -10280,8 +10784,9 @@ const applyRepairCancellationAccounting = async (tx, repair) => {
 			`INSERT INTO "RepairReturn"
 			 ("repairJobId", "invoiceId", "refundRecordId", "returnType",
 			  "cashRefundAmount", "returnedRevenue", "returnedPartsSales",
-			  "returnedPartsCost", "returnedLaborAmount", "reason")
-			 VALUES (?, NULL, NULL, 'CANCELLED', 0, 0, 0, 0, 0, ?)`,
+			  "returnedPartsCost", "returnedServiceRevenue", "returnedServiceCost",
+			  "returnedLaborAmount", "reason")
+			 VALUES (?, NULL, NULL, 'CANCELLED', 0, 0, 0, 0, 0, 0, 0, ?)`,
 			repair.id,
 			"Repair cancelled without invoice",
 		);
@@ -10361,6 +10866,9 @@ export const addRepairPart = async (
 	const normalizedPartName = normalizeText(partName);
 	if (!parsedItemId && !normalizedPartName) {
 		throw new Error("validation.repairPartSelectionRequired");
+	}
+	if (parsedItemId && normalizedPartName) {
+		throw new Error("Inventory repair parts must use the selected product name.");
 	}
 
 	const part = await prisma.$transaction(async (tx) => {
@@ -10473,6 +10981,290 @@ export const addRepairPart = async (
 	});
 
 	return toPlain(part);
+};
+
+export const addRepairService = async (repairId, payload = {}) => {
+	const prisma = await getPrismaClient();
+	const parsedRepairId = toPositiveInteger(repairId, "Repair job id");
+	const name = normalizeText(payload.name);
+	const quantity = Math.max(0.0001, toNumber(payload.quantity, 1));
+	const unitPrice = roundMoney(Math.max(0, toNumber(payload.unitPrice ?? payload.price, 0)));
+	const internalCost = roundMoney(Math.max(0, toNumber(payload.internalCost, 0)));
+	const serviceCatalogId =
+		payload.serviceCatalogId != null
+			? toPositiveInteger(payload.serviceCatalogId, "Service catalog id")
+			: null;
+	const technicianId = payload.technicianId
+		? toPositiveInteger(payload.technicianId, "Technician id")
+		: null;
+	if (!name) {
+		throw new Error("Service name is required.");
+	}
+	const service = await prisma.$transaction(async (tx) => {
+		const repair = await tx.repairJob.findFirst({
+			where: { id: parsedRepairId, deletedAt: null },
+			include: { invoice: true },
+		});
+		if (!repair) {
+			throw new Error("Repair job not found.");
+		}
+		if (["DELIVERED", "CANCELLED"].includes(repair.status)) {
+			throw new Error("Cannot add services to delivered or cancelled repairs.");
+		}
+		if (serviceCatalogId) {
+			const catalogRows = await tx.$queryRawUnsafe(
+				`SELECT id FROM "RepairServiceCatalog" WHERE id = ? LIMIT 1`,
+				serviceCatalogId,
+			);
+			if (!catalogRows?.[0]) {
+				throw new Error("Service catalog item not found.");
+			}
+		}
+		const rows = await tx.$queryRawUnsafe(
+			`INSERT INTO "RepairJobService"
+			 ("repairJobId", "serviceCatalogId", "name", "quantity", "unitPrice", "internalCost", "notes", "technicianId", "createdAt", "updatedAt")
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+			 RETURNING *`,
+			repair.id,
+			serviceCatalogId,
+			name,
+			quantity,
+			unitPrice,
+			internalCost,
+			asNullableText(payload.notes),
+			technicianId,
+		);
+		await syncRepairInvoiceForPricing(tx, repair.id);
+		await logDomainAction(tx, {
+			action: "JOB_SERVICE_ADDED",
+			module: "Repairs",
+			entityType: "repair_job",
+			entityId: repair.id,
+			entityLabel: repair.ticketNumber,
+			newValue: { name, quantity, unitPrice, internalCost, technicianId, serviceCatalogId },
+			details: `Service "${name}" added to repair "${repair.ticketNumber}".`,
+		});
+		return mapRepairServiceRow(rows?.[0] || {});
+	});
+	return toPlain(service);
+};
+
+export const updateRepairService = async (serviceId, payload = {}) => {
+	const prisma = await getPrismaClient();
+	const parsedServiceId = toPositiveInteger(serviceId, "Repair service id");
+	const service = await prisma.$transaction(async (tx) => {
+		const rows = await tx.$queryRawUnsafe(
+			`SELECT s.*, r."status" as repairStatus, r."ticketNumber" as ticketNumber,
+			        COALESCE(inv."amountPaid", 0) as invoiceAmountPaid
+			 FROM "RepairJobService" s
+			 JOIN "RepairJob" r ON r.id = s."repairJobId"
+			 LEFT JOIN "Invoice" inv ON inv."repairJobId" = r.id AND inv."deletedAt" IS NULL AND inv.status != 'VOID'
+			 WHERE s.id = ? AND r."deletedAt" IS NULL
+			 LIMIT 1`,
+			parsedServiceId,
+		);
+		const existing = rows?.[0];
+		if (!existing) {
+			throw new Error("Repair service not found.");
+		}
+		if (["DELIVERED", "CANCELLED"].includes(existing.repairStatus)) {
+			throw new Error("Cannot edit services on delivered or cancelled repairs.");
+		}
+		if (toNumber(existing.invoiceAmountPaid, 0) > 0) {
+			throw new Error("Cannot change repair services after invoice payment.");
+		}
+		const nextName =
+			payload.name !== undefined ? normalizeText(payload.name) : normalizeText(existing.name);
+		const nextQuantity =
+			payload.quantity !== undefined
+				? Math.max(0.0001, toNumber(payload.quantity, 1))
+				: toNumber(existing.quantity, 1);
+		const nextUnitPrice =
+			payload.unitPrice !== undefined || payload.price !== undefined
+				? roundMoney(Math.max(0, toNumber(payload.unitPrice ?? payload.price, 0)))
+				: roundMoney(existing.unitPrice);
+		const nextInternalCost =
+			payload.internalCost !== undefined
+				? roundMoney(Math.max(0, toNumber(payload.internalCost, 0)))
+				: roundMoney(existing.internalCost);
+		const nextTechnicianId =
+			payload.technicianId === null
+				? null
+				: payload.technicianId !== undefined
+					? toPositiveInteger(payload.technicianId, "Technician id")
+					: existing.technicianId || null;
+		if (!nextName) {
+			throw new Error("Service name is required.");
+		}
+		const updatedRows = await tx.$queryRawUnsafe(
+			`UPDATE "RepairJobService"
+			 SET "name" = ?,
+			     "quantity" = ?,
+			     "unitPrice" = ?,
+			     "internalCost" = ?,
+			     "notes" = ?,
+			     "technicianId" = ?,
+			     "updatedAt" = CURRENT_TIMESTAMP
+			 WHERE id = ?
+			 RETURNING *`,
+			nextName,
+			nextQuantity,
+			nextUnitPrice,
+			nextInternalCost,
+			payload.notes !== undefined ? asNullableText(payload.notes) : existing.notes,
+			nextTechnicianId,
+			parsedServiceId,
+		);
+		await syncRepairInvoiceForPricing(tx, toNumber(existing.repairJobId, 0));
+		return mapRepairServiceRow(updatedRows?.[0] || {});
+	});
+	return toPlain(service);
+};
+
+export const deleteRepairService = async (serviceId) => {
+	const prisma = await getPrismaClient();
+	const parsedServiceId = toPositiveInteger(serviceId, "Repair service id");
+	const service = await prisma.$transaction(async (tx) => {
+		const rows = await tx.$queryRawUnsafe(
+			`SELECT s.*, r."status" as repairStatus, r."ticketNumber" as ticketNumber,
+			        COALESCE(inv."amountPaid", 0) as invoiceAmountPaid
+			 FROM "RepairJobService" s
+			 JOIN "RepairJob" r ON r.id = s."repairJobId"
+			 LEFT JOIN "Invoice" inv ON inv."repairJobId" = r.id AND inv."deletedAt" IS NULL AND inv.status != 'VOID'
+			 WHERE s.id = ? AND r."deletedAt" IS NULL
+			 LIMIT 1`,
+			parsedServiceId,
+		);
+		const existing = rows?.[0];
+		if (!existing) {
+			throw new Error("Repair service not found.");
+		}
+		if (["DELIVERED", "CANCELLED"].includes(existing.repairStatus)) {
+			throw new Error("Cannot delete services from delivered or cancelled repairs.");
+		}
+		if (toNumber(existing.invoiceAmountPaid, 0) > 0) {
+			throw new Error("Cannot change repair services after invoice payment.");
+		}
+		await tx.$executeRawUnsafe(`DELETE FROM "RepairJobService" WHERE id = ?`, parsedServiceId);
+		await syncRepairInvoiceForPricing(tx, toNumber(existing.repairJobId, 0));
+		return mapRepairServiceRow(existing);
+	});
+	return toPlain(service);
+};
+
+export const getRepairServiceCatalog = async (filters = {}) => {
+	const prisma = await getPrismaClient();
+	const includeInactive = Boolean(filters.includeInactive);
+	const rows = await prisma.$queryRawUnsafe(
+		`SELECT * FROM "RepairServiceCatalog"
+		 ${includeInactive ? "" : `WHERE "isActive" = 1`}
+		 ORDER BY "sortOrder" ASC, "name" COLLATE NOCASE ASC, id ASC`,
+	);
+	return toPlain((rows || []).map(mapRepairServiceCatalogRow));
+};
+
+export const createRepairServiceCatalogItem = async (payload = {}) => {
+	const prisma = await getPrismaClient();
+	const name = normalizeText(payload.name);
+	if (!name) {
+		throw new Error("Service name is required.");
+	}
+	const defaultPrice = roundMoney(Math.max(0, toNumber(payload.defaultPrice ?? payload.price, 0)));
+	const defaultInternalCost = roundMoney(
+		Math.max(0, toNumber(payload.defaultInternalCost ?? payload.internalCost, 0)),
+	);
+	const sortOrder = Math.max(0, Math.round(toNumber(payload.sortOrder, 0)));
+	const isActive = payload.isActive === undefined ? true : Boolean(payload.isActive);
+	const rows = await prisma.$queryRawUnsafe(
+		`INSERT INTO "RepairServiceCatalog"
+		 ("name", "defaultPrice", "defaultInternalCost", "description", "isActive", "sortOrder", "createdAt", "updatedAt")
+		 VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+		 RETURNING *`,
+		name,
+		defaultPrice,
+		defaultInternalCost,
+		asNullableText(payload.description ?? payload.notes),
+		isActive ? 1 : 0,
+		sortOrder,
+	);
+	await logDomainAction(prisma, {
+		action: "SERVICE_CATALOG_CREATED",
+		module: "Repairs",
+		entityType: "repair_service_catalog",
+		entityId: rows?.[0]?.id || null,
+		entityLabel: name,
+		newValue: { name, defaultPrice, defaultInternalCost, sortOrder, isActive },
+		details: `Repair service catalog item "${name}" created.`,
+	});
+	return toPlain(mapRepairServiceCatalogRow(rows?.[0] || {}));
+};
+
+export const updateRepairServiceCatalogItem = async (id, payload = {}) => {
+	const prisma = await getPrismaClient();
+	const parsedId = toPositiveInteger(id, "Service catalog id");
+	const existingRows = await prisma.$queryRawUnsafe(
+		`SELECT * FROM "RepairServiceCatalog" WHERE id = ? LIMIT 1`,
+		parsedId,
+	);
+	const existing = existingRows?.[0];
+	if (!existing) {
+		throw new Error("Service catalog item not found.");
+	}
+	const nextName =
+		payload.name !== undefined ? normalizeText(payload.name) : normalizeText(existing.name);
+	if (!nextName) {
+		throw new Error("Service name is required.");
+	}
+	const nextDefaultPrice =
+		payload.defaultPrice !== undefined || payload.price !== undefined
+			? roundMoney(Math.max(0, toNumber(payload.defaultPrice ?? payload.price, 0)))
+			: roundMoney(existing.defaultPrice);
+	const nextDefaultInternalCost =
+		payload.defaultInternalCost !== undefined || payload.internalCost !== undefined
+			? roundMoney(
+					Math.max(0, toNumber(payload.defaultInternalCost ?? payload.internalCost, 0)),
+				)
+			: roundMoney(existing.defaultInternalCost);
+	const nextDescription =
+		payload.description !== undefined || payload.notes !== undefined
+			? asNullableText(payload.description ?? payload.notes)
+			: existing.description;
+	const nextIsActive =
+		payload.isActive !== undefined ? Boolean(payload.isActive) : Boolean(existing.isActive);
+	const nextSortOrder =
+		payload.sortOrder !== undefined
+			? Math.max(0, Math.round(toNumber(payload.sortOrder, 0)))
+			: toNumber(existing.sortOrder, 0);
+	const rows = await prisma.$queryRawUnsafe(
+		`UPDATE "RepairServiceCatalog"
+		 SET "name" = ?,
+		     "defaultPrice" = ?,
+		     "defaultInternalCost" = ?,
+		     "description" = ?,
+		     "isActive" = ?,
+		     "sortOrder" = ?,
+		     "updatedAt" = CURRENT_TIMESTAMP
+		 WHERE id = ?
+		 RETURNING *`,
+		nextName,
+		nextDefaultPrice,
+		nextDefaultInternalCost,
+		nextDescription,
+		nextIsActive ? 1 : 0,
+		nextSortOrder,
+		parsedId,
+	);
+	await logDomainAction(prisma, {
+		action: "SERVICE_CATALOG_UPDATED",
+		module: "Repairs",
+		entityType: "repair_service_catalog",
+		entityId: parsedId,
+		entityLabel: nextName,
+		oldValue: mapRepairServiceCatalogRow(existing),
+		newValue: mapRepairServiceCatalogRow(rows?.[0] || {}),
+		details: `Repair service catalog item "${nextName}" updated.`,
+	});
+	return toPlain(mapRepairServiceCatalogRow(rows?.[0] || {}));
 };
 
 export const deleteRepairPart = async (repairPartId) => {
@@ -13031,6 +13823,7 @@ export const getInvoices = async (filters = {}, options = {}) => {
 			include: withInvoiceIncludes,
 		}),
 	]);
+	await attachRepairServicesToInvoices(prisma, rows);
 	return toListResult(rows, total, page, pageSize);
 };
 
@@ -13049,6 +13842,7 @@ export const getInvoiceById = async (id, options = {}) => {
 	if (!invoice) {
 		throw new Error("Invoice not found.");
 	}
+	await attachRepairServicesToInvoices(prisma, invoice);
 	return toPlain(invoice);
 };
 
@@ -13338,6 +14132,8 @@ export const refundRepairPayment = async (id, payload = {}) => {
 	let returnedRevenue = 0;
 	let returnedPartsCost = 0;
 	let returnedPartsSales = 0;
+	let returnedServiceRevenue = 0;
+	let returnedServiceCost = 0;
 	let returnedLaborAmount = 0;
 	let previousInvoiceSnapshot = null;
 	let nextInvoiceSnapshot = null;
@@ -13433,6 +14229,8 @@ export const refundRepairPayment = async (id, payload = {}) => {
 			`SELECT COALESCE(SUM("returnedRevenue"), 0) as returnedRevenue,
 			        COALESCE(SUM("returnedPartsSales"), 0) as returnedPartsSales,
 			        COALESCE(SUM("returnedPartsCost"), 0) as returnedPartsCost,
+			        COALESCE(SUM("returnedServiceRevenue"), 0) as returnedServiceRevenue,
+			        COALESCE(SUM("returnedServiceCost"), 0) as returnedServiceCost,
 			        COALESCE(SUM("returnedLaborAmount"), 0) as returnedLaborAmount,
 			        COALESCE(SUM(CASE WHEN "returnType" = 'FULL' THEN 1 ELSE 0 END), 0) as fullReturns
 			 FROM "RepairReturn"
@@ -13453,11 +14251,25 @@ export const refundRepairPayment = async (id, payload = {}) => {
 				0,
 			),
 		);
+		const serviceTotals = sumRepairServices(
+			(await getRepairServicesForRepairIds(tx, [existingRepair.id])).get(
+				existingRepair.id,
+			) || [],
+		);
+		const originalServiceRevenue = serviceTotals.serviceRevenue;
+		const originalServiceCost = serviceTotals.serviceCost;
 		const originalLaborAmount = roundMoney(
-			Math.max(0, total - originalPartsSales),
+			Math.max(0, total - originalPartsSales - originalServiceRevenue),
 		);
 		const remainingRevenueBeforeReturn = roundMoney(
 			Math.max(0, total - toNumber(previousReturns.returnedRevenue, 0)),
+		);
+		const remainingServiceRevenueBeforeReturn = roundMoney(
+			Math.max(
+				0,
+				originalServiceRevenue -
+					toNumber(previousReturns.returnedServiceRevenue, 0),
+			),
 		);
 		const remainingLaborBeforeReturn = roundMoney(
 			Math.max(
@@ -13516,27 +14328,48 @@ export const refundRepairPayment = async (id, payload = {}) => {
 				0,
 			),
 		);
-		returnedLaborAmount = roundMoney(
+		const requestedNonPartReturn = roundMoney(
 			isFullReturnRequest
-				? remainingLaborBeforeReturn
+				? remainingServiceRevenueBeforeReturn + remainingLaborBeforeReturn
 				: hasExplicitLaborAmount
 					? Math.min(
 							Math.max(0, requestedLaborAmount || 0),
-							remainingLaborBeforeReturn,
+							remainingServiceRevenueBeforeReturn + remainingLaborBeforeReturn,
 						)
 					: explicitPartRequests.length > 0
 						? 0
 						: Math.min(
 								Math.max(0, requestedRefundAmount),
-								remainingLaborBeforeReturn,
+								remainingServiceRevenueBeforeReturn + remainingLaborBeforeReturn,
 							),
+		);
+		if (isFullReturnRequest) {
+			returnedServiceRevenue = remainingServiceRevenueBeforeReturn;
+			returnedLaborAmount = remainingLaborBeforeReturn;
+		} else {
+			const remainingNonPart = roundMoney(
+				remainingServiceRevenueBeforeReturn + remainingLaborBeforeReturn,
+			);
+			const serviceRatio =
+				remainingNonPart > 0
+					? remainingServiceRevenueBeforeReturn / remainingNonPart
+					: 0;
+			returnedServiceRevenue = roundMoney(requestedNonPartReturn * serviceRatio);
+			returnedLaborAmount = roundMoney(
+				Math.max(0, requestedNonPartReturn - returnedServiceRevenue),
+			);
+		}
+		returnedServiceCost = roundMoney(
+			originalServiceRevenue > 0
+				? originalServiceCost * Math.min(1, returnedServiceRevenue / originalServiceRevenue)
+				: 0,
 		);
 		returnedRevenue = roundMoney(
 			Math.min(
 				remainingRevenueBeforeReturn,
 				isFullReturnRequest
 					? remainingRevenueBeforeReturn
-					: returnedPartsSales + returnedLaborAmount,
+					: returnedPartsSales + returnedServiceRevenue + returnedLaborAmount,
 			),
 		);
 		if (returnedRevenue <= 0 && partsToReturn.length < 1) {
@@ -13608,6 +14441,8 @@ export const refundRepairPayment = async (id, payload = {}) => {
 			returnedRevenue,
 			returnedPartsSales,
 			returnedPartsCost,
+			returnedServiceRevenue,
+			returnedServiceCost,
 			returnedLaborAmount,
 			customerCreditAmount,
 			reason,
@@ -13634,6 +14469,8 @@ export const refundRepairPayment = async (id, payload = {}) => {
 				returnedRevenue,
 				returnedPartsSales,
 				returnedPartsCost,
+				returnedServiceRevenue,
+				returnedServiceCost,
 				returnedLaborAmount,
 				customerCreditAmount,
 			},
@@ -13642,8 +14479,9 @@ export const refundRepairPayment = async (id, payload = {}) => {
 			`INSERT INTO "RepairReturn"
 			 ("repairJobId", "invoiceId", "refundRecordId", "returnType",
 			  "cashRefundAmount", "returnedRevenue", "returnedPartsSales",
-			  "returnedPartsCost", "returnedLaborAmount", "reason")
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			  "returnedPartsCost", "returnedServiceRevenue", "returnedServiceCost",
+			  "returnedLaborAmount", "reason")
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			existingRepair.id,
 			updatedInvoice.id,
 			refundRecord.id || null,
@@ -13652,6 +14490,8 @@ export const refundRepairPayment = async (id, payload = {}) => {
 			returnedRevenue,
 			returnedPartsSales,
 			returnedPartsCost,
+			returnedServiceRevenue,
+			returnedServiceCost,
 			returnedLaborAmount,
 			reason || null,
 		);

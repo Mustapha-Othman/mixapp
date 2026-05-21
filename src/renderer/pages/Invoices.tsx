@@ -1234,6 +1234,33 @@ function InvoicesPage() {
 										</ul>
 									</div>
 								) : null}
+								{(selectedInvoice.repairJob?.services?.length || 0) > 0 ? (
+									<div className="border-t border-gray-200 pt-3 dark:border-[#2a2a35]">
+										<p className="mb-2 text-sm font-semibold text-gray-950 dark:text-white">
+											{t("repairDetail.services") || "Services"}
+										</p>
+										<ul className="max-h-44 space-y-2 overflow-y-auto pr-1 text-sm">
+											{(selectedInvoice.repairJob?.services || []).map(
+												(service: any) => (
+													<li
+														key={service.id}
+														className="flex justify-between rounded-lg bg-gray-50 p-2 dark:bg-[#0f0f10]"
+													>
+														<span className="truncate text-gray-950 dark:text-white">
+															{service.name || "-"}
+														</span>
+														<span className="font-semibold text-gray-950 dark:text-white">
+															{money(
+																Number(service.unitPrice || 0) *
+																	Number(service.quantity || 1),
+															)}
+														</span>
+													</li>
+												),
+											)}
+										</ul>
+									</div>
+								) : null}
 								<label className="space-y-1">
 									<span className={`text-xs font-medium ${MUTED_TEXT}`}>
 										{t("common.status")}

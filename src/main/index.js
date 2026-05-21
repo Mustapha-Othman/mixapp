@@ -20,6 +20,7 @@ import {
 	addDebtPayment,
 	addRepairPart,
 	addRepairPhoto,
+	addRepairService,
 	adjustInventoryStock,
 	authenticateAppUser,
 	backupDatabaseTo,
@@ -38,6 +39,7 @@ import {
 	createInvoice,
 	createPurchaseOrder,
 	createRepair,
+	createRepairServiceCatalogItem,
 	createReturn,
 	createSale,
 	createSupplier,
@@ -54,6 +56,7 @@ import {
 	deleteRepair,
 	deleteRepairPart,
 	deleteRepairPhoto,
+	deleteRepairService,
 	deleteSupplier,
 	deleteTechnician,
 	exportInventoryCsvRecords,
@@ -98,6 +101,7 @@ import {
 	getRepairById,
 	getRepairPerformance,
 	getRepairs,
+	getRepairServiceCatalog,
 	getRepairTicketData,
 	getReportExportPayload,
 	getSaleById,
@@ -132,6 +136,8 @@ import {
 	updateInvoice,
 	updateInvoiceStatus,
 	updateRepair,
+	updateRepairServiceCatalogItem,
+	updateRepairService,
 	updateRepairStatus,
 	updateSettings,
 	updateSupplier,
@@ -182,6 +188,7 @@ const LEGACY_REPORT_TYPE_ALIASES = {
 let currentSessionUser = null;
 let currentSessionId = null;
 let currentSessionLastActivityAt = 0;
+let mainMenuLanguage = "ar";
 const reportService = createReportService({
 	dialog,
 	getMainWindow: () => mainWindow,
@@ -246,7 +253,9 @@ const registerMediaProtocol = () => {
 			if (!fssync.existsSync(resolvedMediaPath)) {
 				return new Response(tMain("main.mediaFileNotFound"), { status: 404 });
 			}
-			return net.fetch(pathToFileURL(path.normalize(resolvedMediaPath)).toString());
+			return net.fetch(
+				pathToFileURL(path.normalize(resolvedMediaPath)).toString(),
+			);
 		} catch {
 			return new Response(tMain("main.invalidMediaRequest"), { status: 400 });
 		}
@@ -335,6 +344,7 @@ const moneyLocalized = (value, language = "en") => {
 
 const tMain = (key, language = "en") =>
 	translate(normalizeUiLanguage(language), key);
+const tMenu = (key) => tMain(key, mainMenuLanguage);
 const formatMainText = (key, values = {}) => {
 	let text = tMain(key);
 	for (const [name, value] of Object.entries(values)) {
@@ -432,6 +442,56 @@ const buildInvoiceHtml = (invoice, settings, language = "en") => {
 			<td>${moneyLocalized(item.subtotal, normalizedLanguage)}</td>
 		</tr>`;
 	});
+
+	if (invoice.repairJob && lineItems.length < 1) {
+		const repair = invoice.repairJob;
+		const partsTotal = (repair.parts || []).reduce(
+			(sum, part) =>
+				sum + Number(part?.unitCost || 0) * Number(part?.quantity || 1),
+			0,
+		);
+		const servicesTotal = (repair.services || []).reduce(
+			(sum, service) =>
+				sum + Number(service?.unitPrice || 0) * Number(service?.quantity || 1),
+			0,
+		);
+		const laborAmount = Math.max(
+			0,
+			Number(repair.laborCost || 0) ||
+				Number(invoice.subtotal || 0) - partsTotal - servicesTotal,
+		);
+		if (laborAmount > 0) {
+			lineItems.push(`
+		<tr>
+			<td>${isArabic ? "مصنعية" : "Labor"} - ${repair.ticketNumber}</td>
+			<td>1</td>
+			<td>${moneyLocalized(laborAmount, normalizedLanguage)}</td>
+			<td>${moneyLocalized(laborAmount, normalizedLanguage)}</td>
+		</tr>`);
+		}
+		for (const service of repair.services || []) {
+			const quantity = Number(service?.quantity || 1);
+			const unitPrice = Number(service?.unitPrice || 0);
+			lineItems.push(`
+		<tr>
+			<td>${isArabic ? "خدمة" : "Service"} - ${service?.name || t("main.service")}</td>
+			<td>${quantity}</td>
+			<td>${moneyLocalized(unitPrice, normalizedLanguage)}</td>
+			<td>${moneyLocalized(unitPrice * quantity, normalizedLanguage)}</td>
+		</tr>`);
+		}
+		for (const part of repair.parts || []) {
+			const quantity = Number(part?.quantity || 1);
+			const unitPrice = Number(part?.unitCost || 0);
+			lineItems.push(`
+		<tr>
+			<td>${isArabic ? "قطعة غيار" : "Part"} - ${part?.partName || part?.inventoryItem?.name || t("pdf.item")}</td>
+			<td>${quantity}</td>
+			<td>${moneyLocalized(unitPrice, normalizedLanguage)}</td>
+			<td>${moneyLocalized(unitPrice * quantity, normalizedLanguage)}</td>
+		</tr>`);
+		}
+	}
 
 	if (lineItems.length < 1) {
 		lineItems.push(`
@@ -1138,16 +1198,70 @@ const registerHandlers = () => {
 		"api:repairs:create": ["repairs", "inventory", "dashboard", "reports"],
 		"api:repairs:update": ["repairs", "inventory", "dashboard", "reports"],
 		"api:repairs:delete": ["repairs", "inventory", "dashboard", "reports"],
-		"api:repairs:updateStatus": ["repairs", "invoices", "debts", "dashboard", "reports"],
+		"api:repairs:updateStatus": [
+			"repairs",
+			"invoices",
+			"debts",
+			"dashboard",
+			"reports",
+		],
 		"api:repairs:addPart": ["repairs", "inventory", "dashboard", "reports"],
 		"api:repairs:deletePart": ["repairs", "inventory", "dashboard", "reports"],
-		"api:repairs:refund": ["repairs", "invoices", "inventory", "debts", "dashboard", "reports"],
-		"api:sales:create": ["sales", "invoices", "inventory", "debts", "dashboard", "reports"],
-		"api:sales:void": ["sales", "invoices", "inventory", "debts", "dashboard", "reports"],
-		"api:sales:returnItems": ["sales", "refunds", "inventory", "dashboard", "reports"],
-		"api:invoices:create": ["invoices", "sales", "inventory", "debts", "dashboard", "reports"],
-		"api:invoices:update": ["invoices", "sales", "inventory", "debts", "dashboard", "reports"],
-		"api:invoices:delete": ["invoices", "sales", "inventory", "debts", "dashboard", "reports"],
+		"api:repairs:refund": [
+			"repairs",
+			"invoices",
+			"inventory",
+			"debts",
+			"dashboard",
+			"reports",
+		],
+		"api:sales:create": [
+			"sales",
+			"invoices",
+			"inventory",
+			"debts",
+			"dashboard",
+			"reports",
+		],
+		"api:sales:void": [
+			"sales",
+			"invoices",
+			"inventory",
+			"debts",
+			"dashboard",
+			"reports",
+		],
+		"api:sales:returnItems": [
+			"sales",
+			"refunds",
+			"inventory",
+			"dashboard",
+			"reports",
+		],
+		"api:invoices:create": [
+			"invoices",
+			"sales",
+			"inventory",
+			"debts",
+			"dashboard",
+			"reports",
+		],
+		"api:invoices:update": [
+			"invoices",
+			"sales",
+			"inventory",
+			"debts",
+			"dashboard",
+			"reports",
+		],
+		"api:invoices:delete": [
+			"invoices",
+			"sales",
+			"inventory",
+			"debts",
+			"dashboard",
+			"reports",
+		],
 		"api:invoices:updateStatus": ["invoices", "debts", "dashboard", "reports"],
 		"api:expenses:create": ["expenses", "dashboard", "reports"],
 		"api:expenses:update": ["expenses", "dashboard", "reports"],
@@ -1155,10 +1269,36 @@ const registerHandlers = () => {
 		"api:suppliers:create": ["suppliers", "dashboard", "reports"],
 		"api:suppliers:update": ["suppliers", "dashboard", "reports"],
 		"api:suppliers:delete": ["suppliers", "dashboard", "reports"],
-		"api:purchaseOrders:create": ["purchaseOrders", "suppliers", "inventory", "debts", "dashboard", "reports"],
-		"api:purchaseOrders:receive": ["purchaseOrders", "suppliers", "inventory", "dashboard", "reports"],
-		"api:purchaseOrders:pay": ["purchaseOrders", "suppliers", "debts", "dashboard", "reports"],
-		"api:purchaseOrders:delete": ["purchaseOrders", "suppliers", "inventory", "debts", "dashboard", "reports"],
+		"api:purchaseOrders:create": [
+			"purchaseOrders",
+			"suppliers",
+			"inventory",
+			"debts",
+			"dashboard",
+			"reports",
+		],
+		"api:purchaseOrders:receive": [
+			"purchaseOrders",
+			"suppliers",
+			"inventory",
+			"dashboard",
+			"reports",
+		],
+		"api:purchaseOrders:pay": [
+			"purchaseOrders",
+			"suppliers",
+			"debts",
+			"dashboard",
+			"reports",
+		],
+		"api:purchaseOrders:delete": [
+			"purchaseOrders",
+			"suppliers",
+			"inventory",
+			"debts",
+			"dashboard",
+			"reports",
+		],
 		"api:inventory:create": ["inventory", "dashboard", "reports"],
 		"api:inventory:update": ["inventory", "dashboard", "reports"],
 		"api:inventory:delete": ["inventory", "dashboard", "reports"],
@@ -1744,6 +1884,38 @@ const registerHandlers = () => {
 		{ roles: ADMIN_TECH_ROLES },
 	);
 	register(
+		"api:repairs:addService",
+		(payload) => addRepairService(payload.repairId, payload.data || payload),
+		{ roles: ADMIN_TECH_ROLES },
+	);
+	register(
+		"api:repairs:updateService",
+		(payload) =>
+			updateRepairService(payload.serviceId, payload.data || payload),
+		{ roles: ADMIN_TECH_ROLES },
+	);
+	register(
+		"api:repairs:deleteService",
+		(payload) => deleteRepairService(payload.serviceId),
+		{ roles: ADMIN_TECH_ROLES },
+	);
+	register(
+		"api:repairs:listServiceCatalog",
+		(payload) => getRepairServiceCatalog(payload || {}),
+		{ roles: ALL_ROLES },
+	);
+	register(
+		"api:repairs:createServiceCatalogItem",
+		(payload) => createRepairServiceCatalogItem(payload || {}),
+		{ roles: ADMIN_TECH_ROLES },
+	);
+	register(
+		"api:repairs:updateServiceCatalogItem",
+		(payload) =>
+			updateRepairServiceCatalogItem(payload.id, payload.data || payload),
+		{ roles: ADMIN_TECH_ROLES },
+	);
+	register(
 		"api:repairs:addPhoto",
 		async (payload) => {
 			const pickSourcePath = async () => {
@@ -2030,9 +2202,13 @@ const registerHandlers = () => {
 		(filters) => getInventoryAdjustments(filters),
 		{ roles: ALL_ROLES },
 	);
-	register("api:inventory:getDamagedStock", (filters) => getDamagedStock(filters), {
-		roles: ALL_ROLES,
-	});
+	register(
+		"api:inventory:getDamagedStock",
+		(filters) => getDamagedStock(filters),
+		{
+			roles: ALL_ROLES,
+		},
+	);
 	register(
 		"api:inventory:getAdjustments",
 		(filters) => getStockAdjustments(filters),
@@ -3007,101 +3183,113 @@ const registerHandlers = () => {
 	register("api:system:getPrinters", async () => listSystemPrinters(), {
 		roles: ALL_ROLES,
 	});
+	register(
+		"api:system:setMenuLanguage",
+		(payload) => {
+			const nextLanguage = normalizeUiLanguage(payload?.language);
+			if (nextLanguage !== mainMenuLanguage) {
+				mainMenuLanguage = nextLanguage;
+				createMenu();
+			}
+			return { ok: true, language: mainMenuLanguage };
+		},
+		{ authRequired: false, licenseRequired: false },
+	);
 };
 
 const createMenu = () => {
 	const quickAction = (channel) => () => mainWindow?.webContents.send(channel);
 	const quickActions = [
 		{
-			label: tMain("main.menuNewMaintenance"),
+			label: tMenu("main.menuNewMaintenance"),
 			accelerator: "CmdOrCtrl+I",
 			click: quickAction("quick-action:new-maintenance"),
 		},
 		{
-			label: tMain("main.menuNewSale"),
+			label: tMenu("main.menuNewSale"),
 			accelerator: "CmdOrCtrl+N",
 			click: quickAction("quick-action:new-sale"),
 		},
 		{
-			label: tMain("main.menuNewProduct"),
+			label: tMenu("main.menuNewProduct"),
 			accelerator: "CmdOrCtrl+P",
 			click: quickAction("quick-action:new-product"),
 		},
 		{
-			label: tMain("main.menuNewCustomer"),
+			label: tMenu("main.menuNewCustomer"),
 			accelerator: "CmdOrCtrl+U",
 			click: quickAction("quick-action:new-customer"),
 		},
 		{
-			label: tMain("main.menuNewSupplier"),
+			label: tMenu("main.menuNewSupplier"),
 			accelerator: "CmdOrCtrl+Shift+S",
 			click: quickAction("quick-action:new-supplier"),
 		},
 		{
-			label: tMain("main.menuNewExpense"),
+			label: tMenu("main.menuNewExpense"),
 			accelerator: "CmdOrCtrl+E",
 			click: quickAction("quick-action:new-expense"),
 		},
 		{
-			label: tMain("main.menuNewDebt"),
+			label: tMenu("main.menuNewDebt"),
 			accelerator: "CmdOrCtrl+D",
 			click: quickAction("quick-action:new-debt"),
 		},
 		{
-			label: tMain("main.menuNewPurchaseOrder"),
+			label: tMenu("main.menuNewPurchaseOrder"),
 			accelerator: "CmdOrCtrl+Shift+B",
 			click: quickAction("quick-action:new-purchase-order"),
 		},
 		{ type: "separator" },
 		{
-			label: tMain("main.menuSettings"),
+			label: tMenu("main.menuSettings"),
 			accelerator: "CmdOrCtrl+,",
 			click: quickAction("quick-action:open-settings"),
 		},
 		{
-			label: tMain("main.menuReports"),
+			label: tMenu("main.menuReports"),
 			// CmdOrCtrl+R remains assigned to Electron's Reload role in the View menu.
 			accelerator: "CmdOrCtrl+Alt+R",
 			click: quickAction("quick-action:open-reports"),
 		},
 		{
-			label: tMain("main.menuCommandPalette"),
+			label: tMenu("main.menuCommandPalette"),
 			accelerator: "CmdOrCtrl+K",
 			click: quickAction("quick-action:focus-search"),
 		},
 	];
 	const template = [
 		{
-			label: tMain("main.menuFile"),
+			label: tMenu("main.menuFile"),
 			submenu: [
 				{
-					label: tMain("main.menuNewRecord"),
+					label: tMenu("main.menuNewRecord"),
 					click: quickAction("quick-action:new-sale"),
 				},
 				{
-					label: tMain("main.menuFocusSearch"),
+					label: tMenu("main.menuFocusSearch"),
 					accelerator: "CmdOrCtrl+F",
 					click: () => mainWindow?.webContents.send("menu:focus-search"),
 				},
 				{ type: "separator" },
 				{
-					label: tMain("main.menuQuickActions"),
+					label: tMenu("main.menuQuickActions"),
 					submenu: quickActions,
 				},
 				{
-					label: "About",
+					label: tMenu("main.menuAbout"),
 					click: () => mainWindow?.webContents.send("menu:navigate", "about"),
 				},
 				{ type: "separator" },
 				{
-					label: tMain("main.menuQuit"),
+					label: tMenu("main.menuQuit"),
 					accelerator: process.platform === "darwin" ? "Cmd+Q" : "Ctrl+Q",
 					click: () => app.quit(),
 				},
 			],
 		},
 		{
-			label: tMain("main.menuEdit"),
+			label: tMenu("main.menuEdit"),
 			submenu: [
 				{ role: "undo" },
 				{ role: "redo" },
@@ -3113,7 +3301,7 @@ const createMenu = () => {
 			],
 		},
 		{
-			label: tMain("main.menuView"),
+			label: tMenu("main.menuView"),
 			submenu: [
 				{ role: "reload" },
 				{ role: "forceReload" },
@@ -3123,7 +3311,7 @@ const createMenu = () => {
 			],
 		},
 		{
-			label: tMain("main.menuWindow"),
+			label: tMenu("main.menuWindow"),
 			submenu: [{ role: "minimize" }, { role: "close" }],
 		},
 	];
@@ -3180,7 +3368,7 @@ if (process.platform === "win32") {
 }
 app.setAboutPanelOptions({
 	applicationName: "Uno Lite System",
-	applicationVersion: process.env.APP_VERSION || "1.0.9",
+	applicationVersion: process.env.APP_VERSION || "1.0.10",
 	copyright: "© 2026 Uno Lite. All rights reserved.",
 	website: "https://devmustapha.vercel.app",
 	iconPath: iconPath,

@@ -1215,6 +1215,29 @@ function ReportsPage() {
 					hiddenByDefault: true,
 				},
 				{
+					key: "servicesUsed",
+					label: rp("columns.servicesUsed"),
+					hiddenByDefault: true,
+				},
+				{
+					key: "serviceRevenue",
+					label: rp("columns.serviceRevenue"),
+					money: true,
+					hiddenByDefault: true,
+				},
+				{
+					key: "serviceCost",
+					label: rp("columns.serviceCost"),
+					money: true,
+					hiddenByDefault: true,
+				},
+				{
+					key: "serviceProfit",
+					label: rp("columns.serviceProfit"),
+					money: true,
+					hiddenByDefault: true,
+				},
+				{
 					key: "laborCharge",
 					label: rp("columns.laborProfit"),
 					money: true,

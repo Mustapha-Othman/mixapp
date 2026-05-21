@@ -138,6 +138,7 @@ model Technician {
   createdAt  DateTime    @default(now())
   updatedAt  DateTime    @updatedAt
   repairJobs      RepairJob[]
+  repairServices  RepairJobService[]
   employeeLedgers EmployeeLedger[]
 
   @@index([name])
@@ -217,6 +218,7 @@ model RepairJob {
   customer                Customer              @relation(fields: [customerId], references: [id], onDelete: Cascade)
   assignedTechnician      Technician?           @relation(fields: [assignedTechnicianId], references: [id], onDelete: SetNull)
   parts                   RepairJobPart[]
+  services                RepairJobService[]
   invoice                 Invoice?
   statusHistory           RepairStatusHistory[]
   photos                  RepairPhoto[]
@@ -256,6 +258,23 @@ model RepairPhoto {
   @@index([createdAt])
 }
 
+model RepairServiceCatalog {
+  id                  Int                @id @default(autoincrement())
+  name                String
+  defaultPrice        Decimal            @default(0)
+  defaultInternalCost Decimal            @default(0)
+  description         String?
+  isActive            Boolean            @default(true)
+  sortOrder           Int                @default(0)
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+  repairServices      RepairJobService[]
+
+  @@index([name])
+  @@index([isActive])
+  @@index([sortOrder])
+}
+
 model RepairJobPart {
   id              Int           @id @default(autoincrement())
   repairJobId     Int
@@ -270,6 +289,27 @@ model RepairJobPart {
 
   @@index([repairJobId])
   @@index([inventoryItemId])
+}
+
+model RepairJobService {
+  id           Int        @id @default(autoincrement())
+  repairJobId  Int
+  serviceCatalogId Int?
+  name         String
+  quantity     Decimal    @default(1)
+  unitPrice    Decimal    @default(0)
+  internalCost Decimal    @default(0)
+  notes        String?
+  technicianId Int?
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+  repairJob    RepairJob  @relation(fields: [repairJobId], references: [id], onDelete: Cascade)
+  serviceCatalog RepairServiceCatalog? @relation(fields: [serviceCatalogId], references: [id], onDelete: SetNull)
+  technician   Technician? @relation(fields: [technicianId], references: [id], onDelete: SetNull)
+
+  @@index([repairJobId])
+  @@index([serviceCatalogId])
+  @@index([technicianId])
 }
 
 model Sale {
@@ -749,6 +789,8 @@ model RepairReturn {
   returnedRevenue     Float     @default(0)
   returnedPartsSales  Float     @default(0)
   returnedPartsCost   Float     @default(0)
+  returnedServiceRevenue Float   @default(0)
+  returnedServiceCost Float      @default(0)
   returnedLaborAmount Float     @default(0)
   reason              String?
   createdAt           DateTime  @default(now())

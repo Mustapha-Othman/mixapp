@@ -8,6 +8,7 @@ import {
 	CreditCard,
 	FileText,
 	ImageUp,
+	Pencil,
 	Plus,
 	Printer,
 	Save,
@@ -20,6 +21,7 @@ import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useShallow } from "zustand/react/shallow";
 import { cn, RepairPrio, RepairStatus } from "../../lib/utils";
+import type { RepairServiceCatalogItem } from "../../types/database";
 import ComboBox from "../components/ComboBox";
 import Modal from "../components/Modal";
 import { useLang } from "../hooks/useLang";
@@ -81,6 +83,25 @@ function RepairJobDetailPage() {
 		profit: isArabic ? "الربح" : "Profit",
 		returnPart: isArabic ? "مرتجع" : "Return",
 		labor: isArabic ? "مصنعية" : "Labor",
+		services: isArabic ? "خدمات الصيانة" : "Repair services",
+		addService: isArabic ? "إضافة خدمة" : "Add service",
+		serviceCatalog: isArabic ? "كتالوج الخدمات" : "Service catalog",
+		manageServices: isArabic ? "إدارة الخدمات" : "Manage services",
+		customService: isArabic
+			? "خدمة مخصصة لهذا الطلب"
+			: "Custom service for this repair",
+		saveToCatalog: isArabic ? "حفظ في الكتالوج" : "Save to catalog",
+		serviceAlreadyAdded: isArabic
+			? "هذه الخدمة مضافة بالفعل، هل تريد إضافتها مرة أخرى؟"
+			: "This service is already added. Add it again?",
+		serviceAfterPaymentWarning: isArabic
+			? "تم دفع مبلغ بالفعل على هذه الصيانة. إضافة خدمة جديدة ستزيد إجمالي الفاتورة والمتبقي على العميل، وسيتم إعادة حساب الأرباح."
+			: "A payment has already been recorded for this repair. Adding a new service will increase the invoice total and customer balance, and profits will be recalculated.",
+		serviceName: isArabic ? "اسم الخدمة" : "Service name",
+		servicePrice: isArabic ? "السعر" : "Price",
+		serviceInternalCost: isArabic ? "التكلفة الداخلية" : "Internal cost",
+		serviceQuantity: isArabic ? "الكمية" : "Qty",
+		noServices: isArabic ? "لا توجد خدمات إضافية" : "No extra services",
 		createInvoice: isArabic ? "إنشاء فاتورة" : "Create invoice",
 		viewInvoice: isArabic ? "عرض الفاتورة" : "View invoice",
 		paidAt: isArabic ? "آخر سداد" : "Last payment",
@@ -88,6 +109,25 @@ function RepairJobDetailPage() {
 		noPhotos: isArabic ? "لا توجد صور مرفوعة" : "No photos uploaded",
 		whatsapp: isArabic ? "واتساب" : "WhatsApp",
 		refund: isArabic ? "مرتجع" : "Refund",
+		returnRepair: isArabic ? "مرتجع" : "Return",
+		returnRepairConfirm: isArabic
+			? "سيتم تنفيذ مرتجع طلب الصيانة. إذا كانت الفاتورة مدفوعة سيتم إنشاء استرجاع، وإذا كانت مدفوعة جزئيًا سيتم استرجاع المدفوع وإلغاء المتبقي، وإذا كانت غير مدفوعة سيتم إلغاء الفاتورة فقط. سيتم إرجاع قطع الغيار المستخدمة للمخزون إذا كانت خُصمت. هل تريد المتابعة؟"
+			: "This will return the repair. Paid invoices will create a refund, partially paid invoices will refund the paid amount and cancel the remaining balance, and unpaid invoices will be voided only. Used parts will be restored to inventory when applicable. Continue?",
+		alreadyReturned: isArabic
+			? "تم تنفيذ المرتجع لهذا الطلب بالفعل."
+			: "This repair has already been returned.",
+		selectedInventoryPart: isArabic
+			? "القطعة المختارة من المخزون"
+			: "Selected inventory part",
+		availableQty: isArabic ? "المتاح" : "Available",
+		inventoryCost: isArabic ? "تكلفة المخزون" : "Inventory cost",
+		salePrice: isArabic ? "سعر البيع" : "Sale price",
+		partPriceNote: isArabic
+			? "تعديل سعر البيع هنا يؤثر على ربح هذه الصيانة فقط ولا يغير سعر المنتج في المخزون."
+			: "Changing the sale price here affects this repair profit only and does not change the inventory item price.",
+		insufficientStock: isArabic
+			? "الكمية المطلوبة أكبر من المتاح في المخزون."
+			: "Requested quantity is higher than available stock.",
 	};
 
 	const { setSelectedCustomerId } = useCustomerStore(
@@ -102,7 +142,7 @@ function RepairJobDetailPage() {
 				setSelectedInvoiceId: state.setSelectedInvoiceId,
 				setSelectedInvoice: state.setSelectedInvoice,
 			})),
-	);
+		);
 	const whatsAppEnabled = Boolean(bootstrap?.settings?.whatsappEnabled);
 	const {
 		diagnosisDraft,
@@ -198,6 +238,32 @@ function RepairJobDetailPage() {
 	const [isWhatsAppModalOpen, setIsWhatsAppModalOpen] = useState(false);
 	const [whatsAppMessageDraft, setWhatsAppMessageDraft] = useState("");
 	const [paymentDraft, setPaymentDraft] = useState("");
+	const [serviceCatalog, setServiceCatalog] = useState<
+		RepairServiceCatalogItem[]
+	>([]);
+	const [serviceCatalogValue, setServiceCatalogValue] = useState("");
+	const [saveServiceToCatalog, setSaveServiceToCatalog] = useState(false);
+	const [isServiceModalOpen, setIsServiceModalOpen] = useState(false);
+	const [isServiceCatalogModalOpen, setIsServiceCatalogModalOpen] =
+		useState(false);
+	const [editingServiceId, setEditingServiceId] = useState<number | null>(null);
+	const [serviceDraft, setServiceDraft] = useState({
+		serviceCatalogId: null as number | null,
+		name: "",
+		unitPrice: "",
+		internalCost: "0",
+		quantity: "1",
+		notes: "",
+	});
+	const [catalogDraft, setCatalogDraft] = useState({
+		id: null as number | null,
+		name: "",
+		defaultPrice: "",
+		defaultInternalCost: "0",
+		description: "",
+		sortOrder: "0",
+		isActive: true,
+	});
 
 	const refundPinResolverRef = useRef<
 		((value: string | "cancelled") => void) | null
@@ -229,6 +295,15 @@ function RepairJobDetailPage() {
 			return currentIndex > photoCount - 1 ? photoCount - 1 : currentIndex;
 		});
 	}, [photoCount]);
+
+	const loadServiceCatalog = async (includeInactive = false) => {
+		const rows = await api.repairs.listServiceCatalog({ includeInactive });
+		setServiceCatalog(rows || []);
+	};
+
+	useEffect(() => {
+		void loadServiceCatalog(true);
+	}, [api]);
 
 	useEffect(() => {
 		if (activePhotoIndex === null || photoCount < 1) return;
@@ -273,11 +348,36 @@ function RepairJobDetailPage() {
 			sum + toNumber(part.unitCost, 0) * toNumber(part.quantity, 0),
 		0,
 	);
+	const servicesTotal = (selectedRepair.services || []).reduce(
+		(sum: number, service: any) =>
+			sum + toNumber(service.unitPrice, 0) * toNumber(service.quantity, 1),
+		0,
+	);
+	const servicesCost = (selectedRepair.services || []).reduce(
+		(sum: number, service: any) =>
+			sum + toNumber(service.internalCost, 0) * toNumber(service.quantity, 1),
+		0,
+	);
 	const laborCost = Math.max(0, toNumber(selectedRepair.laborCost, 0));
 	const invoiceTotal = Math.max(
 		0,
-		toNumber(selectedRepair.invoice?.total, partsCost + laborCost),
+		toNumber(
+			selectedRepair.invoice?.total,
+			partsCost + servicesTotal + laborCost,
+		),
 	);
+	const hasRepairPayment =
+		Math.max(
+			0,
+			toNumber(
+				selectedRepair.invoice?.amountPaid,
+				toNumber(selectedRepair.deposit, 0),
+			),
+		) > 0.0001;
+	const canAddServices = !["DELIVERED", "CANCELLED"].includes(
+		selectedRepair.status,
+	);
+	const canEditServices = canAddServices && !hasRepairPayment;
 	const paidAmount = Math.max(
 		0,
 		toNumber(
@@ -295,6 +395,24 @@ function RepairJobDetailPage() {
 		searchText: `${item.name} ${item.sku || ""} ${item.barcode || ""} ${item.brand || ""} ${item.model || ""}`,
 		disabled: item.quantity <= 0,
 	}));
+	const selectedInventoryItem = inventory.rows.find(
+		(item: any) => `${item.id}` === `${partForm.inventoryItemId || ""}`,
+	);
+	const requestedPartQty = Math.max(0, toNumber(partForm.qty, 0));
+	const hasInsufficientSelectedStock =
+		Boolean(selectedInventoryItem) &&
+		requestedPartQty > toNumber(selectedInventoryItem?.quantity, 0);
+	const handleInventoryPartChange = (value: string) => {
+		const item = inventory.rows.find(
+			(candidate: any) => `${candidate.id}` === `${value}`,
+		);
+		setPartForm((prev: any) => ({
+			...prev,
+			inventoryItemId: value,
+			manualPartName: item ? item.name : "",
+			unitCost: item ? `${toNumber(item.sellPrice, 0)}` : "",
+		}));
+	};
 
 	const closeRefundPinModal = (value: string | "cancelled") => {
 		setIsRefundPinModalOpen(false);
@@ -341,6 +459,192 @@ function RepairJobDetailPage() {
 			]);
 		}, t("repairDetail.diagnosisUpdated"));
 
+	const resetServiceDraft = () =>
+		setServiceDraft({
+			serviceCatalogId: null,
+			name: "",
+			unitPrice: "",
+			internalCost: "0",
+			quantity: "1",
+			notes: "",
+		});
+
+	const serviceCatalogOptions = serviceCatalog
+		.filter((item) => item.isActive)
+		.map((item) => ({
+			value: `${item.id}`,
+			label: `${item.name} - ${money(item.defaultPrice)}`,
+			searchText: `${item.name} ${item.description || ""}`,
+		}));
+
+	const applyCatalogService = (catalogIdValue: string) => {
+		setServiceCatalogValue(catalogIdValue);
+		const catalogItem = serviceCatalog.find(
+			(item) => `${item.id}` === `${catalogIdValue}`,
+		);
+		if (!catalogItem) {
+			setServiceDraft((draft) => ({
+				...draft,
+				serviceCatalogId: null,
+				name: catalogIdValue,
+			}));
+			return;
+		}
+		setServiceDraft((draft) => ({
+			...draft,
+			serviceCatalogId: catalogItem.id,
+			name: catalogItem.name,
+			unitPrice: `${catalogItem.defaultPrice ?? ""}`,
+			internalCost: `${catalogItem.defaultInternalCost ?? 0}`,
+			notes: catalogItem.description || draft.notes || "",
+		}));
+	};
+
+	const openServiceModal = (service: any = null) => {
+		if (service) {
+			setEditingServiceId(service.id);
+			setServiceCatalogValue(
+				service.serviceCatalogId ? `${service.serviceCatalogId}` : "",
+			);
+			setSaveServiceToCatalog(false);
+			setServiceDraft({
+				serviceCatalogId: service.serviceCatalogId || null,
+				name: service.name || "",
+				unitPrice: `${service.unitPrice ?? ""}`,
+				internalCost: `${service.internalCost ?? 0}`,
+				quantity: `${service.quantity ?? 1}`,
+				notes: service.notes || "",
+			});
+		} else {
+			setEditingServiceId(null);
+			setServiceCatalogValue("");
+			setSaveServiceToCatalog(false);
+			resetServiceDraft();
+		}
+		setIsServiceModalOpen(true);
+	};
+
+	const resetCatalogDraft = () =>
+		setCatalogDraft({
+			id: null,
+			name: "",
+			defaultPrice: "",
+			defaultInternalCost: "0",
+			description: "",
+			sortOrder: "0",
+			isActive: true,
+		});
+
+	const editCatalogItem = (item: RepairServiceCatalogItem) =>
+		setCatalogDraft({
+			id: item.id,
+			name: item.name,
+			defaultPrice: `${item.defaultPrice ?? ""}`,
+			defaultInternalCost: `${item.defaultInternalCost ?? 0}`,
+			description: item.description || "",
+			sortOrder: `${item.sortOrder ?? 0}`,
+			isActive: Boolean(item.isActive),
+		});
+
+	const saveCatalogItem = () =>
+		void runTask(async () => {
+			const payload = {
+				name: catalogDraft.name,
+				defaultPrice: Number(catalogDraft.defaultPrice),
+				defaultInternalCost: Number(catalogDraft.defaultInternalCost || 0),
+				description: catalogDraft.description,
+				sortOrder: Number(catalogDraft.sortOrder || 0),
+				isActive: catalogDraft.isActive,
+			};
+			if (catalogDraft.id) {
+				await api.repairs.updateServiceCatalogItem(catalogDraft.id, payload);
+			} else {
+				await api.repairs.createServiceCatalogItem(payload);
+			}
+			resetCatalogDraft();
+			await loadServiceCatalog(true);
+		}, labels.serviceCatalog);
+
+	const saveService = () =>
+		void runTask(
+			async () => {
+				let serviceCatalogId = serviceDraft.serviceCatalogId;
+				if (!editingServiceId && saveServiceToCatalog && !serviceCatalogId) {
+					const catalogItem = await api.repairs.createServiceCatalogItem({
+						name: serviceDraft.name,
+						defaultPrice: Number(serviceDraft.unitPrice),
+						defaultInternalCost: Number(serviceDraft.internalCost || 0),
+						description: serviceDraft.notes,
+						isActive: true,
+					});
+					serviceCatalogId = catalogItem.id;
+					await loadServiceCatalog(true);
+				}
+				if (
+					!editingServiceId &&
+					hasRepairPayment &&
+					!window.confirm(labels.serviceAfterPaymentWarning)
+				) {
+					return;
+				}
+				if (
+					!editingServiceId &&
+					serviceDraft.name.trim() &&
+					(selectedRepair.services || []).some(
+						(service: any) =>
+							service.name?.trim().toLowerCase() ===
+							serviceDraft.name.trim().toLowerCase(),
+					) &&
+					!window.confirm(labels.serviceAlreadyAdded)
+				) {
+					return;
+				}
+				const payload = {
+					serviceCatalogId,
+					name: serviceDraft.name,
+					unitPrice: Number(serviceDraft.unitPrice),
+					internalCost: Number(serviceDraft.internalCost || 0),
+					quantity: Number(serviceDraft.quantity || 1),
+					notes: serviceDraft.notes,
+				};
+				if (editingServiceId) {
+					await api.repairs.updateService(editingServiceId, payload);
+				} else {
+					await api.repairs.addService(selectedRepair.id, payload);
+				}
+				resetServiceDraft();
+				setEditingServiceId(null);
+				setIsServiceModalOpen(false);
+				await Promise.all([
+					loadRepairDetail(selectedRepair.id),
+					loadRepairs(),
+					loadInvoices(),
+					loadReports(),
+					refreshBootstrap(),
+				]);
+			},
+			editingServiceId
+				? isArabic
+					? "تعديل خدمة"
+					: "Update service"
+				: labels.addService,
+		);
+
+	const deleteService = (serviceId: number) =>
+		void runTask(
+			async () => {
+				await api.repairs.deleteService(serviceId);
+				await Promise.all([
+					loadRepairDetail(selectedRepair.id),
+					loadRepairs(),
+					loadInvoices(),
+					loadReports(),
+					refreshBootstrap(),
+				]);
+			},
+			isArabic ? "تم حذف الخدمة" : "Service removed",
+		);
+
 	const markDelivered = () =>
 		void runTask(async () => {
 			await api.repairs.updateStatus(selectedRepair.id, "DELIVERED");
@@ -352,6 +656,31 @@ function RepairJobDetailPage() {
 				loadReports(),
 			]);
 		}, t("repairDetail.markedAsDelivered"));
+
+	const returnRepair = () =>
+		void runTask(async () => {
+			if (selectedRepair.status === "CANCELLED") {
+				addToast("error", labels.alreadyReturned);
+				return;
+			}
+			if (!window.confirm(labels.returnRepairConfirm)) {
+				return;
+			}
+			await api.repairs.updateStatus(
+				selectedRepair.id,
+				"CANCELLED",
+				isArabic ? "مرتجع صيانة" : "Repair returned",
+			);
+			await Promise.all([
+				loadRepairDetail(selectedRepair.id),
+				loadRepairs(),
+				loadInvoices(),
+				loadInventory(500),
+				refreshLowStock(),
+				refreshBootstrap(),
+				loadReports(),
+			]);
+		}, labels.returnRepair);
 
 	const createInvoice = () => {
 		if (selectedRepair.invoice) {
@@ -674,10 +1003,20 @@ function RepairJobDetailPage() {
 						<button
 							type="button"
 							onClick={markDelivered}
-							className="inline-flex h-8 items-center gap-1 rounded bg-emerald-600 px-3 text-base font-bold text-white"
+							disabled={selectedRepair.status === "DELIVERED"}
+							className="inline-flex h-8 items-center gap-1 rounded bg-emerald-600 px-3 text-base font-bold text-white disabled:opacity-50"
 						>
 							<CheckCircle2 className="size-4" />
 							{t("repairDetail.markDelivered")}
+						</button>
+						<button
+							type="button"
+							onClick={returnRepair}
+							disabled={selectedRepair.status === "CANCELLED"}
+							className="inline-flex h-8 items-center gap-1 rounded border border-amber-300 bg-amber-50 px-3 text-base font-bold text-amber-800 disabled:opacity-50 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200"
+						>
+							<Undo2 className="size-4" />
+							{labels.returnRepair}
 						</button>
 					</div>
 				</div>
@@ -805,7 +1144,7 @@ function RepairJobDetailPage() {
 								{selectedRepair.issueDescription || "-"}
 							</div>
 						</section>
-						<section className="col-span-12 rounded-md border border-slate-200 bg-white p-3 dark:border-[#2a2a35] dark:bg-[#17171c] lg:col-span-6">
+						<section className="col-span-12 relative rounded-md border border-slate-200 bg-white p-3 dark:border-[#2a2a35] dark:bg-[#17171c] lg:col-span-6">
 							<header className="mb-2 text-base font-bold text-slate-500 dark:text-slate-400">
 								{labels.diagnosis}
 							</header>
@@ -815,8 +1154,104 @@ function RepairJobDetailPage() {
 								onChange={(event) => setDiagnosisDraft(event.target.value)}
 								className="h-24 w-full resize-none rounded border border-slate-200 bg-slate-50 p-2 text-base outline-none focus:border-main dark:border-[#2a2a35] dark:bg-[#0f0f10]"
 							/>
+							<button
+								type="button"
+								onClick={saveWork}
+								className="inline-flex absolute bottom-6.5 left-4.5 h-8 items-center gap-1 rounded bg-main px-3 text-base font-bold text-white"
+							>
+								<Save className="size-4" />
+								{t("common.save")}
+							</button>
 						</section>
 					</div>
+
+					<section className="rounded-md border border-slate-200 bg-white p-3 dark:border-[#2a2a35] dark:bg-[#17171c]">
+						<header className="mb-2 flex items-center justify-between text-base font-bold text-slate-500 dark:text-slate-400">
+							<span>{labels.services}</span>
+							<button
+								type="button"
+								disabled={!canAddServices}
+								onClick={() => openServiceModal()}
+								className="inline-flex h-7 items-center gap-1 rounded border border-slate-200 px-2 text-base disabled:opacity-50 dark:border-[#2a2a35]"
+							>
+								<Plus className="size-3.5" />
+								{labels.addService}
+							</button>
+						</header>
+						<div className="overflow-hidden rounded border border-slate-200 dark:border-[#2a2a35]">
+							<table className="w-full min-w-170 text-base">
+								<thead className="bg-slate-100 text-slate-500 dark:bg-[#0f0f10] dark:text-slate-400">
+									<tr>
+										<th className="px-2 py-2 text-start">
+											{labels.serviceName}
+										</th>
+										<th className="px-2 py-2">{labels.serviceQuantity}</th>
+										<th className="px-2 py-2">{labels.servicePrice}</th>
+										<th className="px-2 py-2">{labels.serviceInternalCost}</th>
+										<th className="px-2 py-2">{labels.profit}</th>
+										<th className="px-2 py-2 text-start">{labels.notes}</th>
+										<th className="px-2 py-2" />
+									</tr>
+								</thead>
+								<tbody>
+									{(selectedRepair.services || []).map((service: any) => {
+										const quantity = toNumber(service.quantity, 1);
+										const revenue = quantity * toNumber(service.unitPrice, 0);
+										const cost = quantity * toNumber(service.internalCost, 0);
+										return (
+											<tr
+												key={service.id}
+												className="border-t border-slate-200 dark:border-[#2a2a35]"
+											>
+												<td className="px-2 py-2 font-semibold">
+													{service.name}
+												</td>
+												<td className="px-2 py-2 text-center">{quantity}</td>
+												<td className="px-2 py-2 text-center">
+													{money(revenue)}
+												</td>
+												<td className="px-2 py-2 text-center">{money(cost)}</td>
+												<td className="px-2 py-2 text-center">
+													{money(revenue - cost)}
+												</td>
+												<td className="max-w-70 px-2 py-2 text-slate-500">
+													{service.notes || "-"}
+												</td>
+												<td className="px-2 py-2 text-center">
+													<button
+														type="button"
+														disabled={!canEditServices}
+														onClick={() => openServiceModal(service)}
+														className="me-1 rounded border border-slate-200 px-2 py-1 text-slate-600 disabled:opacity-50 dark:border-[#2a2a35] dark:text-slate-300"
+													>
+														<Pencil className="size-4" />
+													</button>
+													<button
+														type="button"
+														disabled={!canEditServices}
+														onClick={() => deleteService(service.id)}
+														className="rounded border border-rose-200 px-2 py-1 text-rose-600 disabled:opacity-50 dark:border-rose-500/30 dark:text-rose-300"
+													>
+														<Trash2 className="size-4" />
+													</button>
+												</td>
+											</tr>
+										);
+									})}
+									{(selectedRepair.services || []).length < 1 ? (
+										<tr>
+											<td
+												colSpan={7}
+												className="px-2 py-4 text-center text-slate-500"
+											>
+												{labels.noServices}
+											</td>
+										</tr>
+									) : null}
+								</tbody>
+							</table>
+						</div>
+					</section>
 
 					<section className="rounded-md border border-slate-200 bg-white p-3 dark:border-[#2a2a35] dark:bg-[#17171c]">
 						<header className="mb-2">
@@ -827,12 +1262,7 @@ function RepairJobDetailPage() {
 								<div className="flex-1 grow">
 									<ComboBox
 										value={partForm.inventoryItemId}
-										onChange={(value) =>
-											setPartForm((prev: any) => ({
-												...prev,
-												inventoryItemId: value,
-											}))
-										}
+										onChange={handleInventoryPartChange}
 										options={inventoryOptions}
 										placeholder={t("repairDetail.selectInventoryOptional")}
 										ariaLabel={t("repairDetail.item")}
@@ -850,7 +1280,14 @@ function RepairJobDetailPage() {
 										}))
 									}
 									placeholder={t("repairDetail.manualPartName")}
-									className="h-9 flex-1 rounded border border-slate-200 bg-white px-2 text-base dark:border-[#2a2a35] dark:bg-[#0f0f10]"
+									readOnly={Boolean(selectedInventoryItem)}
+									disabled={Boolean(selectedInventoryItem)}
+									title={
+										selectedInventoryItem
+											? labels.selectedInventoryPart
+											: t("repairDetail.manualPartName")
+									}
+									className="h-9 flex-1 rounded border border-slate-200 bg-white px-2 text-base disabled:bg-slate-100 disabled:text-slate-500 dark:border-[#2a2a35] dark:bg-[#0f0f10] dark:disabled:bg-[#23232a]"
 								/>
 								<input
 									type="number"
@@ -865,7 +1302,7 @@ function RepairJobDetailPage() {
 									className="h-9 w-16 rounded border border-slate-200 bg-white pr-2 text-base dark:border-[#2a2a35] dark:bg-[#0f0f10]"
 								/>
 								<input
-									aria-label={t("main.unitCost")}
+									aria-label={labels.salePrice}
 									value={partForm.unitCost}
 									onChange={(event) =>
 										setPartForm((prev: any) => ({
@@ -873,7 +1310,12 @@ function RepairJobDetailPage() {
 											unitCost: event.target.value,
 										}))
 									}
-									placeholder={t("main.unitCost")}
+									placeholder={labels.salePrice}
+									title={
+										selectedInventoryItem
+											? labels.partPriceNote
+											: labels.salePrice
+									}
 									className="h-9 w-34 rounded border text-md! border-slate-200 bg-white px-2 dark:border-[#2a2a35] dark:bg-[#0f0f10]"
 								/>
 								<button
@@ -891,6 +1333,10 @@ function RepairJobDetailPage() {
 													: null;
 											const manualPartName =
 												`${partForm.manualPartName || ""}`.trim();
+											if (inventoryPartId && !selectedInventoryItem)
+												throw new Error("Inventory item not found.");
+											if (selectedInventoryItem && hasInsufficientSelectedStock)
+												throw new Error(labels.insufficientStock);
 											if (!inventoryPartId && !manualPartName)
 												throw new Error(
 													"repairDetail.selectPartOrManualPartToAdd",
@@ -900,7 +1346,7 @@ function RepairJobDetailPage() {
 												inventoryPartId,
 												Number(partForm.qty),
 												partForm.unitCost ? Number(partForm.unitCost) : null,
-												manualPartName || null,
+												inventoryPartId ? null : manualPartName || null,
 											);
 											setPartForm({
 												inventoryItemId: "",
@@ -922,6 +1368,44 @@ function RepairJobDetailPage() {
 									{t("common.add")}
 								</button>
 							</div>
+							{selectedInventoryItem ? (
+								<div className="mt-2 grid grid-cols-4 gap-2 rounded border border-slate-200 bg-slate-50 p-2 text-sm dark:border-[#2a2a35] dark:bg-[#0f0f10]">
+									<div>
+										<p className="text-slate-500">
+											{labels.selectedInventoryPart}
+										</p>
+										<p className="font-bold">{selectedInventoryItem.name}</p>
+									</div>
+									<div>
+										<p className="text-slate-500">{labels.availableQty}</p>
+										<p
+											className={cn(
+												"font-bold",
+												hasInsufficientSelectedStock
+													? "text-rose-600 dark:text-rose-300"
+													: "",
+											)}
+										>
+											{selectedInventoryItem.quantity}
+										</p>
+									</div>
+									<div>
+										<p className="text-slate-500">{labels.inventoryCost}</p>
+										<p className="font-bold">
+											{money(selectedInventoryItem.costPrice)}
+										</p>
+									</div>
+									<div>
+										<p className="text-slate-500">{labels.salePrice}</p>
+										<p className="font-bold">{money(partForm.unitCost)}</p>
+									</div>
+									<p className="col-span-4 text-slate-500">
+										{hasInsufficientSelectedStock
+											? labels.insufficientStock
+											: labels.partPriceNote}
+									</p>
+								</div>
+							) : null}
 						</header>
 						<div className="max-h-60 overflow-auto rounded border border-slate-200 dark:border-[#2a2a35]">
 							<table className="w-full min-w-180 text-base">
@@ -1081,6 +1565,10 @@ function RepairJobDetailPage() {
 								<span>{t("repairDetail.parts")}</span>
 								<b>{money(partsCost)}</b>
 							</div>
+							<div className="flex justify-between">
+								<span>{labels.services}</span>
+								<b>{money(servicesTotal)}</b>
+							</div>
 							<div className="flex items-center justify-between gap-2">
 								<span>{labels.labor}</span>
 								<input
@@ -1094,12 +1582,16 @@ function RepairJobDetailPage() {
 							</div>
 							<div className="flex justify-between border-t border-slate-200 pt-2 text-base dark:border-[#2a2a35]">
 								<span>{labels.total}</span>
-								<b>{money(partsCost + laborCost)}</b>
+								<b>{money(partsCost + servicesTotal + laborCost)}</b>
+							</div>
+							<div className="flex justify-between text-slate-500">
+								<span>{isArabic ? "تكلفة الخدمات" : "Service cost"}</span>
+								<b>{money(servicesCost)}</b>
 							</div>
 						</div>
 					</section>
 
-					<section className="rounded-md border border-slate-200 bg-white p-3 dark:border-[#2a2a35] dark:bg-[#17171c]">
+					<section className="relative rounded-md border border-slate-200 bg-white p-3 dark:border-[#2a2a35] dark:bg-[#17171c]">
 						<header className="mb-2 text-base font-bold text-slate-500 dark:text-slate-400">
 							{labels.notes}
 						</header>
@@ -1109,6 +1601,14 @@ function RepairJobDetailPage() {
 							onChange={(event) => setNotesDraft(event.target.value)}
 							className="h-24 w-full resize-none rounded border border-slate-200 bg-slate-50 p-2 text-base outline-none focus:border-main dark:border-[#2a2a35] dark:bg-[#0f0f10]"
 						/>
+						<button
+							type="button"
+							onClick={saveWork}
+							className="inline-flex absolute bottom-6.5 left-4.5 h-8 items-center gap-1 rounded bg-main px-3 text-base font-bold text-white"
+						>
+							<Save className="size-4" />
+							{t("common.save")}
+						</button>
 					</section>
 
 					<section className="rounded-md border border-slate-200 bg-white p-3 dark:border-[#2a2a35] dark:bg-[#17171c]">
@@ -1213,7 +1713,7 @@ function RepairJobDetailPage() {
 								{labels.whatsapp}
 							</button>
 						) : null}
-						{canIssueRefund ? (
+						{/* {canIssueRefund ? (
 							<button
 								type="button"
 								onClick={handleOpenRepairRefundModal}
@@ -1221,16 +1721,20 @@ function RepairJobDetailPage() {
 							>
 								{labels.refund}
 							</button>
-						) : null}
+						) : null} */}
 					</div>
 				</aside>
 			</div>
 
 			{activePhoto ? (
+				// biome-ignore lint/a11y/useKeyWithClickEvents: <event>
+				// biome-ignore lint/a11y/noStaticElementInteractions: <event>
 				<div
-					className="fixed inset-0 z-[70] bg-black/90 p-3 md:p-6"
+					className="fixed inset-0 z-70 bg-black/90 p-3 md:p-6"
 					onClick={() => setActivePhotoIndex(null)}
 				>
+					{/** biome-ignore lint/a11y/useKeyWithClickEvents: <event> */}
+					{/** biome-ignore lint/a11y/noStaticElementInteractions: <event> */}
 					<div
 						className="mx-auto flex h-full w-full max-w-6xl flex-col"
 						onClick={(event) => event.stopPropagation()}
@@ -1304,6 +1808,355 @@ function RepairJobDetailPage() {
 				</div>
 			) : null}
 
+			<Modal
+				title={labels.addService}
+				open={isServiceModalOpen}
+				onClose={() => {
+					setIsServiceModalOpen(false);
+					setEditingServiceId(null);
+					setServiceCatalogValue("");
+					setSaveServiceToCatalog(false);
+					resetServiceDraft();
+				}}
+			>
+				<div className="grid gap-3 md:grid-cols-2">
+					{!editingServiceId ? (
+						<div className="space-y-2 md:col-span-2">
+							<div className="flex items-center justify-between gap-2">
+								<span className="text-base text-slate-500">
+									{labels.serviceCatalog}
+								</span>
+								<button
+									type="button"
+									onClick={() => setIsServiceCatalogModalOpen(true)}
+									className="rounded-md border border-slate-200 px-2 py-1 text-sm dark:border-[#2a2a35]"
+								>
+									{labels.manageServices}
+								</button>
+							</div>
+							<ComboBox
+								value={serviceCatalogValue}
+								onChange={applyCatalogService}
+								options={serviceCatalogOptions}
+								placeholder={labels.customService}
+								emptyText={isArabic ? "لا توجد خدمات" : "No services"}
+								allowCustomValue
+								className="text-base"
+							/>
+						</div>
+					) : null}
+					<label className="space-y-1 md:col-span-2">
+						<span className="text-base text-slate-500">
+							{labels.serviceName}
+						</span>
+						<input
+							autoFocus
+							value={serviceDraft.name}
+							onChange={(event) =>
+								setServiceDraft((draft) => ({
+									...draft,
+									name: event.target.value,
+								}))
+							}
+							className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-base text-slate-950 dark:border-[#2a2a35] dark:bg-[#0f0f10] dark:text-white"
+						/>
+					</label>
+					<label className="space-y-1">
+						<span className="text-base text-slate-500">
+							{labels.servicePrice}
+						</span>
+						<input
+							type="number"
+							step="0.01"
+							min={0}
+							value={serviceDraft.unitPrice}
+							onChange={(event) =>
+								setServiceDraft((draft) => ({
+									...draft,
+									unitPrice: event.target.value,
+								}))
+							}
+							className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-base text-slate-950 dark:border-[#2a2a35] dark:bg-[#0f0f10] dark:text-white"
+						/>
+					</label>
+					<label className="space-y-1">
+						<span className="text-base text-slate-500">
+							{labels.serviceInternalCost}
+						</span>
+						<input
+							type="number"
+							step="0.01"
+							min={0}
+							value={serviceDraft.internalCost}
+							onChange={(event) =>
+								setServiceDraft((draft) => ({
+									...draft,
+									internalCost: event.target.value,
+								}))
+							}
+							className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-base text-slate-950 dark:border-[#2a2a35] dark:bg-[#0f0f10] dark:text-white"
+						/>
+					</label>
+					<label className="space-y-1">
+						<span className="text-base text-slate-500">
+							{labels.serviceQuantity}
+						</span>
+						<input
+							type="number"
+							step="0.01"
+							min={0.01}
+							value={serviceDraft.quantity}
+							onChange={(event) =>
+								setServiceDraft((draft) => ({
+									...draft,
+									quantity: event.target.value,
+								}))
+							}
+							className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-base text-slate-950 dark:border-[#2a2a35] dark:bg-[#0f0f10] dark:text-white"
+						/>
+					</label>
+					<label className="space-y-1 md:col-span-2">
+						<span className="text-base text-slate-500">{labels.notes}</span>
+						<textarea
+							value={serviceDraft.notes}
+							onChange={(event) =>
+								setServiceDraft((draft) => ({
+									...draft,
+									notes: event.target.value,
+								}))
+							}
+							className="h-20 w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-base text-slate-950 dark:border-[#2a2a35] dark:bg-[#0f0f10] dark:text-white"
+						/>
+					</label>
+					{!editingServiceId && !serviceDraft.serviceCatalogId ? (
+						<label className="flex items-center gap-2 text-base md:col-span-2">
+							<input
+								type="checkbox"
+								checked={saveServiceToCatalog}
+								onChange={(event) =>
+									setSaveServiceToCatalog(event.target.checked)
+								}
+							/>
+							<span>{labels.saveToCatalog}</span>
+						</label>
+					) : null}
+					<div className="flex justify-end gap-2 md:col-span-2">
+						<button
+							type="button"
+							onClick={() => {
+								setIsServiceModalOpen(false);
+								setEditingServiceId(null);
+								setServiceCatalogValue("");
+								setSaveServiceToCatalog(false);
+								resetServiceDraft();
+							}}
+							className="rounded-md border border-slate-200 px-3 py-1.5 text-base dark:border-[#2a2a35]"
+						>
+							{t("common.cancel")}
+						</button>
+						<button
+							type="button"
+							onClick={saveService}
+							disabled={!serviceDraft.name.trim() || !serviceDraft.unitPrice}
+							className="rounded-md bg-main px-3 py-1.5 text-base font-medium text-white disabled:opacity-50"
+						>
+							{editingServiceId
+								? isArabic
+									? "حفظ التعديل"
+									: "Save changes"
+								: labels.addService}
+						</button>
+					</div>
+				</div>
+			</Modal>
+			<Modal
+				title={labels.serviceCatalog}
+				open={isServiceCatalogModalOpen}
+				onClose={() => {
+					setIsServiceCatalogModalOpen(false);
+					resetCatalogDraft();
+				}}
+			>
+				<div className="space-y-4">
+					<div className="grid gap-3 md:grid-cols-6">
+						<label className="space-y-1 md:col-span-2">
+							<span className="text-base text-slate-500">
+								{labels.serviceName}
+							</span>
+							<input
+								value={catalogDraft.name}
+								onChange={(event) =>
+									setCatalogDraft((draft) => ({
+										...draft,
+										name: event.target.value,
+									}))
+								}
+								className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-base text-slate-950 dark:border-[#2a2a35] dark:bg-[#0f0f10] dark:text-white"
+							/>
+						</label>
+						<label className="space-y-1">
+							<span className="text-base text-slate-500">
+								{labels.servicePrice}
+							</span>
+							<input
+								type="number"
+								min={0}
+								step="0.01"
+								value={catalogDraft.defaultPrice}
+								onChange={(event) =>
+									setCatalogDraft((draft) => ({
+										...draft,
+										defaultPrice: event.target.value,
+									}))
+								}
+								className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-base text-slate-950 dark:border-[#2a2a35] dark:bg-[#0f0f10] dark:text-white"
+							/>
+						</label>
+						<label className="space-y-1">
+							<span className="text-base text-slate-500">
+								{labels.serviceInternalCost}
+							</span>
+							<input
+								type="number"
+								min={0}
+								step="0.01"
+								value={catalogDraft.defaultInternalCost}
+								onChange={(event) =>
+									setCatalogDraft((draft) => ({
+										...draft,
+										defaultInternalCost: event.target.value,
+									}))
+								}
+								className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-base text-slate-950 dark:border-[#2a2a35] dark:bg-[#0f0f10] dark:text-white"
+							/>
+						</label>
+						<label className="space-y-1">
+							<span className="text-base text-slate-500">
+								{isArabic ? "الترتيب" : "Sort"}
+							</span>
+							<input
+								type="number"
+								min={0}
+								value={catalogDraft.sortOrder}
+								onChange={(event) =>
+									setCatalogDraft((draft) => ({
+										...draft,
+										sortOrder: event.target.value,
+									}))
+								}
+								className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-base text-slate-950 dark:border-[#2a2a35] dark:bg-[#0f0f10] dark:text-white"
+							/>
+						</label>
+						<label className="flex items-end gap-2 pb-2 text-base">
+							<input
+								type="checkbox"
+								checked={catalogDraft.isActive}
+								onChange={(event) =>
+									setCatalogDraft((draft) => ({
+										...draft,
+										isActive: event.target.checked,
+									}))
+								}
+							/>
+							<span>{isArabic ? "نشطة" : "Active"}</span>
+						</label>
+						<label className="space-y-1 md:col-span-6">
+							<span className="text-base text-slate-500">{labels.notes}</span>
+							<input
+								value={catalogDraft.description}
+								onChange={(event) =>
+									setCatalogDraft((draft) => ({
+										...draft,
+										description: event.target.value,
+									}))
+								}
+								className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-base text-slate-950 dark:border-[#2a2a35] dark:bg-[#0f0f10] dark:text-white"
+							/>
+						</label>
+						<div className="flex justify-end gap-2 md:col-span-6">
+							<button
+								type="button"
+								onClick={resetCatalogDraft}
+								className="rounded-md border border-slate-200 px-3 py-1.5 text-base dark:border-[#2a2a35]"
+							>
+								{t("common.cancel")}
+							</button>
+							<button
+								type="button"
+								onClick={saveCatalogItem}
+								disabled={
+									!catalogDraft.name.trim() || !catalogDraft.defaultPrice
+								}
+								className="rounded-md bg-main px-3 py-1.5 text-base font-medium text-white disabled:opacity-50"
+							>
+								{catalogDraft.id
+									? isArabic
+										? "حفظ التعديل"
+										: "Save changes"
+									: isArabic
+										? "إضافة للكتالوج"
+										: "Add to catalog"}
+							</button>
+						</div>
+					</div>
+					<div className="max-h-72 overflow-auto rounded-md border border-slate-200 dark:border-[#2a2a35]">
+						<table className="w-full text-base">
+							<thead className="bg-slate-100 text-slate-500 dark:bg-[#0f0f10] dark:text-slate-400">
+								<tr>
+									<th className="px-2 py-1 text-start">{labels.serviceName}</th>
+									<th className="px-2 py-1">{labels.servicePrice}</th>
+									<th className="px-2 py-1">{labels.serviceInternalCost}</th>
+									<th className="px-2 py-1">
+										{isArabic ? "الحالة" : "Status"}
+									</th>
+									<th className="px-2 py-1" />
+								</tr>
+							</thead>
+							<tbody>
+								{serviceCatalog.map((item) => (
+									<tr
+										key={item.id}
+										className="border-t border-slate-200 dark:border-[#2a2a35]"
+									>
+										<td className="px-2 py-1">
+											<p className="font-semibold">{item.name}</p>
+											{item.description ? (
+												<p className="text-sm text-slate-500">
+													{item.description}
+												</p>
+											) : null}
+										</td>
+										<td className="px-2 py-1 text-center">
+											{money(item.defaultPrice)}
+										</td>
+										<td className="px-2 py-1 text-center">
+											{money(item.defaultInternalCost)}
+										</td>
+										<td className="px-2 py-1 text-center">
+											{item.isActive
+												? isArabic
+													? "نشطة"
+													: "Active"
+												: isArabic
+													? "غير نشطة"
+													: "Inactive"}
+										</td>
+										<td className="px-2 py-1 text-center">
+											<button
+												type="button"
+												onClick={() => editCatalogItem(item)}
+												className="rounded border border-slate-200 px-2 py-1 dark:border-[#2a2a35]"
+											>
+												<Pencil className="size-4" />
+											</button>
+										</td>
+									</tr>
+								))}
+							</tbody>
+						</table>
+					</div>
+				</div>
+			</Modal>
 			<Modal
 				title={t("common.refund")}
 				open={isRefundPinModalOpen}

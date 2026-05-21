@@ -900,6 +900,7 @@ export const UI_TRANSLATIONS: TranslationNode = {
 		},
 		menuEdit: { en: "Edit", ar: "تعديل" },
 		menuFile: { en: "File", ar: "ملف" },
+		menuAbout: { en: "About", ar: "حول البرنامج" },
 		menuFocusSearch: { en: "Focus Search", ar: "بحث التركيز" },
 		menuCommandPalette: { en: "Global Search", ar: "البحث العام" },
 		menuNewRecord: { en: "New Record", ar: "سجل جديد" },
@@ -1129,6 +1130,7 @@ export const UI_TRANSLATIONS: TranslationNode = {
 
 	// Repair Detail
 	repairDetail: {
+		services: { en: "Repair Services", ar: "خدمات الصيانة" },
 		color: { en: "Color", ar: "لون" },
 		costBreakdown: { en: "Cost Breakdown", ar: "تقسيم التكلفة" },
 		daysLeft: { en: "Days Left", ar: "الأيام المتبقية" },
@@ -1540,6 +1542,10 @@ export const UI_TRANSLATIONS: TranslationNode = {
 			partsUsed: { en: "Parts used", ar: "قطع الغيار المستخدمة" },
 			partsSales: { en: "Parts sale price", ar: "سعر بيع قطع الغيار" },
 			partsProfit: { en: "Parts profit", ar: "ربح قطع الغيار" },
+			servicesUsed: { en: "Services used", ar: "الخدمات المستخدمة" },
+			serviceRevenue: { en: "Service revenue", ar: "إيراد الخدمات" },
+			serviceCost: { en: "Service cost", ar: "تكلفة الخدمات" },
+			serviceProfit: { en: "Service profit", ar: "ربح الخدمات" },
 			laborProfit: { en: "Labor profit", ar: "ربح المصنعية" },
 			invoiceProfit: { en: "Invoice profit", ar: "ربح الفاتورة" },
 			actualProfit: { en: "Actual profit", ar: "الربح الفعلي" },

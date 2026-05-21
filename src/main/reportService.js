@@ -69,21 +69,26 @@ const calculateRepairRecognition = ({
 	expectedRevenue = 0,
 	amountPaid = 0,
 	partsCost = 0,
+	serviceCost = 0,
 }) => {
 	const normalizedExpectedRevenue = roundMoney(Math.max(0, expectedRevenue));
 	const normalizedAmountPaid = roundMoney(
 		Math.max(0, Math.min(amountPaid, normalizedExpectedRevenue)),
 	);
 	const normalizedPartsCost = roundMoney(Math.max(0, partsCost));
+	const normalizedServiceCost = roundMoney(Math.max(0, serviceCost));
+	const normalizedCost = roundMoney(normalizedPartsCost + normalizedServiceCost);
 	const recognitionRatio =
 		normalizedExpectedRevenue > 0
 			? normalizedAmountPaid / normalizedExpectedRevenue
 			: 0;
 	const expectedProfit = roundMoney(
-		normalizedExpectedRevenue - normalizedPartsCost,
+		normalizedExpectedRevenue - normalizedCost,
 	);
 	const actualPartsCost = roundMoney(normalizedPartsCost * recognitionRatio);
-	const actualProfit = roundMoney(normalizedAmountPaid - actualPartsCost);
+	const actualServiceCost = roundMoney(normalizedServiceCost * recognitionRatio);
+	const actualCost = roundMoney(actualPartsCost + actualServiceCost);
+	const actualProfit = roundMoney(normalizedAmountPaid - actualCost);
 
 	return {
 		expectedRevenue: normalizedExpectedRevenue,
@@ -91,6 +96,8 @@ const calculateRepairRecognition = ({
 		expectedProfit,
 		actualProfit,
 		actualPartsCost,
+		actualServiceCost,
+		actualCost,
 		recognitionRatio,
 	};
 };
@@ -1996,6 +2003,10 @@ export class ReportService {
 			        COALESCE(parts.partsSales, 0) as partsSales,
 			        COALESCE(parts.partsProfit, 0) as partsProfit,
 			        COALESCE(parts.partsDetails, '') as partsDetails,
+			        COALESCE(services.serviceRevenue, 0) as serviceRevenue,
+			        COALESCE(services.serviceCost, 0) as serviceCost,
+			        COALESCE(services.serviceProfit, 0) as serviceProfit,
+			        COALESCE(services.serviceDetails, '') as serviceDetails,
 			        COALESCE(commissions.commissionCost, 0) as commissionCost,
 			        COALESCE(rj."laborCost", 0) as laborCharge,
 			        COALESCE(inv.total, rj."finalCost", 0) as totalCharged,
@@ -2034,6 +2045,21 @@ export class ReportService {
 			   GROUP BY rjp."repairJobId"
 			 ) parts ON parts."repairJobId" = rj.id
 			 LEFT JOIN (
+			   SELECT rs."repairJobId",
+			          COALESCE(SUM(rs.quantity * rs."unitPrice"), 0) as serviceRevenue,
+			          COALESCE(SUM(rs.quantity * rs."internalCost"), 0) as serviceCost,
+			          COALESCE(SUM(rs.quantity * (rs."unitPrice" - rs."internalCost")), 0) as serviceProfit,
+			          GROUP_CONCAT(
+			            rs.name || ' x' || ROUND(rs.quantity, 2) ||
+			            ' | price ' || ROUND(rs."unitPrice", 2) ||
+			            ' | cost ' || ROUND(rs."internalCost", 2) ||
+			            ' | profit ' || ROUND((rs."unitPrice" - rs."internalCost") * rs.quantity, 2),
+			            '; '
+			          ) as serviceDetails
+			   FROM "RepairJobService" rs
+			   GROUP BY rs."repairJobId"
+			 ) services ON services."repairJobId" = rj.id
+			 LEFT JOIN (
 			   SELECT "repairJobId", COALESCE(SUM(CASE WHEN type = 'EARN' THEN amount WHEN type = 'CLAWBACK' THEN -amount ELSE 0 END), 0) as commissionCost
 			   FROM "EmployeeLedger"
 			   GROUP BY "repairJobId"
@@ -2049,13 +2075,17 @@ export class ReportService {
 			const totalCharged = roundMoney(row.totalCharged);
 			const partsSales = roundMoney(row.partsSales);
 			const partsProfit = roundMoney(row.partsProfit);
+			const serviceRevenue = roundMoney(row.serviceRevenue);
+			const serviceCost = roundMoney(row.serviceCost);
+			const serviceProfit = roundMoney(row.serviceProfit);
 			const laborCharge = roundMoney(
-				Math.max(0, totalCharged - partsSales),
+				Math.max(0, totalCharged - partsSales - serviceRevenue),
 			);
 			const recognition = calculateRepairRecognition({
 				expectedRevenue: totalCharged,
 				amountPaid: roundMoney(row.amountPaid),
 				partsCost,
+				serviceCost,
 			});
 			const openedAt = row.openedAt;
 			const completedAt = row.completedAt;
@@ -2080,6 +2110,10 @@ export class ReportService {
 				partsSales,
 				partsProfit,
 				partsUsed: row.partsDetails || "-",
+				serviceRevenue,
+				serviceCost,
+				serviceProfit,
+				servicesUsed: row.serviceDetails || "-",
 				commissionCost,
 				laborCharge,
 				totalCharged,
@@ -2116,6 +2150,15 @@ export class ReportService {
 		);
 		const totalPartsProfit = roundMoney(
 			tableRows.reduce((sum, row) => sum + row.partsProfit, 0),
+		);
+		const totalServiceRevenue = roundMoney(
+			tableRows.reduce((sum, row) => sum + row.serviceRevenue, 0),
+		);
+		const totalServiceCost = roundMoney(
+			tableRows.reduce((sum, row) => sum + row.serviceCost, 0),
+		);
+		const totalServiceProfit = roundMoney(
+			tableRows.reduce((sum, row) => sum + row.serviceProfit, 0),
 		);
 		const totalLaborProfit = roundMoney(
 			tableRows.reduce((sum, row) => sum + row.laborCharge, 0),
@@ -2200,6 +2243,9 @@ export class ReportService {
 				totalPartsCostUsed: totalPartsCost,
 				totalPartsSales,
 				totalPartsProfit,
+				totalServiceRevenue,
+				totalServiceCost,
+				totalServiceProfit,
 				totalLaborProfit,
 				totalCommissionCost,
 				grossProfitFromRepairs: totalProfit,
@@ -3765,7 +3811,8 @@ export class ReportService {
 				toNumber(returnSummaryRows?.[0]?.returnedCost, 0),
 		);
 		const repairPartsCost = roundMoney(repairAccounting.repairPartsCost);
-		const netCogs = roundMoney(salesCogs + repairPartsCost);
+		const repairServiceCost = roundMoney(repairAccounting.repairServiceCost);
+		const netCogs = roundMoney(salesCogs + repairPartsCost + repairServiceCost);
 		const grossProfit = roundMoney(totalRevenue - netCogs);
 		const inventoryShortageLosses = roundMoney(
 			inventoryShortageRows?.[0]?.amount || 0,
@@ -3817,9 +3864,12 @@ export class ReportService {
 				netRevenue: totalRevenue,
 				salesCogs: Math.max(0, salesCogs),
 				repairPartsCost,
+				repairServiceCost,
 				netCogs: Math.max(0, netCogs),
 				repairPartsSales: roundMoney(repairAccounting.repairPartsSales),
 				repairPartsProfit: roundMoney(repairAccounting.repairPartsProfit),
+				repairServiceRevenue: roundMoney(repairAccounting.repairServiceRevenue),
+				repairServiceProfit: roundMoney(repairAccounting.repairServiceProfit),
 				repairLaborProfit: roundMoney(repairAccounting.repairLaborProfit),
 				totalRepairProfit: roundMoney(repairAccounting.totalRepairProfit),
 				grossProfit,
@@ -4528,7 +4578,23 @@ export class ReportService {
 				    COALESCE(SUM(
 				      CASE
 				        WHEN invoiceBase.originalRevenue > 0 THEN
-				          MAX(0, invoiceBase.originalRevenue - COALESCE(parts.partsSales, 0) - COALESCE(periodReturns.returnedLaborAmount, 0))
+				          MAX(0, COALESCE(services.serviceRevenue, 0) - COALESCE(periodReturns.returnedServiceRevenue, 0))
+				          * MIN(1, COALESCE(i."amountPaid", 0) / invoiceBase.originalRevenue)
+				        ELSE 0
+				      END
+				    ), 0) as repairServiceRevenue,
+				    COALESCE(SUM(
+				      CASE
+				        WHEN invoiceBase.originalRevenue > 0 THEN
+				          MAX(0, COALESCE(services.serviceCost, 0) - COALESCE(periodReturns.returnedServiceCost, 0))
+				          * MIN(1, COALESCE(i."amountPaid", 0) / invoiceBase.originalRevenue)
+				        ELSE 0
+				      END
+				    ), 0) as repairServiceCost,
+				    COALESCE(SUM(
+				      CASE
+				        WHEN invoiceBase.originalRevenue > 0 THEN
+				          MAX(0, invoiceBase.originalRevenue - COALESCE(parts.partsSales, 0) - COALESCE(services.serviceRevenue, 0) - COALESCE(periodReturns.returnedLaborAmount, 0))
 				          * MIN(1, COALESCE(i."amountPaid", 0) / invoiceBase.originalRevenue)
 				        ELSE 0
 				      END
@@ -4543,6 +4609,13 @@ export class ReportService {
 				   GROUP BY "repairJobId"
 				 ) parts ON parts."repairJobId" = rj.id
 				 LEFT JOIN (
+				   SELECT "repairJobId",
+				          COALESCE(SUM(quantity * "unitPrice"), 0) as serviceRevenue,
+				          COALESCE(SUM(quantity * "internalCost"), 0) as serviceCost
+				   FROM "RepairJobService"
+				   GROUP BY "repairJobId"
+				 ) services ON services."repairJobId" = rj.id
+				 LEFT JOIN (
 				   SELECT "invoiceId",
 				          COALESCE(SUM("returnedRevenue"), 0) as returnedRevenue
 				   FROM "RepairReturn"
@@ -4553,6 +4626,8 @@ export class ReportService {
 				          COALESCE(SUM("returnedRevenue"), 0) as returnedRevenue,
 				          COALESCE(SUM("returnedPartsSales"), 0) as returnedPartsSales,
 				          COALESCE(SUM("returnedPartsCost"), 0) as returnedPartsCost,
+				          COALESCE(SUM("returnedServiceRevenue"), 0) as returnedServiceRevenue,
+				          COALESCE(SUM("returnedServiceCost"), 0) as returnedServiceCost,
 				          COALESCE(SUM("returnedLaborAmount"), 0) as returnedLaborAmount
 				   FROM "RepairReturn"
 				   WHERE datetime("createdAt") >= datetime(?)
@@ -4590,6 +4665,8 @@ export class ReportService {
 				`SELECT COALESCE(SUM(rr."returnedRevenue"), 0) as returnedRevenue,
 				        COALESCE(SUM(rr."returnedPartsSales"), 0) as returnedPartsSales,
 				        COALESCE(SUM(rr."returnedPartsCost"), 0) as returnedPartsCost,
+				        COALESCE(SUM(rr."returnedServiceRevenue"), 0) as returnedServiceRevenue,
+				        COALESCE(SUM(rr."returnedServiceCost"), 0) as returnedServiceCost,
 				        COALESCE(SUM(rr."returnedLaborAmount"), 0) as returnedLaborAmount,
 				        COALESCE(SUM(rr."cashRefundAmount"), 0) as cashRefundAmount
 				 FROM "RepairReturn" rr
@@ -4618,11 +4695,24 @@ export class ReportService {
 				toNumber(outReturns.returnedPartsCost, 0),
 		);
 		const repairPartsProfit = roundMoney(repairPartsSales - repairPartsCost);
+		const repairServiceRevenue = roundMoney(
+			toNumber(row.repairServiceRevenue, 0) -
+				toNumber(outReturns.returnedServiceRevenue, 0),
+		);
+		const repairServiceCost = roundMoney(
+			toNumber(row.repairServiceCost, 0) -
+				toNumber(outReturns.returnedServiceCost, 0),
+		);
+		const repairServiceProfit = roundMoney(
+			repairServiceRevenue - repairServiceCost,
+		);
 		const repairLaborProfit = roundMoney(
 			toNumber(row.repairLaborProfit, 0) -
 				toNumber(outReturns.returnedLaborAmount, 0),
 		);
-		const totalRepairProfit = roundMoney(netServiceRevenue - repairPartsCost);
+		const totalRepairProfit = roundMoney(
+			netServiceRevenue - repairPartsCost - repairServiceCost,
+		);
 
 		return {
 			transactions: toNumber(row.transactions, 0),
@@ -4635,9 +4725,12 @@ export class ReportService {
 			repairPartsSales,
 			repairPartsCost,
 			repairPartsProfit,
+			repairServiceRevenue,
+			repairServiceCost,
+			repairServiceProfit,
 			repairLaborProfit,
 			totalRepairProfit,
-			cost: repairPartsCost,
+			cost: roundMoney(repairPartsCost + repairServiceCost),
 			revenue: netServiceRevenue,
 		};
 	}
@@ -5023,8 +5116,14 @@ export class ReportService {
 		const costOfPartsUsedInRepairs = roundMoney(
 			repairAccounting.repairPartsCost,
 		);
+		const costOfServicesInRepairs = roundMoney(
+			repairAccounting.repairServiceCost,
+		);
 		const totalCogs = roundMoney(
-			costOfAccessoriesSold + costOfRepairPartsSold + costOfPartsUsedInRepairs,
+			costOfAccessoriesSold +
+				costOfRepairPartsSold +
+				costOfPartsUsedInRepairs +
+				costOfServicesInRepairs,
 		);
 		const grossProfit = roundMoney(netRevenue - totalCogs);
 		const grossMarginPercent =
@@ -5073,12 +5172,18 @@ export class ReportService {
 				costOfAccessoriesSold,
 				costOfRepairPartsSold,
 				costOfPartsUsedInRepairs,
+				costOfServicesInRepairs,
 				totalCogs,
 			},
 			repairs: {
 				serviceRevenue: roundMoney(repairAccounting.serviceRevenue),
 				repairPartsCost: roundMoney(repairAccounting.repairPartsCost),
 				repairPartsProfit: roundMoney(repairAccounting.repairPartsProfit),
+				repairServiceRevenue: roundMoney(
+					repairAccounting.repairServiceRevenue,
+				),
+				repairServiceCost: roundMoney(repairAccounting.repairServiceCost),
+				repairServiceProfit: roundMoney(repairAccounting.repairServiceProfit),
 				repairLaborProfit: roundMoney(repairAccounting.repairLaborProfit),
 				totalRepairProfit: roundMoney(repairAccounting.totalRepairProfit),
 			},

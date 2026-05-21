@@ -74,6 +74,18 @@ contextBridge.exposeInMainWorld("api", {
 				}),
 			deletePart: (repairPartId) =>
 				invoke("api:repairs:deletePart", { repairPartId }),
+			addService: (repairId, data) =>
+				invoke("api:repairs:addService", { repairId, data }),
+			updateService: (serviceId, data) =>
+				invoke("api:repairs:updateService", { serviceId, data }),
+			deleteService: (serviceId) =>
+				invoke("api:repairs:deleteService", { serviceId }),
+			listServiceCatalog: (filters = {}) =>
+				invoke("api:repairs:listServiceCatalog", filters),
+			createServiceCatalogItem: (data) =>
+				invoke("api:repairs:createServiceCatalogItem", data),
+			updateServiceCatalogItem: (id, data) =>
+				invoke("api:repairs:updateServiceCatalogItem", { id, data }),
 			addPhoto: (payload) => invoke("api:repairs:addPhoto", payload),
 			deletePhoto: (photoId) => invoke("api:repairs:deletePhoto", { photoId }),
 		refund: (id, amount = null, reason = null, pin = null, options = {}) =>
@@ -267,6 +279,8 @@ contextBridge.exposeInMainWorld("api", {
 	system: {
 		getDatabasePath: () => invoke("api:system:getDatabasePath"),
 		getPrinters: () => invoke("api:system:getPrinters"),
+		setMenuLanguage: (language) =>
+			invoke("api:system:setMenuLanguage", { language }),
 	},
 	onMenuAction: (callback) => {
 		if (typeof callback !== "function") {

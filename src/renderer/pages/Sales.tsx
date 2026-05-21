@@ -1201,7 +1201,7 @@ function SalesPage() {
 									"max-h-[80vh] overflow-auto p-3",
 									posProductViewMode === "grid"
 										? "grid gap-3 sm:grid-cols-2 xl:grid-cols-5"
-										: "space-y-1.5",
+										: "grid gap-2 grid-cols-2",
 								)}
 							>
 								{visiblePosProducts.map((item: any, index: number) => {

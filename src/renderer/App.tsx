@@ -2118,7 +2118,8 @@ export default function App() {
 		root.classList.toggle("light", uiTheme === "light");
 		window.localStorage.setItem("unoliteSystem.ui.theme", uiTheme);
 		window.localStorage.setItem("unoliteSystem.ui.language", uiLanguage);
-	}, [uiTheme, uiLanguage, isArabic]);
+		void api.system.setMenuLanguage(uiLanguage).catch(() => undefined);
+	}, [api, uiTheme, uiLanguage, isArabic]);
 
 	useEffect(() => {
 		let isMounted = true;

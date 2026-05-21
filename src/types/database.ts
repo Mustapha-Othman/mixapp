@@ -277,6 +277,33 @@ export type RepairJobPart = {
 	inventoryItem?: InventoryItem | null;
 };
 
+export type RepairJobService = {
+	id: number;
+	repairJobId: number;
+	serviceCatalogId: number | null;
+	name: string;
+	quantity: number;
+	unitPrice: Numeric;
+	internalCost: Numeric;
+	notes: string | null;
+	technicianId: number | null;
+	technician?: Pick<Technician, "id" | "name"> | null;
+	createdAt: string;
+	updatedAt: string;
+};
+
+export type RepairServiceCatalogItem = {
+	id: number;
+	name: string;
+	defaultPrice: Numeric;
+	defaultInternalCost: Numeric;
+	description: string | null;
+	isActive: boolean;
+	sortOrder: number;
+	createdAt: string;
+	updatedAt: string;
+};
+
 export type RepairJob = {
 	id: number;
 	ticketNumber: string;
@@ -306,10 +333,13 @@ export type RepairJob = {
 	customer?: Customer;
 	assignedTechnician?: Technician | null;
 	parts?: RepairJobPart[];
+	services?: RepairJobService[];
 	photos?: RepairPhoto[];
 	statusHistory?: RepairStatusHistory[];
 	invoice?: Invoice | null;
 	partsCost?: number;
+	servicesTotal?: number;
+	servicesCost?: number;
 	totalCost?: number;
 };
 
@@ -1036,6 +1066,25 @@ export type UnoLiteSystemApi = {
 			partName?: string | null,
 		) => Promise<RepairJobPart>;
 		deletePart: (repairPartId: number) => Promise<RepairJobPart>;
+		addService: (
+			repairId: number,
+			data: Record<string, unknown>,
+		) => Promise<RepairJobService>;
+		updateService: (
+			serviceId: number,
+			data: Record<string, unknown>,
+		) => Promise<RepairJobService>;
+		deleteService: (serviceId: number) => Promise<RepairJobService>;
+		listServiceCatalog: (
+			filters?: Record<string, unknown>,
+		) => Promise<RepairServiceCatalogItem[]>;
+		createServiceCatalogItem: (
+			data: Record<string, unknown>,
+		) => Promise<RepairServiceCatalogItem>;
+		updateServiceCatalogItem: (
+			id: number,
+			data: Record<string, unknown>,
+		) => Promise<RepairServiceCatalogItem>;
 		addPhoto: (
 			payload: Record<string, unknown>,
 		) => Promise<RepairPhoto | CancelledResult>;
@@ -1456,6 +1505,9 @@ export type UnoLiteSystemApi = {
 	system: {
 		getDatabasePath: () => Promise<{ path: string }>;
 		getPrinters: () => Promise<SystemPrinter[]>;
+		setMenuLanguage: (
+			language: "ar" | "en",
+		) => Promise<{ ok: boolean; language: "ar" | "en" }>;
 	};
 	onMenuAction: (
 		callback: (
