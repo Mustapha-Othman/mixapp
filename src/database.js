@@ -11541,6 +11541,7 @@ export const createSale = async (payload) => {
 			"SAL",
 		);
 		let customerId;
+		let selectedCustomer = null;
 		if (payload.customerId) {
 			customerId = toPositiveInteger(payload.customerId, "Customer id");
 			const customer = await tx.customer.findFirst({
@@ -11552,8 +11553,18 @@ export const createSale = async (payload) => {
 			if (!customer) {
 				throw new Error("Customer not found.");
 			}
+			selectedCustomer = customer;
 		} else {
-			customerId = (await findOrCreateWalkInCustomer(tx)).id;
+			selectedCustomer = await findOrCreateWalkInCustomer(tx);
+			customerId = selectedCustomer.id;
+		}
+		if (payload.debitEnabled) {
+			const customerPhone = normalizeText(selectedCustomer?.phone);
+			if (!payload.customerId || !customerPhone || customerPhone === "WALK-IN") {
+				throw new Error(
+					"Debit sale requires a saved customer with a phone number.",
+				);
+			}
 		}
 		await logDomainAction(tx, {
 			action: "SALE_STARTED",
@@ -11664,13 +11675,15 @@ export const createSale = async (payload) => {
 		const payments =
 			normalizedPayments.length > 0
 				? normalizedPayments
-				: [
-						{
-							method: normalizePaymentMethod(payload.paymentMethod || "CASH"),
-							amount: finalAmount,
-							reference: null,
-						},
-					];
+				: payload.debitEnabled
+					? []
+					: [
+							{
+								method: normalizePaymentMethod(payload.paymentMethod || "CASH"),
+								amount: finalAmount,
+								reference: null,
+							},
+						];
 		const paidAmount = roundMoney(
 			payments.reduce((sum, payment) => sum + payment.amount, 0),
 		);

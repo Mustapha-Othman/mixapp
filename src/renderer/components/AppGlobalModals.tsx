@@ -475,9 +475,13 @@ function AppGlobalModals() {
 		posDebitEnabled,
 		posDebitPaidAmount,
 		posDebitDueDate,
-		isPosFinalizeModalOpen,
-		setIsPosFinalizeModalOpen,
-		isPosPostSaleModalOpen,
+			isPosFinalizeModalOpen,
+			setIsPosFinalizeModalOpen,
+			isPosQuickFinalizeConfirmOpen,
+			setIsPosQuickFinalizeConfirmOpen,
+			posQuickFinalizePrint,
+			setPosQuickFinalizePrint,
+			isPosPostSaleModalOpen,
 		setIsPosPostSaleModalOpen,
 		isPosHoldListModalOpen,
 		setIsPosHoldListModalOpen,
@@ -512,9 +516,14 @@ function AppGlobalModals() {
 			posDebitEnabled: state.posDebitEnabled,
 			posDebitPaidAmount: state.posDebitPaidAmount,
 			posDebitDueDate: state.posDebitDueDate,
-			isPosFinalizeModalOpen: state.isPosFinalizeModalOpen,
-			setIsPosFinalizeModalOpen: state.setIsPosFinalizeModalOpen,
-			isPosPostSaleModalOpen: state.isPosPostSaleModalOpen,
+				isPosFinalizeModalOpen: state.isPosFinalizeModalOpen,
+				setIsPosFinalizeModalOpen: state.setIsPosFinalizeModalOpen,
+				isPosQuickFinalizeConfirmOpen: state.isPosQuickFinalizeConfirmOpen,
+				setIsPosQuickFinalizeConfirmOpen:
+					state.setIsPosQuickFinalizeConfirmOpen,
+				posQuickFinalizePrint: state.posQuickFinalizePrint,
+				setPosQuickFinalizePrint: state.setPosQuickFinalizePrint,
+				isPosPostSaleModalOpen: state.isPosPostSaleModalOpen,
 			setIsPosPostSaleModalOpen: state.setIsPosPostSaleModalOpen,
 			isPosHoldListModalOpen: state.isPosHoldListModalOpen,
 			setIsPosHoldListModalOpen: state.setIsPosHoldListModalOpen,
@@ -555,9 +564,10 @@ function AppGlobalModals() {
 		computedDiscount,
 		computedTax,
 		cartSubtotal,
-		cartFinal,
-		clearCart,
-		isAdmin,
+			cartFinal,
+			clearCart,
+			quickFinalizeSale,
+			isAdmin,
 		addToast,
 	} = useAppActionsStore(
 		useShallow((state) => ({
@@ -578,9 +588,10 @@ function AppGlobalModals() {
 			computedDiscount: state.actions.computedDiscount,
 			computedTax: state.actions.computedTax,
 			cartSubtotal: state.actions.cartSubtotal,
-			cartFinal: state.actions.cartFinal,
-			clearCart: state.actions.clearCart,
-			isAdmin: state.actions.isAdmin,
+				cartFinal: state.actions.cartFinal,
+				clearCart: state.actions.clearCart,
+				quickFinalizeSale: state.actions.quickFinalizeSale,
+				isAdmin: state.actions.isAdmin,
 			addToast: state.actions.addToast,
 		})),
 	);
@@ -641,6 +652,32 @@ function AppGlobalModals() {
 				(customer: any) => `${customer.id}` === posCustomerId,
 			) || null,
 		[customers?.rows, posCustomerId],
+	);
+	const quickFinalizePaidNow = useMemo(() => {
+		if (posPaymentMethod === "OTHER") {
+			return splitPayments.reduce(
+				(sum, payment) => sum + Math.max(0, Number(payment.amount || 0)),
+				0,
+			);
+		}
+		if (posDebitEnabled) {
+			return Math.max(0, Number(posDebitPaidAmount || 0));
+		}
+		if (posPaymentMethod === "CASH" && Number(cashTendered || 0) > 0) {
+			return Math.min(Number(cashTendered || 0), cartFinal);
+		}
+		return cartFinal;
+	}, [
+		cartFinal,
+		cashTendered,
+		posDebitEnabled,
+		posDebitPaidAmount,
+		posPaymentMethod,
+		splitPayments,
+	]);
+	const quickFinalizeDue = useMemo(
+		() => Math.max(0, cartFinal - Math.min(quickFinalizePaidNow, cartFinal)),
+		[cartFinal, quickFinalizePaidNow],
 	);
 
 	useEffect(() => {
@@ -762,7 +799,7 @@ function AppGlobalModals() {
 	}, [api, posCustomerId]);
 
 	useEffect(() => {
-		if (!isInvoiceModalOpen || Boolean(editingInvoiceId)) {
+		if (!isInvoiceModalOpen || editingInvoiceId) {
 			return;
 		}
 		if (!invoiceForm.repairJobId) {
@@ -1633,6 +1670,18 @@ function AppGlobalModals() {
 	]);
 
 	const confirmFinalizeSale = useCallback(() => {
+		if (posDebitEnabled) {
+			const customerPhone = `${selectedPosCustomer?.phone || ""}`.trim();
+			if (!posCustomerId || !customerPhone || customerPhone.toUpperCase() === "WALK-IN") {
+				addToast(
+					"error",
+					isArabic
+						? "البيع الآجل يتطلب اختيار عميل مسجل برقم هاتف."
+						: "Credit sale requires a saved customer with a phone number.",
+				);
+				return;
+			}
+		}
 		void runTask(async () => {
 			const redeemPoints = Math.max(
 				0,
@@ -1657,7 +1706,9 @@ function AppGlobalModals() {
 							{
 								method: posPaymentMethod,
 								amount:
-									posPaymentMethod === "CASH" && Number(cashTendered) > 0
+									!posDebitEnabled &&
+									posPaymentMethod === "CASH" &&
+									Number(cashTendered) > 0
 										? Math.min(Number(cashTendered), maxPayableNow)
 										: Math.min(debitPaidAmount, maxPayableNow),
 								reference: null,
@@ -1711,12 +1762,14 @@ function AppGlobalModals() {
 				refreshLowStock(),
 			]);
 		}, t("sales.saleFinalized"));
-	}, [
-		runTask,
-		t,
-		api,
-		posCustomerId,
-		posPaymentMethod,
+		}, [
+			addToast,
+			runTask,
+			t,
+			api,
+			isArabic,
+			posCustomerId,
+			posPaymentMethod,
 		computedDiscount,
 		posTaxEnabled,
 		posTaxRate,
@@ -1725,9 +1778,10 @@ function AppGlobalModals() {
 		cashTendered,
 		splitPayments,
 		posDebitEnabled,
-		posDebitPaidAmount,
-		posDebitDueDate,
-		customerLoyaltyPoints,
+			posDebitPaidAmount,
+			posDebitDueDate,
+			selectedPosCustomer,
+			customerLoyaltyPoints,
 		loyaltyRedeemPoints,
 		cartFinal,
 		setIsPosFinalizeModalOpen,
@@ -1818,11 +1872,138 @@ function AppGlobalModals() {
 		},
 		[runTask, api, resumeHeldSale],
 	);
+	const closeQuickFinalizeConfirm = useCallback(() => {
+		setIsPosQuickFinalizeConfirmOpen(false);
+		setPosQuickFinalizePrint(false);
+	}, [setIsPosQuickFinalizeConfirmOpen, setPosQuickFinalizePrint]);
+	const confirmQuickFinalizeSale = useCallback(() => {
+		const shouldPrint = posQuickFinalizePrint;
+		setIsPosQuickFinalizeConfirmOpen(false);
+		setPosQuickFinalizePrint(false);
+		quickFinalizeSale({ print: shouldPrint });
+	}, [
+		posQuickFinalizePrint,
+		quickFinalizeSale,
+		setIsPosQuickFinalizeConfirmOpen,
+		setPosQuickFinalizePrint,
+	]);
+	useEffect(() => {
+		if (!isPosQuickFinalizeConfirmOpen) {
+			return;
+		}
+		const onQuickFinalizeKeyDown = (event: KeyboardEvent) => {
+			if (event.key !== "F4" && event.key !== "Escape") {
+				return;
+			}
+			event.preventDefault();
+			event.stopPropagation();
+			if (event.key === "F4") {
+				confirmQuickFinalizeSale();
+				return;
+			}
+			closeQuickFinalizeConfirm();
+		};
+		window.addEventListener("keydown", onQuickFinalizeKeyDown, true);
+		return () => {
+			window.removeEventListener("keydown", onQuickFinalizeKeyDown, true);
+		};
+	}, [
+		closeQuickFinalizeConfirm,
+		confirmQuickFinalizeSale,
+		isPosQuickFinalizeConfirmOpen,
+	]);
 
 	return (
-		<>
-			{isPosFinalizeModalOpen ? (
-				<Modal
+			<>
+				{isPosQuickFinalizeConfirmOpen ? (
+					<Modal
+						title={isArabic ? "تأكيد البيع" : "Confirm Sale"}
+						open={isPosQuickFinalizeConfirmOpen}
+						onClose={closeQuickFinalizeConfirm}
+						size="max-w-md"
+					>
+						<div className="space-y-4 text-sm">
+							<p className="text-[#9ca3af]">
+								{isArabic
+									? "راجع الملخص ثم اضغط تأكيد لإتمام البيع."
+									: "Review the summary, then confirm to complete the sale."}
+							</p>
+							<div className="rounded-lg border border-[#2a2a35] bg-[#0f0f10] p-3">
+								<div className="flex items-center justify-between gap-3">
+									<span className="text-[#9ca3af]">{t("sales.total")}</span>
+									<strong className="text-xl text-[#f1f1f3]">
+										{money(cartFinal)}
+									</strong>
+								</div>
+								<div className="mt-2 flex items-center justify-between gap-3">
+									<span className="text-[#9ca3af]">
+										{isArabic ? "المدفوع" : "Paid"}
+									</span>
+									<strong className="text-[#22c55e]">
+										{money(Math.min(quickFinalizePaidNow, cartFinal))}
+									</strong>
+								</div>
+								<div className="mt-2 flex items-center justify-between gap-3">
+									<span className="text-[#9ca3af]">
+										{isArabic ? "المتبقي" : "Due"}
+									</span>
+									<strong className="text-[#ef4444]">
+										{money(quickFinalizeDue)}
+									</strong>
+								</div>
+								<div className="mt-2 flex items-center justify-between gap-3">
+									<span className="text-[#9ca3af]">{t("sales.payment")}</span>
+									<strong className="text-[#f1f1f3]">
+										{posDebitEnabled
+											? isArabic
+												? "آجل"
+												: "Credit"
+											: posPaymentMethod}
+									</strong>
+								</div>
+								<div className="mt-2 flex items-center justify-between gap-3">
+									<span className="text-[#9ca3af]">{t("common.customer")}</span>
+									<strong className="max-w-56 truncate text-[#f1f1f3]">
+										{selectedPosCustomer
+											? selectedPosCustomer.name
+											: t("sales.walkInCustomer")}
+									</strong>
+								</div>
+							</div>
+							{posQuickFinalizePrint ? (
+								<p className="rounded-md border border-[#22c55e]/40 bg-[#22c55e]/10 px-3 py-2 text-[#22c55e]">
+									{isArabic
+										? "سيتم إرسال الفاتورة للطباعة بعد الحفظ."
+										: "Receipt will be sent to printer after saving."}
+								</p>
+							) : null}
+							<div className="flex justify-end gap-2">
+								<button
+									type="button"
+									onClick={closeQuickFinalizeConfirm}
+									className="inline-flex items-center gap-2 rounded border border-[#2a2a35] px-3 py-2 text-sm text-[#f1f1f3]"
+								>
+									{t("common.cancel")}
+									<kbd className="rounded border border-[#2a2a35] bg-[#0f0f10] px-1.5 py-0.5 text-[11px]">
+										Esc
+									</kbd>
+								</button>
+								<button
+									type="button"
+									onClick={confirmQuickFinalizeSale}
+									className="inline-flex items-center gap-2 rounded bg-green-600 px-4 py-2 text-sm font-bold text-white"
+								>
+									{isArabic ? "تأكيد البيع" : "Confirm Sale"}
+									<kbd className="rounded border border-white/30 bg-white/15 px-1.5 py-0.5 text-[11px]">
+										F4
+									</kbd>
+								</button>
+							</div>
+						</div>
+					</Modal>
+				) : null}
+				{isPosFinalizeModalOpen ? (
+					<Modal
 					title={t("sales.finalizeSale")}
 					open={isPosFinalizeModalOpen}
 					onClose={() => setIsPosFinalizeModalOpen(false)}

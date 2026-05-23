@@ -4,15 +4,7 @@ import fssync from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import {
-	app,
-	BrowserWindow,
-	dialog,
-	ipcMain,
-	Menu,
-	net,
-	protocol,
-} from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol } from "electron";
 
 import { autoUpdater } from "electron-updater";
 import Papa from "papaparse";
@@ -225,8 +217,7 @@ const getCurrentSessionDisplayName = () => {
 	return currentSessionUser.displayName || currentSessionUser.username || null;
 };
 
-const isReportAllowedForRole = (reportType, role) =>
-	(REPORT_ROLE_ACCESS[reportType] || ADMIN_ONLY).includes(role);
+const isReportAllowedForRole = (reportType, role) => (REPORT_ROLE_ACCESS[reportType] || ADMIN_ONLY).includes(role);
 
 protocol.registerSchemesAsPrivileged([
 	{
@@ -253,9 +244,7 @@ const registerMediaProtocol = () => {
 			if (!fssync.existsSync(resolvedMediaPath)) {
 				return new Response(tMain("main.mediaFileNotFound"), { status: 404 });
 			}
-			return net.fetch(
-				pathToFileURL(path.normalize(resolvedMediaPath)).toString(),
-			);
+			return net.fetch(pathToFileURL(path.normalize(resolvedMediaPath)).toString());
 		} catch {
 			return new Response(tMain("main.invalidMediaRequest"), { status: 400 });
 		}
@@ -342,8 +331,7 @@ const moneyLocalized = (value, language = "en") => {
 	}).format(amount);
 };
 
-const tMain = (key, language = "en") =>
-	translate(normalizeUiLanguage(language), key);
+const tMain = (key, language = "en") => translate(normalizeUiLanguage(language), key);
 const tMenu = (key) => tMain(key, mainMenuLanguage);
 const formatMainText = (key, values = {}) => {
 	let text = tMain(key);
@@ -411,20 +399,15 @@ const buildInvoiceHtml = (invoice, settings, language = "en") => {
 			}
 			returnedQuantityBySaleItemId.set(
 				saleItemId,
-				(returnedQuantityBySaleItemId.get(saleItemId) || 0) +
-					Number(returnItem?.quantity || 0),
+				(returnedQuantityBySaleItemId.get(saleItemId) || 0) + Number(returnItem?.quantity || 0),
 			);
 		}
 	}
-	const hasRefundedItems = [...returnedQuantityBySaleItemId.values()].some(
-		(quantity) => Number(quantity || 0) > 0,
-	);
+	const hasRefundedItems = [...returnedQuantityBySaleItemId.values()].some((quantity) => Number(quantity || 0) > 0);
 	const lineItems = (invoice.sale?.items || []).map((item) => {
-		const returnedQuantity =
-			returnedQuantityBySaleItemId.get(Number(item.id || 0)) || 0;
+		const returnedQuantity = returnedQuantityBySaleItemId.get(Number(item.id || 0)) || 0;
 		const purchasedQuantity = Number(item.quantity || 0);
-		const isFullyRefunded =
-			purchasedQuantity > 0 && returnedQuantity >= purchasedQuantity;
+		const isFullyRefunded = purchasedQuantity > 0 && returnedQuantity >= purchasedQuantity;
 		const hasRefund = returnedQuantity > 0;
 		const refundLabel = isFullyRefunded
 			? t("invoices.fullyRefunded")
@@ -446,19 +429,16 @@ const buildInvoiceHtml = (invoice, settings, language = "en") => {
 	if (invoice.repairJob && lineItems.length < 1) {
 		const repair = invoice.repairJob;
 		const partsTotal = (repair.parts || []).reduce(
-			(sum, part) =>
-				sum + Number(part?.unitCost || 0) * Number(part?.quantity || 1),
+			(sum, part) => sum + Number(part?.unitCost || 0) * Number(part?.quantity || 1),
 			0,
 		);
 		const servicesTotal = (repair.services || []).reduce(
-			(sum, service) =>
-				sum + Number(service?.unitPrice || 0) * Number(service?.quantity || 1),
+			(sum, service) => sum + Number(service?.unitPrice || 0) * Number(service?.quantity || 1),
 			0,
 		);
 		const laborAmount = Math.max(
 			0,
-			Number(repair.laborCost || 0) ||
-				Number(invoice.subtotal || 0) - partsTotal - servicesTotal,
+			Number(repair.laborCost || 0) || Number(invoice.subtotal || 0) - partsTotal - servicesTotal,
 		);
 		if (laborAmount > 0) {
 			lineItems.push(`
@@ -645,14 +625,8 @@ const buildRepairTicketHtml = (repair, settings) => {
 };
 
 const buildRefundReceiptHtml = (refund, settings) => {
-	const sourceTypeLabel =
-		refund.sourceType === "REPAIR"
-			? tMain("invoices.repairType")
-			: tMain("invoices.saleType");
-	const referenceLabel =
-		refund.sourceType === "REPAIR"
-			? refund.ticketNumber || "-"
-			: refund.saleNumber || "-";
+	const sourceTypeLabel = refund.sourceType === "REPAIR" ? tMain("invoices.repairType") : tMain("invoices.saleType");
+	const referenceLabel = refund.sourceType === "REPAIR" ? refund.ticketNumber || "-" : refund.saleNumber || "-";
 
 	const pdfFooterRefund = `${process.env.PDF_FOOTER ?? ""}`.trim();
 	return `
@@ -732,32 +706,18 @@ const formatPriceTransitionText = (oldValue, newValue, language = "en") => {
 	return `${from} -> ${to}`;
 };
 
-const buildInventoryPriceHistoryHtml = (
-	item,
-	priceHistoryEntries = [],
-	language = "en",
-) => {
+const buildInventoryPriceHistoryHtml = (item, priceHistoryEntries = [], language = "en") => {
 	const normalizedLanguage = normalizeUiLanguage(language);
 	const isArabic = normalizedLanguage === "ar";
 	const t = (key) => tMain(key, normalizedLanguage);
-	const rows = (
-		Array.isArray(priceHistoryEntries) ? priceHistoryEntries : []
-	).map(
+	const rows = (Array.isArray(priceHistoryEntries) ? priceHistoryEntries : []).map(
 		(entry) => `
 			<tr>
 				<td>${dateText(entry.timestamp, normalizedLanguage)}</td>
 				<td>${entry.changedByName || "-"}${entry.changedByRole ? ` (${entry.changedByRole})` : ""}</td>
 				<td>${formatPriceHistoryEntryType(entry.entryType, normalizedLanguage)}</td>
-				<td>${formatPriceTransitionText(
-					entry.oldCostPrice,
-					entry.newCostPrice,
-					normalizedLanguage,
-				)}</td>
-				<td>${formatPriceTransitionText(
-					entry.oldSellPrice,
-					entry.newSellPrice,
-					normalizedLanguage,
-				)}</td>
+				<td>${formatPriceTransitionText(entry.oldCostPrice, entry.newCostPrice, normalizedLanguage)}</td>
+				<td>${formatPriceTransitionText(entry.oldSellPrice, entry.newSellPrice, normalizedLanguage)}</td>
 				<td>${entry.reason || "-"}</td>
 			</tr>`,
 	);
@@ -805,19 +765,12 @@ const buildInventoryPriceHistoryHtml = (
 	</html>`;
 };
 
-const savePdfFromHtml = async ({
-	html,
-	defaultFileName,
-	title,
-	language = "en",
-}) => {
+const savePdfFromHtml = async ({ html, defaultFileName, title, language = "en" }) => {
 	const normalizedLanguage = normalizeUiLanguage(language);
 	const saveResult = await dialog.showSaveDialog(mainWindow, {
 		title,
 		defaultPath: path.join(app.getPath("downloads"), `${defaultFileName}.pdf`),
-		filters: [
-			{ name: tMain("main.pdf", normalizedLanguage), extensions: ["pdf"] },
-		],
+		filters: [{ name: tMain("main.pdf", normalizedLanguage), extensions: ["pdf"] }],
 	});
 
 	if (saveResult.canceled || !saveResult.filePath) {
@@ -833,9 +786,7 @@ const savePdfFromHtml = async ({
 	});
 
 	try {
-		await printWindow.loadURL(
-			`data:text/html;charset=utf-8,${encodeURIComponent(html)}`,
-		);
+		await printWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
 		const pdfBuffer = await printWindow.webContents.printToPDF({
 			printBackground: true,
 			pageSize: "A4",
@@ -849,68 +800,48 @@ const savePdfFromHtml = async ({
 	}
 };
 
-const VIRTUAL_PRINTER_NAME_PATTERN =
-	/\b(pdf|xps|fax|onenote|microsoft print to pdf|adobe pdf|save as pdf)\b/i;
-const THERMAL_PRINTER_HINT_PATTERN =
-	/\b(thermal|receipt|pos|epson|tm-|xprinter|xp-|bixolon|star|usb)\b/i;
+const VIRTUAL_PRINTER_NAME_PATTERN = /\b(pdf|xps|fax|onenote|microsoft print to pdf|adobe pdf|save as pdf)\b/i;
+const THERMAL_PRINTER_HINT_PATTERN = /\b(thermal|receipt|pos|epson|tm-|xprinter|xp-|bixolon|star|usb)\b/i;
 
 const getPrinterSearchText = (printer) =>
-	`${printer?.displayName || ""} ${printer?.name || ""} ${printer?.description || ""}`
-		.trim()
-		.toLowerCase();
+	`${printer?.displayName || ""} ${printer?.name || ""} ${printer?.description || ""}`.trim().toLowerCase();
 
-const isVirtualPrinter = (printer) =>
-	VIRTUAL_PRINTER_NAME_PATTERN.test(getPrinterSearchText(printer));
+const isVirtualPrinter = (printer) => VIRTUAL_PRINTER_NAME_PATTERN.test(getPrinterSearchText(printer));
 
 const findConfiguredPrinter = (printers, configuredName) => {
 	const target = `${configuredName ?? ""}`.trim().toLowerCase();
 	if (!target || !Array.isArray(printers) || printers.length === 0) {
 		return null;
 	}
-	const exactNameMatch = printers.find(
-		(printer) => `${printer?.name ?? ""}`.trim().toLowerCase() === target,
-	);
+	const exactNameMatch = printers.find((printer) => `${printer?.name ?? ""}`.trim().toLowerCase() === target);
 	if (exactNameMatch) {
 		return exactNameMatch;
 	}
 	const exactDisplayNameMatch = printers.find(
-		(printer) =>
-			`${printer?.displayName ?? ""}`.trim().toLowerCase() === target,
+		(printer) => `${printer?.displayName ?? ""}`.trim().toLowerCase() === target,
 	);
 	if (exactDisplayNameMatch) {
 		return exactDisplayNameMatch;
 	}
-	return (
-		printers.find((printer) =>
-			getPrinterSearchText(printer).includes(target),
-		) || null
-	);
+	return printers.find((printer) => getPrinterSearchText(printer).includes(target)) || null;
 };
 
 const selectTargetPrinter = (printers, appConfig) => {
 	if (!Array.isArray(printers) || printers.length === 0) {
 		return null;
 	}
-	const configuredPrinter = findConfiguredPrinter(
-		printers,
-		appConfig?.preferredPrinterName,
-	);
+	const configuredPrinter = findConfiguredPrinter(printers, appConfig?.preferredPrinterName);
 	if (configuredPrinter) {
 		return configuredPrinter;
 	}
-	const physicalPrinters = printers.filter(
-		(printer) => !isVirtualPrinter(printer),
-	);
+	const physicalPrinters = printers.filter((printer) => !isVirtualPrinter(printer));
 	const pool = physicalPrinters.length > 0 ? physicalPrinters : printers;
 	if ((appConfig?.printerMode || "STANDARD") === "THERMAL") {
 		const thermalCandidates = pool.filter((printer) =>
 			THERMAL_PRINTER_HINT_PATTERN.test(getPrinterSearchText(printer)),
 		);
 		if (thermalCandidates.length > 0) {
-			return (
-				thermalCandidates.find((printer) => Boolean(printer?.isDefault)) ||
-				thermalCandidates[0]
-			);
+			return thermalCandidates.find((printer) => Boolean(printer?.isDefault)) || thermalCandidates[0];
 		}
 	}
 	return pool.find((printer) => Boolean(printer?.isDefault)) || pool[0] || null;
@@ -929,8 +860,7 @@ const mapPrintFailureReasonToErrorKey = (reason) => {
 	}
 	if (
 		normalizedReason.includes("invalid printer settings") ||
-		(normalizedReason.includes("printer") &&
-			normalizedReason.includes("unavailable"))
+		(normalizedReason.includes("printer") && normalizedReason.includes("unavailable"))
 	) {
 		return "main.printerUnavailable";
 	}
@@ -954,14 +884,10 @@ const listSystemPrinters = async () => {
 				displayName: `${printer?.displayName ?? printer?.name ?? ""}`.trim(),
 				description: `${printer?.description ?? ""}`.trim(),
 				isDefault: Boolean(printer?.isDefault),
-				status: Number.isFinite(Number(printer?.status))
-					? Number(printer?.status)
-					: 0,
+				status: Number.isFinite(Number(printer?.status)) ? Number(printer?.status) : 0,
 			}))
 			.filter((printer) => Boolean(printer.name));
-		const physicalPrinters = mappedPrinters.filter(
-			(printer) => !isVirtualPrinter(printer),
-		);
+		const physicalPrinters = mappedPrinters.filter((printer) => !isVirtualPrinter(printer));
 		return physicalPrinters.length > 0 ? physicalPrinters : mappedPrinters;
 	} finally {
 		if (!printerWindow.isDestroyed()) {
@@ -980,9 +906,7 @@ const printHtmlDocument = async ({ html }) => {
 	});
 
 	try {
-		await printWindow.loadURL(
-			`data:text/html;charset=utf-8,${encodeURIComponent(html)}`,
-		);
+		await printWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
 		const printers = await printWindow.webContents.getPrintersAsync();
 		if (!Array.isArray(printers) || printers.length === 0) {
 			throw new Error("main.noPrintersAvailable");
@@ -1062,10 +986,7 @@ const printInvoiceReceipt = async (invoiceId, context = {}) => {
 };
 
 const exportRepairTicketPdf = async (repairId) => {
-	const [repair, settings] = await Promise.all([
-		getRepairTicketData(repairId),
-		getSettings(),
-	]);
+	const [repair, settings] = await Promise.all([getRepairTicketData(repairId), getSettings()]);
 	return savePdfFromHtml({
 		html: buildRepairTicketHtml(repair, settings),
 		defaultFileName: repair.ticketNumber,
@@ -1110,10 +1031,7 @@ const exportReport = async (type, dateRange, formatType) => {
 		if (saveResult.canceled || !saveResult.filePath) {
 			return { cancelled: true };
 		}
-		const rows = [
-			[tMain("main.field"), tMain("main.value")],
-			...flattenObjectToRows(payload),
-		];
+		const rows = [[tMain("main.field"), tMain("main.value")], ...flattenObjectToRows(payload)];
 		await fs.writeFile(saveResult.filePath, rowsToCsv(rows), "utf8");
 		return { cancelled: false, path: saveResult.filePath };
 	}
@@ -1181,9 +1099,7 @@ const createWindow = () => {
 	if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
 		mainWindow.loadURL(MAIN_WINDOW_VITE_DEV_SERVER_URL);
 	} else {
-		mainWindow.loadFile(
-			path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`),
-		);
+		mainWindow.loadFile(path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`));
 	}
 
 	mainWindow.maximize();
@@ -1198,70 +1114,16 @@ const registerHandlers = () => {
 		"api:repairs:create": ["repairs", "inventory", "dashboard", "reports"],
 		"api:repairs:update": ["repairs", "inventory", "dashboard", "reports"],
 		"api:repairs:delete": ["repairs", "inventory", "dashboard", "reports"],
-		"api:repairs:updateStatus": [
-			"repairs",
-			"invoices",
-			"debts",
-			"dashboard",
-			"reports",
-		],
+		"api:repairs:updateStatus": ["repairs", "invoices", "debts", "dashboard", "reports"],
 		"api:repairs:addPart": ["repairs", "inventory", "dashboard", "reports"],
 		"api:repairs:deletePart": ["repairs", "inventory", "dashboard", "reports"],
-		"api:repairs:refund": [
-			"repairs",
-			"invoices",
-			"inventory",
-			"debts",
-			"dashboard",
-			"reports",
-		],
-		"api:sales:create": [
-			"sales",
-			"invoices",
-			"inventory",
-			"debts",
-			"dashboard",
-			"reports",
-		],
-		"api:sales:void": [
-			"sales",
-			"invoices",
-			"inventory",
-			"debts",
-			"dashboard",
-			"reports",
-		],
-		"api:sales:returnItems": [
-			"sales",
-			"refunds",
-			"inventory",
-			"dashboard",
-			"reports",
-		],
-		"api:invoices:create": [
-			"invoices",
-			"sales",
-			"inventory",
-			"debts",
-			"dashboard",
-			"reports",
-		],
-		"api:invoices:update": [
-			"invoices",
-			"sales",
-			"inventory",
-			"debts",
-			"dashboard",
-			"reports",
-		],
-		"api:invoices:delete": [
-			"invoices",
-			"sales",
-			"inventory",
-			"debts",
-			"dashboard",
-			"reports",
-		],
+		"api:repairs:refund": ["repairs", "invoices", "inventory", "debts", "dashboard", "reports"],
+		"api:sales:create": ["sales", "invoices", "inventory", "debts", "dashboard", "reports"],
+		"api:sales:void": ["sales", "invoices", "inventory", "debts", "dashboard", "reports"],
+		"api:sales:returnItems": ["sales", "refunds", "inventory", "dashboard", "reports"],
+		"api:invoices:create": ["invoices", "sales", "inventory", "debts", "dashboard", "reports"],
+		"api:invoices:update": ["invoices", "sales", "inventory", "debts", "dashboard", "reports"],
+		"api:invoices:delete": ["invoices", "sales", "inventory", "debts", "dashboard", "reports"],
 		"api:invoices:updateStatus": ["invoices", "debts", "dashboard", "reports"],
 		"api:expenses:create": ["expenses", "dashboard", "reports"],
 		"api:expenses:update": ["expenses", "dashboard", "reports"],
@@ -1269,36 +1131,10 @@ const registerHandlers = () => {
 		"api:suppliers:create": ["suppliers", "dashboard", "reports"],
 		"api:suppliers:update": ["suppliers", "dashboard", "reports"],
 		"api:suppliers:delete": ["suppliers", "dashboard", "reports"],
-		"api:purchaseOrders:create": [
-			"purchaseOrders",
-			"suppliers",
-			"inventory",
-			"debts",
-			"dashboard",
-			"reports",
-		],
-		"api:purchaseOrders:receive": [
-			"purchaseOrders",
-			"suppliers",
-			"inventory",
-			"dashboard",
-			"reports",
-		],
-		"api:purchaseOrders:pay": [
-			"purchaseOrders",
-			"suppliers",
-			"debts",
-			"dashboard",
-			"reports",
-		],
-		"api:purchaseOrders:delete": [
-			"purchaseOrders",
-			"suppliers",
-			"inventory",
-			"debts",
-			"dashboard",
-			"reports",
-		],
+		"api:purchaseOrders:create": ["purchaseOrders", "suppliers", "inventory", "debts", "dashboard", "reports"],
+		"api:purchaseOrders:receive": ["purchaseOrders", "suppliers", "inventory", "dashboard", "reports"],
+		"api:purchaseOrders:pay": ["purchaseOrders", "suppliers", "debts", "dashboard", "reports"],
+		"api:purchaseOrders:delete": ["purchaseOrders", "suppliers", "inventory", "debts", "dashboard", "reports"],
 		"api:inventory:create": ["inventory", "dashboard", "reports"],
 		"api:inventory:update": ["inventory", "dashboard", "reports"],
 		"api:inventory:delete": ["inventory", "dashboard", "reports"],
@@ -1336,16 +1172,10 @@ const registerHandlers = () => {
 	const register = (
 		channel,
 		handler,
-		{
-			authRequired = true,
-			roles = [],
-			licenseRequired = true,
-			features = [],
-		} = {},
+		{ authRequired = true, roles = [], licenseRequired = true, features = [] } = {},
 	) => {
 		ipcMain.handle(channel, async (_event, payload) => {
-			const actorUsername =
-				typeof payload?.username === "string" ? payload.username.trim() : null;
+			const actorUsername = typeof payload?.username === "string" ? payload.username.trim() : null;
 			return runWithAuditContext(
 				{
 					user: currentSessionUser || null,
@@ -1355,18 +1185,11 @@ const registerHandlers = () => {
 				},
 				async () => {
 					try {
-						if (
-							licenseRequired &&
-							licenseManager &&
-							!licenseManager.isAppUsable()
-						) {
+						if (licenseRequired && licenseManager && !licenseManager.isAppUsable()) {
 							throw new Error(licenseManager.getBlockingErrorKey());
 						}
 						if (licenseRequired && licenseManager) {
-							const requiredFeatures =
-								Array.isArray(features) && features.length > 0
-									? features
-									: ["core"];
+							const requiredFeatures = Array.isArray(features) && features.length > 0 ? features : ["core"];
 							licenseManager.assertFeatureAccess(requiredFeatures);
 						}
 						if (authRequired && !currentSessionUser) {
@@ -1401,10 +1224,7 @@ const registerHandlers = () => {
 							currentSessionUser = latestUser;
 							touchCurrentSession();
 						}
-						if (
-							roles.length > 0 &&
-							(!currentSessionUser || !roles.includes(currentSessionUser.role))
-						) {
+						if (roles.length > 0 && (!currentSessionUser || !roles.includes(currentSessionUser.role))) {
 							throw new Error("validation.notAllowedAction");
 						}
 						const result = await handler(payload, {
@@ -1417,11 +1237,8 @@ const registerHandlers = () => {
 						}
 						return result;
 					} catch (error) {
-						const errorMessage =
-							error instanceof Error ? error.message : `${error ?? ""}`;
-						throw new Error(
-							errorMessage || "validation.operationFailedFriendly",
-						);
+						const errorMessage = error instanceof Error ? error.message : `${error ?? ""}`;
+						throw new Error(errorMessage || "validation.operationFailedFriendly");
 					}
 				},
 			);
@@ -1508,25 +1325,16 @@ const registerHandlers = () => {
 			if (!licenseManager) {
 				throw new Error("validation.licenseActivationRequired");
 			}
-			const challengePayload = licenseManager.buildChallenge(
-				payload?.activationCode,
-			);
+			const challengePayload = licenseManager.buildChallenge(payload?.activationCode);
 			const saveResult = await dialog.showSaveDialog(mainWindow, {
 				title: "Save Offline Activation Challenge",
-				defaultPath: path.join(
-					app.getPath("downloads"),
-					challengePayload.suggestedFileName,
-				),
+				defaultPath: path.join(app.getPath("downloads"), challengePayload.suggestedFileName),
 				filters: [{ name: "JSON", extensions: ["json"] }],
 			});
 			if (saveResult.canceled || !saveResult.filePath) {
 				return { cancelled: true };
 			}
-			await fs.writeFile(
-				saveResult.filePath,
-				challengePayload.challengeText,
-				"utf8",
-			);
+			await fs.writeFile(saveResult.filePath, challengePayload.challengeText, "utf8");
 			return {
 				cancelled: false,
 				path: saveResult.filePath,
@@ -1618,11 +1426,7 @@ const registerHandlers = () => {
 		},
 	);
 
-	register(
-		"api:auth:status",
-		async () => toAuthResponse(await refreshCurrentSessionUser()),
-		{ authRequired: false },
-	);
+	register("api:auth:status", async () => toAuthResponse(await refreshCurrentSessionUser()), { authRequired: false });
 	register(
 		"api:auth:login",
 		async (payload) => {
@@ -1689,11 +1493,7 @@ const registerHandlers = () => {
 		{ authRequired: false },
 	);
 	register("api:auth:changePassword", async (payload, { user }) => {
-		await changeAuthPassword(
-			user.id,
-			payload.currentPassword,
-			payload.nextPassword,
-		);
+		await changeAuthPassword(user.id, payload.currentPassword, payload.nextPassword);
 		const refreshed = await getAuthUserById(user.id);
 		currentSessionUser = refreshed;
 		return { ok: true, user: refreshed };
@@ -1704,16 +1504,8 @@ const registerHandlers = () => {
 	register("api:auth:users:create", (payload) => createAuthUser(payload), {
 		roles: ADMIN_ONLY,
 	});
-	register(
-		"api:auth:users:update",
-		(payload) => updateAuthUser(payload.id, payload.data),
-		{ roles: ADMIN_ONLY },
-	);
-	register(
-		"api:auth:users:delete",
-		(payload, { user }) => deleteAuthUser(payload.id, user?.id),
-		{ roles: ADMIN_ONLY },
-	);
+	register("api:auth:users:update", (payload) => updateAuthUser(payload.id, payload.data), { roles: ADMIN_ONLY });
+	register("api:auth:users:delete", (payload, { user }) => deleteAuthUser(payload.id, user?.id), { roles: ADMIN_ONLY });
 
 	register("api:bootstrap", () => getBootstrapData(), { roles: ALL_ROLES });
 	register(
@@ -1739,35 +1531,19 @@ const registerHandlers = () => {
 	register("api:customers:create", (payload) => createCustomer(payload), {
 		roles: ALL_ROLES,
 	});
-	register(
-		"api:customers:update",
-		(payload) => updateCustomer(payload.id, payload.data),
-		{ roles: ALL_ROLES },
-	);
+	register("api:customers:update", (payload) => updateCustomer(payload.id, payload.data), { roles: ALL_ROLES });
 	register("api:customers:delete", (payload) => deleteCustomer(payload.id), {
 		roles: ADMIN_ONLY,
 	});
-	register(
-		"api:whatsapp:sendCustomerMessage",
-		(payload) => sendCustomerWhatsAppMessage(payload || {}),
-		{
-			roles: ALL_ROLES,
-		},
-	);
-	register(
-		"api:whatsapp:sendBroadcast",
-		(payload) => sendWhatsAppBroadcast(payload || {}),
-		{
-			roles: ADMIN_ONLY,
-		},
-	);
-	register(
-		"api:whatsapp:getDiagnostics",
-		(payload) => getWhatsAppDiagnostics(payload || {}),
-		{
-			roles: ALL_ROLES,
-		},
-	);
+	register("api:whatsapp:sendCustomerMessage", (payload) => sendCustomerWhatsAppMessage(payload || {}), {
+		roles: ALL_ROLES,
+	});
+	register("api:whatsapp:sendBroadcast", (payload) => sendWhatsAppBroadcast(payload || {}), {
+		roles: ADMIN_ONLY,
+	});
+	register("api:whatsapp:getDiagnostics", (payload) => getWhatsAppDiagnostics(payload || {}), {
+		roles: ALL_ROLES,
+	});
 
 	register("api:technicians:getAll", (filters) => getTechnicians(filters), {
 		roles: ALL_ROLES,
@@ -1775,18 +1551,10 @@ const registerHandlers = () => {
 	register("api:technicians:create", (payload) => createTechnician(payload), {
 		roles: ADMIN_ONLY,
 	});
-	register(
-		"api:technicians:update",
-		(payload) => updateTechnician(payload.id, payload.data),
-		{ roles: ADMIN_ONLY },
-	);
-	register(
-		"api:technicians:delete",
-		(payload) => deleteTechnician(payload.id),
-		{
-			roles: ADMIN_ONLY,
-		},
-	);
+	register("api:technicians:update", (payload) => updateTechnician(payload.id, payload.data), { roles: ADMIN_ONLY });
+	register("api:technicians:delete", (payload) => deleteTechnician(payload.id), {
+		roles: ADMIN_ONLY,
+	});
 
 	register("api:suppliers:getAll", (filters) => getSuppliers(filters), {
 		roles: ALL_ROLES,
@@ -1794,49 +1562,25 @@ const registerHandlers = () => {
 	register("api:suppliers:create", (payload) => createSupplier(payload), {
 		roles: ADMIN_ONLY,
 	});
-	register(
-		"api:suppliers:update",
-		(payload) => updateSupplier(payload.id, payload.data),
-		{ roles: ADMIN_ONLY },
-	);
+	register("api:suppliers:update", (payload) => updateSupplier(payload.id, payload.data), { roles: ADMIN_ONLY });
 	register("api:suppliers:delete", (payload) => deleteSupplier(payload.id), {
 		roles: ADMIN_ONLY,
 	});
-	register(
-		"api:purchaseOrders:getAll",
-		(filters) => getPurchaseOrders(filters),
-		{
-			roles: ALL_ROLES,
-		},
-	);
-	register(
-		"api:purchaseOrders:create",
-		(payload) => createPurchaseOrder(payload),
-		{
-			roles: ADMIN_ONLY,
-		},
-	);
-	register(
-		"api:purchaseOrders:receive",
-		(payload) => receivePurchaseOrder(payload.id),
-		{
-			roles: ADMIN_ONLY,
-		},
-	);
-	register(
-		"api:purchaseOrders:pay",
-		(payload) => payPurchaseOrder(payload.id, payload.amount),
-		{
-			roles: ADMIN_ONLY,
-		},
-	);
-	register(
-		"api:purchaseOrders:delete",
-		(payload) => deletePurchaseOrder(payload.id),
-		{
-			roles: ADMIN_ONLY,
-		},
-	);
+	register("api:purchaseOrders:getAll", (filters) => getPurchaseOrders(filters), {
+		roles: ALL_ROLES,
+	});
+	register("api:purchaseOrders:create", (payload) => createPurchaseOrder(payload), {
+		roles: ADMIN_ONLY,
+	});
+	register("api:purchaseOrders:receive", (payload) => receivePurchaseOrder(payload.id), {
+		roles: ADMIN_ONLY,
+	});
+	register("api:purchaseOrders:pay", (payload) => payPurchaseOrder(payload.id, payload.amount), {
+		roles: ADMIN_ONLY,
+	});
+	register("api:purchaseOrders:delete", (payload) => deletePurchaseOrder(payload.id), {
+		roles: ADMIN_ONLY,
+	});
 
 	register("api:repairs:getAll", (filters) => getRepairs(filters), {
 		roles: ADMIN_TECH_ROLES,
@@ -1847,72 +1591,38 @@ const registerHandlers = () => {
 	register("api:repairs:create", (payload) => createRepair(payload), {
 		roles: ADMIN_TECH_ROLES,
 	});
-	register(
-		"api:repairs:update",
-		(payload) => updateRepair(payload.id, payload.data),
-		{ roles: ADMIN_TECH_ROLES },
-	);
+	register("api:repairs:update", (payload) => updateRepair(payload.id, payload.data), { roles: ADMIN_TECH_ROLES });
 	register("api:repairs:delete", (payload) => deleteRepair(payload.id), {
 		roles: ADMIN_ONLY,
 	});
 	register(
 		"api:repairs:updateStatus",
-		(payload) =>
-			updateRepairStatus(
-				payload.id,
-				payload.status,
-				payload.note,
-				getCurrentSessionDisplayName(),
-			),
+		(payload) => updateRepairStatus(payload.id, payload.status, payload.note, getCurrentSessionDisplayName()),
 		{ roles: ADMIN_TECH_ROLES },
 	);
 	register(
 		"api:repairs:addPart",
 		(payload) =>
-			addRepairPart(
-				payload.repairId,
-				payload.inventoryItemId,
-				payload.qty,
-				payload.unitCost,
-				payload.partName,
-			),
+			addRepairPart(payload.repairId, payload.inventoryItemId, payload.qty, payload.unitCost, payload.partName),
 		{ roles: ADMIN_TECH_ROLES },
 	);
-	register(
-		"api:repairs:deletePart",
-		(payload) => deleteRepairPart(payload.repairPartId),
-		{ roles: ADMIN_TECH_ROLES },
-	);
-	register(
-		"api:repairs:addService",
-		(payload) => addRepairService(payload.repairId, payload.data || payload),
-		{ roles: ADMIN_TECH_ROLES },
-	);
-	register(
-		"api:repairs:updateService",
-		(payload) =>
-			updateRepairService(payload.serviceId, payload.data || payload),
-		{ roles: ADMIN_TECH_ROLES },
-	);
-	register(
-		"api:repairs:deleteService",
-		(payload) => deleteRepairService(payload.serviceId),
-		{ roles: ADMIN_TECH_ROLES },
-	);
-	register(
-		"api:repairs:listServiceCatalog",
-		(payload) => getRepairServiceCatalog(payload || {}),
-		{ roles: ALL_ROLES },
-	);
-	register(
-		"api:repairs:createServiceCatalogItem",
-		(payload) => createRepairServiceCatalogItem(payload || {}),
-		{ roles: ADMIN_TECH_ROLES },
-	);
+	register("api:repairs:deletePart", (payload) => deleteRepairPart(payload.repairPartId), { roles: ADMIN_TECH_ROLES });
+	register("api:repairs:addService", (payload) => addRepairService(payload.repairId, payload.data || payload), {
+		roles: ADMIN_TECH_ROLES,
+	});
+	register("api:repairs:updateService", (payload) => updateRepairService(payload.serviceId, payload.data || payload), {
+		roles: ADMIN_TECH_ROLES,
+	});
+	register("api:repairs:deleteService", (payload) => deleteRepairService(payload.serviceId), {
+		roles: ADMIN_TECH_ROLES,
+	});
+	register("api:repairs:listServiceCatalog", (payload) => getRepairServiceCatalog(payload || {}), { roles: ALL_ROLES });
+	register("api:repairs:createServiceCatalogItem", (payload) => createRepairServiceCatalogItem(payload || {}), {
+		roles: ADMIN_TECH_ROLES,
+	});
 	register(
 		"api:repairs:updateServiceCatalogItem",
-		(payload) =>
-			updateRepairServiceCatalogItem(payload.id, payload.data || payload),
+		(payload) => updateRepairServiceCatalogItem(payload.id, payload.data || payload),
 		{ roles: ADMIN_TECH_ROLES },
 	);
 	register(
@@ -1924,16 +1634,7 @@ const registerHandlers = () => {
 					filters: [
 						{
 							name: tMain("main.images"),
-							extensions: [
-								"jpg",
-								"jpeg",
-								"png",
-								"webp",
-								"gif",
-								"bmp",
-								"heic",
-								"heif",
-							],
+							extensions: ["jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif"],
 						},
 					],
 					properties: ["openFile"],
@@ -1947,11 +1648,7 @@ const registerHandlers = () => {
 			let sourcePath = payload?.sourcePath;
 			if (!sourcePath) {
 				const selectedPath = await pickSourcePath();
-				if (
-					selectedPath &&
-					typeof selectedPath === "object" &&
-					"cancelled" in selectedPath
-				) {
+				if (selectedPath && typeof selectedPath === "object" && "cancelled" in selectedPath) {
 					return selectedPath;
 				}
 				sourcePath = selectedPath;
@@ -1963,16 +1660,10 @@ const registerHandlers = () => {
 				if (
 					sourcePath &&
 					error instanceof Error &&
-					error.message
-						.toLowerCase()
-						.includes("selected photo path does not exist")
+					error.message.toLowerCase().includes("selected photo path does not exist")
 				) {
 					const selectedPath = await pickSourcePath();
-					if (
-						selectedPath &&
-						typeof selectedPath === "object" &&
-						"cancelled" in selectedPath
-					) {
+					if (selectedPath && typeof selectedPath === "object" && "cancelled" in selectedPath) {
 						return selectedPath;
 					}
 					return addRepairPhoto({ ...payload, sourcePath: selectedPath });
@@ -1982,11 +1673,7 @@ const registerHandlers = () => {
 		},
 		{ roles: ADMIN_TECH_ROLES },
 	);
-	register(
-		"api:repairs:deletePhoto",
-		(payload) => deleteRepairPhoto(payload.photoId),
-		{ roles: ADMIN_TECH_ROLES },
-	);
+	register("api:repairs:deletePhoto", (payload) => deleteRepairPhoto(payload.photoId), { roles: ADMIN_TECH_ROLES });
 
 	register(
 		"api:repairs:refund",
@@ -2030,16 +1717,7 @@ const registerHandlers = () => {
 				filters: [
 					{
 						name: tMain("main.images"),
-						extensions: [
-							"jpg",
-							"jpeg",
-							"png",
-							"webp",
-							"gif",
-							"bmp",
-							"heic",
-							"heif",
-						],
+						extensions: ["jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif"],
 					},
 				],
 				properties: ["openFile"],
@@ -2082,31 +1760,20 @@ const registerHandlers = () => {
 	register(
 		"api:inventory:barcodePrinted",
 		async (payload) => {
-			const parsedEntityId = Number.parseInt(
-				`${payload?.inventoryItemId ?? ""}`,
-				10,
-			);
-			const entityId =
-				Number.isInteger(parsedEntityId) && parsedEntityId > 0
-					? parsedEntityId
-					: null;
+			const parsedEntityId = Number.parseInt(`${payload?.inventoryItemId ?? ""}`, 10);
+			const entityId = Number.isInteger(parsedEntityId) && parsedEntityId > 0 ? parsedEntityId : null;
 			const name = typeof payload?.name === "string" ? payload.name.trim() : "";
 			await logAuditAction({
 				action: "BARCODE_PRINTED",
 				module: "Inventory",
 				entityType: "product",
 				entityId,
-				entityLabel:
-					name ||
-					(typeof payload?.sku === "string" ? payload.sku.trim() : "") ||
-					null,
+				entityLabel: name || (typeof payload?.sku === "string" ? payload.sku.trim() : "") || null,
 				newValue: {
 					sku: payload?.sku || null,
 					barcode: payload?.barcode || null,
 				},
-				details: name
-					? formatMainText("main.barcodeLabelPrintedForName", { name })
-					: tMain("main.barcodeLabelPrinted"),
+				details: name ? formatMainText("main.barcodeLabelPrintedForName", { name }) : tMain("main.barcodeLabelPrinted"),
 			});
 			return { ok: true };
 		},
@@ -2115,114 +1782,55 @@ const registerHandlers = () => {
 	register("api:inventory:getAll", (filters) => getInventory(filters), {
 		roles: ALL_ROLES,
 	});
-	register(
-		"api:inventory:getPosProducts",
-		(filters) => getPosInventoryProducts(filters || {}),
-		{
-			roles: ALL_ROLES,
-		},
-	);
-	register(
-		"api:inventory:getStockCounts",
-		(filters) => getInventoryStockCounts(filters || {}),
-		{
-			roles: ALL_ROLES,
-		},
-	);
-	register(
-		"api:inventory:getByCode",
-		(payload) => getInventoryByCode(payload?.code),
-		{
-			roles: ALL_ROLES,
-		},
-	);
+	register("api:inventory:getPosProducts", (filters) => getPosInventoryProducts(filters || {}), {
+		roles: ALL_ROLES,
+	});
+	register("api:inventory:getStockCounts", (filters) => getInventoryStockCounts(filters || {}), {
+		roles: ALL_ROLES,
+	});
+	register("api:inventory:getByCode", (payload) => getInventoryByCode(payload?.code), {
+		roles: ALL_ROLES,
+	});
 	register("api:inventory:categories:getAll", () => getInventoryCategories(), {
 		roles: ALL_ROLES,
 	});
-	register(
-		"api:inventory:categories:create",
-		(payload) => createInventoryCategory(payload),
-		{ roles: ADMIN_ONLY },
-	);
-	register(
-		"api:inventory:categories:update",
-		(payload) => updateInventoryCategory(payload.id, payload.data),
-		{ roles: ADMIN_ONLY },
-	);
-	register(
-		"api:inventory:categories:delete",
-		(payload) => deleteInventoryCategory(payload.id),
-		{ roles: ADMIN_ONLY },
-	);
+	register("api:inventory:categories:create", (payload) => createInventoryCategory(payload), { roles: ADMIN_ONLY });
+	register("api:inventory:categories:update", (payload) => updateInventoryCategory(payload.id, payload.data), {
+		roles: ADMIN_ONLY,
+	});
+	register("api:inventory:categories:delete", (payload) => deleteInventoryCategory(payload.id), { roles: ADMIN_ONLY });
 	register("api:inventory:getById", (payload) => getInventoryById(payload.id), {
 		roles: ALL_ROLES,
 	});
 	register("api:inventory:create", (payload) => createInventoryItem(payload), {
 		roles: ADMIN_ONLY,
 	});
-	register(
-		"api:inventory:update",
-		(payload) => updateInventoryItem(payload.id, payload.data),
-		{ roles: ADMIN_ONLY },
-	);
-	register(
-		"api:inventory:delete",
-		(payload) => deleteInventoryItem(payload.id),
-		{
-			roles: ADMIN_ONLY,
-		},
-	);
+	register("api:inventory:update", (payload) => updateInventoryItem(payload.id, payload.data), { roles: ADMIN_ONLY });
+	register("api:inventory:delete", (payload) => deleteInventoryItem(payload.id), {
+		roles: ADMIN_ONLY,
+	});
 	register(
 		"api:inventory:adjustStock",
-		(payload) =>
-			adjustInventoryStock(
-				payload.id,
-				payload.adjustment,
-				payload.reason,
-				payload.note,
-				payload.metadata,
-			),
+		(payload) => adjustInventoryStock(payload.id, payload.adjustment, payload.reason, payload.note, payload.metadata),
 		{ roles: ADMIN_ONLY },
 	);
-	register(
-		"api:inventory:createAdjustment",
-		(payload) => createInventoryAdjustment(payload),
-		{ roles: ADMIN_ONLY },
-	);
-	register(
-		"api:inventory:createDamagedStock",
-		(payload) => createDamagedStock(payload),
-		{ roles: ADMIN_ONLY },
-	);
+	register("api:inventory:createAdjustment", (payload) => createInventoryAdjustment(payload), { roles: ADMIN_ONLY });
+	register("api:inventory:createDamagedStock", (payload) => createDamagedStock(payload), { roles: ADMIN_ONLY });
 	register("api:inventory:getLowStock", () => getLowStockItems(), {
 		roles: ALL_ROLES,
 	});
-	register(
-		"api:inventory:getInventoryAdjustments",
-		(filters) => getInventoryAdjustments(filters),
-		{ roles: ALL_ROLES },
-	);
-	register(
-		"api:inventory:getDamagedStock",
-		(filters) => getDamagedStock(filters),
-		{
-			roles: ALL_ROLES,
-		},
-	);
-	register(
-		"api:inventory:getAdjustments",
-		(filters) => getStockAdjustments(filters),
-		{
-			roles: ALL_ROLES,
-		},
-	);
+	register("api:inventory:getInventoryAdjustments", (filters) => getInventoryAdjustments(filters), {
+		roles: ALL_ROLES,
+	});
+	register("api:inventory:getDamagedStock", (filters) => getDamagedStock(filters), {
+		roles: ALL_ROLES,
+	});
+	register("api:inventory:getAdjustments", (filters) => getStockAdjustments(filters), {
+		roles: ALL_ROLES,
+	});
 	register(
 		"api:inventory:getPriceHistory",
-		(payload) =>
-			getInventoryPriceHistory(
-				payload?.inventoryItemId,
-				payload?.filters || {},
-			),
+		(payload) => getInventoryPriceHistory(payload?.inventoryItemId, payload?.filters || {}),
 		{
 			roles: ALL_ROLES,
 		},
@@ -2233,9 +1841,7 @@ const registerHandlers = () => {
 			const language = normalizeUiLanguage(payload?.language);
 			const item = await getInventoryById(payload?.inventoryItemId);
 			const history = await getInventoryPriceHistory(item.id, { limit: 1000 });
-			const fileStemRaw = normalizeText(
-				item?.sku || item?.name || `inventory-item-${item?.id ?? ""}`,
-			);
+			const fileStemRaw = normalizeText(item?.sku || item?.name || `inventory-item-${item?.id ?? ""}`);
 			const fileStem =
 				fileStemRaw
 					.replace(/[^a-zA-Z0-9_-]+/g, "-")
@@ -2244,10 +1850,7 @@ const registerHandlers = () => {
 					.slice(0, 64) || `inventory-item-${item.id}`;
 			const saveResult = await dialog.showSaveDialog(mainWindow, {
 				title: tMain("main.exportInventoryPriceHistoryCsv", language),
-				defaultPath: path.join(
-					app.getPath("downloads"),
-					`${fileStem}-price-history.csv`,
-				),
+				defaultPath: path.join(app.getPath("downloads"), `${fileStem}-price-history.csv`),
 				filters: [{ name: tMain("main.csv", language), extensions: ["csv"] }],
 			});
 			if (saveResult.canceled || !saveResult.filePath) {
@@ -2267,16 +1870,8 @@ const registerHandlers = () => {
 					dateText(entry.timestamp, language),
 					`${entry.changedByName || ""}${entry.changedByRole ? ` (${entry.changedByRole})` : ""}`,
 					formatPriceHistoryEntryType(entry.entryType, language),
-					formatPriceTransitionText(
-						entry.oldCostPrice,
-						entry.newCostPrice,
-						language,
-					),
-					formatPriceTransitionText(
-						entry.oldSellPrice,
-						entry.newSellPrice,
-						language,
-					),
+					formatPriceTransitionText(entry.oldCostPrice, entry.newCostPrice, language),
+					formatPriceTransitionText(entry.oldSellPrice, entry.newSellPrice, language),
 					entry.reason || "",
 					entry.details || "",
 				]),
@@ -2339,10 +1934,7 @@ const registerHandlers = () => {
 		async () => {
 			const saveResult = await dialog.showSaveDialog(mainWindow, {
 				title: tMain("main.exportInventoryCsv"),
-				defaultPath: path.join(
-					app.getPath("downloads"),
-					"inventory-export.csv",
-				),
+				defaultPath: path.join(app.getPath("downloads"), "inventory-export.csv"),
 				filters: [{ name: tMain("main.csv"), extensions: ["csv"] }],
 			});
 			if (saveResult.canceled || !saveResult.filePath) {
@@ -2363,10 +1955,7 @@ const registerHandlers = () => {
 				"costPrice",
 				"sellPrice",
 			];
-			const csvRows = [
-				headers,
-				...records.map((row) => headers.map((header) => row[header] ?? "")),
-			];
+			const csvRows = [headers, ...records.map((row) => headers.map((header) => row[header] ?? ""))];
 			await fs.writeFile(saveResult.filePath, rowsToCsv(csvRows), "utf8");
 			return {
 				cancelled: false,
@@ -2404,34 +1993,18 @@ const registerHandlers = () => {
 	register("api:sales:getParked", (filters) => getParkedSales(filters || {}), {
 		roles: FRONT_OFFICE_ROLES,
 	});
-	register(
-		"api:sales:resumeParked",
-		(payload) => resumeParkedSale(payload.id),
-		{
-			roles: FRONT_OFFICE_ROLES,
-		},
-	);
-	register(
-		"api:sales:deleteParked",
-		(payload) => deleteParkedSale(payload.id),
-		{
-			roles: FRONT_OFFICE_ROLES,
-		},
-	);
-	register(
-		"api:sales:getLoyalty",
-		(payload) => getCustomerLoyaltyBalance(payload.customerId),
-		{
-			roles: FRONT_OFFICE_ROLES,
-		},
-	);
-	register(
-		"api:sales:void",
-		(payload) => voidSale(payload.id, { pin: payload.pin }),
-		{
-			roles: FRONT_OFFICE_ROLES,
-		},
-	);
+	register("api:sales:resumeParked", (payload) => resumeParkedSale(payload.id), {
+		roles: FRONT_OFFICE_ROLES,
+	});
+	register("api:sales:deleteParked", (payload) => deleteParkedSale(payload.id), {
+		roles: FRONT_OFFICE_ROLES,
+	});
+	register("api:sales:getLoyalty", (payload) => getCustomerLoyaltyBalance(payload.customerId), {
+		roles: FRONT_OFFICE_ROLES,
+	});
+	register("api:sales:void", (payload) => voidSale(payload.id, { pin: payload.pin }), {
+		roles: FRONT_OFFICE_ROLES,
+	});
 	register(
 		"api:sales:returnItems",
 		(payload, { user }) =>
@@ -2597,21 +2170,11 @@ const registerHandlers = () => {
 	register("api:expenses:categories:getAll", () => getExpenseCategories(), {
 		roles: ALL_ROLES,
 	});
-	register(
-		"api:expenses:categories:create",
-		(payload) => createExpenseCategory(payload),
-		{ roles: ADMIN_ONLY },
-	);
-	register(
-		"api:expenses:categories:update",
-		(payload) => updateExpenseCategory(payload.id, payload.data),
-		{ roles: ADMIN_ONLY },
-	);
-	register(
-		"api:expenses:categories:delete",
-		(payload) => deleteExpenseCategory(payload.id),
-		{ roles: ADMIN_ONLY },
-	);
+	register("api:expenses:categories:create", (payload) => createExpenseCategory(payload), { roles: ADMIN_ONLY });
+	register("api:expenses:categories:update", (payload) => updateExpenseCategory(payload.id, payload.data), {
+		roles: ADMIN_ONLY,
+	});
+	register("api:expenses:categories:delete", (payload) => deleteExpenseCategory(payload.id), { roles: ADMIN_ONLY });
 	register(
 		"api:expenses:pickReceiptImage",
 		async () => {
@@ -2635,11 +2198,7 @@ const registerHandlers = () => {
 	register("api:expenses:create", (payload) => createExpense(payload), {
 		roles: ADMIN_ONLY,
 	});
-	register(
-		"api:expenses:update",
-		(payload) => updateExpense(payload.id, payload.data),
-		{ roles: ADMIN_ONLY },
-	);
+	register("api:expenses:update", (payload) => updateExpense(payload.id, payload.data), { roles: ADMIN_ONLY });
 	register("api:expenses:delete", (payload) => deleteExpense(payload.id), {
 		roles: ADMIN_ONLY,
 	});
@@ -2652,38 +2211,21 @@ const registerHandlers = () => {
 	register("api:debts:create", (payload) => createDebt(payload || {}), {
 		roles: ALL_ROLES,
 	});
-	register(
-		"api:debts:update",
-		(payload) => updateDebt(payload.id, payload.data || {}),
-		{
-			roles: ALL_ROLES,
-		},
-	);
-	register(
-		"api:debts:cancel",
-		(payload) => cancelDebt(payload.id, payload || {}),
-		{
-			roles: ALL_ROLES,
-		},
-	);
-	register(
-		"api:debts:addPayment",
-		(payload) => addDebtPayment(payload.id, payload || {}),
-		{
-			roles: ALL_ROLES,
-		},
-	);
-	register(
-		"api:debts:markPaid",
-		(payload) => markDebtAsPaid(payload.id, payload || {}),
-		{
-			roles: ALL_ROLES,
-		},
-	);
+	register("api:debts:update", (payload) => updateDebt(payload.id, payload.data || {}), {
+		roles: ALL_ROLES,
+	});
+	register("api:debts:cancel", (payload) => cancelDebt(payload.id, payload || {}), {
+		roles: ALL_ROLES,
+	});
+	register("api:debts:addPayment", (payload) => addDebtPayment(payload.id, payload || {}), {
+		roles: ALL_ROLES,
+	});
+	register("api:debts:markPaid", (payload) => markDebtAsPaid(payload.id, payload || {}), {
+		roles: ALL_ROLES,
+	});
 
 	const toReportParams = (payload = {}) => ({
-		startDate:
-			payload.startDate ?? payload.from ?? payload?.dateRange?.from ?? null,
+		startDate: payload.startDate ?? payload.from ?? payload?.dateRange?.from ?? null,
 		endDate: payload.endDate ?? payload.to ?? payload?.dateRange?.to ?? null,
 		filters: payload.filters || {},
 	});
@@ -2717,8 +2259,7 @@ const registerHandlers = () => {
 
 	register(
 		"api:reports:getFinancialDashboard",
-		(payload, context) =>
-			runReportView("financial-dashboard", payload, context),
+		(payload, context) => runReportView("financial-dashboard", payload, context),
 		{ roles: ALL_ROLES, features: REPORT_LICENSE_FEATURES },
 	);
 	register(
@@ -2728,19 +2269,16 @@ const registerHandlers = () => {
 	);
 	register(
 		"api:reports:getDailySalesSummary",
-		(payload, context) =>
-			runReportView("daily-sales-summary", payload, context),
+		(payload, context) => runReportView("daily-sales-summary", payload, context),
 		{ roles: ["ADMIN", "CASHIER"], features: REPORT_LICENSE_FEATURES },
 	);
-	register(
-		"api:reports:getWeeklyReport",
-		(payload, context) => runReportView("weekly-report", payload, context),
-		{ roles: ADMIN_ONLY, features: REPORT_LICENSE_FEATURES },
-	);
+	register("api:reports:getWeeklyReport", (payload, context) => runReportView("weekly-report", payload, context), {
+		roles: ADMIN_ONLY,
+		features: REPORT_LICENSE_FEATURES,
+	});
 	register(
 		"api:reports:getMonthlyProfitLoss",
-		(payload, context) =>
-			runReportView("monthly-profit-loss", payload, context),
+		(payload, context) => runReportView("monthly-profit-loss", payload, context),
 		{ roles: ADMIN_ONLY, features: REPORT_LICENSE_FEATURES },
 	);
 	register(
@@ -2748,104 +2286,84 @@ const registerHandlers = () => {
 		(payload, context) => runReportView("income-statement", payload, context),
 		{ roles: ADMIN_ONLY, features: REPORT_LICENSE_FEATURES },
 	);
-	register(
-		"api:reports:getCashFlow",
-		(payload, context) => runReportView("cash-flow", payload, context),
-		{ roles: ADMIN_ONLY, features: REPORT_LICENSE_FEATURES },
-	);
-	register(
-		"api:reports:getSalesDetail",
-		(payload, context) => runReportView("sales-detail", payload, context),
-		{ roles: ADMIN_ONLY, features: REPORT_LICENSE_FEATURES },
-	);
+	register("api:reports:getCashFlow", (payload, context) => runReportView("cash-flow", payload, context), {
+		roles: ADMIN_ONLY,
+		features: REPORT_LICENSE_FEATURES,
+	});
+	register("api:reports:getSalesDetail", (payload, context) => runReportView("sales-detail", payload, context), {
+		roles: ADMIN_ONLY,
+		features: REPORT_LICENSE_FEATURES,
+	});
 	register(
 		"api:reports:getProductPerformance",
-		(payload, context) =>
-			runReportView("product-performance", payload, context),
+		(payload, context) => runReportView("product-performance", payload, context),
 		{ roles: ADMIN_ONLY, features: REPORT_LICENSE_FEATURES },
 	);
 	register(
 		"api:reports:getRepairJobsFinancial",
-		(payload, context) =>
-			runReportView("repair-jobs-financial", payload, context),
+		(payload, context) => runReportView("repair-jobs-financial", payload, context),
 		{
 			roles: ["ADMIN", "TECHNICIAN"],
 			features: REPORT_LICENSE_FEATURES,
 		},
 	);
-	register(
-		"api:reports:getTaxReport",
-		(payload, context) => runReportView("tax-report", payload, context),
-		{ roles: ADMIN_ONLY, features: REPORT_LICENSE_FEATURES },
-	);
+	register("api:reports:getTaxReport", (payload, context) => runReportView("tax-report", payload, context), {
+		roles: ADMIN_ONLY,
+		features: REPORT_LICENSE_FEATURES,
+	});
 	register(
 		"api:reports:getInventoryValuation",
-		(payload, context) =>
-			runReportView("inventory-valuation", payload, context),
+		(payload, context) => runReportView("inventory-valuation", payload, context),
 		{ roles: ADMIN_ONLY, features: REPORT_LICENSE_FEATURES },
 	);
-	register(
-		"api:reports:getExpenseFinancial",
-		(payload, context) => runReportView("expense-report", payload, context),
-		{ roles: ADMIN_ONLY, features: REPORT_LICENSE_FEATURES },
-	);
+	register("api:reports:getExpenseFinancial", (payload, context) => runReportView("expense-report", payload, context), {
+		roles: ADMIN_ONLY,
+		features: REPORT_LICENSE_FEATURES,
+	});
 	register(
 		"api:reports:getSupplierPurchasing",
-		(payload, context) =>
-			runReportView("supplier-purchasing", payload, context),
+		(payload, context) => runReportView("supplier-purchasing", payload, context),
 		{ roles: ADMIN_ONLY, features: REPORT_LICENSE_FEATURES },
 	);
-	register(
-		"api:reports:getSupplierDebits",
-		(payload, context) => runReportView("supplier-debits", payload, context),
-		{ roles: ADMIN_ONLY, features: REPORT_LICENSE_FEATURES },
-	);
+	register("api:reports:getSupplierDebits", (payload, context) => runReportView("supplier-debits", payload, context), {
+		roles: ADMIN_ONLY,
+		features: REPORT_LICENSE_FEATURES,
+	});
 	register(
 		"api:reports:getCustomerRevenue",
 		(payload, context) => runReportView("customer-revenue", payload, context),
 		{ roles: ADMIN_ONLY, features: REPORT_LICENSE_FEATURES },
 	);
-	register(
-		"api:reports:getCashierShift",
-		(payload, context) => runReportView("cashier-shift", payload, context),
-		{
-			roles: ["ADMIN", "CASHIER"],
-			features: REPORT_LICENSE_FEATURES,
-		},
-	);
-	register(
-		"api:reports:getYearlySummary",
-		(payload, context) => runReportView("yearly-summary", payload, context),
-		{ roles: ADMIN_ONLY, features: REPORT_LICENSE_FEATURES },
-	);
+	register("api:reports:getCashierShift", (payload, context) => runReportView("cashier-shift", payload, context), {
+		roles: ["ADMIN", "CASHIER"],
+		features: REPORT_LICENSE_FEATURES,
+	});
+	register("api:reports:getYearlySummary", (payload, context) => runReportView("yearly-summary", payload, context), {
+		roles: ADMIN_ONLY,
+		features: REPORT_LICENSE_FEATURES,
+	});
 
 	// Legacy report channels kept for backwards compatibility with older renderer code.
-	register(
-		"api:reports:getIncomeReport",
-		(payload, context) => runReportView("income-statement", payload, context),
-		{ roles: ADMIN_ONLY, features: REPORT_LICENSE_FEATURES },
-	);
-	register(
-		"api:reports:getExpenseReport",
-		(payload, context) => runReportView("expense-report", payload, context),
-		{ roles: ADMIN_ONLY, features: REPORT_LICENSE_FEATURES },
-	);
-	register(
-		"api:reports:getProfitLoss",
-		(payload, context) =>
-			runReportView("monthly-profit-loss", payload, context),
-		{ roles: ADMIN_ONLY, features: REPORT_LICENSE_FEATURES },
-	);
+	register("api:reports:getIncomeReport", (payload, context) => runReportView("income-statement", payload, context), {
+		roles: ADMIN_ONLY,
+		features: REPORT_LICENSE_FEATURES,
+	});
+	register("api:reports:getExpenseReport", (payload, context) => runReportView("expense-report", payload, context), {
+		roles: ADMIN_ONLY,
+		features: REPORT_LICENSE_FEATURES,
+	});
+	register("api:reports:getProfitLoss", (payload, context) => runReportView("monthly-profit-loss", payload, context), {
+		roles: ADMIN_ONLY,
+		features: REPORT_LICENSE_FEATURES,
+	});
 	register(
 		"api:reports:getInventoryReport",
-		(payload, context) =>
-			runReportView("inventory-valuation", payload, context),
+		(payload, context) => runReportView("inventory-valuation", payload, context),
 		{ roles: ADMIN_ONLY, features: REPORT_LICENSE_FEATURES },
 	);
 	register(
 		"api:reports:getRepairPerformance",
-		(payload, context) =>
-			runReportView("repair-jobs-financial", payload, context),
+		(payload, context) => runReportView("repair-jobs-financial", payload, context),
 		{
 			roles: ["ADMIN", "TECHNICIAN"],
 			features: REPORT_LICENSE_FEATURES,
@@ -2856,8 +2374,7 @@ const registerHandlers = () => {
 		"api:reports:exportReport",
 		async (payload, context) => {
 			const requestedType = normalizeText(payload?.type).toLowerCase();
-			const reportType =
-				LEGACY_REPORT_TYPE_ALIASES[requestedType] || requestedType;
+			const reportType = LEGACY_REPORT_TYPE_ALIASES[requestedType] || requestedType;
 			if (!reportType) {
 				throw new Error("validation.reportTypeRequired");
 			}
@@ -2865,15 +2382,10 @@ const registerHandlers = () => {
 				throw new Error("reports.notAllowedToExport");
 			}
 			const params = toReportParams(payload || {});
-			const result = await reportService.exportReport(
-				reportType,
-				params,
-				payload?.format || "pdf",
-				{
-					user: context?.user || null,
-					language: payload?.language || "en",
-				},
-			);
+			const result = await reportService.exportReport(reportType, params, payload?.format || "pdf", {
+				user: context?.user || null,
+				language: payload?.language || "en",
+			});
 			if (!result?.cancelled) {
 				await logAuditAction({
 					action: "REPORT_EXPORTED",
@@ -2966,19 +2478,13 @@ const registerHandlers = () => {
 			if (!backupPath && targetFolderPath) {
 				await fs.mkdir(targetFolderPath, { recursive: true });
 				const stamp = buildBackupStamp();
-				backupPath = path.join(
-					targetFolderPath,
-					`unoLiteSystem-backup-${stamp}.zip`,
-				);
+				backupPath = path.join(targetFolderPath, `unoLiteSystem-backup-${stamp}.zip`);
 			}
 
 			if (!backupPath) {
 				const saveResult = await dialog.showSaveDialog(mainWindow, {
 					title: tMain("settings.backupDatabase"),
-					defaultPath: path.join(
-						app.getPath("downloads"),
-						"unoLiteSystem-backup.zip",
-					),
+					defaultPath: path.join(app.getPath("downloads"), "unoLiteSystem-backup.zip"),
 					filters: [
 						{ name: "Uno Lite System Backup", extensions: ["zip"] },
 						{ name: tMain("main.sqlite"), extensions: ["db", "sqlite"] },
@@ -3368,7 +2874,7 @@ if (process.platform === "win32") {
 }
 app.setAboutPanelOptions({
 	applicationName: "Uno Lite System",
-	applicationVersion: process.env.APP_VERSION || "1.0.10",
+	applicationVersion: process.env.APP_VERSION || "1.1.0",
 	copyright: "© 2026 Uno Lite. All rights reserved.",
 	website: "https://devmustapha.vercel.app",
 	iconPath: iconPath,
@@ -3420,17 +2926,11 @@ app.on("before-quit", (event) => {
 	void (async () => {
 		try {
 			const appConfig = getAppConfig();
-			const backupFolderPath =
-				`${appConfig?.databaseBackupFolderPath ?? ""}`.trim();
-			const shouldAutoBackupOnClose =
-				Boolean(appConfig?.databaseAutoBackupOnClose) &&
-				backupFolderPath.length > 0;
+			const backupFolderPath = `${appConfig?.databaseBackupFolderPath ?? ""}`.trim();
+			const shouldAutoBackupOnClose = Boolean(appConfig?.databaseAutoBackupOnClose) && backupFolderPath.length > 0;
 			if (shouldAutoBackupOnClose) {
 				await fs.mkdir(backupFolderPath, { recursive: true });
-				const backupPath = path.join(
-					backupFolderPath,
-					`unoliteSystem-backup-close-${buildBackupStamp()}.zip`,
-				);
+				const backupPath = path.join(backupFolderPath, `unoliteSystem-backup-close-${buildBackupStamp()}.zip`);
 				await backupDatabaseTo(backupPath);
 				updateAppConfig({ databaseLastBackupAt: new Date().toISOString() });
 				console.log(`Backup created: ${backupPath}`);

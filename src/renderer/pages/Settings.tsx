@@ -788,7 +788,10 @@ function SettingsPage() {
 		},
 		{
 			key: "system-data",
-			label: settingsText("Backup & Database", "النسخ الاحتياطي وقاعدة البيانات"),
+			label: settingsText(
+				"Backup & Database",
+				"النسخ الاحتياطي وقاعدة البيانات",
+			),
 			description: settingsText(
 				"Database backup, restore, sync folder, reminders, and reset tools.",
 				"النسخ والاسترجاع ومجلد المزامنة والتنبيهات وأدوات إعادة الضبط.",
@@ -822,7 +825,8 @@ function SettingsPage() {
 	const activeSettingsMeta =
 		visibleTabs.find((tab) => tab.key === activeSettingsTab) || visibleTabs[0];
 	const settingsDirty =
-		settingsBaseline !== "" && settingsBaseline !== JSON.stringify(settingsForm);
+		settingsBaseline !== "" &&
+		settingsBaseline !== JSON.stringify(settingsForm);
 	const appConfigDirty =
 		appConfigBaseline !== "" &&
 		appConfigBaseline !== JSON.stringify(appConfig || {});
@@ -833,7 +837,8 @@ function SettingsPage() {
 	const activeSectionDirty =
 		activeSettingsTab === "store"
 			? settingsDirty
-			: activeSettingsTab === "operations" || activeSettingsTab === "system-data"
+			: activeSettingsTab === "operations" ||
+					activeSettingsTab === "system-data"
 				? appConfigDirty
 				: false;
 	const peopleCatalogTabs: Array<{
@@ -896,12 +901,12 @@ function SettingsPage() {
 						? t("license.reason.expired")
 						: licenseStatus?.reasonKey === "validation.licensePublicKeyMissing"
 							? t("license.reason.publicKeyMissing")
-								: licenseStatus?.reasonKey === "validation.licenseClockRollback"
-									? t("license.reason.clockRollback")
-									: licenseStatus?.reasonKey ===
-										  "validation.licenseOfflineCheckInRequired"
-										? t("license.reason.offlineCheckInRequired")
-										: t("license.reason.validationFailed");
+							: licenseStatus?.reasonKey === "validation.licenseClockRollback"
+								? t("license.reason.clockRollback")
+								: licenseStatus?.reasonKey ===
+										"validation.licenseOfflineCheckInRequired"
+									? t("license.reason.offlineCheckInRequired")
+									: t("license.reason.validationFailed");
 	const localText = (en: string, ar: string) => (uiLanguage === "ar" ? ar : en);
 	return (
 		<div className="settings-readable settings-erp animate-page">
@@ -958,1213 +963,1242 @@ function SettingsPage() {
 						</div>
 					</aside>
 					<section className="settings-erp-content">
-					{/* <p className="text-sm ">
+						{/* <p className="text-sm ">
 						{settingsText(
 							"Purchase Orders moved to the main menu for faster daily work.",
 							"تم نقل أوامر الشراء إلى القائمة الرئيسية لتسهيل العمل اليومي.",
 						)}
 					</p> */}
 
-					<div className="settings-section-heading">
-						<h3>{activeSettingsMeta?.label}</h3>
-						<p>{activeSettingsMeta?.description}</p>
-					</div>
+						<div className="settings-section-heading">
+							<h3>{activeSettingsMeta?.label}</h3>
+							<p>{activeSettingsMeta?.description}</p>
+						</div>
 
-					<div className="settings-erp-panel min-h-105">
-						{activeSettingsTab === "store" ? (
-							<div className="grid grid-cols-2 gap-4">
-								<div className="space-y-3 order-2">
-									<p className="text-main font-bold text-center">
-										{t("settings.shopLogo")}
-									</p>
-									<div className="flex gap-8 pt-10 flex-col justify-center items-center">
-										<div className="size-80 max-h-80 border border-[#2a2a35] bg-[#0f0f10] p-2 rounded-xl ">
-											{settingsForm.logoPath ? (
-												<img
-													src={
-														toFileImageSrc(settingsForm.logoPath) || undefined
-													}
-													alt={t("settings.shopLogo")}
-													className="rounded-xl max-h-80!"
-												/>
-											) : (
-												<Image className="size-75 text-gray-400 stroke-1" />
-											)}
-										</div>
-										<div className="flex items-center gap-2">
-											<button
-												type="button"
-												disabled={!isAdmin}
-												onClick={() =>
-													void runTask(async () => {
-														const result = await api.settings.pickShopLogo();
-														if (!result?.cancelled && result?.path) {
-															setSettingsForm((prev: any) => ({
-																...prev,
-																logoPath: result.path,
-															}));
-														}
-													})
-												}
-												className="rounded border border-[#2a2a35] px-3 py-1 disabled:cursor-not-allowed disabled:opacity-50 flex gap-1 items-center"
-											>
-												{settingsForm.logoPath
-													? t("common.change")
-													: t("common.browse")}
-												<ImageUp />
-											</button>
-											<button
-												type="button"
-												disabled={!isAdmin || !settingsForm.logoPath}
-												onClick={() =>
-													setSettingsForm((prev: any) => ({
-														...prev,
-														logoPath: "",
-													}))
-												}
-												className="rounded border border-[#2a2a35] px-3 py-1 disabled:cursor-not-allowed disabled:opacity-50 flex gap-1 items-center"
-											>
-												{t("common.remove")}
-												<Trash />
-											</button>
-										</div>
-										<input
-											value={settingsForm.logoPath}
-											onChange={(event) =>
-												setSettingsForm((prev: any) => ({
-													...prev,
-													logoPath: event.target.value,
-												}))
-											}
-											placeholder={t("settings.shopLogo")}
-											className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1"
-											hidden
-										/>
-									</div>
-								</div>
-								<div className="space-y-3">
-									<h3 className="font-semibold">
-										{t("settings.shopAndInvoiceSettings")}
-									</h3>
-									<div className="grid grid-cols-1 gap-2 rounded border border-[#2a2a35] bg-[#0f0f10] p-3 text-xs md:grid-cols-2">
-										<label className="settingLabel">
-											<p className="text-2xl">{t("settings.language")}</p>
-											<select
-												value={uiLanguage}
-												onChange={(event) =>
-													setUiLanguage(event.target.value as "en" | "ar")
-												}
-												className="w-full rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-											>
-												<option value="en">{t("lang.en")}</option>
-												<option value="ar">{t("lang.ar")}</option>
-											</select>
-										</label>
-										<label className="settingLabel">
-											<p className=" text-2xl">{t("settings.theme")}</p>
-											<select
-												value={uiTheme}
-												onChange={(event) =>
-													setUiTheme(event.target.value as "dark" | "light")
-												}
-												className="w-full rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-											>
-												<option value="dark">{t("theme.dark")}</option>
-												<option value="light">{t("theme.light")}</option>
-											</select>
-										</label>
-									</div>
-									<div className="space-y-2 text-xs">
-										<label className="settingLabel">
-											<p className=" text-2xl">{t("settings.shopName")}</p>
-											<input
-												value={settingsForm.shopName}
-												onChange={(event) =>
-													setSettingsForm((prev: any) => ({
-														...prev,
-														shopName: event.target.value,
-													}))
-												}
-												placeholder={t("settings.shopName")}
-												className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1"
-											/>
-										</label>
-										<label className="settingLabel">
-											<p className="">{t("settings.shopAddress")}</p>
-											<input
-												value={settingsForm.address}
-												onChange={(event) =>
-													setSettingsForm((prev: any) => ({
-														...prev,
-														address: event.target.value,
-													}))
-												}
-												placeholder={t("customers.address")}
-												className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1"
-											/>
-										</label>
-										<label className="settingLabel">
-											<p className="">{t("settings.shopPhone")}</p>
-											<input
-												value={settingsForm.phone}
-												onChange={(event) =>
-													setSettingsForm((prev: any) => ({
-														...prev,
-														phone: event.target.value,
-													}))
-												}
-												placeholder={t("common.phone")}
-												className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1"
-											/>
-										</label>
-										<label className="settingLabel">
-											<p className="">{t("settings.shopEmail")}</p>
-											<input
-												value={settingsForm.email}
-												onChange={(event) =>
-													setSettingsForm((prev: any) => ({
-														...prev,
-														email: event.target.value,
-													}))
-												}
-												placeholder={t("common.email")}
-												className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1"
-											/>
-										</label>
-
-										<label className="settingLabel">
-											<p className="">{t("settings.invoicePrefix")}</p>
-											<input
-												value={settingsForm.invoicePrefix}
-												onChange={(event) =>
-													setSettingsForm((prev: any) => ({
-														...prev,
-														invoicePrefix: event.target.value,
-													}))
-												}
-												placeholder={t("settings.invoicePrefix")}
-												className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1"
-											/>
-										</label>
-										<p className="text-[11px] text-[#6b7280]">
-											{settingsText(
-												"Tax rate is managed from Operations > POS Tax Rate (%).",
-												"يتم ضبط نسبة الضريبة من العمليات > معدل ضريبة نقطة البيع (%).",
-											)}
+						<div className="settings-erp-panel min-h-105">
+							{activeSettingsTab === "store" ? (
+								<div className="grid grid-cols-2 gap-4">
+									<div className="space-y-3 order-2">
+										<p className="text-main font-bold text-center">
+											{t("settings.shopLogo")}
 										</p>
-										<label className="settingLabel">
-											<p className="">{t("settings.invoiceNotesTemplate")}</p>
-											<textarea
-												value={settingsForm.invoiceNotesTemplate}
+										<div className="flex gap-8 pt-10 flex-col justify-center items-center">
+											<div className="size-80 max-h-80 border border-[#2a2a35] bg-[#0f0f10] p-2 rounded-xl ">
+												{settingsForm.logoPath ? (
+													<img
+														src={
+															toFileImageSrc(settingsForm.logoPath) || undefined
+														}
+														alt={t("settings.shopLogo")}
+														className="rounded-xl max-h-80!"
+													/>
+												) : (
+													<Image className="size-75 text-gray-400 stroke-1" />
+												)}
+											</div>
+											<div className="flex items-center gap-2">
+												<button
+													type="button"
+													disabled={!isAdmin}
+													onClick={() =>
+														void runTask(async () => {
+															const result = await api.settings.pickShopLogo();
+															if (!result?.cancelled && result?.path) {
+																setSettingsForm((prev: any) => ({
+																	...prev,
+																	logoPath: result.path,
+																}));
+															}
+														})
+													}
+													className="rounded border border-[#2a2a35] px-3 py-1 disabled:cursor-not-allowed disabled:opacity-50 flex gap-1 items-center"
+												>
+													{settingsForm.logoPath
+														? t("common.change")
+														: t("common.browse")}
+													<ImageUp />
+												</button>
+												<button
+													type="button"
+													disabled={!isAdmin || !settingsForm.logoPath}
+													onClick={() =>
+														setSettingsForm((prev: any) => ({
+															...prev,
+															logoPath: "",
+														}))
+													}
+													className="rounded border border-[#2a2a35] px-3 py-1 disabled:cursor-not-allowed disabled:opacity-50 flex gap-1 items-center"
+												>
+													{t("common.remove")}
+													<Trash />
+												</button>
+											</div>
+											<input
+												value={settingsForm.logoPath}
 												onChange={(event) =>
 													setSettingsForm((prev: any) => ({
 														...prev,
-														invoiceNotesTemplate: event.target.value,
+														logoPath: event.target.value,
 													}))
 												}
-												placeholder={t("settings.invoiceNotesTemplate")}
-												className="h-16 w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1"
+												placeholder={t("settings.shopLogo")}
+												className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1"
+												hidden
 											/>
-										</label>
-										<button
-											type="button"
-											onClick={persistStoreSettings}
-											disabled={!isAdmin}
-											className="rounded-md bg-[#6366f1] px-3 py-1 text-xs text-white disabled:cursor-not-allowed disabled:opacity-50"
-										>
-											{t("settings.saveSettings")}
-										</button>
+										</div>
+									</div>
+									<div className="space-y-3">
+										<h3 className="font-semibold">
+											{t("settings.shopAndInvoiceSettings")}
+										</h3>
+										<div className="grid grid-cols-1 gap-2 rounded border border-[#2a2a35] bg-[#0f0f10] p-3 text-xs md:grid-cols-2">
+											<label className="settingLabel">
+												<p className="text-2xl">{t("settings.language")}</p>
+												<select
+													value={uiLanguage}
+													onChange={(event) =>
+														setUiLanguage(event.target.value as "en" | "ar")
+													}
+													className="w-full rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+												>
+													<option value="en">{t("lang.en")}</option>
+													<option value="ar">{t("lang.ar")}</option>
+												</select>
+											</label>
+											<label className="settingLabel">
+												<p className=" text-2xl">{t("settings.theme")}</p>
+												<select
+													value={uiTheme}
+													onChange={(event) =>
+														setUiTheme(event.target.value as "dark" | "light")
+													}
+													className="w-full rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+												>
+													<option value="dark">{t("theme.dark")}</option>
+													<option value="light">{t("theme.light")}</option>
+												</select>
+											</label>
+										</div>
+										<div className="space-y-2 text-xs">
+											<label className="settingLabel">
+												<p className=" text-2xl">{t("settings.shopName")}</p>
+												<input
+													value={settingsForm.shopName}
+													onChange={(event) =>
+														setSettingsForm((prev: any) => ({
+															...prev,
+															shopName: event.target.value,
+														}))
+													}
+													placeholder={t("settings.shopName")}
+													className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1"
+												/>
+											</label>
+											<label className="settingLabel">
+												<p className="">{t("settings.shopAddress")}</p>
+												<input
+													value={settingsForm.address}
+													onChange={(event) =>
+														setSettingsForm((prev: any) => ({
+															...prev,
+															address: event.target.value,
+														}))
+													}
+													placeholder={t("customers.address")}
+													className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1"
+												/>
+											</label>
+											<label className="settingLabel">
+												<p className="">{t("settings.shopPhone")}</p>
+												<input
+													value={settingsForm.phone}
+													onChange={(event) =>
+														setSettingsForm((prev: any) => ({
+															...prev,
+															phone: event.target.value,
+														}))
+													}
+													placeholder={t("common.phone")}
+													className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1"
+												/>
+											</label>
+											<label className="settingLabel">
+												<p className="">{t("settings.shopEmail")}</p>
+												<input
+													value={settingsForm.email}
+													onChange={(event) =>
+														setSettingsForm((prev: any) => ({
+															...prev,
+															email: event.target.value,
+														}))
+													}
+													placeholder={t("common.email")}
+													className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1"
+												/>
+											</label>
+
+											<label className="settingLabel">
+												<p className="">{t("settings.invoicePrefix")}</p>
+												<input
+													value={settingsForm.invoicePrefix}
+													onChange={(event) =>
+														setSettingsForm((prev: any) => ({
+															...prev,
+															invoicePrefix: event.target.value,
+														}))
+													}
+													placeholder={t("settings.invoicePrefix")}
+													className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1"
+												/>
+											</label>
+											<p className="text-[11px] text-[#6b7280]">
+												{settingsText(
+													"Tax rate is managed from Operations > POS Tax Rate (%).",
+													"يتم ضبط نسبة الضريبة من العمليات > معدل ضريبة نقطة البيع (%).",
+												)}
+											</p>
+											<label className="settingLabel">
+												<p className="">{t("settings.invoiceNotesTemplate")}</p>
+												<textarea
+													value={settingsForm.invoiceNotesTemplate}
+													onChange={(event) =>
+														setSettingsForm((prev: any) => ({
+															...prev,
+															invoiceNotesTemplate: event.target.value,
+														}))
+													}
+													placeholder={t("settings.invoiceNotesTemplate")}
+													className="h-16 w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1"
+												/>
+											</label>
+											<button
+												type="button"
+												onClick={persistStoreSettings}
+												disabled={!isAdmin}
+												className="rounded-md bg-[#6366f1] px-3 py-1 text-xs text-white disabled:cursor-not-allowed disabled:opacity-50"
+											>
+												{t("settings.saveSettings")}
+											</button>
+										</div>
 									</div>
 								</div>
-							</div>
-						) : null}
+							) : null}
 
-						{activeSettingsTab === "operations" ? (
-							<div className="space-y-3 text-xs">
-								<h3 className="text-sm font-semibold text-[#f1f1f3]">
-									{t("settings.posTaxScannerPrinter")}
-								</h3>
-								<div className="grid grid-cols-1 gap-2 rounded border border-[#2a2a35] bg-[#0f0f10] p-3 md:grid-cols-2">
-									<label className="settingLabel">
-										<p className="">{t("settings.scannerMode")}</p>
-										<select
-											value={appConfig?.scannerMode || "HID"}
-											onChange={(event) =>
-												setAppConfig((prev: any) => ({
-													...(prev || {}),
-													scannerMode: event.target.value,
-												}))
-											}
-											className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-										>
-											<option value="HID">
-												{t("settings.hidKeyboardScanner")}
-											</option>
-											<option value="WEBCAM">
-												{t("settings.webcamScanner")}
-											</option>
-										</select>
-									</label>
-									<label className="settingLabel">
-										<p className="">{t("settings.printerMode")}</p>
-										<select
-											value={appConfig?.printerMode || "STANDARD"}
-											onChange={(event) =>
-												setAppConfig((prev: any) => ({
-													...(prev || {}),
-													printerMode: event.target.value,
-												}))
-											}
-											className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-										>
-											<option value="STANDARD">
-												{t("settings.standardPrinter")}
-											</option>
-											<option value="THERMAL">
-												{t("settings.thermalPrinter")}
-											</option>
-										</select>
-									</label>
-									<div className="space-y-3 md:col-span-2">
-										<p className="">{t("settings.preferredPrinter")}</p>
-										<div className="flex gap-2">
+							{activeSettingsTab === "operations" ? (
+								<div className="space-y-3 text-xs">
+									<h3 className="text-sm font-semibold text-[#f1f1f3]">
+										{t("settings.posTaxScannerPrinter")}
+									</h3>
+									<div className="grid grid-cols-1 gap-2 rounded border border-[#2a2a35] bg-[#0f0f10] p-3 md:grid-cols-2">
+										<label className="settingLabel">
+											<p className="">{t("settings.scannerMode")}</p>
 											<select
-												value={appConfig?.preferredPrinterName || ""}
+												value={appConfig?.scannerMode || "HID"}
 												onChange={(event) =>
 													setAppConfig((prev: any) => ({
 														...(prev || {}),
-														preferredPrinterName: event.target.value,
+														scannerMode: event.target.value,
 													}))
 												}
 												className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
 											>
-												<option value="">
-													{t("settings.autoSelectPrinter")}
+												<option value="HID">
+													{t("settings.hidKeyboardScanner")}
 												</option>
-												{availablePrinters.map((printer) => (
-													<option key={printer.name} value={printer.name}>
-														{printer.displayName || printer.name}
-													</option>
-												))}
+												<option value="WEBCAM">
+													{t("settings.webcamScanner")}
+												</option>
 											</select>
-											<button
-												type="button"
-												disabled={isLoadingPrinters}
-												onClick={() => {
-													setIsLoadingPrinters(true);
-													void runTask(async () => {
-														const rows = await api.system.getPrinters();
-														setAvailablePrinters(rows || []);
-													}).finally(() => {
-														setIsLoadingPrinters(false);
-													});
-												}}
-												className="rounded border border-[#2a2a35] px-3 py-1 disabled:cursor-not-allowed disabled:opacity-50"
+										</label>
+										<label className="settingLabel">
+											<p className="">{t("settings.printerMode")}</p>
+											<select
+												value={appConfig?.printerMode || "STANDARD"}
+												onChange={(event) =>
+													setAppConfig((prev: any) => ({
+														...(prev || {}),
+														printerMode: event.target.value,
+													}))
+												}
+												className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
 											>
-												{t("settings.refreshPrinters")}
-											</button>
+												<option value="STANDARD">
+													{t("settings.standardPrinter")}
+												</option>
+												<option value="THERMAL">
+													{t("settings.thermalPrinter")}
+												</option>
+											</select>
+										</label>
+										<div className="space-y-3 md:col-span-2">
+											<p className="">{t("settings.preferredPrinter")}</p>
+											<div className="flex gap-2">
+												<select
+													value={appConfig?.preferredPrinterName || ""}
+													onChange={(event) =>
+														setAppConfig((prev: any) => ({
+															...(prev || {}),
+															preferredPrinterName: event.target.value,
+														}))
+													}
+													className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+												>
+													<option value="">
+														{t("settings.autoSelectPrinter")}
+													</option>
+													{availablePrinters.map((printer) => (
+														<option key={printer.name} value={printer.name}>
+															{printer.displayName || printer.name}
+														</option>
+													))}
+												</select>
+												<button
+													type="button"
+													disabled={isLoadingPrinters}
+													onClick={() => {
+														setIsLoadingPrinters(true);
+														void runTask(async () => {
+															const rows = await api.system.getPrinters();
+															setAvailablePrinters(rows || []);
+														}).finally(() => {
+															setIsLoadingPrinters(false);
+														});
+													}}
+													className="rounded border border-[#2a2a35] px-3 py-1 disabled:cursor-not-allowed disabled:opacity-50"
+												>
+													{t("settings.refreshPrinters")}
+												</button>
+											</div>
+											{!isLoadingPrinters && availablePrinters.length === 0 ? (
+												<p className="text-[11px] text-[#6b7280]">
+													{t("settings.noPrintersDetected")}
+												</p>
+											) : null}
 										</div>
-										{!isLoadingPrinters && availablePrinters.length === 0 ? (
-											<p className="text-[11px] text-[#6b7280]">
-												{t("settings.noPrintersDetected")}
+										<label className="settingLabel">
+											<p className="">{t("settings.thermalPaperSize")}</p>
+											<select
+												value={appConfig?.thermalPaperSize || "80mm"}
+												onChange={(event) =>
+													setAppConfig((prev: any) => ({
+														...(prev || {}),
+														thermalPaperSize: event.target.value,
+													}))
+												}
+												className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+											>
+												<option value="58mm">
+													{t("settings.thermalPaper58mm")}
+												</option>
+												<option value="80mm">
+													{t("settings.thermalPaper80mm")}
+												</option>
+											</select>
+										</label>
+										<label className="settingLabel">
+											<p className="">{t("settings.currencySymbol")}</p>
+											<input
+												value={appConfig?.currencySymbol || "E£"}
+												onChange={(event) =>
+													setAppConfig((prev: any) => ({
+														...(prev || {}),
+														currencySymbol: event.target.value,
+													}))
+												}
+												placeholder={t("settings.currencySymbol")}
+												className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+											/>
+										</label>
+										<label className="settingLabel">
+											<p className="">{t("settings.currencyCode")}</p>
+											<input
+												value={appConfig?.currencyCode || "EGP"}
+												onChange={(event) =>
+													setAppConfig((prev: any) => ({
+														...(prev || {}),
+														currencyCode: event.target.value,
+													}))
+												}
+												placeholder={t("settings.currencyCode")}
+												className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+											/>
+										</label>
+										<label className="settingLabel">
+											<p className="">{t("settings.taxDefault")}</p>
+											<span className="flex items-center gap-2 rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1">
+												<input
+													type="checkbox"
+													checked={Boolean(appConfig?.taxEnabled)}
+													onChange={(event) =>
+														setAppConfig((prev: any) => ({
+															...(prev || {}),
+															taxEnabled: event.target.checked,
+														}))
+													}
+												/>
+												{t("settings.enableTaxByDefault")}
+											</span>
+										</label>
+										<label className="settingLabel">
+											<p className="">{t("settings.posTaxRatePercent")}</p>
+											<input
+												type="number"
+												step="0.01"
+												value={
+													appConfig?.taxRate ?? settingsForm.defaultTaxRate
+												}
+												onChange={(event) =>
+													setAppConfig((prev: any) => ({
+														...(prev || {}),
+														taxRate: event.target.value,
+													}))
+												}
+												placeholder={t("settings.defaultTaxPercent")}
+												className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+											/>
+										</label>
+										<label className="settingLabel">
+											<p className="">
+												{t("settings.discountAlertThresholdPercent")}
 											</p>
-										) : null}
-									</div>
-									<label className="settingLabel">
-										<p className="">{t("settings.thermalPaperSize")}</p>
-										<select
-											value={appConfig?.thermalPaperSize || "80mm"}
-											onChange={(event) =>
-												setAppConfig((prev: any) => ({
-													...(prev || {}),
-													thermalPaperSize: event.target.value,
-												}))
-											}
-											className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-										>
-											<option value="58mm">
-												{t("settings.thermalPaper58mm")}
-											</option>
-											<option value="80mm">
-												{t("settings.thermalPaper80mm")}
-											</option>
-										</select>
-									</label>
-									<label className="settingLabel">
-										<p className="">{t("settings.currencySymbol")}</p>
-										<input
-											value={appConfig?.currencySymbol || "E£"}
-											onChange={(event) =>
-												setAppConfig((prev: any) => ({
-													...(prev || {}),
-													currencySymbol: event.target.value,
-												}))
-											}
-											placeholder={t("settings.currencySymbol")}
-											className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-										/>
-									</label>
-									<label className="settingLabel">
-										<p className="">{t("settings.currencyCode")}</p>
-										<input
-											value={appConfig?.currencyCode || "EGP"}
-											onChange={(event) =>
-												setAppConfig((prev: any) => ({
-													...(prev || {}),
-													currencyCode: event.target.value,
-												}))
-											}
-											placeholder={t("settings.currencyCode")}
-											className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-										/>
-									</label>
-									<label className="settingLabel">
-										<p className="">{t("settings.taxDefault")}</p>
-										<span className="flex items-center gap-2 rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1">
 											<input
-												type="checkbox"
-												checked={Boolean(appConfig?.taxEnabled)}
+												type="number"
+												step="0.01"
+												value={appConfig?.discountAlertThresholdPercent ?? 20}
 												onChange={(event) =>
 													setAppConfig((prev: any) => ({
 														...(prev || {}),
-														taxEnabled: event.target.checked,
+														discountAlertThresholdPercent: event.target.value,
 													}))
 												}
+												placeholder={t("settings.suspiciousDiscountThreshold")}
+												className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
 											/>
-											{t("settings.enableTaxByDefault")}
-										</span>
-									</label>
-									<label className="settingLabel">
-										<p className="">{t("settings.posTaxRatePercent")}</p>
-										<input
-											type="number"
-											step="0.01"
-											value={appConfig?.taxRate ?? settingsForm.defaultTaxRate}
-											onChange={(event) =>
-												setAppConfig((prev: any) => ({
-													...(prev || {}),
-													taxRate: event.target.value,
-												}))
-											}
-											placeholder={t("settings.defaultTaxPercent")}
-											className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-										/>
-									</label>
-									<label className="settingLabel">
-										<p className="">
-											{t("settings.discountAlertThresholdPercent")}
-										</p>
-										<input
-											type="number"
-											step="0.01"
-											value={appConfig?.discountAlertThresholdPercent ?? 20}
-											onChange={(event) =>
-												setAppConfig((prev: any) => ({
-													...(prev || {}),
-													discountAlertThresholdPercent: event.target.value,
-												}))
-											}
-											placeholder={t("settings.suspiciousDiscountThreshold")}
-											className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-										/>
-									</label>
-									<label className="space-y-3 md:col-span-2">
-										<p className="">{t("settings.sessionAutoLockEnabled")}</p>
-										<span className="flex items-center gap-2 rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1">
+										</label>
+										<label className="space-y-3 md:col-span-2">
+											<p className="">{t("settings.sessionAutoLockEnabled")}</p>
+											<span className="flex items-center gap-2 rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1">
+												<input
+													type="checkbox"
+													checked={Boolean(appConfig?.sessionAutoLockEnabled)}
+													onChange={(event) =>
+														setAppConfig((prev: any) => ({
+															...(prev || {}),
+															sessionAutoLockEnabled: event.target.checked,
+														}))
+													}
+												/>
+												{t("settings.sessionAutoLockEnabled")}
+											</span>
+										</label>
+										<label className="settingLabel">
+											<p className="">{t("settings.sessionAutoLockMinutes")}</p>
 											<input
-												type="checkbox"
-												checked={Boolean(appConfig?.sessionAutoLockEnabled)}
+												type="number"
+												min={1}
+												value={appConfig?.sessionLockMinutes || 10}
 												onChange={(event) =>
 													setAppConfig((prev: any) => ({
 														...(prev || {}),
-														sessionAutoLockEnabled: event.target.checked,
+														sessionLockMinutes: event.target.value,
 													}))
 												}
+												disabled={!appConfig?.sessionAutoLockEnabled}
+												placeholder={t("settings.sessionAutoLockMinutes")}
+												className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 disabled:cursor-not-allowed disabled:opacity-50"
 											/>
-											{t("settings.sessionAutoLockEnabled")}
-										</span>
-									</label>
-									<label className="settingLabel">
-										<p className="">{t("settings.sessionAutoLockMinutes")}</p>
-										<input
-											type="number"
-											min={1}
-											value={appConfig?.sessionLockMinutes || 10}
-											onChange={(event) =>
-												setAppConfig((prev: any) => ({
-													...(prev || {}),
-													sessionLockMinutes: event.target.value,
-												}))
-											}
-											disabled={!appConfig?.sessionAutoLockEnabled}
-											placeholder={t("settings.sessionAutoLockMinutes")}
-											className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 disabled:cursor-not-allowed disabled:opacity-50"
-										/>
-									</label>
-									<label className="space-y-3 md:col-span-2">
-										<p className="">{t("settings.cashierInvoiceVisibility")}</p>
-										<span className="flex items-center gap-2 rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1">
+										</label>
+										<label className="space-y-3 md:col-span-2">
+											<p className="">
+												{t("settings.cashierInvoiceVisibility")}
+											</p>
+											<span className="flex items-center gap-2 rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1">
+												<input
+													type="checkbox"
+													checked={Boolean(
+														appConfig?.cashierOwnInvoicesOnly ?? true,
+													)}
+													onChange={(event) =>
+														setAppConfig((prev: any) => ({
+															...(prev || {}),
+															cashierOwnInvoicesOnly: event.target.checked,
+														}))
+													}
+												/>
+												{t("settings.cashierOwnInvoicesOnly")}
+											</span>
+										</label>
+										<label className="space-y-3 md:col-span-2">
+											<p className="">{t("settings.refundPinConfirmation")}</p>
+											<span className="flex items-center gap-2 rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1">
+												<input
+													type="checkbox"
+													checked={Boolean(
+														appConfig?.refundPinConfirmationEnabled ?? true,
+													)}
+													onChange={(event) =>
+														setAppConfig((prev: any) => ({
+															...(prev || {}),
+															refundPinConfirmationEnabled:
+																event.target.checked,
+														}))
+													}
+												/>
+												{t("settings.requireCurrentUserPinForRefunds")}
+											</span>
+										</label>
+										<label className="settingLabel">
+											<p className="">
+												{t("settings.defaultLowStockThreshold")}
+											</p>
 											<input
-												type="checkbox"
-												checked={Boolean(
-													appConfig?.cashierOwnInvoicesOnly ?? true,
-												)}
+												type="number"
+												value={appConfig?.lowStockDefaultThreshold || 5}
 												onChange={(event) =>
 													setAppConfig((prev: any) => ({
 														...(prev || {}),
-														cashierOwnInvoicesOnly: event.target.checked,
+														lowStockDefaultThreshold: event.target.value,
 													}))
 												}
+												placeholder={t("settings.defaultLowStockThreshold")}
+												className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
 											/>
-											{t("settings.cashierOwnInvoicesOnly")}
-										</span>
-									</label>
-									<label className="space-y-3 md:col-span-2">
-										<p className="">{t("settings.refundPinConfirmation")}</p>
-										<span className="flex items-center gap-2 rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1">
+										</label>
+										<label className="space-y-3 md:col-span-2">
+											<p className="">{t("settings.autoReportScheduler")}</p>
+											<span className="flex items-center gap-2 rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1">
+												<input
+													type="checkbox"
+													checked={Boolean(appConfig?.reportSchedulerEnabled)}
+													onChange={(event) =>
+														setAppConfig((prev: any) => ({
+															...(prev || {}),
+															reportSchedulerEnabled: event.target.checked,
+														}))
+													}
+												/>
+												{t("settings.enableAutomaticReportGeneration")}
+											</span>
+										</label>
+										<label className="settingLabel">
+											<p className="">{t("settings.generateDailyReport")}</p>
+											<span className="flex items-center gap-2 rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1">
+												<input
+													type="checkbox"
+													checked={Boolean(appConfig?.reportSchedulerDaily)}
+													onChange={(event) =>
+														setAppConfig((prev: any) => ({
+															...(prev || {}),
+															reportSchedulerDaily: event.target.checked,
+														}))
+													}
+												/>
+												{t("settings.saveDailySummaryPdfAutomatically")}
+											</span>
+										</label>
+										<label className="settingLabel">
+											<p className="">{t("settings.generateMonthlyReport")}</p>
+											<span className="flex items-center gap-2 rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1">
+												<input
+													type="checkbox"
+													checked={Boolean(appConfig?.reportSchedulerMonthly)}
+													onChange={(event) =>
+														setAppConfig((prev: any) => ({
+															...(prev || {}),
+															reportSchedulerMonthly: event.target.checked,
+														}))
+													}
+												/>
+												{t("settings.saveMonthlyPlPdfAutomatically")}
+											</span>
+										</label>
+										<label className="space-y-3 md:col-span-2">
+											<p className="">{t("settings.reportOutputFolder")}</p>
+											<div className="flex gap-2">
+												<input
+													value={appConfig?.reportSchedulerPath || ""}
+													onChange={(event) =>
+														setAppConfig((prev: any) => ({
+															...(prev || {}),
+															reportSchedulerPath: event.target.value,
+														}))
+													}
+													placeholder={t(
+														"settings.folderPathForGeneratedReports",
+													)}
+													className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+												/>
+												<button
+													type="button"
+													onClick={() =>
+														void runTask(async () => {
+															const selected =
+																await api.settings.pickReportFolder();
+															if (!selected?.cancelled && selected?.path) {
+																setAppConfig((prev: any) => ({
+																	...(prev || {}),
+																	reportSchedulerPath: selected.path,
+																}));
+															}
+														})
+													}
+													className="rounded border border-[#2a2a35] px-3 py-1"
+												>
+													{t("common.browse")}
+												</button>
+											</div>
+										</label>
+										<label className="settingLabel">
+											<p className="">
+												{t("settings.purchasingMonthlyBudget")}
+											</p>
 											<input
-												type="checkbox"
-												checked={Boolean(
-													appConfig?.refundPinConfirmationEnabled ?? true,
-												)}
+												type="number"
+												step="0.01"
+												value={appConfig?.purchasingMonthlyBudget ?? 0}
 												onChange={(event) =>
 													setAppConfig((prev: any) => ({
 														...(prev || {}),
-														refundPinConfirmationEnabled: event.target.checked,
-													}))
-												}
-											/>
-											{t("settings.requireCurrentUserPinForRefunds")}
-										</span>
-									</label>
-									<label className="settingLabel">
-										<p className="">{t("settings.defaultLowStockThreshold")}</p>
-										<input
-											type="number"
-											value={appConfig?.lowStockDefaultThreshold || 5}
-											onChange={(event) =>
-												setAppConfig((prev: any) => ({
-													...(prev || {}),
-													lowStockDefaultThreshold: event.target.value,
-												}))
-											}
-											placeholder={t("settings.defaultLowStockThreshold")}
-											className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-										/>
-									</label>
-									<label className="space-y-3 md:col-span-2">
-										<p className="">{t("settings.autoReportScheduler")}</p>
-										<span className="flex items-center gap-2 rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1">
-											<input
-												type="checkbox"
-												checked={Boolean(appConfig?.reportSchedulerEnabled)}
-												onChange={(event) =>
-													setAppConfig((prev: any) => ({
-														...(prev || {}),
-														reportSchedulerEnabled: event.target.checked,
-													}))
-												}
-											/>
-											{t("settings.enableAutomaticReportGeneration")}
-										</span>
-									</label>
-									<label className="settingLabel">
-										<p className="">{t("settings.generateDailyReport")}</p>
-										<span className="flex items-center gap-2 rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1">
-											<input
-												type="checkbox"
-												checked={Boolean(appConfig?.reportSchedulerDaily)}
-												onChange={(event) =>
-													setAppConfig((prev: any) => ({
-														...(prev || {}),
-														reportSchedulerDaily: event.target.checked,
-													}))
-												}
-											/>
-											{t("settings.saveDailySummaryPdfAutomatically")}
-										</span>
-									</label>
-									<label className="settingLabel">
-										<p className="">{t("settings.generateMonthlyReport")}</p>
-										<span className="flex items-center gap-2 rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1">
-											<input
-												type="checkbox"
-												checked={Boolean(appConfig?.reportSchedulerMonthly)}
-												onChange={(event) =>
-													setAppConfig((prev: any) => ({
-														...(prev || {}),
-														reportSchedulerMonthly: event.target.checked,
-													}))
-												}
-											/>
-											{t("settings.saveMonthlyPlPdfAutomatically")}
-										</span>
-									</label>
-									<label className="space-y-3 md:col-span-2">
-										<p className="">{t("settings.reportOutputFolder")}</p>
-										<div className="flex gap-2">
-											<input
-												value={appConfig?.reportSchedulerPath || ""}
-												onChange={(event) =>
-													setAppConfig((prev: any) => ({
-														...(prev || {}),
-														reportSchedulerPath: event.target.value,
+														purchasingMonthlyBudget: event.target.value,
 													}))
 												}
 												placeholder={t(
-													"settings.folderPathForGeneratedReports",
+													"settings.monthlySpendBudgetForPurchaseOrders",
 												)}
 												className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
 											/>
-											<button
-												type="button"
-												onClick={() =>
-													void runTask(async () => {
-														const selected =
-															await api.settings.pickReportFolder();
-														if (!selected?.cancelled && selected?.path) {
+										</label>
+										<div className="space-y-2 rounded border border-[#2a2a35] bg-white dark:bg-main-black mt-10 p-3 md:col-span-2">
+											<p className="text-[#f1f1f3]">
+												{settingsText(
+													"Dashboard status thresholds",
+													"حدود حالة لوحة التحكم",
+												)}
+											</p>
+											<p className="text-base ">
+												{settingsText(
+													"Controls when Dashboard shows Critical/Watch/Healthy for cash, outstanding repairs, and low stock.",
+													"تحدد متى تعرض لوحة التحكم حالات حرج/مراقبة/جيد للكاش والصيانة المعلقة ونقص المخزون.",
+												)}
+											</p>
+											<div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+												<label className="settingLabel">
+													<p className="">
+														{settingsText(
+															"Cash critical below",
+															"الكاش حرج إذا أقل من",
+														)}
+													</p>
+													<input
+														type="number"
+														step="0.01"
+														value={appConfig?.dashboardCashCriticalAmount ?? 0}
+														onChange={(event) =>
 															setAppConfig((prev: any) => ({
 																...(prev || {}),
-																reportSchedulerPath: selected.path,
-															}));
+																dashboardCashCriticalAmount: event.target.value,
+															}))
 														}
-													})
-												}
-												className="rounded border border-[#2a2a35] px-3 py-1"
+														className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+													/>
+												</label>
+												<label className="settingLabel">
+													<p className="">
+														{settingsText(
+															"Cash warning below",
+															"الكاش مراقبة إذا أقل من",
+														)}
+													</p>
+													<input
+														type="number"
+														step="0.01"
+														value={
+															appConfig?.dashboardCashWarningAmount ?? 1000
+														}
+														onChange={(event) =>
+															setAppConfig((prev: any) => ({
+																...(prev || {}),
+																dashboardCashWarningAmount: event.target.value,
+															}))
+														}
+														className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+													/>
+												</label>
+												<label className="settingLabel">
+													<p className="">
+														{settingsText(
+															"Outstanding repair critical at",
+															"الصيانة المعلقة حرج عند",
+														)}
+													</p>
+													<input
+														type="number"
+														step="0.01"
+														min={0}
+														value={
+															appConfig?.dashboardOutstandingRepairCriticalAmount ??
+															25000
+														}
+														onChange={(event) =>
+															setAppConfig((prev: any) => ({
+																...(prev || {}),
+																dashboardOutstandingRepairCriticalAmount:
+																	event.target.value,
+															}))
+														}
+														className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+													/>
+												</label>
+												<label className="settingLabel">
+													<p className="">
+														{settingsText(
+															"Outstanding repair warning at",
+															"الصيانة المعلقة مراقبة عند",
+														)}
+													</p>
+													<input
+														type="number"
+														step="0.01"
+														min={0}
+														value={
+															appConfig?.dashboardOutstandingRepairWarningAmount ??
+															10000
+														}
+														onChange={(event) =>
+															setAppConfig((prev: any) => ({
+																...(prev || {}),
+																dashboardOutstandingRepairWarningAmount:
+																	event.target.value,
+															}))
+														}
+														className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+													/>
+												</label>
+												<label className="settingLabel">
+													<p className="">
+														{settingsText(
+															"Low-stock count critical at",
+															"عدد نقص المخزون حرج عند",
+														)}
+													</p>
+													<input
+														type="number"
+														min={0}
+														step={1}
+														value={
+															appConfig?.dashboardLowStockCountCritical ?? 10
+														}
+														onChange={(event) =>
+															setAppConfig((prev: any) => ({
+																...(prev || {}),
+																dashboardLowStockCountCritical:
+																	event.target.value,
+															}))
+														}
+														className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+													/>
+												</label>
+												<label className="settingLabel">
+													<p className="">
+														{settingsText(
+															"Low-stock count warning at",
+															"عدد نقص المخزون مراقبة عند",
+														)}
+													</p>
+													<input
+														type="number"
+														min={0}
+														step={1}
+														value={
+															appConfig?.dashboardLowStockCountWarning ?? 5
+														}
+														onChange={(event) =>
+															setAppConfig((prev: any) => ({
+																...(prev || {}),
+																dashboardLowStockCountWarning:
+																	event.target.value,
+															}))
+														}
+														className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+													/>
+												</label>
+												<label className="settingLabel">
+													<p className="">
+														{settingsText(
+															"Low-stock value-at-risk critical at",
+															"قيمة مخاطر نقص المخزون حرج عند",
+														)}
+													</p>
+													<input
+														type="number"
+														min={0}
+														step="0.01"
+														value={
+															appConfig?.dashboardLowStockValueCriticalAmount ??
+															20000
+														}
+														onChange={(event) =>
+															setAppConfig((prev: any) => ({
+																...(prev || {}),
+																dashboardLowStockValueCriticalAmount:
+																	event.target.value,
+															}))
+														}
+														className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+													/>
+												</label>
+												<label className="settingLabel">
+													<p className="">
+														{settingsText(
+															"Low-stock value-at-risk warning at",
+															"قيمة مخاطر نقص المخزون مراقبة عند",
+														)}
+													</p>
+													<input
+														type="number"
+														min={0}
+														step="0.01"
+														value={
+															appConfig?.dashboardLowStockValueWarningAmount ??
+															10000
+														}
+														onChange={(event) =>
+															setAppConfig((prev: any) => ({
+																...(prev || {}),
+																dashboardLowStockValueWarningAmount:
+																	event.target.value,
+															}))
+														}
+														className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+													/>
+												</label>
+											</div>
+										</div>
+										<div className="space-y-2 rounded border border-[#2a2a35] bg-white dark:bg-main-black mt-10 p-3 md:col-span-2">
+											<p className="text-[#f1f1f3]">
+												{settingsText(
+													"Report thresholds (risk rules)",
+													"حدود التقارير (قواعد المخاطر)",
+												)}
+											</p>
+											<p className="text-base ">
+												{settingsText(
+													"Used by alerts, action queue, and data quality health status.",
+													"تُستخدم في التنبيهات وقائمة الإجراءات وحالة جودة البيانات.",
+												)}
+											</p>
+											<div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+												<label className="settingLabel">
+													<p className="">
+														{settingsText(
+															"Cash difference risk amount",
+															"حد مخاطر فرق الكاش",
+														)}
+													</p>
+													<input
+														type="number"
+														step="0.01"
+														value={
+															appConfig?.reportThresholdCashDifferenceRiskAmount ??
+															100
+														}
+														onChange={(event) =>
+															setAppConfig((prev: any) => ({
+																...(prev || {}),
+																reportThresholdCashDifferenceRiskAmount:
+																	event.target.value,
+															}))
+														}
+														className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+													/>
+												</label>
+												<label className="settingLabel">
+													<p className="">
+														{settingsText(
+															"Expense ratio watch (%)",
+															"حد متابعة نسبة المصروفات (%)",
+														)}
+													</p>
+													<input
+														type="number"
+														step="0.01"
+														min={0}
+														max={100}
+														value={
+															appConfig?.reportThresholdExpenseRatioWatchPercent ??
+															45
+														}
+														onChange={(event) =>
+															setAppConfig((prev: any) => ({
+																...(prev || {}),
+																reportThresholdExpenseRatioWatchPercent:
+																	event.target.value,
+															}))
+														}
+														className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+													/>
+												</label>
+												<label className="settingLabel">
+													<p className="">
+														{settingsText(
+															"Expense ratio risk (%)",
+															"حد مخاطر نسبة المصروفات (%)",
+														)}
+													</p>
+													<input
+														type="number"
+														step="0.01"
+														min={0}
+														max={100}
+														value={
+															appConfig?.reportThresholdExpenseRatioRiskPercent ??
+															60
+														}
+														onChange={(event) =>
+															setAppConfig((prev: any) => ({
+																...(prev || {}),
+																reportThresholdExpenseRatioRiskPercent:
+																	event.target.value,
+															}))
+														}
+														className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+													/>
+												</label>
+												<label className="settingLabel">
+													<p className="">
+														{settingsText(
+															"Low-stock high-risk count",
+															"عدد خطر المخزون المنخفض",
+														)}
+													</p>
+													<input
+														type="number"
+														min={0}
+														step={1}
+														value={
+															appConfig?.reportThresholdLowStockRiskCount ?? 10
+														}
+														onChange={(event) =>
+															setAppConfig((prev: any) => ({
+																...(prev || {}),
+																reportThresholdLowStockRiskCount:
+																	event.target.value,
+															}))
+														}
+														className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+													/>
+												</label>
+												<label className="settingLabel">
+													<p className="">
+														{settingsText(
+															"Dead-stock high-risk count",
+															"عدد خطر المخزون الراكد",
+														)}
+													</p>
+													<input
+														type="number"
+														min={0}
+														step={1}
+														value={
+															appConfig?.reportThresholdDeadStockRiskCount ?? 5
+														}
+														onChange={(event) =>
+															setAppConfig((prev: any) => ({
+																...(prev || {}),
+																reportThresholdDeadStockRiskCount:
+																	event.target.value,
+															}))
+														}
+														className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+													/>
+												</label>
+												<label className="settingLabel">
+													<p className="">
+														{settingsText(
+															"Repair backlog count (in progress)",
+															"عدد تراكم الإصلاحات (قيد التنفيذ)",
+														)}
+													</p>
+													<input
+														type="number"
+														min={0}
+														step={1}
+														value={
+															appConfig?.reportThresholdRepairBacklogInProgressCount ??
+															5
+														}
+														onChange={(event) =>
+															setAppConfig((prev: any) => ({
+																...(prev || {}),
+																reportThresholdRepairBacklogInProgressCount:
+																	event.target.value,
+															}))
+														}
+														className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+													/>
+												</label>
+												<label className="settingLabel">
+													<p className="">
+														{settingsText(
+															"Data quality watch score",
+															"درجة متابعة جودة البيانات",
+														)}
+													</p>
+													<input
+														type="number"
+														min={0}
+														max={100}
+														step="0.1"
+														value={
+															appConfig?.reportThresholdDataQualityWatchScore ??
+															85
+														}
+														onChange={(event) =>
+															setAppConfig((prev: any) => ({
+																...(prev || {}),
+																reportThresholdDataQualityWatchScore:
+																	event.target.value,
+															}))
+														}
+														className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+													/>
+												</label>
+												<label className="settingLabel">
+													<p className="">
+														{settingsText(
+															"Data quality risk score",
+															"درجة مخاطر جودة البيانات",
+														)}
+													</p>
+													<input
+														type="number"
+														min={0}
+														max={100}
+														step="0.1"
+														value={
+															appConfig?.reportThresholdDataQualityRiskScore ??
+															70
+														}
+														onChange={(event) =>
+															setAppConfig((prev: any) => ({
+																...(prev || {}),
+																reportThresholdDataQualityRiskScore:
+																	event.target.value,
+															}))
+														}
+														className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+													/>
+												</label>
+											</div>
+										</div>
+										<div className="space-y-2 rounded border border-[#2a2a35] bg-white dark:bg-main-black mt-10 p-3 md:col-span-2">
+											<p className="text-[#f1f1f3]">
+												{settingsText(
+													"Business targets (Targets vs Actual)",
+													"أهداف النشاط (الهدف مقابل الفعلي)",
+												)}
+											</p>
+											<p className="text-[11px] ">
+												{settingsText(
+													"These values replace benchmark/default targets on the Reports page.",
+													"هذه القيم تستبدل الأهداف الافتراضية في صفحة التقارير.",
+												)}
+											</p>
+											<div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+												<label className="settingLabel">
+													<p className="">
+														{settingsText(
+															"Repair completion target (%)",
+															"هدف إكمال الإصلاحات (%)",
+														)}
+													</p>
+													<input
+														type="number"
+														min={0}
+														max={100}
+														step="0.01"
+														value={
+															appConfig?.reportTargetRepairCompletionRatePercent ??
+															75
+														}
+														onChange={(event) =>
+															setAppConfig((prev: any) => ({
+																...(prev || {}),
+																reportTargetRepairCompletionRatePercent:
+																	event.target.value,
+															}))
+														}
+														className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+													/>
+												</label>
+												<label className="settingLabel">
+													<p className="">
+														{settingsText(
+															"Net cash flow target",
+															"هدف صافي التدفق النقدي",
+														)}
+													</p>
+													<input
+														type="number"
+														step="0.01"
+														value={
+															appConfig?.reportTargetNetCashFlowAmount ?? 0
+														}
+														onChange={(event) =>
+															setAppConfig((prev: any) => ({
+																...(prev || {}),
+																reportTargetNetCashFlowAmount:
+																	event.target.value,
+															}))
+														}
+														className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+													/>
+												</label>
+												<label className="settingLabel">
+													<p className="">
+														{settingsText("Revenue target", "هدف الإيراد")}
+													</p>
+													<input
+														type="number"
+														min={0}
+														step="0.01"
+														value={appConfig?.reportTargetRevenueAmount ?? 0}
+														onChange={(event) =>
+															setAppConfig((prev: any) => ({
+																...(prev || {}),
+																reportTargetRevenueAmount: event.target.value,
+															}))
+														}
+														className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+													/>
+												</label>
+												<label className="settingLabel">
+													<p className="">
+														{settingsText(
+															"Transactions target",
+															"هدف المعاملات",
+														)}
+													</p>
+													<input
+														type="number"
+														min={0}
+														step={1}
+														value={
+															appConfig?.reportTargetTransactionsCount ?? 0
+														}
+														onChange={(event) =>
+															setAppConfig((prev: any) => ({
+																...(prev || {}),
+																reportTargetTransactionsCount:
+																	event.target.value,
+															}))
+														}
+														className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+													/>
+												</label>
+												<label className="space-y-3 md:col-span-2">
+													<p className="">
+														{settingsText(
+															"Net profit target",
+															"هدف صافي الربح",
+														)}
+													</p>
+													<input
+														type="number"
+														step="0.01"
+														value={appConfig?.reportTargetNetProfitAmount ?? 0}
+														onChange={(event) =>
+															setAppConfig((prev: any) => ({
+																...(prev || {}),
+																reportTargetNetProfitAmount: event.target.value,
+															}))
+														}
+														className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+													/>
+												</label>
+											</div>
+										</div>
+										<div className="flex flex-wrap gap-2 md:col-span-2 my-6">
+											<button
+												type="button"
+												disabled={!isAdmin}
+												onClick={resetReportSettingsToDefaults}
+												className="rounded border border-[#2a2a35] px-3 py-1 text-black dark:text-white disabled:cursor-not-allowed disabled:opacity-50 bg-white dark:bg-main-black"
 											>
-												{t("common.browse")}
+												{settingsText(
+													"Reset report defaults",
+													"إعادة ضبط إعدادات التقارير",
+												)}
+											</button>
+											<button
+												type="button"
+												disabled={!isAdmin}
+												onClick={persistOperationalSettings}
+												className="rounded bg-[#6366f1] px-3 py-1 text-white disabled:cursor-not-allowed disabled:opacity-50"
+											>
+												{t("settings.savePosConfiguration")}
 											</button>
 										</div>
-									</label>
-									<label className="settingLabel">
-										<p className="">{t("settings.purchasingMonthlyBudget")}</p>
-										<input
-											type="number"
-											step="0.01"
-											value={appConfig?.purchasingMonthlyBudget ?? 0}
-											onChange={(event) =>
-												setAppConfig((prev: any) => ({
-													...(prev || {}),
-													purchasingMonthlyBudget: event.target.value,
-												}))
-											}
-											placeholder={t(
-												"settings.monthlySpendBudgetForPurchaseOrders",
-											)}
-											className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-										/>
-									</label>
-									<div className="space-y-2 rounded border border-[#2a2a35] bg-white dark:bg-main-black mt-10 p-3 md:col-span-2">
-										<p className="text-[#f1f1f3]">
-											{settingsText(
-												"Dashboard status thresholds",
-												"حدود حالة لوحة التحكم",
-											)}
-										</p>
-										<p className="text-base ">
-											{settingsText(
-												"Controls when Dashboard shows Critical/Watch/Healthy for cash, outstanding repairs, and low stock.",
-												"تحدد متى تعرض لوحة التحكم حالات حرج/مراقبة/جيد للكاش والصيانة المعلقة ونقص المخزون.",
-											)}
-										</p>
-										<div className="grid grid-cols-1 gap-2 md:grid-cols-2">
-											<label className="settingLabel">
-												<p className="">
-													{settingsText(
-														"Cash critical below",
-														"الكاش حرج إذا أقل من",
-													)}
-												</p>
-												<input
-													type="number"
-													step="0.01"
-													value={appConfig?.dashboardCashCriticalAmount ?? 0}
-													onChange={(event) =>
-														setAppConfig((prev: any) => ({
-															...(prev || {}),
-															dashboardCashCriticalAmount: event.target.value,
-														}))
-													}
-													className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-												/>
-											</label>
-											<label className="settingLabel">
-												<p className="">
-													{settingsText(
-														"Cash warning below",
-														"الكاش مراقبة إذا أقل من",
-													)}
-												</p>
-												<input
-													type="number"
-													step="0.01"
-													value={appConfig?.dashboardCashWarningAmount ?? 1000}
-													onChange={(event) =>
-														setAppConfig((prev: any) => ({
-															...(prev || {}),
-															dashboardCashWarningAmount: event.target.value,
-														}))
-													}
-													className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-												/>
-											</label>
-											<label className="settingLabel">
-												<p className="">
-													{settingsText(
-														"Outstanding repair critical at",
-														"الصيانة المعلقة حرج عند",
-													)}
-												</p>
-												<input
-													type="number"
-													step="0.01"
-													min={0}
-													value={
-														appConfig?.dashboardOutstandingRepairCriticalAmount ??
-														25000
-													}
-													onChange={(event) =>
-														setAppConfig((prev: any) => ({
-															...(prev || {}),
-															dashboardOutstandingRepairCriticalAmount:
-																event.target.value,
-														}))
-													}
-													className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-												/>
-											</label>
-											<label className="settingLabel">
-												<p className="">
-													{settingsText(
-														"Outstanding repair warning at",
-														"الصيانة المعلقة مراقبة عند",
-													)}
-												</p>
-												<input
-													type="number"
-													step="0.01"
-													min={0}
-													value={
-														appConfig?.dashboardOutstandingRepairWarningAmount ??
-														10000
-													}
-													onChange={(event) =>
-														setAppConfig((prev: any) => ({
-															...(prev || {}),
-															dashboardOutstandingRepairWarningAmount:
-																event.target.value,
-														}))
-													}
-													className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-												/>
-											</label>
-											<label className="settingLabel">
-												<p className="">
-													{settingsText(
-														"Low-stock count critical at",
-														"عدد نقص المخزون حرج عند",
-													)}
-												</p>
-												<input
-													type="number"
-													min={0}
-													step={1}
-													value={
-														appConfig?.dashboardLowStockCountCritical ?? 10
-													}
-													onChange={(event) =>
-														setAppConfig((prev: any) => ({
-															...(prev || {}),
-															dashboardLowStockCountCritical:
-																event.target.value,
-														}))
-													}
-													className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-												/>
-											</label>
-											<label className="settingLabel">
-												<p className="">
-													{settingsText(
-														"Low-stock count warning at",
-														"عدد نقص المخزون مراقبة عند",
-													)}
-												</p>
-												<input
-													type="number"
-													min={0}
-													step={1}
-													value={appConfig?.dashboardLowStockCountWarning ?? 5}
-													onChange={(event) =>
-														setAppConfig((prev: any) => ({
-															...(prev || {}),
-															dashboardLowStockCountWarning: event.target.value,
-														}))
-													}
-													className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-												/>
-											</label>
-											<label className="settingLabel">
-												<p className="">
-													{settingsText(
-														"Low-stock value-at-risk critical at",
-														"قيمة مخاطر نقص المخزون حرج عند",
-													)}
-												</p>
-												<input
-													type="number"
-													min={0}
-													step="0.01"
-													value={
-														appConfig?.dashboardLowStockValueCriticalAmount ??
-														20000
-													}
-													onChange={(event) =>
-														setAppConfig((prev: any) => ({
-															...(prev || {}),
-															dashboardLowStockValueCriticalAmount:
-																event.target.value,
-														}))
-													}
-													className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-												/>
-											</label>
-											<label className="settingLabel">
-												<p className="">
-													{settingsText(
-														"Low-stock value-at-risk warning at",
-														"قيمة مخاطر نقص المخزون مراقبة عند",
-													)}
-												</p>
-												<input
-													type="number"
-													min={0}
-													step="0.01"
-													value={
-														appConfig?.dashboardLowStockValueWarningAmount ??
-														10000
-													}
-													onChange={(event) =>
-														setAppConfig((prev: any) => ({
-															...(prev || {}),
-															dashboardLowStockValueWarningAmount:
-																event.target.value,
-														}))
-													}
-													className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-												/>
-											</label>
-										</div>
-									</div>
-									<div className="space-y-2 rounded border border-[#2a2a35] bg-white dark:bg-main-black mt-10 p-3 md:col-span-2">
-										<p className="text-[#f1f1f3]">
-											{settingsText(
-												"Report thresholds (risk rules)",
-												"حدود التقارير (قواعد المخاطر)",
-											)}
-										</p>
-										<p className="text-base ">
-											{settingsText(
-												"Used by alerts, action queue, and data quality health status.",
-												"تُستخدم في التنبيهات وقائمة الإجراءات وحالة جودة البيانات.",
-											)}
-										</p>
-										<div className="grid grid-cols-1 gap-2 md:grid-cols-2">
-											<label className="settingLabel">
-												<p className="">
-													{settingsText(
-														"Cash difference risk amount",
-														"حد مخاطر فرق الكاش",
-													)}
-												</p>
-												<input
-													type="number"
-													step="0.01"
-													value={
-														appConfig?.reportThresholdCashDifferenceRiskAmount ??
-														100
-													}
-													onChange={(event) =>
-														setAppConfig((prev: any) => ({
-															...(prev || {}),
-															reportThresholdCashDifferenceRiskAmount:
-																event.target.value,
-														}))
-													}
-													className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-												/>
-											</label>
-											<label className="settingLabel">
-												<p className="">
-													{settingsText(
-														"Expense ratio watch (%)",
-														"حد متابعة نسبة المصروفات (%)",
-													)}
-												</p>
-												<input
-													type="number"
-													step="0.01"
-													min={0}
-													max={100}
-													value={
-														appConfig?.reportThresholdExpenseRatioWatchPercent ??
-														45
-													}
-													onChange={(event) =>
-														setAppConfig((prev: any) => ({
-															...(prev || {}),
-															reportThresholdExpenseRatioWatchPercent:
-																event.target.value,
-														}))
-													}
-													className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-												/>
-											</label>
-											<label className="settingLabel">
-												<p className="">
-													{settingsText(
-														"Expense ratio risk (%)",
-														"حد مخاطر نسبة المصروفات (%)",
-													)}
-												</p>
-												<input
-													type="number"
-													step="0.01"
-													min={0}
-													max={100}
-													value={
-														appConfig?.reportThresholdExpenseRatioRiskPercent ??
-														60
-													}
-													onChange={(event) =>
-														setAppConfig((prev: any) => ({
-															...(prev || {}),
-															reportThresholdExpenseRatioRiskPercent:
-																event.target.value,
-														}))
-													}
-													className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-												/>
-											</label>
-											<label className="settingLabel">
-												<p className="">
-													{settingsText(
-														"Low-stock high-risk count",
-														"عدد خطر المخزون المنخفض",
-													)}
-												</p>
-												<input
-													type="number"
-													min={0}
-													step={1}
-													value={
-														appConfig?.reportThresholdLowStockRiskCount ?? 10
-													}
-													onChange={(event) =>
-														setAppConfig((prev: any) => ({
-															...(prev || {}),
-															reportThresholdLowStockRiskCount:
-																event.target.value,
-														}))
-													}
-													className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-												/>
-											</label>
-											<label className="settingLabel">
-												<p className="">
-													{settingsText(
-														"Dead-stock high-risk count",
-														"عدد خطر المخزون الراكد",
-													)}
-												</p>
-												<input
-													type="number"
-													min={0}
-													step={1}
-													value={
-														appConfig?.reportThresholdDeadStockRiskCount ?? 5
-													}
-													onChange={(event) =>
-														setAppConfig((prev: any) => ({
-															...(prev || {}),
-															reportThresholdDeadStockRiskCount:
-																event.target.value,
-														}))
-													}
-													className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-												/>
-											</label>
-											<label className="settingLabel">
-												<p className="">
-													{settingsText(
-														"Repair backlog count (in progress)",
-														"عدد تراكم الإصلاحات (قيد التنفيذ)",
-													)}
-												</p>
-												<input
-													type="number"
-													min={0}
-													step={1}
-													value={
-														appConfig?.reportThresholdRepairBacklogInProgressCount ??
-														5
-													}
-													onChange={(event) =>
-														setAppConfig((prev: any) => ({
-															...(prev || {}),
-															reportThresholdRepairBacklogInProgressCount:
-																event.target.value,
-														}))
-													}
-													className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-												/>
-											</label>
-											<label className="settingLabel">
-												<p className="">
-													{settingsText(
-														"Data quality watch score",
-														"درجة متابعة جودة البيانات",
-													)}
-												</p>
-												<input
-													type="number"
-													min={0}
-													max={100}
-													step="0.1"
-													value={
-														appConfig?.reportThresholdDataQualityWatchScore ??
-														85
-													}
-													onChange={(event) =>
-														setAppConfig((prev: any) => ({
-															...(prev || {}),
-															reportThresholdDataQualityWatchScore:
-																event.target.value,
-														}))
-													}
-													className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-												/>
-											</label>
-											<label className="settingLabel">
-												<p className="">
-													{settingsText(
-														"Data quality risk score",
-														"درجة مخاطر جودة البيانات",
-													)}
-												</p>
-												<input
-													type="number"
-													min={0}
-													max={100}
-													step="0.1"
-													value={
-														appConfig?.reportThresholdDataQualityRiskScore ?? 70
-													}
-													onChange={(event) =>
-														setAppConfig((prev: any) => ({
-															...(prev || {}),
-															reportThresholdDataQualityRiskScore:
-																event.target.value,
-														}))
-													}
-													className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-												/>
-											</label>
-										</div>
-									</div>
-									<div className="space-y-2 rounded border border-[#2a2a35] bg-white dark:bg-main-black mt-10 p-3 md:col-span-2">
-										<p className="text-[#f1f1f3]">
-											{settingsText(
-												"Business targets (Targets vs Actual)",
-												"أهداف النشاط (الهدف مقابل الفعلي)",
-											)}
-										</p>
-										<p className="text-[11px] ">
-											{settingsText(
-												"These values replace benchmark/default targets on the Reports page.",
-												"هذه القيم تستبدل الأهداف الافتراضية في صفحة التقارير.",
-											)}
-										</p>
-										<div className="grid grid-cols-1 gap-2 md:grid-cols-2">
-											<label className="settingLabel">
-												<p className="">
-													{settingsText(
-														"Repair completion target (%)",
-														"هدف إكمال الإصلاحات (%)",
-													)}
-												</p>
-												<input
-													type="number"
-													min={0}
-													max={100}
-													step="0.01"
-													value={
-														appConfig?.reportTargetRepairCompletionRatePercent ??
-														75
-													}
-													onChange={(event) =>
-														setAppConfig((prev: any) => ({
-															...(prev || {}),
-															reportTargetRepairCompletionRatePercent:
-																event.target.value,
-														}))
-													}
-													className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-												/>
-											</label>
-											<label className="settingLabel">
-												<p className="">
-													{settingsText(
-														"Net cash flow target",
-														"هدف صافي التدفق النقدي",
-													)}
-												</p>
-												<input
-													type="number"
-													step="0.01"
-													value={appConfig?.reportTargetNetCashFlowAmount ?? 0}
-													onChange={(event) =>
-														setAppConfig((prev: any) => ({
-															...(prev || {}),
-															reportTargetNetCashFlowAmount: event.target.value,
-														}))
-													}
-													className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-												/>
-											</label>
-											<label className="settingLabel">
-												<p className="">
-													{settingsText("Revenue target", "هدف الإيراد")}
-												</p>
-												<input
-													type="number"
-													min={0}
-													step="0.01"
-													value={appConfig?.reportTargetRevenueAmount ?? 0}
-													onChange={(event) =>
-														setAppConfig((prev: any) => ({
-															...(prev || {}),
-															reportTargetRevenueAmount: event.target.value,
-														}))
-													}
-													className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-												/>
-											</label>
-											<label className="settingLabel">
-												<p className="">
-													{settingsText("Transactions target", "هدف المعاملات")}
-												</p>
-												<input
-													type="number"
-													min={0}
-													step={1}
-													value={appConfig?.reportTargetTransactionsCount ?? 0}
-													onChange={(event) =>
-														setAppConfig((prev: any) => ({
-															...(prev || {}),
-															reportTargetTransactionsCount: event.target.value,
-														}))
-													}
-													className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-												/>
-											</label>
-											<label className="space-y-3 md:col-span-2">
-												<p className="">
-													{settingsText("Net profit target", "هدف صافي الربح")}
-												</p>
-												<input
-													type="number"
-													step="0.01"
-													value={appConfig?.reportTargetNetProfitAmount ?? 0}
-													onChange={(event) =>
-														setAppConfig((prev: any) => ({
-															...(prev || {}),
-															reportTargetNetProfitAmount: event.target.value,
-														}))
-													}
-													className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-												/>
-											</label>
-										</div>
-									</div>
-									<div className="flex flex-wrap gap-2 md:col-span-2 my-6">
-										<button
-											type="button"
-											disabled={!isAdmin}
-											onClick={resetReportSettingsToDefaults}
-											className="rounded border border-[#2a2a35] px-3 py-1 text-black dark:text-white disabled:cursor-not-allowed disabled:opacity-50 bg-white dark:bg-main-black"
-										>
-											{settingsText(
-												"Reset report defaults",
-												"إعادة ضبط إعدادات التقارير",
-											)}
-										</button>
-										<button
-											type="button"
-											disabled={!isAdmin}
-											onClick={persistOperationalSettings}
-											className="rounded bg-[#6366f1] px-3 py-1 text-white disabled:cursor-not-allowed disabled:opacity-50"
-										>
-											{t("settings.savePosConfiguration")}
-										</button>
 									</div>
 								</div>
-							</div>
-						) : null}
+							) : null}
 
-						{activeSettingsTab === "system-data" ? (
-							<div className="space-y-3 text-xs">
-								<h3 className="text-lg font-semibold text-[#f1f1f3]">
-									{t("settings.databaseBackup")}
-								</h3>
-								<div className="flex gap-2 my-10">
-									<button
-										type="button"
-										disabled={!isAdmin}
-										onClick={() =>
-											void runTask(async () => {
-												const result = await api.settings.backupDatabase();
-												if (!result?.cancelled) {
-													const latestAppConfig = await api.appConfig.get();
-													setAppConfig(latestAppConfig);
-												}
-											}, t("settings.backupCompleted"))
-										}
-										className="rounded-md border border-[#2a2a35] px-3 py-1 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-yellow-600 bg-yellow-500/60 text-black dark:text-white flex gap-2 items-center"
-									>
-										{t("settings.backupDatabase")}
-										<Download />
-									</button>
-									<button
-										type="button"
-										disabled={!isAdmin}
-										onClick={() =>
-											void runTask(async () => {
-												const result = await api.settings.restoreDatabase();
-												if (result && !result.cancelled) {
-													const report = (result as any).migrationReport;
-													if (report) {
-														const addedTables = report.tablesAdded?.length || 0;
-														const addedColumns = report.columnsAdded?.length || 0;
-														const repaired = report.repairedRecords || 0;
-														const warnings = report.warnings?.length || 0;
-														window.alert(
-															settingsText(
-																`Database updated successfully.\nTables added: ${addedTables}\nColumns added: ${addedColumns}\nRecords repaired: ${repaired}\nWarnings: ${warnings}`,
-																`تم تحديث قاعدة البيانات بنجاح.\nالجداول المضافة: ${addedTables}\nالأعمدة المضافة: ${addedColumns}\nالسجلات التي تم إصلاحها: ${repaired}\nالتحذيرات: ${warnings}`,
-															),
-														);
+							{activeSettingsTab === "system-data" ? (
+								<div className="space-y-3 text-xs">
+									<h3 className="text-lg font-semibold text-[#f1f1f3]">
+										{t("settings.databaseBackup")}
+									</h3>
+									<div className="flex gap-2 my-10">
+										<button
+											type="button"
+											disabled={!isAdmin}
+											onClick={() =>
+												void runTask(async () => {
+													const result = await api.settings.backupDatabase();
+													if (!result?.cancelled) {
+														const latestAppConfig = await api.appConfig.get();
+														setAppConfig(latestAppConfig);
 													}
-													window.location.reload();
-												}
-											}, t("settings.databaseRestored"))
-										}
-										className="rounded-md border border-[#2a2a35] px-3 py-1 disabled:cursor-not-allowed disabled:opacity-50 bg-green-400 text-white flex gap-2 items-center"
-									>
-										{t("settings.restoreDatabase")}
-										<Upload />
-									</button>
-								</div>
-								{/* <div className="space-y-3 my-10">
+												}, t("settings.backupCompleted"))
+											}
+											className="rounded-md border border-[#2a2a35] px-3 py-1 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-yellow-600 bg-yellow-500/60 text-black dark:text-white flex gap-2 items-center"
+										>
+											{t("settings.backupDatabase")}
+											<Download />
+										</button>
+										<button
+											type="button"
+											disabled={!isAdmin}
+											onClick={() =>
+												void runTask(async () => {
+													const result = await api.settings.restoreDatabase();
+													if (result && !result.cancelled) {
+														const report = (result as any).migrationReport;
+														if (report) {
+															const addedTables =
+																report.tablesAdded?.length || 0;
+															const addedColumns =
+																report.columnsAdded?.length || 0;
+															const repaired = report.repairedRecords || 0;
+															const warnings = report.warnings?.length || 0;
+															window.alert(
+																settingsText(
+																	`Database updated successfully.\nTables added: ${addedTables}\nColumns added: ${addedColumns}\nRecords repaired: ${repaired}\nWarnings: ${warnings}`,
+																	`تم تحديث قاعدة البيانات بنجاح.\nالجداول المضافة: ${addedTables}\nالأعمدة المضافة: ${addedColumns}\nالسجلات التي تم إصلاحها: ${repaired}\nالتحذيرات: ${warnings}`,
+																),
+															);
+														}
+														window.location.reload();
+													}
+												}, t("settings.databaseRestored"))
+											}
+											className="rounded-md border border-[#2a2a35] px-3 py-1 disabled:cursor-not-allowed disabled:opacity-50 bg-green-400 text-white flex gap-2 items-center"
+										>
+											{t("settings.restoreDatabase")}
+											<Upload />
+										</button>
+									</div>
+									{/* <div className="space-y-3 my-10">
 									<h3 className="text-lg font-semibold text-[#f1f1f3]">
 										{t("settings.changePin")}
 									</h3>
@@ -2219,1028 +2253,1052 @@ function SettingsPage() {
 										{t("settings.updatePin")}
 									</button>
 								</div> */}
-								{!isAdmin ? (
-									<p className="">{t("settings.onlyAdminCanBackupRestore")}</p>
-								) : null}
-								<div className="rounded border border-[#2a2a35] bg-[#0f0f10] p-3 space-y-2">
-									<p className="font-semibold text-[#f1f1f3]">
-										{settingsText(
-											"Google Drive / OneDrive Sync Folder",
-											"مجلد مزامنة Google Drive / OneDrive",
-										)}
-									</p>
-									<p className="">
-										{settingsText(
-											"Choose a synced desktop folder. Backups saved here will upload online automatically.",
-											"اختر مجلد مزامنة على سطح المكتب. أي نسخة احتياطية تُحفظ هنا سيتم رفعها أونلاين تلقائيا.",
-										)}
-									</p>
-									<p className="">
-										{settingsText("Last backup:", "آخر نسخة احتياطية:")}{" "}
-										<span className="text-[#f1f1f3]">
-											{formatLicenseDate(appConfig?.databaseLastBackupAt)}
-										</span>
-									</p>
-									<label className="flex items-center gap-2">
-										<input
-											type="checkbox"
-											checked={Boolean(appConfig?.databaseAutoBackupOnClose)}
-											onChange={(event) =>
-												setAppConfig((prev: any) => ({
-													...(prev || {}),
-													databaseAutoBackupOnClose: event.target.checked,
-												}))
-											}
-										/>
-										<span>
-											{settingsText(
-												"Auto backup when app closes",
-												"نسخ احتياطي تلقائي عند إغلاق التطبيق",
-											)}
-										</span>
-									</label>
-									<label className="flex items-center gap-2">
-										<input
-											type="checkbox"
-											checked={Boolean(
-												appConfig?.databaseBackupReminderEnabled,
-											)}
-											onChange={(event) =>
-												setAppConfig((prev: any) => ({
-													...(prev || {}),
-													databaseBackupReminderEnabled: event.target.checked,
-												}))
-											}
-										/>
-										<span>
-											{settingsText(
-												"Show backup reminder toast",
-												"إظهار تنبيه تذكير النسخ الاحتياطي",
-											)}
-										</span>
-									</label>
-									<label className="settingLabel">
-										<p>
-											{settingsText("Remind every (days)", "التذكير كل (أيام)")}
-										</p>
-										<input
-											type="number"
-											min={1}
-											value={Number(appConfig?.databaseBackupReminderDays || 7)}
-											onChange={(event) =>
-												setAppConfig((prev: any) => ({
-													...(prev || {}),
-													databaseBackupReminderDays: event.target.value,
-												}))
-											}
-											className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-										/>
-									</label>
-									<label className="settingLabel">
-										<p>{settingsText("Retention Period", "مدة الاحتفاظ")}</p>
-										<select
-											value={Number(appConfig?.databaseBackupRetentionDays ?? 7)}
-											onChange={(event) =>
-												setAppConfig((prev: any) => ({
-													...(prev || {}),
-													databaseBackupRetentionDays: Number(
-														event.target.value,
-													),
-												}))
-											}
-											className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-										>
-											<option value={7}>
-												{settingsText("7 days", "7 أيام")}
-											</option>
-											<option value={14}>
-												{settingsText("14 days", "14 يوم")}
-											</option>
-											<option value={30}>
-												{settingsText("30 days", "30 يوم")}
-											</option>
-											<option value={0}>
-												{settingsText("Keep forever", "الاحتفاظ دائماً")}
-											</option>
-										</select>
-									</label>
-									<div className="flex gap-2">
-										<input
-											value={appConfig?.databaseBackupFolderPath || ""}
-											onChange={(event) =>
-												setAppConfig((prev: any) => ({
-													...(prev || {}),
-													databaseBackupFolderPath: event.target.value,
-												}))
-											}
-											placeholder={settingsText(
-												"Example: C:\\Users\\You\\My Drive\\MixAppBackups",
-												"مثال: C:\\Users\\You\\My Drive\\MixAppBackups",
-											)}
-											className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
-										/>
-										<button
-											type="button"
-											disabled={!isAdmin}
-											onClick={() =>
-												void runTask(async () => {
-													const selected =
-														await api.settings.pickReportFolder();
-													if (!selected?.cancelled && selected?.path) {
-														setAppConfig((prev: any) => ({
-															...(prev || {}),
-															databaseBackupFolderPath: selected.path,
-														}));
-													}
-												})
-											}
-											className="rounded border border-[#2a2a35] px-3 py-1 disabled:cursor-not-allowed disabled:opacity-50 flex gap-2 items-center"
-										>
-											{t("common.browse")} <FolderSearch />
-										</button>
-									</div>
-									<div className="flex flex-wrap gap-2 my-5">
-										<button
-											type="button"
-											disabled={!isAdmin}
-											onClick={persistBackupPreferences}
-											className="rounded border border-[#2a2a35] px-3 py-1 disabled:cursor-not-allowed disabled:opacity-50 bg-main text-white flex gap-2 items-center"
-										>
-											{settingsText(
-												"Save Backup Preferences",
-												"حفظ إعدادات النسخ الاحتياطي",
-											)}
-											<HardDriveDownload />
-										</button>
-										<button
-											type="button"
-											disabled={!isAdmin}
-											onClick={() =>
-												void runTask(
-													async () => {
-														const folderPath = `${
-															appConfig?.databaseBackupFolderPath || ""
-														}`.trim();
-														if (!folderPath) {
-															throw new Error(
-																"Backup output path is required.",
-															);
-														}
-														await api.settings.backupDatabase({ folderPath });
-														const latestAppConfig = await api.appConfig.get();
-														setAppConfig(latestAppConfig);
-													},
-													settingsText(
-														"Backup saved to sync folder.",
-														"تم حفظ النسخة الاحتياطية داخل مجلد المزامنة.",
-													),
-												)
-											}
-											className="rounded border border-[#2a2a35] px-3 py-1 disabled:cursor-not-allowed disabled:opacity-50 bg-green-400 text-white flex gap-2 items-center"
-										>
-											{settingsText(
-												"Backup To Sync Folder",
-												"نسخ احتياطي إلى مجلد المزامنة",
-											)}
-											<HardDriveUpload />
-										</button>
-									</div>
-								</div>
-
-								{/* ── Reset Database (danger zone) ── */}
-								<div className="rounded border border-red-800/60 bg-[#0f0f10] p-3 space-y-3 mt-6">
-									<div className="flex items-center gap-2">
-										<span className="text-red-500 font-semibold text-sm">
-											{settingsText(
-												"⚠ Reset Database",
-												"⚠ إعادة ضبط قاعدة البيانات",
-											)}
-										</span>
-									</div>
-									<p className="text-[11px] text-[#9ca3af]">
-										{settingsText(
-											"This will permanently erase ALL data and restore the database to factory defaults. This action cannot be undone.",
-											"سيؤدي هذا إلى محو جميع البيانات نهائيًا واستعادة قاعدة البيانات إلى الإعدادات الافتراضية. لا يمكن التراجع عن هذا الإجراء.",
-										)}
-									</p>
 									{!isAdmin ? (
-										<p className="text-[11px] text-[#9ca3af]">
+										<p className="">
 											{t("settings.onlyAdminCanBackupRestore")}
 										</p>
-									) : (
-										<button
-											type="button"
-											onClick={() => {
-												setResetDbPin("");
-												setIsResetDbModalOpen(true);
-											}}
-											className="rounded-md border border-red-700 bg-red-700/20 px-3 py-1 text-xs text-red-400 hover:bg-red-700/40 transition-colors flex gap-2 items-center"
-										>
-											{settingsText(
-												"Reset to Factory Defaults",
-												"إعادة الضبط إلى الإعدادات الافتراضية",
-											)}
-										</button>
-									)}
-								</div>
-							</div>
-						) : null}
-
-						{/* Reset Database PIN Confirmation Modal */}
-						<Modal
-							title={settingsText(
-								"Confirm Database Reset",
-								"تأكيد إعادة ضبط قاعدة البيانات",
-							)}
-							open={isResetDbModalOpen}
-							onClose={() => {
-								setIsResetDbModalOpen(false);
-								setResetDbPin("");
-							}}
-						>
-							<div className="space-y-4">
-								<p className="text-sm text-red-400 font-semibold">
-									{settingsText(
-										"⚠ You are about to permanently erase all data. This cannot be undone.",
-										"⚠ أنت على وشك محو جميع البيانات بشكل دائم. لا يمكن التراجع عن هذا.",
-									)}
-								</p>
-								<p className="text-xs text-[#9ca3af]">
-									{settingsText(
-										`Enter your PIN to confirm the reset (signed in as: ${currentUser?.username ?? ""}).`,
-										`أدخل رمز PIN للتأكيد (تسجيل الدخول بواسطة: ${currentUser?.username ?? ""}).`,
-									)}
-								</p>
-								<label className="space-y-1 block">
-									<span className="text-[11px] text-[#9ca3af]">
-										{t("settings.currentPinOptional")}
-									</span>
-									<input
-										id="reset-db-pin-input"
-										type="password"
-										inputMode="numeric"
-										maxLength={6}
-										value={resetDbPin}
-										onChange={(e) => setResetDbPin(e.target.value)}
-										placeholder="••••"
-										className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
-									/>
-								</label>
-								<div className="flex gap-2 justify-end">
-									<button
-										type="button"
-										onClick={() => {
-											setIsResetDbModalOpen(false);
-											setResetDbPin("");
-										}}
-										className="rounded-md border border-[#2a2a35] px-3 py-1.5 text-xs"
-									>
-										{settingsText("Cancel", "إلغاء")}
-									</button>
-									<button
-										type="button"
-										disabled={!resetDbPin.trim()}
-										onClick={() =>
-											void runTask(
-												async () => {
-													await api.settings.resetDatabase(resetDbPin.trim());
-													setIsResetDbModalOpen(false);
-													setResetDbPin("");
-													window.location.reload();
-												},
-												settingsText(
-													"Database reset successfully.",
-													"تمت إعادة ضبط قاعدة البيانات بنجاح.",
-												),
-											)
-										}
-										className="rounded-md bg-red-600 px-3 py-1.5 text-xs text-white disabled:opacity-50 disabled:cursor-not-allowed hover:bg-red-700 transition-colors"
-									>
-										{settingsText("Reset Database", "إعادة ضبط قاعدة البيانات")}
-									</button>
-								</div>
-							</div>
-						</Modal>
-						{/* Clear License PIN Confirmation Modal */}
-						<Modal
-							title={settingsText(
-								"Confirm: Clear License",
-								"تأكيد: مسح الترخيص",
-							)}
-							open={isClearLicenseModalOpen}
-							onClose={() => {
-								setIsClearLicenseModalOpen(false);
-								setClearLicensePin("");
-							}}
-						>
-							<div className="space-y-4">
-								<p className="text-sm text-red-400 font-semibold">
-									{settingsText(
-										"⚠ The license will be removed from this device and the app will close.",
-										"⚠ سيتم إزالة الترخيص من هذا الجهاز وسيُغلق التطبيق.",
-									)}
-								</p>
-								<p className="text-xs text-[#9ca3af]">
-									{settingsText(
-										`Enter your PIN to confirm (signed in as: ${currentUser?.username ?? ""}).`,
-										`أدخل رمز PIN للتأكيد (تسجيل الدخول بواسطة: ${currentUser?.username ?? ""}).`,
-									)}
-								</p>
-								<label className="space-y-1 block">
-									<span className="text-[11px] text-[#9ca3af]">
-										{t("settings.currentPinOptional")}
-									</span>
-									<input
-										id="clear-license-pin-input"
-										type="password"
-										inputMode="numeric"
-										maxLength={6}
-										value={clearLicensePin}
-										onChange={(e) => setClearLicensePin(e.target.value)}
-										placeholder="••••"
-										className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
-									/>
-								</label>
-								<div className="flex gap-2 justify-end">
-									<button
-										type="button"
-										onClick={() => {
-											setIsClearLicenseModalOpen(false);
-											setClearLicensePin("");
-										}}
-										className="rounded-md border border-[#2a2a35] px-3 py-1.5 text-xs"
-									>
-										{settingsText("Cancel", "إلغاء")}
-									</button>
-									<button
-										type="button"
-										disabled={!clearLicensePin.trim()}
-										onClick={() =>
-											void runTask(
-												async () => {
-													await api.license.clear(clearLicensePin.trim());
-													// App will quit automatically (triggered in main process)
-												},
-												settingsText(
-													"License cleared. App is closing…",
-													"تم مسح الترخيص. يتم إغلاق التطبيق…",
-												),
-											)
-										}
-										className="rounded-md bg-red-600 px-3 py-1.5 text-xs text-white disabled:opacity-50 disabled:cursor-not-allowed hover:bg-red-700 transition-colors"
-									>
-										{settingsText("Clear & Close App", "مسح وإغلاق التطبيق")}
-									</button>
-								</div>
-							</div>
-						</Modal>
-
-						{activeSettingsTab === "license" ? (
-							<div className="space-y-4">
-								{licenseStatus?.reasonKey ===
-									"validation.licenseClockRollback" && (
-									<div className="w-full bg-red-600/20 border border-red-600/40 text-red-500 p-4 rounded-xl flex items-center gap-3 animate-pulse">
-										<AlertTriangle size={24} className="shrink-0" />
-										<div>
-											<p className="font-bold">
-												{t("license.reason.clockRollback")}
-											</p>
-											<p className="text-sm opacity-90">
-												{t("license.reason.clockRollbackHint")}
-											</p>
-										</div>
-									</div>
-								)}
-
-								<div className="space-y-3 text-xs">
-									<div className="rounded border border-[#2a2a35] bg-[#0f0f10] p-3 space-y-2">
-										<div className="flex items-center justify-between gap-2">
-											<h4 className="text-lg! font-semibold text-[#f1f1f3]">
-												{t("license.statusSummary")}
-											</h4>
-											<button
-												type="button"
-												onClick={() =>
-													void runTask(
-														reloadLicenseStatus,
-														t("license.toast.statusRefreshed"),
-													)
-												}
-												className="rounded border border-[#2a2a35] px-2 py-1 text-sm! flex gap-2 items-center bg-yellow-400 text-black"
-											>
-												<RefreshCw className="size-4" />
-												{t("license.refreshStatus")}
-											</button>
-										</div>
-										{licenseStatus ? (
-											<div className="grid grid-cols-1 gap-2 text-[11px] md:grid-cols-2">
-												<label className="space-y-1 mb-2 md:col-span-2">
-													<p className="text-md!">
-														{t("license.activationCode")}
-													</p>
-													<input
-														value={licenseActivationCode}
-														onChange={(event) =>
-															setLicenseActivationCode(event.target.value)
-														}
-														placeholder={t("license.activationCodePlaceholder")}
-														className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-[11px]"
-													/>
-												</label>
-												<label className="space-y-1 mb-4 md:col-span-2">
-													<p className="text-md!">
-														{t("license.activationEndpoint")}
-													</p>
-													<input
-														value={licenseActivationEndpoint}
-														onChange={(event) =>
-															setLicenseActivationEndpoint(event.target.value)
-														}
-														placeholder={t(
-															"license.activationEndpointPlaceholder",
-														)}
-														className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-[11px]"
-													/>
-												</label>
-												<div className="flex flex-wrap gap-2 md:col-span-2 mb-8">
-													<button
-														type="button"
-														onClick={activateLicenseOnline}
-														className="rounded border border-[#2a2a35] px-2 py-1 text-md! flex items-center gap-2 bg-main text-white"
-													>
-														{t("license.activateOnline")}
-														<GlobeIcon className="size-5" />
-													</button>
-													<button
-														type="button"
-														onClick={saveLicenseChallenge}
-														className="rounded border border-[#2a2a35] px-2 py-1 text-md! flex items-center gap-2 bg-red-500 text-white"
-													>
-														{t("license.saveOfflineChallenge")}
-														<GlobeOff className="size-5" />
-													</button>
-													<button
-														type="button"
-														onClick={importLicenseFile}
-														className="rounded border border-[#2a2a35] px-2 py-1 text-md! flex items-center gap-2 bg-green-500 text-white"
-													>
-														{t("license.importLicenseFile")}
-														<Import className="size-5" />
-													</button>
-												</div>
-												<p className="">
-													{t("common.status")}:{" "}
-													<span className="text-[#f1f1f3]">
-														{licenseStateLabel}
-													</span>
-												</p>
-												<p className="">
-													{t("license.appUsable")}:{" "}
-													<span className="text-[#f1f1f3]">
-														{licenseStatus.appUsable
-															? t("license.yes")
-															: t("license.no")}
-													</span>
-												</p>
-												<p className=" md:col-span-2">
-													{t("license.reasonLabel")}:{" "}
-													<span className="text-[#f1f1f3]">
-														{licenseReason}
-													</span>
-												</p>
-												<p className="">
-													{t("license.customer")}:{" "}
-													<span className="text-[#f1f1f3]">
-														{licenseStatus.license?.customerName || "-"}
-													</span>
-												</p>
-												<p className="">
-													{t("license.licenseId")}:{" "}
-													<span className="font-mono text-[#f1f1f3]">
-														{licenseStatus.license?.licenseId || "-"}
-													</span>
-												</p>
-												<p className="">
-													{t("license.expires")}:{" "}
-													<span className="text-red-700 font-bold">
-														{formatLicenseDate(
-															licenseStatus.license?.expiresAt,
-														)}
-													</span>
-												</p>
-												<p className="">
-													{t("license.graceEnds")}:{" "}
-													<span className="text-red-700 font-bold">
-														{formatLicenseDate(licenseStatus.graceEndsAt)}
-													</span>
-												</p>
-												<p className="">
-													{t("license.daysRemaining")}:{" "}
-													<span className="text-[#f1f1f3]">
-														{licenseStatus.daysRemaining &&
-														licenseStatus.daysRemaining > 0 ? (
-															<span className="text-green-600 font-bold">
-																{licenseStatus.daysRemaining}
-															</span>
-														) : (
-															"-"
-														)}
-													</span>
-												</p>
-												<p className=" md:col-span-2">
-													{t("license.features")}:{" "}
-													<span className="text-[#f1f1f3]">
-														{(licenseStatus.enabledFeatures || []).join(", ") ||
-															"-"}
-													</span>
-												</p>
-												<p className="">
-													{t("license.machine")}:{" "}
-													<span className="text-[#f1f1f3]">
-														{licenseStatus.machineLabel || "-"}
-													</span>
-												</p>
-												<p className=" md:col-span-2">
-													{t("license.machineHash")}:{" "}
-													<span className="break-all font-mono text-[#f1f1f3]">
-														{licenseStatus.machineHash || "-"}
-													</span>
-												</p>
-												<p className=" md:col-span-2">
-													{t("license.activationEndpointLabel")}:{" "}
-													<span className="break-all text-[#f1f1f3]">
-														{licenseStatus.activationEndpoint || "-"}
-													</span>
-												</p>
-												<p className=" md:col-span-2">
-													{t("license.checkedAt")}:{" "}
-													<span className="text-[#f1f1f3]">
-														{formatLicenseDate(licenseStatus.checkedAt)}
-													</span>
-												</p>
-											</div>
-										) : (
-											<p className="">{t("license.notAvailable")}</p>
-										)}
-									</div>
-									{/* ── Clear License (danger zone) ── */}
-									{isAdmin ? (
-										<div className="rounded border border-red-800/60 bg-[#0f0f10] p-3 space-y-3 mt-4">
-											<span className="text-red-500 font-semibold text-sm">
-												{settingsText("⚠ Clear License", "⚠ مسح الترخيص")}
-											</span>
-											<p className="text-[11px] text-[#9ca3af]">
-												{settingsText(
-													"Remove the installed license from this device. The app will require re-activation. Use this before transferring the license to a new machine.",
-													"إزالة الترخيص المثبت من هذا الجهاز. سيطلب التطبيق إعادة التفعيل. استخدم هذا قبل نقل الترخيص إلى جهاز جديد.",
-												)}
-											</p>
-											<button
-												type="button"
-												onClick={() => {
-													setClearLicensePin("");
-													setIsClearLicenseModalOpen(true);
-												}}
-												className="rounded-md border border-red-700 bg-red-700/20 px-3 py-1 text-xs text-red-400 hover:bg-red-700/40 transition-colors"
-											>
-												{settingsText("Delete License", "حذف الترخيص")}
-											</button>
-										</div>
 									) : null}
-								</div>
-							</div>
-						) : null}
-
-						{activeSettingsTab === "shortcuts" ? (
-							<div className="overflow-hidden rounded-lg border border-[#2a2a35] bg-[#0f0f10]">
-								<table className="w-full text-sm">
-									<thead className="bg-[#1a1a1f] text-[#9ca3af]">
-										<tr>
-											<th className="px-3 py-2 text-start">
-												{settingsText("Action", "الإجراء")}
-											</th>
-											<th className="px-3 py-2 text-start">
-												{settingsText("Shortcut", "الاختصار")}
-											</th>
-											<th className="px-3 py-2 text-start">
-												{settingsText("Notes", "ملاحظات")}
-											</th>
-										</tr>
-									</thead>
-									<tbody>
-										{QUICK_ACTIONS.map((action) => (
-											<tr
-												key={action.id}
-												className="border-t border-[#2a2a35] text-[#f1f1f3]"
-											>
-												<td className="px-3 py-2 font-bold">
-													{uiLanguage === "ar"
-														? action.label.ar
-														: action.label.en}
-												</td>
-												<td className="px-3 py-2">
-													<kbd className="rounded-md border border-[#2a2a35] bg-[#15161a] px-2 py-1 text-xs font-black">
-														{formatShortcut(action.accelerator)}
-													</kbd>
-												</td>
-												<td className="px-3 py-2 text-xs text-[#9ca3af]">
-													{action.note
-														? uiLanguage === "ar"
-															? action.note.ar
-															: action.note.en
-														: settingsText(
-																"Available from File > Quick Actions.",
-																"متاح من ملف > إجراءات سريعة.",
-															)}
-												</td>
-											</tr>
-										))}
-									</tbody>
-								</table>
-							</div>
-						) : null}
-
-						{activeSettingsTab === "people-catalog" ? (
-							<div className="settings-subnav">
-								{visiblePeopleCatalogTabs.map((tab) => (
-									<button
-										key={tab.key}
-										type="button"
-										onClick={() => setPeopleCatalogTab(tab.key)}
-										className={cn(
-											"settings-subnav-item",
-											activePeopleCatalogTab === tab.key && "is-active",
-										)}
-									>
-										{tab.label}
-									</button>
-								))}
-							</div>
-						) : null}
-
-						{activeSettingsTab === "people-catalog" &&
-						isAdmin &&
-						activePeopleCatalogTab === "users" ? (
-							<div className="settings-admin-list">
-								<div className="settings-list-toolbar">
-									<div>
-										<h3>{t("users.accounts")}</h3>
-										<p>
+									<div className="rounded border border-[#2a2a35] bg-[#0f0f10] p-3 space-y-2">
+										<p className="font-semibold text-[#f1f1f3]">
 											{settingsText(
-												"Manage desktop access, roles, and account status.",
-												"إدارة الدخول والصلاحيات وحالة حسابات المستخدمين.",
+												"Google Drive / OneDrive Sync Folder",
+												"مجلد مزامنة Google Drive / OneDrive",
 											)}
 										</p>
-									</div>
-									<button
-										type="button"
-										onClick={() => {
-											resetAuthUserDraft();
-											setIsUserModalOpen(true);
-										}}
-										className="settings-toolbar-button"
-									>
-										<Plus className="size-3.5" />
-										{t("settings.createUser")}
-									</button>
-								</div>
-
-								<div className="settings-table-shell">
-									<table className="settings-data-table">
-										<thead>
-											<tr>
-												<th className={isArabic ? "text-right" : "text-left"}>
-													{settingsText("Name", "الاسم")}
-												</th>
-												<th className={isArabic ? "text-right" : "text-left"}>
-													{t("auth.username")}
-												</th>
-												<th className={isArabic ? "text-right" : "text-left"}>
-													{t("settings.role")}
-												</th>
-												<th className={isArabic ? "text-right" : "text-left"}>
-													{t("common.status")}
-												</th>
-												<th>{settingsText("Actions", "الإجراءات")}</th>
-											</tr>
-										</thead>
-										<tbody>
-											{authUsers.map((user: any) => (
-												<tr key={user.id}>
-													<td className="settings-strong-cell">
-														{user.displayName || user.username}
-													</td>
-													<td>{user.username}</td>
-													<td>
-														<span className="settings-role-badge">
-															{user.role}
-														</span>
-													</td>
-													<td>
-														{user.isActive ? (
-															<span className="settings-status-badge is-active">
-																{t("settings.active")}
-															</span>
-														) : (
-															<span className="settings-status-badge is-inactive">
-																{t("settings.inactive")}
-															</span>
-														)}
-													</td>
-													<td>
-														<div className="settings-row-actions">
-															<button
-																type="button"
-																title={t("common.edit")}
-																onClick={() => {
-																	beginEditAuthUser(user);
-																	setIsUserModalOpen(true);
-																}}
-																className="settings-icon-button"
-															>
-																<Edit className="size-4" />
-															</button>
-															<button
-																type="button"
-																onClick={() => toggleUserActivation(user)}
-																className="settings-text-button"
-															>
-																{user.isActive
-																	? t("settings.disable")
-																	: t("settings.enable")}
-															</button>
-															<button
-																type="button"
-																title={t("common.delete")}
-																onClick={() => {
-																	if (
-																		!window.confirm(
-																			`${t("settings.deleteUserConfirm")} "${user.username}"?`,
-																		)
-																	)
-																		return;
-																	deleteUserAccount(user);
-																}}
-																className="settings-icon-button is-danger"
-															>
-																<Trash2 className="size-4" />
-															</button>
-														</div>
-													</td>
-												</tr>
-											))}
-										</tbody>
-									</table>
-								</div>
-
-								<Modal
-									title={
-										editingAuthUserId
-											? t("settings.updateUser")
-											: t("settings.createUser")
-									}
-									open={isUserModalOpen}
-									onClose={() => {
-										setIsUserModalOpen(false);
-										resetAuthUserDraft();
-									}}
-								>
-									<div className="grid grid-cols-1 gap-3">
-										<label className="space-y-1">
-											<span className="text-[11px] text-[#9ca3af]">
-												{t("auth.username")}
+										<p className="">
+											{settingsText(
+												"Choose a synced desktop folder. Backups saved here will upload online automatically.",
+												"اختر مجلد مزامنة على سطح المكتب. أي نسخة احتياطية تُحفظ هنا سيتم رفعها أونلاين تلقائيا.",
+											)}
+										</p>
+										<p className="">
+											{settingsText("Last backup:", "آخر نسخة احتياطية:")}{" "}
+											<span className="text-[#f1f1f3]">
+												{formatLicenseDate(appConfig?.databaseLastBackupAt)}
 											</span>
+										</p>
+										<label className="flex items-center gap-2">
 											<input
-												value={authUserForm.username}
-												onChange={(e) =>
-													setAuthUserForm((p: any) => ({
-														...p,
-														username: e.target.value,
+												type="checkbox"
+												checked={Boolean(appConfig?.databaseAutoBackupOnClose)}
+												onChange={(event) =>
+													setAppConfig((prev: any) => ({
+														...(prev || {}),
+														databaseAutoBackupOnClose: event.target.checked,
 													}))
 												}
-												placeholder={t("auth.username")}
-												className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
 											/>
-										</label>
-										<label className="space-y-1">
-											<span className="text-[11px] text-[#9ca3af]">
-												{t("settings.displayName")}
+											<span>
+												{settingsText(
+													"Auto backup when app closes",
+													"نسخ احتياطي تلقائي عند إغلاق التطبيق",
+												)}
 											</span>
+										</label>
+										<label className="flex items-center gap-2">
 											<input
-												value={authUserForm.displayName}
-												onChange={(e) =>
-													setAuthUserForm((p: any) => ({
-														...p,
-														displayName: e.target.value,
+												type="checkbox"
+												checked={Boolean(
+													appConfig?.databaseBackupReminderEnabled,
+												)}
+												onChange={(event) =>
+													setAppConfig((prev: any) => ({
+														...(prev || {}),
+														databaseBackupReminderEnabled: event.target.checked,
 													}))
 												}
-												placeholder={t("settings.displayName")}
-												className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
 											/>
-										</label>
-										<label className="space-y-1">
-											<span className="text-[11px] text-[#9ca3af]">
-												{t("settings.pinOptionalWithDigits")}
-												{editingAuthUserId
-													? ` - ${t("settings.leaveBlankToKeepCurrentPin")}`
-													: ""}
+											<span>
+												{settingsText(
+													"Show backup reminder toast",
+													"إظهار تنبيه تذكير النسخ الاحتياطي",
+												)}
 											</span>
+										</label>
+										<label className="settingLabel">
+											<p>
+												{settingsText(
+													"Remind every (days)",
+													"التذكير كل (أيام)",
+												)}
+											</p>
 											<input
-												type="password"
-												value={authUserForm.password}
-												onChange={(e) =>
-													setAuthUserForm((p: any) => ({
-														...p,
-														password: e.target.value,
+												type="number"
+												min={1}
+												value={Number(
+													appConfig?.databaseBackupReminderDays || 7,
+												)}
+												onChange={(event) =>
+													setAppConfig((prev: any) => ({
+														...(prev || {}),
+														databaseBackupReminderDays: event.target.value,
 													}))
 												}
-												placeholder={t("settings.pinOptional")}
-												disabled={clearAuthUserPinOnSave}
-												className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+												className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
 											/>
 										</label>
-										{editingAuthUserId ? (
-											<label className="inline-flex items-center gap-2 text-sm">
-												<input
-													type="checkbox"
-													checked={clearAuthUserPinOnSave}
-													onChange={(e) =>
-														setClearAuthUserPinOnSave(e.target.checked)
-													}
-													className="h-3.5 w-3.5"
-												/>
-												<span>{t("settings.clearCurrentPinSetEmpty")}</span>
-											</label>
-										) : null}
-										<label className="space-y-1">
-											<span className="text-[11px] text-[#9ca3af]">
-												{t("settings.role")}
-											</span>
+										<label className="settingLabel">
+											<p>{settingsText("Retention Period", "مدة الاحتفاظ")}</p>
 											<select
-												value={authUserForm.role}
-												onChange={(e) =>
-													setAuthUserForm((p: any) => ({
-														...p,
-														role: e.target.value,
+												value={Number(
+													appConfig?.databaseBackupRetentionDays ?? 7,
+												)}
+												onChange={(event) =>
+													setAppConfig((prev: any) => ({
+														...(prev || {}),
+														databaseBackupRetentionDays: Number(
+															event.target.value,
+														),
 													}))
 												}
-												className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+												className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
 											>
-												<option value="ADMIN">{t("settings.adminRole")}</option>
-												<option value="CASHIER">
-													{t("settings.cashierRole")}
+												<option value={7}>
+													{settingsText("7 days", "7 أيام")}
 												</option>
-												<option value="TECHNICIAN">
-													{t("settings.technicianRole")}
+												<option value={14}>
+													{settingsText("14 days", "14 يوم")}
+												</option>
+												<option value={30}>
+													{settingsText("30 days", "30 يوم")}
+												</option>
+												<option value={0}>
+													{settingsText("Keep forever", "الاحتفاظ دائماً")}
 												</option>
 											</select>
 										</label>
-										<button
-											type="button"
-											onClick={() => {
-												submitAuthUser();
-												setIsUserModalOpen(false);
-											}}
-											className="rounded-md bg-[#6366f1] px-3 py-2 text-sm font-medium text-white"
-										>
-											{editingAuthUserId
-												? t("settings.updateUser")
-												: t("settings.createUser")}
-										</button>
+										<div className="flex gap-2">
+											<input
+												value={appConfig?.databaseBackupFolderPath || ""}
+												onChange={(event) =>
+													setAppConfig((prev: any) => ({
+														...(prev || {}),
+														databaseBackupFolderPath: event.target.value,
+													}))
+												}
+												placeholder={settingsText(
+													"Example: C:\\Users\\You\\My Drive\\MixAppBackups",
+													"مثال: C:\\Users\\You\\My Drive\\MixAppBackups",
+												)}
+												className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+											/>
+											<button
+												type="button"
+												disabled={!isAdmin}
+												onClick={() =>
+													void runTask(async () => {
+														const selected =
+															await api.settings.pickReportFolder();
+														if (!selected?.cancelled && selected?.path) {
+															setAppConfig((prev: any) => ({
+																...(prev || {}),
+																databaseBackupFolderPath: selected.path,
+															}));
+														}
+													})
+												}
+												className="rounded border border-[#2a2a35] px-3 py-1 disabled:cursor-not-allowed disabled:opacity-50 flex gap-2 items-center"
+											>
+												{t("common.browse")} <FolderSearch />
+											</button>
+										</div>
+										<div className="flex flex-wrap gap-2 my-5">
+											<button
+												type="button"
+												disabled={!isAdmin}
+												onClick={persistBackupPreferences}
+												className="rounded border border-[#2a2a35] px-3 py-1 disabled:cursor-not-allowed disabled:opacity-50 bg-main text-white flex gap-2 items-center"
+											>
+												{settingsText(
+													"Save Backup Preferences",
+													"حفظ إعدادات النسخ الاحتياطي",
+												)}
+												<HardDriveDownload />
+											</button>
+											<button
+												type="button"
+												disabled={!isAdmin}
+												onClick={() =>
+													void runTask(
+														async () => {
+															const folderPath = `${
+																appConfig?.databaseBackupFolderPath || ""
+															}`.trim();
+															if (!folderPath) {
+																throw new Error(
+																	"Backup output path is required.",
+																);
+															}
+															await api.settings.backupDatabase({ folderPath });
+															const latestAppConfig = await api.appConfig.get();
+															setAppConfig(latestAppConfig);
+														},
+														settingsText(
+															"Backup saved to sync folder.",
+															"تم حفظ النسخة الاحتياطية داخل مجلد المزامنة.",
+														),
+													)
+												}
+												className="rounded border border-[#2a2a35] px-3 py-1 disabled:cursor-not-allowed disabled:opacity-50 bg-green-400 text-white flex gap-2 items-center"
+											>
+												{settingsText(
+													"Backup To Sync Folder",
+													"نسخ احتياطي إلى مجلد المزامنة",
+												)}
+												<HardDriveUpload />
+											</button>
+										</div>
 									</div>
-								</Modal>
-							</div>
-						) : null}
 
-						{activeSettingsTab === "people-catalog" &&
-						isAdmin &&
-						activePeopleCatalogTab === "categories" ? (
-							<div className="settings-admin-list">
-								<div className="settings-list-toolbar">
-									<div>
-										<h3>{t("settings.inventoryCategories")}</h3>
-										<p>
+									{/* ── Reset Database (danger zone) ── */}
+									<div className="rounded border border-red-800/60 bg-[#0f0f10] p-3 space-y-3 mt-6">
+										<div className="flex items-center gap-2">
+											<span className="text-red-500 font-semibold text-sm">
+												{settingsText(
+													"⚠ Reset Database",
+													"⚠ إعادة ضبط قاعدة البيانات",
+												)}
+											</span>
+										</div>
+										<p className="text-[11px] text-[#9ca3af]">
 											{settingsText(
-												"Organize stock groups and expense categories from one compact registry.",
-												"تنظيم مجموعات المخزون وتصنيفات المصاريف من سجل واحد.",
+												"This will permanently erase ALL data and restore the database to factory defaults. This action cannot be undone.",
+												"سيؤدي هذا إلى محو جميع البيانات نهائيًا واستعادة قاعدة البيانات إلى الإعدادات الافتراضية. لا يمكن التراجع عن هذا الإجراء.",
 											)}
 										</p>
+										{!isAdmin ? (
+											<p className="text-[11px] text-[#9ca3af]">
+												{t("settings.onlyAdminCanBackupRestore")}
+											</p>
+										) : (
+											<button
+												type="button"
+												onClick={() => {
+													setResetDbPin("");
+													setIsResetDbModalOpen(true);
+												}}
+												className="rounded-md border border-red-700 bg-red-700/20 px-3 py-1 text-xs text-red-400 hover:bg-red-700/40 transition-colors flex gap-2 items-center"
+											>
+												{settingsText(
+													"Reset to Factory Defaults",
+													"إعادة الضبط إلى الإعدادات الافتراضية",
+												)}
+											</button>
+										)}
 									</div>
-									<button
-										type="button"
-										onClick={() => {
-											resetInventoryCategoryDraft();
-											setIsCategoryModalOpen(true);
-										}}
-										className="settings-toolbar-button"
-									>
-										<Plus className="size-3.5" />
-										{t("settings.addCategory")}
-									</button>
 								</div>
+							) : null}
 
-								<Modal
-									title={
-										editingInventoryCategoryId
-											? t("settings.updateCategory")
-											: t("settings.addCategory")
-									}
-									open={isCategoryModalOpen}
-									onClose={() => {
-										setIsCategoryModalOpen(false);
-										resetInventoryCategoryDraft();
-									}}
-								>
-									<div className="grid grid-cols-1 gap-3">
-										<label className="space-y-1">
-											<span className="text-[11px] text-[#9ca3af]">
-												{t("settings.categoryName")}
-											</span>
-											<input
-												value={inventoryCategoryDraftName}
-												onChange={(e) =>
-													setInventoryCategoryDraftName(e.target.value)
-												}
-												placeholder={t("settings.categoryNameExample")}
-												className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
-											/>
-										</label>
+							{/* Reset Database PIN Confirmation Modal */}
+							<Modal
+								title={settingsText(
+									"Confirm Database Reset",
+									"تأكيد إعادة ضبط قاعدة البيانات",
+								)}
+								open={isResetDbModalOpen}
+								onClose={() => {
+									setIsResetDbModalOpen(false);
+									setResetDbPin("");
+								}}
+							>
+								<div className="space-y-4">
+									<p className="text-sm text-red-400 font-semibold">
+										{settingsText(
+											"⚠ You are about to permanently erase all data. This cannot be undone.",
+											"⚠ أنت على وشك محو جميع البيانات بشكل دائم. لا يمكن التراجع عن هذا.",
+										)}
+									</p>
+									<p className="text-xs text-[#9ca3af]">
+										{settingsText(
+											`Enter your PIN to confirm the reset (signed in as: ${currentUser?.username ?? ""}).`,
+											`أدخل رمز PIN للتأكيد (تسجيل الدخول بواسطة: ${currentUser?.username ?? ""}).`,
+										)}
+									</p>
+									<label className="space-y-1 block">
+										<span className="text-[11px] text-[#9ca3af]">
+											{t("settings.currentPinOptional")}
+										</span>
+										<input
+											id="reset-db-pin-input"
+											type="password"
+											inputMode="numeric"
+											maxLength={6}
+											value={resetDbPin}
+											onChange={(e) => setResetDbPin(e.target.value)}
+											placeholder="••••"
+											className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+										/>
+									</label>
+									<div className="flex gap-2 justify-end">
 										<button
 											type="button"
 											onClick={() => {
-												submitInventoryCategory();
-												setIsCategoryModalOpen(false);
+												setIsResetDbModalOpen(false);
+												setResetDbPin("");
 											}}
-											className="rounded-md bg-[#6366f1] px-3 py-2 text-sm font-medium text-white"
+											className="rounded-md border border-[#2a2a35] px-3 py-1.5 text-xs"
 										>
-											{editingInventoryCategoryId
-												? t("settings.updateCategory")
-												: t("settings.addCategory")}
+											{settingsText("Cancel", "إلغاء")}
+										</button>
+										<button
+											type="button"
+											disabled={!resetDbPin.trim()}
+											onClick={() =>
+												void runTask(
+													async () => {
+														await api.settings.resetDatabase(resetDbPin.trim());
+														setIsResetDbModalOpen(false);
+														setResetDbPin("");
+														window.location.reload();
+													},
+													settingsText(
+														"Database reset successfully.",
+														"تمت إعادة ضبط قاعدة البيانات بنجاح.",
+													),
+												)
+											}
+											className="rounded-md bg-red-600 px-3 py-1.5 text-xs text-white disabled:opacity-50 disabled:cursor-not-allowed hover:bg-red-700 transition-colors"
+										>
+											{settingsText(
+												"Reset Database",
+												"إعادة ضبط قاعدة البيانات",
+											)}
 										</button>
 									</div>
-								</Modal>
-								<div className="settings-table-shell">
-									<table className="settings-data-table">
-										<thead>
+								</div>
+							</Modal>
+							{/* Clear License PIN Confirmation Modal */}
+							<Modal
+								title={settingsText(
+									"Confirm: Clear License",
+									"تأكيد: مسح الترخيص",
+								)}
+								open={isClearLicenseModalOpen}
+								onClose={() => {
+									setIsClearLicenseModalOpen(false);
+									setClearLicensePin("");
+								}}
+							>
+								<div className="space-y-4">
+									<p className="text-sm text-red-400 font-semibold">
+										{settingsText(
+											"⚠ The license will be removed from this device and the app will close.",
+											"⚠ سيتم إزالة الترخيص من هذا الجهاز وسيُغلق التطبيق.",
+										)}
+									</p>
+									<p className="text-xs text-[#9ca3af]">
+										{settingsText(
+											`Enter your PIN to confirm (signed in as: ${currentUser?.username ?? ""}).`,
+											`أدخل رمز PIN للتأكيد (تسجيل الدخول بواسطة: ${currentUser?.username ?? ""}).`,
+										)}
+									</p>
+									<label className="space-y-1 block">
+										<span className="text-[11px] text-[#9ca3af]">
+											{t("settings.currentPinOptional")}
+										</span>
+										<input
+											id="clear-license-pin-input"
+											type="password"
+											inputMode="numeric"
+											maxLength={6}
+											value={clearLicensePin}
+											onChange={(e) => setClearLicensePin(e.target.value)}
+											placeholder="••••"
+											className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+										/>
+									</label>
+									<div className="flex gap-2 justify-end">
+										<button
+											type="button"
+											onClick={() => {
+												setIsClearLicenseModalOpen(false);
+												setClearLicensePin("");
+											}}
+											className="rounded-md border border-[#2a2a35] px-3 py-1.5 text-xs"
+										>
+											{settingsText("Cancel", "إلغاء")}
+										</button>
+										<button
+											type="button"
+											disabled={!clearLicensePin.trim()}
+											onClick={() =>
+												void runTask(
+													async () => {
+														await api.license.clear(clearLicensePin.trim());
+														// App will quit automatically (triggered in main process)
+													},
+													settingsText(
+														"License cleared. App is closing…",
+														"تم مسح الترخيص. يتم إغلاق التطبيق…",
+													),
+												)
+											}
+											className="rounded-md bg-red-600 px-3 py-1.5 text-xs text-white disabled:opacity-50 disabled:cursor-not-allowed hover:bg-red-700 transition-colors"
+										>
+											{settingsText("Clear & Close App", "مسح وإغلاق التطبيق")}
+										</button>
+									</div>
+								</div>
+							</Modal>
+
+							{activeSettingsTab === "license" ? (
+								<div className="space-y-4">
+									{licenseStatus?.reasonKey ===
+										"validation.licenseClockRollback" && (
+										<div className="w-full bg-red-600/20 border border-red-600/40 text-red-500 p-4 rounded-xl flex items-center gap-3 animate-pulse">
+											<AlertTriangle size={24} className="shrink-0" />
+											<div>
+												<p className="font-bold">
+													{t("license.reason.clockRollback")}
+												</p>
+												<p className="text-sm opacity-90">
+													{t("license.reason.clockRollbackHint")}
+												</p>
+											</div>
+										</div>
+									)}
+
+									<div className="space-y-3 text-xs">
+										<div className="rounded border border-[#2a2a35] bg-[#0f0f10] p-3 space-y-2">
+											<div className="flex items-center justify-between gap-2">
+												<h4 className="text-lg! font-semibold text-[#f1f1f3]">
+													{t("license.statusSummary")}
+												</h4>
+												<button
+													type="button"
+													onClick={() =>
+														void runTask(
+															reloadLicenseStatus,
+															t("license.toast.statusRefreshed"),
+														)
+													}
+													className="rounded border border-[#2a2a35] px-2 py-1 text-sm! flex gap-2 items-center bg-yellow-400 text-black"
+												>
+													<RefreshCw className="size-4" />
+													{t("license.refreshStatus")}
+												</button>
+											</div>
+											{licenseStatus ? (
+												<div className="grid grid-cols-1 gap-2 text-[11px] md:grid-cols-2">
+													<label className="space-y-1 mb-2 md:col-span-2">
+														<p className="text-md!">
+															{t("license.activationCode")}
+														</p>
+														<input
+															value={licenseActivationCode}
+															onChange={(event) =>
+																setLicenseActivationCode(event.target.value)
+															}
+															placeholder={t(
+																"license.activationCodePlaceholder",
+															)}
+															className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-[11px]"
+														/>
+													</label>
+													<label className="space-y-1 mb-4 md:col-span-2">
+														<p className="text-md!">
+															{t("license.activationEndpoint")}
+														</p>
+														<input
+															value={licenseActivationEndpoint}
+															onChange={(event) =>
+																setLicenseActivationEndpoint(event.target.value)
+															}
+															placeholder={t(
+																"license.activationEndpointPlaceholder",
+															)}
+															className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-[11px]"
+														/>
+													</label>
+													<div className="flex flex-wrap gap-2 md:col-span-2 mb-8">
+														<button
+															type="button"
+															onClick={activateLicenseOnline}
+															className="rounded border border-[#2a2a35] px-2 py-1 text-md! flex items-center gap-2 bg-main text-white"
+														>
+															{t("license.activateOnline")}
+															<GlobeIcon className="size-5" />
+														</button>
+														<button
+															type="button"
+															onClick={saveLicenseChallenge}
+															className="rounded border border-[#2a2a35] px-2 py-1 text-md! flex items-center gap-2 bg-red-500 text-white"
+														>
+															{t("license.saveOfflineChallenge")}
+															<GlobeOff className="size-5" />
+														</button>
+														<button
+															type="button"
+															onClick={importLicenseFile}
+															className="rounded border border-[#2a2a35] px-2 py-1 text-md! flex items-center gap-2 bg-green-500 text-white"
+														>
+															{t("license.importLicenseFile")}
+															<Import className="size-5" />
+														</button>
+													</div>
+													<p className="">
+														{t("common.status")}:{" "}
+														<span className="text-[#f1f1f3]">
+															{licenseStateLabel}
+														</span>
+													</p>
+													<p className="">
+														{t("license.appUsable")}:{" "}
+														<span className="text-[#f1f1f3]">
+															{licenseStatus.appUsable
+																? t("license.yes")
+																: t("license.no")}
+														</span>
+													</p>
+													<p className=" md:col-span-2">
+														{t("license.reasonLabel")}:{" "}
+														<span className="text-[#f1f1f3]">
+															{licenseReason}
+														</span>
+													</p>
+													<p className="">
+														{t("license.customer")}:{" "}
+														<span className="text-[#f1f1f3]">
+															{licenseStatus.license?.customerName || "-"}
+														</span>
+													</p>
+													<p className="">
+														{t("license.licenseId")}:{" "}
+														<span className="font-mono text-[#f1f1f3]">
+															{licenseStatus.license?.licenseId || "-"}
+														</span>
+													</p>
+													<p className="">
+														{t("license.expires")}:{" "}
+														<span className="text-red-700 font-bold">
+															{formatLicenseDate(
+																licenseStatus.license?.expiresAt,
+															)}
+														</span>
+													</p>
+													<p className="">
+														{t("license.graceEnds")}:{" "}
+														<span className="text-red-700 font-bold">
+															{formatLicenseDate(licenseStatus.graceEndsAt)}
+														</span>
+													</p>
+													<p className="">
+														{t("license.daysRemaining")}:{" "}
+														<span className="text-[#f1f1f3]">
+															{licenseStatus.daysRemaining &&
+															licenseStatus.daysRemaining > 0 ? (
+																<span className="text-green-600 font-bold">
+																	{licenseStatus.daysRemaining}
+																</span>
+															) : (
+																"-"
+															)}
+														</span>
+													</p>
+													<p className=" md:col-span-2">
+														{t("license.features")}:{" "}
+														<span className="text-[#f1f1f3]">
+															{(licenseStatus.enabledFeatures || []).join(
+																", ",
+															) || "-"}
+														</span>
+													</p>
+													<p className="">
+														{t("license.machine")}:{" "}
+														<span className="text-[#f1f1f3]">
+															{licenseStatus.machineLabel || "-"}
+														</span>
+													</p>
+													<p className=" md:col-span-2">
+														{t("license.machineHash")}:{" "}
+														<span className="break-all font-mono text-[#f1f1f3]">
+															{licenseStatus.machineHash || "-"}
+														</span>
+													</p>
+													<p className=" md:col-span-2">
+														{t("license.activationEndpointLabel")}:{" "}
+														<span className="break-all text-[#f1f1f3]">
+															{licenseStatus.activationEndpoint || "-"}
+														</span>
+													</p>
+													<p className=" md:col-span-2">
+														{t("license.checkedAt")}:{" "}
+														<span className="text-[#f1f1f3]">
+															{formatLicenseDate(licenseStatus.checkedAt)}
+														</span>
+													</p>
+												</div>
+											) : (
+												<p className="">{t("license.notAvailable")}</p>
+											)}
+										</div>
+										{/* ── Clear License (danger zone) ── */}
+										{isAdmin ? (
+											<div className="rounded border border-red-800/60 bg-[#0f0f10] p-3 space-y-3 mt-4">
+												<span className="text-red-500 font-semibold text-sm">
+													{settingsText("⚠ Clear License", "⚠ مسح الترخيص")}
+												</span>
+												<p className="text-[11px] text-[#9ca3af]">
+													{settingsText(
+														"Remove the installed license from this device. The app will require re-activation. Use this before transferring the license to a new machine.",
+														"إزالة الترخيص المثبت من هذا الجهاز. سيطلب التطبيق إعادة التفعيل. استخدم هذا قبل نقل الترخيص إلى جهاز جديد.",
+													)}
+												</p>
+												<button
+													type="button"
+													onClick={() => {
+														setClearLicensePin("");
+														setIsClearLicenseModalOpen(true);
+													}}
+													className="rounded-md border border-red-700 bg-red-700/20 px-3 py-1 text-xs text-red-400 hover:bg-red-700/40 transition-colors"
+												>
+													{settingsText("Delete License", "حذف الترخيص")}
+												</button>
+											</div>
+										) : null}
+									</div>
+								</div>
+							) : null}
+
+							{activeSettingsTab === "shortcuts" ? (
+								<div className="overflow-hidden rounded-lg border border-[#2a2a35] bg-[#0f0f10]">
+									<table className="w-full text-sm">
+										<thead className="bg-[#1a1a1f] text-[#9ca3af]">
 											<tr>
-												<th className={isArabic ? "text-right" : "text-left"}>
-													{t("settings.categoryName")}
+												<th className="px-3 py-2 text-start">
+													{settingsText("Action", "الإجراء")}
 												</th>
-												<th className={isArabic ? "text-right" : "text-left"}>
-													{settingsText("Linked items", "الأصناف المرتبطة")}
+												<th className="px-3 py-2 text-start">
+													{settingsText("Shortcut", "الاختصار")}
 												</th>
-												<th>{settingsText("Actions", "الإجراءات")}</th>
+												<th className="px-3 py-2 text-start">
+													{settingsText("Notes", "ملاحظات")}
+												</th>
 											</tr>
 										</thead>
 										<tbody>
-											{inventoryCategories.map((category) => (
-												<tr key={category.id}>
-													<td className="settings-strong-cell">
-														{category.name}
+											{QUICK_ACTIONS.map((action) => (
+												<tr
+													key={action.id}
+													className="border-t border-[#2a2a35] text-[#f1f1f3]"
+												>
+													<td className="px-3 py-2 font-bold">
+														{uiLanguage === "ar"
+															? action.label.ar
+															: action.label.en}
 													</td>
-													<td>
-														<span className="settings-count-badge">
-															{category.itemCount}{" "}
-															{category.itemCount < 1
-																? t("settings.item")
-																: t("settings.itemsSuffix")}
-														</span>
+													<td className="px-3 py-2">
+														<kbd
+															dir="ltr"
+															className="ltr! rounded-md border text-white border-[#2a2a35] bg-[#15161a] dark:bg-gray-600 px-2 py-1 text-md font-black"
+														>
+															{formatShortcut(action.accelerator)}
+														</kbd>
 													</td>
-													<td>
-														<div className="settings-row-actions">
-															<button
-																type="button"
-																title={t("common.edit")}
-																onClick={() => beginEditInventoryCategory(category)}
-																className="settings-icon-button"
-															>
-																<Edit className="size-4" />
-															</button>
-															<button
-																type="button"
-																title={t("common.delete")}
-																onClick={() => removeInventoryCategory(category)}
-																className="settings-icon-button is-danger"
-															>
-																<Trash2 className="size-4" />
-															</button>
-														</div>
+													<td className="px-3 py-2 text-xs text-[#9ca3af]">
+														{action.note
+															? uiLanguage === "ar"
+																? action.note.ar
+																: action.note.en
+															: settingsText(
+																	"Available from File > Quick Actions.",
+																	"متاح من ملف > إجراءات سريعة.",
+																)}
 													</td>
 												</tr>
 											))}
 										</tbody>
 									</table>
 								</div>
-								<p className="settings-help-text">
-									{t("settings.cannotDeleteCategoryWithProducts")}
-								</p>
-								<div className="settings-list-toolbar mt-8">
-									<div>
-										<h3>
-											{localText("expenses", "تصنيفات")}{" "}
-											{localText("categories", "المصاريف")}
-										</h3>
+							) : null}
+
+							{activeSettingsTab === "people-catalog" ? (
+								<div className="settings-subnav">
+									{visiblePeopleCatalogTabs.map((tab) => (
+										<button
+											key={tab.key}
+											type="button"
+											onClick={() => setPeopleCatalogTab(tab.key)}
+											className={cn(
+												"settings-subnav-item",
+												activePeopleCatalogTab === tab.key && "is-active",
+											)}
+										>
+											{tab.label}
+										</button>
+									))}
+								</div>
+							) : null}
+
+							{activeSettingsTab === "people-catalog" &&
+							isAdmin &&
+							activePeopleCatalogTab === "users" ? (
+								<div className="settings-admin-list">
+									<div className="settings-list-toolbar">
+										<div>
+											<h3>{t("users.accounts")}</h3>
+											<p>
+												{settingsText(
+													"Manage desktop access, roles, and account status.",
+													"إدارة الدخول والصلاحيات وحالة حسابات المستخدمين.",
+												)}
+											</p>
+										</div>
+										<button
+											type="button"
+											onClick={() => {
+												resetAuthUserDraft();
+												setIsUserModalOpen(true);
+											}}
+											className="settings-toolbar-button"
+										>
+											<Plus className="size-3.5" />
+											{t("settings.createUser")}
+										</button>
 									</div>
+
+									<div className="settings-table-shell">
+										<table className="settings-data-table">
+											<thead>
+												<tr>
+													<th className={isArabic ? "text-right" : "text-left"}>
+														{settingsText("Name", "الاسم")}
+													</th>
+													<th className={isArabic ? "text-right" : "text-left"}>
+														{t("auth.username")}
+													</th>
+													<th className={isArabic ? "text-right" : "text-left"}>
+														{t("settings.role")}
+													</th>
+													<th className={isArabic ? "text-right" : "text-left"}>
+														{t("common.status")}
+													</th>
+													<th>{settingsText("Actions", "الإجراءات")}</th>
+												</tr>
+											</thead>
+											<tbody>
+												{authUsers.map((user: any) => (
+													<tr key={user.id}>
+														<td className="settings-strong-cell">
+															{user.displayName || user.username}
+														</td>
+														<td>{user.username}</td>
+														<td>
+															<span className="settings-role-badge">
+																{user.role}
+															</span>
+														</td>
+														<td>
+															{user.isActive ? (
+																<span className="settings-status-badge is-active">
+																	{t("settings.active")}
+																</span>
+															) : (
+																<span className="settings-status-badge is-inactive">
+																	{t("settings.inactive")}
+																</span>
+															)}
+														</td>
+														<td>
+															<div className="settings-row-actions">
+																<button
+																	type="button"
+																	title={t("common.edit")}
+																	onClick={() => {
+																		beginEditAuthUser(user);
+																		setIsUserModalOpen(true);
+																	}}
+																	className="settings-icon-button"
+																>
+																	<Edit className="size-4" />
+																</button>
+																<button
+																	type="button"
+																	onClick={() => toggleUserActivation(user)}
+																	className="settings-text-button"
+																>
+																	{user.isActive
+																		? t("settings.disable")
+																		: t("settings.enable")}
+																</button>
+																<button
+																	type="button"
+																	title={t("common.delete")}
+																	onClick={() => {
+																		if (
+																			!window.confirm(
+																				`${t("settings.deleteUserConfirm")} "${user.username}"?`,
+																			)
+																		)
+																			return;
+																		deleteUserAccount(user);
+																	}}
+																	className="settings-icon-button is-danger"
+																>
+																	<Trash2 className="size-4" />
+																</button>
+															</div>
+														</td>
+													</tr>
+												))}
+											</tbody>
+										</table>
+									</div>
+
+									<Modal
+										title={
+											editingAuthUserId
+												? t("settings.updateUser")
+												: t("settings.createUser")
+										}
+										open={isUserModalOpen}
+										onClose={() => {
+											setIsUserModalOpen(false);
+											resetAuthUserDraft();
+										}}
+									>
+										<div className="grid grid-cols-1 gap-3">
+											<label className="space-y-1">
+												<span className="text-[11px] text-[#9ca3af]">
+													{t("auth.username")}
+												</span>
+												<input
+													value={authUserForm.username}
+													onChange={(e) =>
+														setAuthUserForm((p: any) => ({
+															...p,
+															username: e.target.value,
+														}))
+													}
+													placeholder={t("auth.username")}
+													className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+												/>
+											</label>
+											<label className="space-y-1">
+												<span className="text-[11px] text-[#9ca3af]">
+													{t("settings.displayName")}
+												</span>
+												<input
+													value={authUserForm.displayName}
+													onChange={(e) =>
+														setAuthUserForm((p: any) => ({
+															...p,
+															displayName: e.target.value,
+														}))
+													}
+													placeholder={t("settings.displayName")}
+													className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+												/>
+											</label>
+											<label className="space-y-1">
+												<span className="text-[11px] text-[#9ca3af]">
+													{t("settings.pinOptionalWithDigits")}
+													{editingAuthUserId
+														? ` - ${t("settings.leaveBlankToKeepCurrentPin")}`
+														: ""}
+												</span>
+												<input
+													type="password"
+													value={authUserForm.password}
+													onChange={(e) =>
+														setAuthUserForm((p: any) => ({
+															...p,
+															password: e.target.value,
+														}))
+													}
+													placeholder={t("settings.pinOptional")}
+													disabled={clearAuthUserPinOnSave}
+													className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+												/>
+											</label>
+											{editingAuthUserId ? (
+												<label className="inline-flex items-center gap-2 text-sm">
+													<input
+														type="checkbox"
+														checked={clearAuthUserPinOnSave}
+														onChange={(e) =>
+															setClearAuthUserPinOnSave(e.target.checked)
+														}
+														className="h-3.5 w-3.5"
+													/>
+													<span>{t("settings.clearCurrentPinSetEmpty")}</span>
+												</label>
+											) : null}
+											<label className="space-y-1">
+												<span className="text-[11px] text-[#9ca3af]">
+													{t("settings.role")}
+												</span>
+												<select
+													value={authUserForm.role}
+													onChange={(e) =>
+														setAuthUserForm((p: any) => ({
+															...p,
+															role: e.target.value,
+														}))
+													}
+													className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+												>
+													<option value="ADMIN">
+														{t("settings.adminRole")}
+													</option>
+													<option value="CASHIER">
+														{t("settings.cashierRole")}
+													</option>
+													<option value="TECHNICIAN">
+														{t("settings.technicianRole")}
+													</option>
+												</select>
+											</label>
+											<button
+												type="button"
+												onClick={() => {
+													submitAuthUser();
+													setIsUserModalOpen(false);
+												}}
+												className="rounded-md bg-[#6366f1] px-3 py-2 text-sm font-medium text-white"
+											>
+												{editingAuthUserId
+													? t("settings.updateUser")
+													: t("settings.createUser")}
+											</button>
+										</div>
+									</Modal>
+								</div>
+							) : null}
+
+							{activeSettingsTab === "people-catalog" &&
+							isAdmin &&
+							activePeopleCatalogTab === "categories" ? (
+								<div className="settings-admin-list">
+									<div className="settings-list-toolbar">
+										<div>
+											<h3>{t("settings.inventoryCategories")}</h3>
+											<p>
+												{settingsText(
+													"Organize stock groups and expense categories from one compact registry.",
+													"تنظيم مجموعات المخزون وتصنيفات المصاريف من سجل واحد.",
+												)}
+											</p>
+										</div>
+										<button
+											type="button"
+											onClick={() => {
+												resetInventoryCategoryDraft();
+												setIsCategoryModalOpen(true);
+											}}
+											className="settings-toolbar-button"
+										>
+											<Plus className="size-3.5" />
+											{t("settings.addCategory")}
+										</button>
+									</div>
+
+									<Modal
+										title={
+											editingInventoryCategoryId
+												? t("settings.updateCategory")
+												: t("settings.addCategory")
+										}
+										open={isCategoryModalOpen}
+										onClose={() => {
+											setIsCategoryModalOpen(false);
+											resetInventoryCategoryDraft();
+										}}
+									>
+										<div className="grid grid-cols-1 gap-3">
+											<label className="space-y-1">
+												<span className="text-[11px] text-[#9ca3af]">
+													{t("settings.categoryName")}
+												</span>
+												<input
+													value={inventoryCategoryDraftName}
+													onChange={(e) =>
+														setInventoryCategoryDraftName(e.target.value)
+													}
+													placeholder={t("settings.categoryNameExample")}
+													className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+												/>
+											</label>
+											<button
+												type="button"
+												onClick={() => {
+													submitInventoryCategory();
+													setIsCategoryModalOpen(false);
+												}}
+												className="rounded-md bg-[#6366f1] px-3 py-2 text-sm font-medium text-white"
+											>
+												{editingInventoryCategoryId
+													? t("settings.updateCategory")
+													: t("settings.addCategory")}
+											</button>
+										</div>
+									</Modal>
+									<div className="settings-table-shell">
+										<table className="settings-data-table">
+											<thead>
+												<tr>
+													<th className={isArabic ? "text-right" : "text-left"}>
+														{t("settings.categoryName")}
+													</th>
+													<th className={isArabic ? "text-right" : "text-left"}>
+														{settingsText("Linked items", "الأصناف المرتبطة")}
+													</th>
+													<th>{settingsText("Actions", "الإجراءات")}</th>
+												</tr>
+											</thead>
+											<tbody>
+												{inventoryCategories.map((category) => (
+													<tr key={category.id}>
+														<td className="settings-strong-cell">
+															{category.name}
+														</td>
+														<td>
+															<span className="settings-count-badge">
+																{category.itemCount}{" "}
+																{category.itemCount < 1
+																	? t("settings.item")
+																	: t("settings.itemsSuffix")}
+															</span>
+														</td>
+														<td>
+															<div className="settings-row-actions">
+																<button
+																	type="button"
+																	title={t("common.edit")}
+																	onClick={() =>
+																		beginEditInventoryCategory(category)
+																	}
+																	className="settings-icon-button"
+																>
+																	<Edit className="size-4" />
+																</button>
+																<button
+																	type="button"
+																	title={t("common.delete")}
+																	onClick={() =>
+																		removeInventoryCategory(category)
+																	}
+																	className="settings-icon-button is-danger"
+																>
+																	<Trash2 className="size-4" />
+																</button>
+															</div>
+														</td>
+													</tr>
+												))}
+											</tbody>
+										</table>
+									</div>
+									<p className="settings-help-text">
+										{t("settings.cannotDeleteCategoryWithProducts")}
+									</p>
+									<div className="settings-list-toolbar mt-8">
+										<div>
+											<h3>
+												{localText("expenses", "تصنيفات")}{" "}
+												{localText("categories", "المصاريف")}
+											</h3>
+										</div>
 										<button
 											type="button"
 											onClick={() => {
@@ -3252,7 +3310,7 @@ function SettingsPage() {
 											<Plus className="size-3.5" />
 											{t("settings.addCategory")}
 										</button>
-								</div>
+									</div>
 
 									<Modal
 										title={
@@ -3294,257 +3352,269 @@ function SettingsPage() {
 											</button>
 										</div>
 									</Modal>
-								<div className="settings-table-shell">
-									<table className="settings-data-table">
-										<thead>
-											<tr>
-												<th className={isArabic ? "text-right" : "text-left"}>
-													{localText("expense category", "فئة المصاريف")}
-												</th>
-												<th className={isArabic ? "text-right" : "text-left"}>
-													{settingsText("Linked expenses", "المصاريف المرتبطة")}
-												</th>
-												<th>{settingsText("Actions", "الإجراءات")}</th>
-											</tr>
-										</thead>
-										<tbody>
-											{expenseCategories.map((category) => (
-												<tr key={category.id}>
-													<td className="settings-strong-cell">
-														{category.name}
-													</td>
-													<td>
-														<span className="settings-count-badge">
-															{category.expenseCount}{" "}
-															{category.expenseCount === 1
-																? localText("expense", "مصاريف")
-																: localText("expenses", "مصاريف")}
-														</span>
-													</td>
-													<td>
-														<div className="settings-row-actions">
-															<button
-																type="button"
-																title={t("common.edit")}
-																onClick={() => beginEditExpenseCategory(category)}
-																className="settings-icon-button"
-															>
-																<Edit className="size-4" />
-															</button>
-															<button
-																type="button"
-																title={t("common.delete")}
-																onClick={() => removeExpenseCategory(category)}
-																className="settings-icon-button is-danger"
-															>
-																<Trash2 className="size-4" />
-															</button>
-														</div>
-													</td>
+									<div className="settings-table-shell">
+										<table className="settings-data-table">
+											<thead>
+												<tr>
+													<th className={isArabic ? "text-right" : "text-left"}>
+														{localText("expense category", "فئة المصاريف")}
+													</th>
+													<th className={isArabic ? "text-right" : "text-left"}>
+														{settingsText(
+															"Linked expenses",
+															"المصاريف المرتبطة",
+														)}
+													</th>
+													<th>{settingsText("Actions", "الإجراءات")}</th>
 												</tr>
-											))}
-										</tbody>
-									</table>
-									</div>
-							</div>
-						) : null}
-
-						{activeSettingsTab === "people-catalog" &&
-						activePeopleCatalogTab === "technicians" ? (
-							<div className="settings-admin-list">
-								<div className="settings-list-toolbar">
-									<div>
-										<h3>{t("r.technician")}</h3>
-										<p>
-											{settingsText(
-												"Technicians used in repair assignment and service tracking.",
-												"الفنيون المستخدمون في إسناد الصيانة ومتابعة الخدمة.",
-											)}
-										</p>
-									</div>
-									<button
-										type="button"
-										disabled={!isAdmin}
-										onClick={() => setIsTechnicianModalOpen(true)}
-										className="settings-toolbar-button"
-									>
-										<Plus className="size-3.5" />
-										{t("common.add")}
-									</button>
-								</div>
-								<div className="settings-table-shell">
-									<table className="settings-data-table">
-										<thead>
-											<tr>
-												<th className={isArabic ? "text-right" : "text-left"}>
-													{settingsText("Name", "الاسم")}
-												</th>
-												<th className={isArabic ? "text-right" : "text-left"}>
-													{settingsText("Specialty", "التخصص")}
-												</th>
-												<th className={isArabic ? "text-right" : "text-left"}>
-													{t("common.phone")}
-												</th>
-												<th>{settingsText("Actions", "الإجراءات")}</th>
-											</tr>
-										</thead>
-										<tbody>
-											{technicians.rows.map((technician: any) => (
-												<tr key={technician.id}>
-													<td className="settings-strong-cell">
-														{technician.name}
-													</td>
-													<td>{technician.specialty || "-"}</td>
-													<td>{technician.phone || "-"}</td>
-													<td>
-														<div className="settings-row-actions">
-															<button
-																type="button"
-																disabled={!isAdmin}
-																title={t("common.edit")}
-																onClick={() => {
-																	setTechnicianForm({
-																		name: technician.name ?? "",
-																		phone: technician.phone ?? "",
-																		specialty: technician.specialty ?? "",
-																	});
-																	setEditingTechnicianId(technician.id);
-																	setIsTechnicianModalOpen(true);
-																}}
-																className="settings-icon-button"
-															>
-																<Edit className="size-4" />
-															</button>
-															<button
-																type="button"
-																disabled={!isAdmin}
-																title={t("common.delete")}
-																onClick={() => {
-																	if (
-																		!window.confirm(
-																			t("settings.deleteThisTechnicianConfirm"),
-																		)
-																	) {
-																		return;
+											</thead>
+											<tbody>
+												{expenseCategories.map((category) => (
+													<tr key={category.id}>
+														<td className="settings-strong-cell">
+															{category.name}
+														</td>
+														<td>
+															<span className="settings-count-badge">
+																{category.expenseCount}{" "}
+																{category.expenseCount === 1
+																	? localText("expense", "مصاريف")
+																	: localText("expenses", "مصاريف")}
+															</span>
+														</td>
+														<td>
+															<div className="settings-row-actions">
+																<button
+																	type="button"
+																	title={t("common.edit")}
+																	onClick={() =>
+																		beginEditExpenseCategory(category)
 																	}
-																	void runTask(async () => {
-																		await api.technicians.delete(technician.id);
-																		await loadSettingsLists();
-																	}, t("settings.technicianDeleted"));
-																}}
-																className="settings-icon-button is-danger"
-															>
-																<Trash2 className="size-4" />
-															</button>
-														</div>
-													</td>
-												</tr>
-											))}
-										</tbody>
-									</table>
-								</div>
-							</div>
-						) : null}
-
-						{activeSettingsTab === "people-catalog" &&
-						activePeopleCatalogTab === "suppliers" ? (
-							<div className="settings-admin-list">
-								<div className="settings-list-toolbar">
-									<div>
-										<h3>{t("all.suppliers")}</h3>
-										<p>
-											{settingsText(
-												"Supplier records for purchasing and inventory workflows.",
-												"سجلات الموردين المستخدمة في المشتريات والمخزون.",
-											)}
-										</p>
-									</div>
-									<button
-										type="button"
-										disabled={!isAdmin}
-										onClick={() => setIsSupplierModalOpen(true)}
-										className="settings-toolbar-button"
-									>
-										<Plus className="size-3.5" />
-										{t("common.add")}
-									</button>
-								</div>
-								<div className="settings-table-shell">
-									<table className="settings-data-table">
-										<thead>
-											<tr>
-												<th className={isArabic ? "text-right" : "text-left"}>
-													{settingsText("Supplier", "المورد")}
-												</th>
-												<th className={isArabic ? "text-right" : "text-left"}>
-													{settingsText("Contact", "مسؤول التواصل")}
-												</th>
-												<th className={isArabic ? "text-right" : "text-left"}>
-													{t("common.phone")}
-												</th>
-												<th>{settingsText("Actions", "الإجراءات")}</th>
-											</tr>
-										</thead>
-										<tbody>
-											{suppliers.rows.map((supplier: any) => (
-												<tr key={supplier.id}>
-													<td className="settings-strong-cell">
-														{supplier.name}
-													</td>
-													<td>{supplier.contactPerson || "-"}</td>
-													<td>{supplier.phone || "-"}</td>
-													<td>
-														<div className="settings-row-actions">
-															<button
-																type="button"
-																disabled={!isAdmin}
-																title={t("common.edit")}
-																onClick={() => {
-																	setSupplierForm({
-																		name: supplier.name ?? "",
-																		phone: supplier.phone ?? "",
-																		contactPerson: supplier.contactPerson ?? "",
-																		email: supplier.email ?? "",
-																		address: supplier.address ?? "",
-																	});
-																	setEditingSupplierId(supplier.id);
-																	setIsSupplierModalOpen(true);
-																}}
-																className="settings-icon-button"
-															>
-																<Edit className="size-4" />
-															</button>
-															<button
-																type="button"
-																disabled={!isAdmin}
-																title={t("common.delete")}
-																onClick={() => {
-																	if (
-																		!window.confirm(
-																			t("settings.deleteThisSupplierConfirm"),
-																		)
-																	) {
-																		return;
+																	className="settings-icon-button"
+																>
+																	<Edit className="size-4" />
+																</button>
+																<button
+																	type="button"
+																	title={t("common.delete")}
+																	onClick={() =>
+																		removeExpenseCategory(category)
 																	}
-																	void runTask(async () => {
-																		await api.suppliers.delete(supplier.id);
-																		await loadSettingsLists();
-																	}, t("settings.supplierDeleted"));
-																}}
-																className="settings-icon-button is-danger"
-															>
-																<Trash2 className="size-4" />
-															</button>
-														</div>
-													</td>
-												</tr>
-											))}
-										</tbody>
-									</table>
+																	className="settings-icon-button is-danger"
+																>
+																	<Trash2 className="size-4" />
+																</button>
+															</div>
+														</td>
+													</tr>
+												))}
+											</tbody>
+										</table>
+									</div>
 								</div>
-							</div>
-						) : null}
-					</div>
+							) : null}
+
+							{activeSettingsTab === "people-catalog" &&
+							activePeopleCatalogTab === "technicians" ? (
+								<div className="settings-admin-list">
+									<div className="settings-list-toolbar">
+										<div>
+											<h3>{t("r.technician")}</h3>
+											<p>
+												{settingsText(
+													"Technicians used in repair assignment and service tracking.",
+													"الفنيون المستخدمون في إسناد الصيانة ومتابعة الخدمة.",
+												)}
+											</p>
+										</div>
+										<button
+											type="button"
+											disabled={!isAdmin}
+											onClick={() => setIsTechnicianModalOpen(true)}
+											className="settings-toolbar-button"
+										>
+											<Plus className="size-3.5" />
+											{t("common.add")}
+										</button>
+									</div>
+									<div className="settings-table-shell">
+										<table className="settings-data-table">
+											<thead>
+												<tr>
+													<th className={isArabic ? "text-right" : "text-left"}>
+														{settingsText("Name", "الاسم")}
+													</th>
+													<th className={isArabic ? "text-right" : "text-left"}>
+														{settingsText("Specialty", "التخصص")}
+													</th>
+													<th className={isArabic ? "text-right" : "text-left"}>
+														{t("common.phone")}
+													</th>
+													<th>{settingsText("Actions", "الإجراءات")}</th>
+												</tr>
+											</thead>
+											<tbody>
+												{technicians.rows.map((technician: any) => (
+													<tr key={technician.id}>
+														<td className="settings-strong-cell">
+															{technician.name}
+														</td>
+														<td>{technician.specialty || "-"}</td>
+														<td>{technician.phone || "-"}</td>
+														<td>
+															<div className="settings-row-actions">
+																<button
+																	type="button"
+																	disabled={!isAdmin}
+																	title={t("common.edit")}
+																	onClick={() => {
+																		setTechnicianForm({
+																			name: technician.name ?? "",
+																			phone: technician.phone ?? "",
+																			specialty: technician.specialty ?? "",
+																		});
+																		setEditingTechnicianId(technician.id);
+																		setIsTechnicianModalOpen(true);
+																	}}
+																	className="settings-icon-button"
+																>
+																	<Edit className="size-4" />
+																</button>
+																<button
+																	type="button"
+																	disabled={!isAdmin}
+																	title={t("common.delete")}
+																	onClick={() => {
+																		if (
+																			!window.confirm(
+																				t(
+																					"settings.deleteThisTechnicianConfirm",
+																				),
+																			)
+																		) {
+																			return;
+																		}
+																		void runTask(async () => {
+																			await api.technicians.delete(
+																				technician.id,
+																			);
+																			await loadSettingsLists();
+																		}, t("settings.technicianDeleted"));
+																	}}
+																	className="settings-icon-button is-danger"
+																>
+																	<Trash2 className="size-4" />
+																</button>
+															</div>
+														</td>
+													</tr>
+												))}
+											</tbody>
+										</table>
+									</div>
+								</div>
+							) : null}
+
+							{activeSettingsTab === "people-catalog" &&
+							activePeopleCatalogTab === "suppliers" ? (
+								<div className="settings-admin-list">
+									<div className="settings-list-toolbar">
+										<div>
+											<h3>{t("all.suppliers")}</h3>
+											<p>
+												{settingsText(
+													"Supplier records for purchasing and inventory workflows.",
+													"سجلات الموردين المستخدمة في المشتريات والمخزون.",
+												)}
+											</p>
+										</div>
+										<button
+											type="button"
+											disabled={!isAdmin}
+											onClick={() => setIsSupplierModalOpen(true)}
+											className="settings-toolbar-button"
+										>
+											<Plus className="size-3.5" />
+											{t("common.add")}
+										</button>
+									</div>
+									<div className="settings-table-shell">
+										<table className="settings-data-table">
+											<thead>
+												<tr>
+													<th className={isArabic ? "text-right" : "text-left"}>
+														{settingsText("Supplier", "المورد")}
+													</th>
+													<th className={isArabic ? "text-right" : "text-left"}>
+														{settingsText("Contact", "مسؤول التواصل")}
+													</th>
+													<th className={isArabic ? "text-right" : "text-left"}>
+														{t("common.phone")}
+													</th>
+													<th>{settingsText("Actions", "الإجراءات")}</th>
+												</tr>
+											</thead>
+											<tbody>
+												{suppliers.rows.map((supplier: any) => (
+													<tr key={supplier.id}>
+														<td className="settings-strong-cell">
+															{supplier.name}
+														</td>
+														<td>{supplier.contactPerson || "-"}</td>
+														<td>{supplier.phone || "-"}</td>
+														<td>
+															<div className="settings-row-actions">
+																<button
+																	type="button"
+																	disabled={!isAdmin}
+																	title={t("common.edit")}
+																	onClick={() => {
+																		setSupplierForm({
+																			name: supplier.name ?? "",
+																			phone: supplier.phone ?? "",
+																			contactPerson:
+																				supplier.contactPerson ?? "",
+																			email: supplier.email ?? "",
+																			address: supplier.address ?? "",
+																		});
+																		setEditingSupplierId(supplier.id);
+																		setIsSupplierModalOpen(true);
+																	}}
+																	className="settings-icon-button"
+																>
+																	<Edit className="size-4" />
+																</button>
+																<button
+																	type="button"
+																	disabled={!isAdmin}
+																	title={t("common.delete")}
+																	onClick={() => {
+																		if (
+																			!window.confirm(
+																				t("settings.deleteThisSupplierConfirm"),
+																			)
+																		) {
+																			return;
+																		}
+																		void runTask(async () => {
+																			await api.suppliers.delete(supplier.id);
+																			await loadSettingsLists();
+																		}, t("settings.supplierDeleted"));
+																	}}
+																	className="settings-icon-button is-danger"
+																>
+																	<Trash2 className="size-4" />
+																</button>
+															</div>
+														</td>
+													</tr>
+												))}
+											</tbody>
+										</table>
+									</div>
+								</div>
+							) : null}
+						</div>
 					</section>
 				</div>
 			</div>

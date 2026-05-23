@@ -64,16 +64,20 @@ type AlertLevel = "critical" | "warning" | "info" | "success";
 
 type DashboardFocusData = {
 	activeDebts: DebtListResult | null;
-	overdueDebts: DebtListResult | null;
-	upcomingDebts: DebtListResult | null;
+	overdueDebtsOwedToMe: DebtListResult | null;
+	overdueDebtsIOwe: DebtListResult | null;
+	upcomingDebtsOwedToMe: DebtListResult | null;
+	upcomingDebtsIOwe: DebtListResult | null;
 	openRepairs: RepairJob[];
 	recentInvoices: Invoice[];
 };
 
 const EMPTY_FOCUS_DATA: DashboardFocusData = {
 	activeDebts: null,
-	overdueDebts: null,
-	upcomingDebts: null,
+	overdueDebtsOwedToMe: null,
+	overdueDebtsIOwe: null,
+	upcomingDebtsOwedToMe: null,
+	upcomingDebtsIOwe: null,
 	openRepairs: [],
 	recentInvoices: [],
 };
@@ -218,8 +222,15 @@ function DashboardPage() {
 	useEffect(() => {
 		let active = true;
 		const loadFocusData = async () => {
-			const [activeDebts, overdueDebts, upcomingDebts, openRepairs, invoices] =
-				await Promise.allSettled([
+			const [
+				activeDebts,
+				overdueDebtsOwedToMe,
+				overdueDebtsIOwe,
+				upcomingDebtsOwedToMe,
+				upcomingDebtsIOwe,
+				openRepairs,
+				invoices,
+			] = await Promise.allSettled([
 					api.debts?.getAll?.({
 						scope: "ACTIVE",
 						status: "OPEN",
@@ -231,18 +242,39 @@ function DashboardPage() {
 					}),
 					api.debts?.getAll?.({
 						scope: "OVERDUE",
+						debtType: "OWED_TO_ME",
 						remainingOnly: true,
 						page: 1,
-						pageSize: 6,
+						pageSize: 1,
+						sortBy: "dueDate",
+						sortOrder: "asc",
+					}),
+					api.debts?.getAll?.({
+						scope: "OVERDUE",
+						debtType: "OWE",
+						remainingOnly: true,
+						page: 1,
+						pageSize: 1,
 						sortBy: "dueDate",
 						sortOrder: "asc",
 					}),
 					api.debts?.getAll?.({
 						scope: "UPCOMING",
+						debtType: "OWED_TO_ME",
 						upcomingDays: 7,
 						remainingOnly: true,
 						page: 1,
-						pageSize: 6,
+						pageSize: 1,
+						sortBy: "dueDate",
+						sortOrder: "asc",
+					}),
+					api.debts?.getAll?.({
+						scope: "UPCOMING",
+						debtType: "OWE",
+						upcomingDays: 7,
+						remainingOnly: true,
+						page: 1,
+						pageSize: 1,
 						sortBy: "dueDate",
 						sortOrder: "asc",
 					}),
@@ -265,13 +297,21 @@ function DashboardPage() {
 			setFocusData({
 				activeDebts:
 					activeDebts.status === "fulfilled" ? activeDebts.value || null : null,
-				overdueDebts:
-					overdueDebts.status === "fulfilled"
-						? overdueDebts.value || null
+				overdueDebtsOwedToMe:
+					overdueDebtsOwedToMe.status === "fulfilled"
+						? overdueDebtsOwedToMe.value || null
 						: null,
-				upcomingDebts:
-					upcomingDebts.status === "fulfilled"
-						? upcomingDebts.value || null
+				overdueDebtsIOwe:
+					overdueDebtsIOwe.status === "fulfilled"
+						? overdueDebtsIOwe.value || null
+						: null,
+				upcomingDebtsOwedToMe:
+					upcomingDebtsOwedToMe.status === "fulfilled"
+						? upcomingDebtsOwedToMe.value || null
+						: null,
+				upcomingDebtsIOwe:
+					upcomingDebtsIOwe.status === "fulfilled"
+						? upcomingDebtsIOwe.value || null
 						: null,
 				openRepairs:
 					openRepairs.status === "fulfilled"
@@ -581,35 +621,73 @@ function DashboardPage() {
 			actionLabel: string;
 			onClick: () => void;
 		}> = [];
-		const overdueDebtCount = toNumber(
-			focusData.overdueDebts?.summary?.overdueCount,
+		const overdueOwedToMeCount = toNumber(
+			focusData.overdueDebtsOwedToMe?.summary?.overdueCount,
 			0,
 		);
-		if (overdueDebtCount > 0) {
+		if (overdueOwedToMeCount > 0) {
 			rows.push({
-				key: "overdue-debts",
+				key: "overdue-debts-owed-to-me",
 				level: "critical",
-				title: text("Overdue debt collection", "تحصيلات متأخرة"),
-				body: `${overdueDebtCount} ${text("overdue item(s)", "عنصر/عناصر متأخرة")} - ${money(
-					toNumber(focusData.overdueDebts?.summary?.overdueRemaining, 0),
+				title: text("Overdue receivables", "ديون متأخرة لك"),
+				body: `${overdueOwedToMeCount} ${text("overdue item(s)", "عنصر/عناصر متأخرة")} - ${money(
+					toNumber(focusData.overdueDebtsOwedToMe?.summary?.overdueRemaining, 0),
 				)}`,
-				actionLabel: text("Open debts", "فتح الديون"),
+				actionLabel: text("Collect", "تحصيل"),
 				onClick: () => openPage("debts"),
 			});
 		}
-		const upcomingDebtCount = toNumber(
-			focusData.upcomingDebts?.summary?.upcomingCount,
+		const overdueIOweCount = toNumber(
+			focusData.overdueDebtsIOwe?.summary?.overdueCount,
 			0,
 		);
-		if (upcomingDebtCount > 0) {
+		if (overdueIOweCount > 0) {
 			rows.push({
-				key: "upcoming-debts",
+				key: "overdue-debts-i-owe",
+				level: "critical",
+				title: text("Overdue payables", "ديون متأخرة عليك"),
+				body: `${overdueIOweCount} ${text("overdue item(s)", "عنصر/عناصر متأخرة")} - ${money(
+					toNumber(focusData.overdueDebtsIOwe?.summary?.overdueRemaining, 0),
+				)}`,
+				actionLabel: text("Pay now", "سداد الآن"),
+				onClick: () => openPage("debts"),
+			});
+		}
+		const upcomingOwedToMeCount = toNumber(
+			focusData.upcomingDebtsOwedToMe?.summary?.upcomingCount,
+			0,
+		);
+		if (upcomingOwedToMeCount > 0) {
+			rows.push({
+				key: "upcoming-debts-owed-to-me",
 				level: "warning",
-				title: text("Upcoming debt due dates", "ديون اقترب موعدها"),
-				body: `${upcomingDebtCount} ${text("due within 7 days", "خلال 7 أيام")} - ${money(
-					toNumber(focusData.upcomingDebts?.summary?.upcomingRemaining, 0),
+				title: text("Receivables due soon", "ديون لك اقترب موعدها"),
+				body: `${upcomingOwedToMeCount} ${text("due within 7 days", "خلال 7 أيام")} - ${money(
+					toNumber(
+						focusData.upcomingDebtsOwedToMe?.summary?.upcomingRemaining,
+						0,
+					),
 				)}`,
 				actionLabel: text("Review", "مراجعة"),
+				onClick: () => openPage("debts"),
+			});
+		}
+		const upcomingIOweCount = toNumber(
+			focusData.upcomingDebtsIOwe?.summary?.upcomingCount,
+			0,
+		);
+		if (upcomingIOweCount > 0) {
+			rows.push({
+				key: "upcoming-debts-i-owe",
+				level: "warning",
+				title: text("Payables due soon", "ديون عليك اقترب موعدها"),
+				body: `${upcomingIOweCount} ${text("due within 7 days", "خلال 7 أيام")} - ${money(
+					toNumber(
+						focusData.upcomingDebtsIOwe?.summary?.upcomingRemaining,
+						0,
+					),
+				)}`,
+				actionLabel: text("Prepare payment", "تجهيز السداد"),
 				onClick: () => openPage("debts"),
 			});
 		}

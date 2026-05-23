@@ -44,8 +44,8 @@ const run = async () => {
 	const prisma = await getPrismaClient();
 	const token = `${Date.now()}`;
 	let customerId = null;
-	let repairIds = [];
-	let invoiceIds = [];
+	const repairIds = [];
+	const invoiceIds = [];
 
 	try {
 		const customer = await prisma.customer.create({

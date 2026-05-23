@@ -1,0 +1,60 @@
+{
+	"$schema": "https://biomejs.dev/schemas/2.4.15/schema.json",
+	"vcs": {
+		"enabled": true,
+		"clientKind": "git",
+		"useIgnoreFile": true
+	},
+	"files": {
+		"includes": [
+			"**/*.{js,cjs,mjs,jsx,ts,tsx,json,jsonc,html}",
+			"!!node_modules",
+			"!!.yarn",
+			"!!.codex",
+			"!!.codex-backups",
+			"!!.vite",
+			"!!dist",
+			"!!out",
+			"!!backups",
+			"!!legacy-dashboard",
+			"!!graphify-out",
+			"!!coverage"
+		]
+	},
+	"formatter": {
+		"enabled": true,
+		"indentStyle": "tab",
+		"lineWidth": 120
+	},
+	"linter": {
+		"enabled": true,
+		"rules": {
+			"recommended": true,
+			"a11y": {
+				"noAutofocus": "warn",
+				"noLabelWithoutControl": "warn",
+				"noSvgWithoutTitle": "warn",
+				"useMediaCaption": "warn",
+				"useSemanticElements": "warn"
+			},
+			"correctness": {
+				"useHookAtTopLevel": "warn",
+				"useExhaustiveDependencies": "warn"
+			},
+			"suspicious": {
+				"noArrayIndexKey": "warn"
+			}
+		}
+	},
+	"css": {
+		"parser": {
+			"tailwindDirectives": true
+		}
+	},
+	"javascript": {
+		"formatter": {
+			"quoteStyle": "double",
+			"semicolons": "always"
+		}
+	}
+}

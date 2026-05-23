@@ -186,6 +186,19 @@ const normalizeLocalizedDigits = (value: string | number | null | undefined) =>
 			(digit) => `${digit.charCodeAt(0) - 0x06f0}`,
 		);
 
+const formatDateInputValue = (date: Date) => {
+	const year = date.getFullYear();
+	const month = `${date.getMonth() + 1}`.padStart(2, "0");
+	const day = `${date.getDate()}`.padStart(2, "0");
+	return `${year}-${month}-${day}`;
+};
+
+const getDefaultDebitDueDate = () => {
+	const date = new Date();
+	date.setDate(date.getDate() + 7);
+	return formatDateInputValue(date);
+};
+
 const normalizeRawErrorText = (message: string) =>
 	`${message ?? ""}`
 		.trim()
@@ -841,11 +854,15 @@ export default function App() {
 		setIsPosBarcodeMode,
 		setIsPosScannerModalOpen,
 		setIsPosFinalizeModalOpen,
+		setIsPosQuickFinalizeConfirmOpen,
+		setPosQuickFinalizePrint,
 		setIsPosHoldListModalOpen,
 		setCashTendered,
 		setSplitPayments,
 		cart,
 		setCart,
+		setLastPosSale,
+		setIsPosPostSaleModalOpen,
 	} = usePosStore(
 		useShallow((state) => ({
 			setPosCustomerId: state.setPosCustomerId,
@@ -861,11 +878,16 @@ export default function App() {
 			setIsPosBarcodeMode: state.setIsPosBarcodeMode,
 			setIsPosScannerModalOpen: state.setIsPosScannerModalOpen,
 			setIsPosFinalizeModalOpen: state.setIsPosFinalizeModalOpen,
+			setIsPosQuickFinalizeConfirmOpen:
+				state.setIsPosQuickFinalizeConfirmOpen,
+			setPosQuickFinalizePrint: state.setPosQuickFinalizePrint,
 			setIsPosHoldListModalOpen: state.setIsPosHoldListModalOpen,
 			setCashTendered: state.setCashTendered,
 			setSplitPayments: state.setSplitPayments,
 			cart: state.cart,
 			setCart: state.setCart,
+			setLastPosSale: state.setLastPosSale,
+			setIsPosPostSaleModalOpen: state.setIsPosPostSaleModalOpen,
 		})),
 	);
 	const patchAppActions = useAppActionsStore((state) => state.patchActions);
@@ -2207,18 +2229,39 @@ export default function App() {
 				event.preventDefault();
 				searchInputRef.current?.focus();
 			}
+			if (
+				activePage === "pos" &&
+				(event.ctrlKey || event.metaKey) &&
+				event.key === "Enter"
+			) {
+				event.preventDefault();
+				if (cart.length < 1) {
+					addToast("error", t("sales.addAtLeastOneItemToCart"));
+					return;
+				}
+				if (!posPaymentMethod) {
+					addToast("error", t("sales.selectPaymentMethod"));
+					return;
+				}
+				setPosQuickFinalizePrint(true);
+				setIsPosQuickFinalizeConfirmOpen(true);
+				return;
+			}
 			if (event.key === "Escape") {
 				closeAllModals();
 				useUiStore.getState().setIsLowStockOpen(false);
 			}
-			if (activePage === "pos" && event.key === "F1") {
+			if (
+				activePage === "pos" &&
+				(event.key === "F1" || event.key === "F2")
+			) {
 				event.preventDefault();
 				const searchInput = document.getElementById("topbar-search");
 				if (searchInput instanceof HTMLInputElement) {
 					searchInput.focus();
 				}
 			}
-			if (activePage === "pos" && event.key === "F2") {
+			if (activePage === "pos" && event.key === "F3") {
 				event.preventDefault();
 				setIsPosBarcodeMode(true);
 				const barcodeInput = document.getElementById("pos-barcode-input");
@@ -2228,6 +2271,19 @@ export default function App() {
 				actionFunctionRefs.current.openPosWebcamScanner?.();
 			}
 			if (activePage === "pos" && event.key === "F4") {
+				event.preventDefault();
+				if (cart.length < 1) {
+					addToast("error", t("sales.addAtLeastOneItemToCart"));
+					return;
+				}
+				if (!posPaymentMethod) {
+					addToast("error", t("sales.selectPaymentMethod"));
+					return;
+				}
+				setPosQuickFinalizePrint(false);
+				setIsPosQuickFinalizeConfirmOpen(true);
+			}
+			if (activePage === "pos" && event.key === "F7") {
 				event.preventDefault();
 				actionFunctionRefs.current.holdSale?.();
 			}
@@ -3204,6 +3260,138 @@ export default function App() {
 		}
 		setIsPosFinalizeModalOpen(true);
 	};
+
+	const quickFinalizeSale = (options: { print?: boolean } = {}) => {
+		const posState = usePosStore.getState();
+		const activeCart = posState.cart;
+		if (activeCart.length < 1) {
+			addToast("error", t("sales.addAtLeastOneItemToCart"));
+			return;
+		}
+		if (!posState.posPaymentMethod) {
+			addToast("error", t("sales.selectPaymentMethod"));
+			return;
+		}
+		if (posState.posDebitEnabled) {
+			const selectedCustomer = useCustomerStore
+				.getState()
+				.customers.rows.find(
+					(customer: any) => `${customer.id}` === posState.posCustomerId,
+				);
+			const customerPhone = `${selectedCustomer?.phone || ""}`.trim();
+			if (
+				!posState.posCustomerId ||
+				!customerPhone ||
+				customerPhone.toUpperCase() === "WALK-IN"
+			) {
+				addToast(
+					"error",
+					uiLanguage === "ar"
+						? "البيع الآجل يتطلب اختيار عميل مسجل برقم هاتف."
+						: "Credit sale requires a saved customer with a phone number.",
+				);
+				return;
+			}
+		}
+		const successMessage = options.print
+			? uiLanguage === "ar"
+				? "تم البيع بنجاح وتم إرسال الفاتورة للطباعة."
+				: "Sale completed and receipt sent to printer."
+			: uiLanguage === "ar"
+				? "تم البيع بنجاح. النظام جاهز للبيع التالي."
+				: "Sale completed successfully. Ready for the next sale.";
+
+		void runTask(async () => {
+			const payableNow = Math.max(0, cartFinal);
+			const debitPaidAmount = Math.max(
+				0,
+				Number(
+					posState.posDebitEnabled
+						? posState.posDebitPaidAmount || 0
+						: payableNow,
+				),
+			);
+			const payments =
+				posState.posPaymentMethod === "OTHER"
+					? posState.splitPayments
+							.map((payment) => ({
+								method: payment.method,
+								amount: Math.max(0, Number(payment.amount || 0)),
+								reference: payment.reference || null,
+							}))
+							.filter((payment) => payment.amount > 0)
+					: [
+							{
+								method: posState.posPaymentMethod,
+								amount:
+									!posState.posDebitEnabled &&
+									posState.posPaymentMethod === "CASH" &&
+									Number(posState.cashTendered) > 0
+										? Math.min(Number(posState.cashTendered), payableNow)
+										: Math.min(debitPaidAmount, payableNow),
+								reference: null,
+							},
+						];
+
+			const createdSale = await api.sales.create({
+				customerId: posState.posCustomerId ? Number(posState.posCustomerId) : null,
+				paymentMethod: posState.posPaymentMethod,
+				payments,
+				taxEnabled: posState.posTaxEnabled,
+				taxRate: Number(posState.posTaxRate || 0),
+				discountAmount: computedDiscount,
+				loyaltyRedeemedPoints: 0,
+				debitEnabled: Boolean(posState.posDebitEnabled),
+				debitDueDate: posState.posDebitEnabled
+					? posState.posDebitDueDate || getDefaultDebitDueDate()
+					: null,
+				notes: posState.posNotes,
+				items: activeCart.map((item) => ({
+					inventoryItemId: item.inventoryItemId,
+					quantity: item.quantity,
+					unitPrice: item.unitPrice,
+				})),
+			});
+
+			if (!createdSale) {
+				return;
+			}
+
+			setLastPosSale({
+				saleId: createdSale.id,
+				saleNumber: createdSale.saleNumber,
+				invoiceId: createdSale.invoice?.id || null,
+			});
+			usePosStore.getState().triggerPosProductsRefresh();
+			clearCart(false);
+			usePosStore.getState().setPosBarcodeInput("");
+			usePosStore.getState().setPosDebitEnabled(false);
+			usePosStore.getState().setPosDebitPaidAmount("");
+			usePosStore.getState().setPosDebitDueDate("");
+			setIsPosFinalizeModalOpen(false);
+			setIsPosPostSaleModalOpen(false);
+
+			await Promise.all([
+				loadSales(),
+				loadInventory(500),
+				loadInvoices(),
+				refreshBootstrap(),
+				refreshLowStock(),
+			]);
+
+			if (options.print && createdSale.invoice?.id) {
+				await api.invoices.print(createdSale.invoice.id, uiLanguage);
+			}
+
+			const searchInput = document.getElementById("topbar-search");
+			if (searchInput instanceof HTMLInputElement) {
+				searchInput.focus();
+				searchInput.select();
+			}
+
+			return createdSale;
+		}, successMessage);
+	};
 	const holdSale = () => {
 		if (cart.length < 1) {
 			addToast("error", t("sales.addAtLeastOneItemToHold"));
@@ -3362,6 +3550,7 @@ export default function App() {
 		deleteUserAccount,
 		exportReport,
 		finalizeSale,
+		quickFinalizeSale,
 		holdSale,
 		getDeliveryRemainingClass,
 		getDeliveryRemainingLabel,
@@ -3427,6 +3616,8 @@ export default function App() {
 				actionFunctionRefs.current.exportReport(...args),
 			finalizeSale: (...args: any[]) =>
 				actionFunctionRefs.current.finalizeSale(...args),
+			quickFinalizeSale: (...args: any[]) =>
+				actionFunctionRefs.current.quickFinalizeSale(...args),
 			holdSale: (...args: any[]) =>
 				actionFunctionRefs.current.holdSale(...args),
 			getDeliveryRemainingClass: (...args: any[]) =>

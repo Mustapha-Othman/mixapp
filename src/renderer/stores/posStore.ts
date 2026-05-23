@@ -84,6 +84,8 @@ export type PosStoreState = {
 	isPosBarcodeMode: boolean;
 	isPosScannerModalOpen: boolean;
 	isPosFinalizeModalOpen: boolean;
+	isPosQuickFinalizeConfirmOpen: boolean;
+	posQuickFinalizePrint: boolean;
 	isPosPostSaleModalOpen: boolean;
 	isPosHoldListModalOpen: boolean;
 	cashTendered: string;
@@ -108,6 +110,8 @@ export type PosStoreState = {
 	setIsPosBarcodeMode: (nextValue: StateUpdater<boolean>) => void;
 	setIsPosScannerModalOpen: (nextValue: StateUpdater<boolean>) => void;
 	setIsPosFinalizeModalOpen: (nextValue: StateUpdater<boolean>) => void;
+	setIsPosQuickFinalizeConfirmOpen: (nextValue: StateUpdater<boolean>) => void;
+	setPosQuickFinalizePrint: (nextValue: StateUpdater<boolean>) => void;
 	setIsPosPostSaleModalOpen: (nextValue: StateUpdater<boolean>) => void;
 	setIsPosHoldListModalOpen: (nextValue: StateUpdater<boolean>) => void;
 	setCashTendered: (nextValue: StateUpdater<string>) => void;
@@ -136,6 +140,8 @@ export const usePosStore = create<PosStoreState>((set) => ({
 	isPosBarcodeMode: false,
 	isPosScannerModalOpen: false,
 	isPosFinalizeModalOpen: false,
+	isPosQuickFinalizeConfirmOpen: false,
+	posQuickFinalizePrint: false,
 	isPosPostSaleModalOpen: false,
 	isPosHoldListModalOpen: false,
 	cashTendered: "",
@@ -209,6 +215,17 @@ export const usePosStore = create<PosStoreState>((set) => ({
 		set((state) => ({
 			isPosFinalizeModalOpen: withUpdater(nextValue, state.isPosFinalizeModalOpen),
 		})),
+	setIsPosQuickFinalizeConfirmOpen: (nextValue) =>
+		set((state) => ({
+			isPosQuickFinalizeConfirmOpen: withUpdater(
+				nextValue,
+				state.isPosQuickFinalizeConfirmOpen,
+			),
+		})),
+	setPosQuickFinalizePrint: (nextValue) =>
+		set((state) => ({
+			posQuickFinalizePrint: withUpdater(nextValue, state.posQuickFinalizePrint),
+		})),
 	setIsPosPostSaleModalOpen: (nextValue) =>
 		set((state) => ({
 			isPosPostSaleModalOpen: withUpdater(
@@ -259,6 +276,8 @@ export const usePosStore = create<PosStoreState>((set) => ({
 				isPosBarcodeMode: false,
 				isPosScannerModalOpen: false,
 				isPosFinalizeModalOpen: false,
+				isPosQuickFinalizeConfirmOpen: false,
+				posQuickFinalizePrint: false,
 				isPosPostSaleModalOpen: false,
 				isPosHoldListModalOpen: false,
 				cashTendered: "",

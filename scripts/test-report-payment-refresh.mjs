@@ -43,7 +43,7 @@ const run = async () => {
 
 	let customerId = null;
 	let repairId = null;
-	let invoiceIds = [];
+	const invoiceIds = [];
 
 	try {
 		const customer = await prisma.customer.create({

@@ -138,6 +138,12 @@ const useDebouncedValue = <T,>(value: T, delayMs: number) => {
 	return debouncedValue;
 };
 
+const Kbd = ({ children }: { children: React.ReactNode }) => (
+	<kbd className="inline-flex min-w-7 items-center justify-center rounded border border-[var(--border)] bg-[var(--bg)] px-1.5 py-0.5 text-[11px] font-bold leading-none text-[var(--text)] shadow-sm">
+		{children}
+	</kbd>
+);
+
 function SalesPage() {
 	const { t, uiLanguage } = useLang();
 	const barcodeCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -174,6 +180,7 @@ function SalesPage() {
 	const scannerLastErrorToastAtRef = useRef(0);
 	const hidScannerBufferRef = useRef("");
 	const hidScannerLastInputAtRef = useRef(0);
+	const autoCashTenderedRef = useRef(false);
 	const { customers } = useCustomerStore(
 		useShallow((state) => ({
 			customers: state.customers,
@@ -220,9 +227,11 @@ function SalesPage() {
 		setPosDebitDueDate,
 		cart,
 		posProductsRefreshKey,
-		isPosScannerModalOpen,
-		setIsPosScannerModalOpen,
-	} = usePosStore(
+			isPosScannerModalOpen,
+			setIsPosScannerModalOpen,
+			setIsPosQuickFinalizeConfirmOpen,
+			setPosQuickFinalizePrint,
+		} = usePosStore(
 		useShallow((state) => ({
 			posProductSearch: state.posProductSearch,
 			posBarcodeInput: state.posBarcodeInput,
@@ -259,10 +268,13 @@ function SalesPage() {
 			setPosDebitDueDate: state.setPosDebitDueDate,
 			cart: state.cart,
 			posProductsRefreshKey: state.posProductsRefreshKey,
-			isPosScannerModalOpen: state.isPosScannerModalOpen,
-			setIsPosScannerModalOpen: state.setIsPosScannerModalOpen,
-		})),
-	);
+				isPosScannerModalOpen: state.isPosScannerModalOpen,
+				setIsPosScannerModalOpen: state.setIsPosScannerModalOpen,
+				setIsPosQuickFinalizeConfirmOpen:
+					state.setIsPosQuickFinalizeConfirmOpen,
+				setPosQuickFinalizePrint: state.setPosQuickFinalizePrint,
+			})),
+		);
 	const debouncedPosProductSearch = useDebouncedValue(
 		posProductSearch.trim().toLowerCase(),
 		180,
@@ -366,11 +378,10 @@ function SalesPage() {
 		updateCartItemDiscount,
 		cartSubtotal,
 		cartProfit,
-		computedDiscount,
-		computedTax,
-		cartFinal,
-		finalizeSale,
-		clearCart,
+			computedDiscount,
+			computedTax,
+			cartFinal,
+			clearCart,
 		holdSale,
 		openParkedSales,
 		openCreateCustomerModal,
@@ -388,11 +399,10 @@ function SalesPage() {
 			updateCartItemDiscount: state.actions.updateCartItemDiscount,
 			cartSubtotal: state.actions.cartSubtotal,
 			cartProfit: state.actions.cartProfit,
-			computedDiscount: state.actions.computedDiscount,
-			computedTax: state.actions.computedTax,
-			cartFinal: state.actions.cartFinal,
-			finalizeSale: state.actions.finalizeSale,
-			clearCart: state.actions.clearCart,
+				computedDiscount: state.actions.computedDiscount,
+				computedTax: state.actions.computedTax,
+				cartFinal: state.actions.cartFinal,
+				clearCart: state.actions.clearCart,
 			holdSale: state.actions.holdSale,
 			openParkedSales: state.actions.openParkedSales,
 			openCreateCustomerModal: state.actions.openCreateCustomerModal,
@@ -689,6 +699,10 @@ function SalesPage() {
 			0,
 		);
 	}, [selectedPosCustomer]);
+	const canUseDebitForSelectedCustomer = useMemo(() => {
+		const phone = `${selectedPosCustomer?.phone || ""}`.trim();
+		return Boolean(posCustomerId && phone && phone.toUpperCase() !== "WALK-IN");
+	}, [posCustomerId, selectedPosCustomer]);
 	const text = useCallback(
 		(en: string, ar: string) => (uiLanguage === "ar" ? ar : en),
 		[uiLanguage],
@@ -726,6 +740,35 @@ function SalesPage() {
 				searchInput.select();
 			}
 		});
+	}, []);
+	useEffect(() => {
+		if (posPaymentMethod !== "CASH" || cart.length < 1) {
+			autoCashTenderedRef.current = false;
+			return;
+		}
+		if (!cashTendered || autoCashTenderedRef.current) {
+			autoCashTenderedRef.current = true;
+			setCashTendered(`${cartFinal}`);
+		}
+	}, [
+		cart.length,
+		cartFinal,
+		cashTendered,
+		posPaymentMethod,
+		setCashTendered,
+	]);
+	useEffect(() => {
+		const onWindowShortcut = (event: KeyboardEvent) => {
+			if (event.key !== "F6") {
+				return;
+			}
+			event.preventDefault();
+			setIsPosCustomerMenuOpen(true);
+		};
+		window.addEventListener("keydown", onWindowShortcut);
+		return () => {
+			window.removeEventListener("keydown", onWindowShortcut);
+		};
 	}, []);
 	const addProductToInvoice = useCallback(
 		(item: any) => {
@@ -797,15 +840,57 @@ function SalesPage() {
 		setPosDebitPaidAmount("");
 		requestAnimationFrame(() => debitPaidAmountInputRef.current?.focus());
 	};
-	const updateDebitEnabled = (enabled: boolean) => {
+	const openQuickFinalizeConfirm = useCallback(
+		(print = false) => {
+			setPosQuickFinalizePrint(print);
+			setIsPosQuickFinalizeConfirmOpen(true);
+		},
+		[setIsPosQuickFinalizeConfirmOpen, setPosQuickFinalizePrint],
+	);
+	const updateDebitEnabled = useCallback((enabled: boolean) => {
+		if (enabled && !canUseDebitForSelectedCustomer) {
+			addToast(
+				"error",
+				text(
+					"Credit sale requires a saved customer with a phone number.",
+					"البيع الآجل يتطلب اختيار عميل مسجل برقم هاتف.",
+				),
+			);
+			setIsPosCustomerMenuOpen(true);
+			return;
+		}
 		setPosDebitEnabled(enabled);
-		if (enabled && !posDebitPaidAmount) {
-			setPosDebitPaidAmount(`${cartFinal}`);
+		if (enabled) {
+			setPosDebitPaidAmount("0");
 		}
 		if (enabled && !posDebitDueDate) {
 			setPosDebitDueDate(getDefaultDebitDueDate());
 		}
-	};
+		if (enabled) {
+			requestAnimationFrame(() => debitPaidAmountInputRef.current?.focus());
+		}
+	}, [
+		addToast,
+		canUseDebitForSelectedCustomer,
+		posDebitDueDate,
+		setPosDebitDueDate,
+		setPosDebitEnabled,
+		setPosDebitPaidAmount,
+		text,
+	]);
+	useEffect(() => {
+		const onWindowDebitShortcut = (event: KeyboardEvent) => {
+			if (event.key !== "F8") {
+				return;
+			}
+			event.preventDefault();
+			updateDebitEnabled(!usePosStore.getState().posDebitEnabled);
+		};
+		window.addEventListener("keydown", onWindowDebitShortcut);
+		return () => {
+			window.removeEventListener("keydown", onWindowDebitShortcut);
+		};
+	}, [updateDebitEnabled]);
 
 	return (
 		<div
@@ -834,14 +919,46 @@ function SalesPage() {
 						<h2 className="mt-1 truncate text-xl font-bold">
 							{text("POS Terminal", "واجهة الكاشير")}
 						</h2>
-						<p className="text-xs text-[var(--muted)]">
-							{text(
-								"Search, add items, review payment, then finalize with the existing accounting flow.",
-								"ابحث، أضف المنتجات، راجع الدفع، ثم أتم البيع بنفس منطق الحسابات الحالي.",
-							)}
-						</p>
-					</div>
-					<div className="flex flex-wrap items-center gap-2">
+							<p className="text-xs text-[var(--muted)]">
+								{text(
+									"Search, add items, review payment, then finalize with the existing accounting flow.",
+									"ابحث، أضف المنتجات، راجع الدفع، ثم أتم البيع بنفس منطق الحسابات الحالي.",
+								)}
+							</p>
+							<div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-[var(--muted)]">
+								<span>{text("Shortcuts", "الاختصارات")}:</span>
+								<span className="inline-flex items-center gap-1">
+									<Kbd>F2</Kbd>
+									{text("Search", "بحث")}
+								</span>
+								<span className="inline-flex items-center gap-1">
+									<Kbd>F3</Kbd>
+									{text("Scanner", "ماسح")}
+								</span>
+								<span className="inline-flex items-center gap-1">
+									<Kbd>F4</Kbd>
+									{text("Sell", "بيع")}
+								</span>
+								<span className="inline-flex items-center gap-1">
+									<Kbd>F5</Kbd>
+									{text("Resume", "استئناف")}
+								</span>
+								<span className="inline-flex items-center gap-1">
+									<Kbd>F6</Kbd>
+									{text("Customer", "عميل")}
+								</span>
+								<span className="inline-flex items-center gap-1">
+									<Kbd>F8</Kbd>
+									{text("Debit", "آجل")}
+								</span>
+								<span className="inline-flex items-center gap-1">
+									<Kbd>Ctrl</Kbd>
+									<Kbd>Enter</Kbd>
+									{text("Sell & print", "بيع وطباعة")}
+								</span>
+							</div>
+						</div>
+						<div className="flex flex-wrap items-center gap-2">
 						<div className="rounded-md border border-[var(--border)] px-2.5 py-1.5">
 							<p className="text-xs text-[var(--muted)]">
 								{text("Cashier", "الكاشير")}
@@ -856,10 +973,11 @@ function SalesPage() {
 							type="button"
 							onClick={focusSearchInput}
 							className="inline-flex items-center gap-2 rounded-md bg-[var(--primary)] px-3 py-1.5 text-sm font-semibold text-white"
-						>
-							<ScanLine className="size-4" />
-							{text("Focus search", "بحث سريع")}
-						</button>
+							>
+								<ScanLine className="size-4" />
+								{text("Focus search", "بحث سريع")}
+								<Kbd>F2</Kbd>
+							</button>
 						<button
 							type="button"
 							onClick={() => {
@@ -999,12 +1117,22 @@ function SalesPage() {
 											className="mb-2 w-full rounded-md border border-(--border) bg-(--bg) px-3 py-2 text-sm outline-none focus:border-(--primary)"
 										/>
 										<div className="max-h-52 overflow-auto">
-											<button
-												type="button"
-												onClick={() => {
-													setPosCustomerId("");
-													setPosCustomerSearch("");
-													setIsPosCustomerMenuOpen(false);
+												<button
+													type="button"
+													onClick={() => {
+														if (posDebitEnabled) {
+															addToast(
+																"error",
+																text(
+																	"Credit sale requires a saved customer with a phone number.",
+																	"البيع الآجل يتطلب اختيار عميل مسجل برقم هاتف.",
+																),
+															);
+															return;
+														}
+														setPosCustomerId("");
+														setPosCustomerSearch("");
+														setIsPosCustomerMenuOpen(false);
 												}}
 												className={cn(
 													"block w-full rounded-md px-2 py-2 text-start text-sm",
@@ -1774,17 +1902,26 @@ function SalesPage() {
 							})}
 						</div>
 
-						{posPaymentMethod === "CASH" ? (
-							<div className="mt-2 grid grid-cols-2 gap-2">
-								<input
-									aria-label={t("sales.amountTendered")}
-									type="number"
-									step="0.01"
-									value={cashTendered}
-									onChange={(event) => setCashTendered(event.target.value)}
-									placeholder={t("sales.amountTendered")}
-									className="rounded-md border border-(--border) bg-(--bg) px-2 py-1.5 text-sm outline-none focus:border-(--primary)"
-								/>
+							{posPaymentMethod === "CASH" ? (
+								<div className="mt-2 grid grid-cols-2 gap-2">
+									<input
+										aria-label={t("sales.amountTendered")}
+										type="number"
+										step="0.01"
+										value={cashTendered}
+										onChange={(event) => {
+											autoCashTenderedRef.current = false;
+											setCashTendered(event.target.value);
+										}}
+										onKeyDown={(event) => {
+											if (event.key === "Enter") {
+												event.preventDefault();
+												openQuickFinalizeConfirm(false);
+											}
+										}}
+										placeholder={t("sales.amountTendered")}
+										className="rounded-md border border-(--border) bg-(--bg) px-2 py-1.5 text-sm outline-none focus:border-(--primary)"
+									/>
 								<div className="rounded-md border border-(--border) bg-(--bg) px-2 py-1.5 text-sm">
 									<span className="text-(--muted)">{t("sales.change")}: </span>
 									<strong>{money(cashChange)}</strong>
@@ -1798,9 +1935,13 @@ function SalesPage() {
 								role="switch"
 								aria-checked={posDebitEnabled}
 								onClick={() => updateDebitEnabled(!posDebitEnabled)}
-								className="flex w-full items-center justify-between gap-3 text-start text-sm font-semibold"
+								disabled={!posDebitEnabled && !canUseDebitForSelectedCustomer}
+								className="flex w-full items-center justify-between gap-3 text-start text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50"
 							>
-								<span>{t("sales.debitSalePayNowPayLater")}</span>
+								<span className="inline-flex items-center gap-2">
+									{t("sales.debitSalePayNowPayLater")}
+									<Kbd>F8</Kbd>
+								</span>
 								<span
 									className={cn(
 										"relative h-6 w-11 rounded-full border transition-colors",
@@ -1818,6 +1959,14 @@ function SalesPage() {
 									/>
 								</span>
 							</button>
+							{!canUseDebitForSelectedCustomer ? (
+								<p className="mt-2 rounded-md border border-(--warning) bg-(--warning)/10 px-2 py-1.5 text-xs text-(--warning)">
+									{text(
+										"Select a saved customer with a phone number before enabling credit sale.",
+										"اختر عميلًا مسجلًا برقم هاتف قبل تفعيل البيع الآجل.",
+									)}
+								</p>
+							) : null}
 							{posDebitEnabled ? (
 								<div className="mt-3 grid grid-cols-2 gap-2">
 									<input
@@ -2035,21 +2184,28 @@ function SalesPage() {
 					</section>
 
 					<section className="sticky bottom-0 z-20 grid grid-cols-2 gap-2 rounded-lg border border-(--border) bg-(--surface) p-3 shadow-lg">
-						<button
-							type="button"
-							onClick={holdSale}
-							disabled={cart.length < 1}
-							className="rounded-lg border border-(--border) px-3 py-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-45"
-						>
-							{t("sales.hold")}
-						</button>
-						<button
-							type="button"
-							onClick={openParkedSales}
-							className="rounded-lg border border-(--border) px-3 py-2 text-sm font-semibold"
-						>
-							{t("sales.resume")}
-						</button>
+							<button
+								type="button"
+								onClick={holdSale}
+								disabled={cart.length < 1}
+								className="rounded-lg border border-(--border) px-3 py-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-45"
+							>
+								<span className="inline-flex items-center justify-center gap-2">
+									{t("sales.hold")}
+									<Kbd>F7</Kbd>
+								</span>
+							</button>
+							<button
+								type="button"
+								onClick={openParkedSales}
+								title={text("F5", "F5")}
+								className="rounded-lg border border-(--border) px-3 py-2 text-sm font-semibold"
+							>
+								<span className="inline-flex items-center justify-center gap-2">
+									{t("sales.resume")}
+									<Kbd>F5</Kbd>
+								</span>
+							</button>
 						<button
 							type="button"
 							onClick={() => clearCart(true)}
@@ -2058,15 +2214,19 @@ function SalesPage() {
 						>
 							{text("Cancel", "إلغاء")}
 						</button>
-						<button
-							type="button"
-							onClick={finalizeSale}
-							disabled={cart.length < 1}
-							className="rounded-lg bg-(--success) px-3 py-2 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-45"
-						>
-							{/* {t("sales.finalize")} */}
-							{text("Sales", "بيع")}
-						</button>
+							<button
+								type="button"
+								onClick={() => openQuickFinalizeConfirm(false)}
+								disabled={cart.length < 1}
+								title={text("F4", "F4")}
+								className="rounded-lg bg-(--success) px-3 py-2 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-45"
+							>
+								{/* {t("sales.finalize")} */}
+								<span className="inline-flex items-center justify-center gap-2">
+									{text("Sales", "بيع")}
+									<Kbd>F4</Kbd>
+								</span>
+							</button>
 					</section>
 				</aside>
 			</div>

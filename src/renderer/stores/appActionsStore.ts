@@ -16,7 +16,7 @@ const shallowEqualActions = (left: AppActions, right: AppActions) => {
 	}
 	for (const key of leftKeys) {
 		if (
-			!Object.prototype.hasOwnProperty.call(right, key) ||
+			!Object.hasOwn(right, key) ||
 			!Object.is(left[key], right[key])
 		) {
 			return false;
@@ -65,6 +65,7 @@ const defaultActions: AppActions = {
 	expensesByCategory: {},
 	exportReport: noop,
 	finalizeSale: noop,
+	quickFinalizeSale: noop,
 	holdSale: noop,
 	getDeliveryRemainingClass: () => "",
 	getDeliveryRemainingLabel: () => "-",

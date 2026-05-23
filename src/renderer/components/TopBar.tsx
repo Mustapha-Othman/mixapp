@@ -56,7 +56,7 @@ const NAV_ACCENTS: Record<string, string> = {
 	expenses: "#d97706",
 	debts: "#0f766e",
 	reports: "#4f46e5",
-	settings: "#64748b",
+	settings: "#656d4a",
 };
 
 const hashString = (value: string) => {
@@ -114,7 +114,7 @@ const getNavColor = (key: string) =>
 	NAV_ACCENTS[key] || getGeneratedNavColor(key);
 
 function TopBar({
-	title,
+	// title,
 	searchPlaceholder,
 	isArabic,
 	searchInputRef,
@@ -275,15 +275,15 @@ function TopBar({
 									"relative flex flex-col h-11 min-w-29.5 items-center justify-center rounded-xl border px-3 text-md! font-semibold transition py-10 shadow-sm shadow-black/50",
 									"focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-main/60",
 									isActive
-										? "text-white shadow-sm"
+										? "text-white shadow-sm bg-gray-800 border-black dark:bg-gray-500 dark:border-gray-700"
 										: "text-white text-shadow-sm hover:brightness-110",
 								)}
 								style={
 									isActive
 										? {
-												backgroundColor: "black",
-												borderColor: "black",
-												boxShadow: `0 1px 2px rgb(15 23 42 / 0.24)`,
+												// backgroundColor: "black",
+												// borderColor: "black",
+												// boxShadow: `0 1px 2px rgb(15 23 42 / 0.24)`,
 											}
 										: {
 												backgroundColor: `${accent}`,
