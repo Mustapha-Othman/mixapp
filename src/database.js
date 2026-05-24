@@ -46,6 +46,8 @@ const DEFAULT_ADMIN_PASSWORD =
 	process.env.UNOLITESYSTEM_DEFAULT_ADMIN_PIN || "1234";
 const DEFAULT_CASHIER_PASSWORD =
 	process.env.UNOLITESYSTEM_DEFAULT_CASHIER_PIN || "1111";
+const DEFAULT_WALK_IN_CUSTOMER_NAME = "Walk-in customer/عميل عابر";
+const DEFAULT_WALK_IN_CUSTOMER_PHONE = "WALK-IN";
 const USER_PASSWORD_HASH_ALGO = "pbkdf2_sha512";
 const USER_PASSWORD_HASH_ITERATIONS = 120000;
 const USER_PASSWORD_HASH_BYTES = 64;
@@ -1546,6 +1548,40 @@ const ensureDefaultSettings = async (prisma) => {
 			},
 		});
 	}
+};
+
+const isDefaultWalkInCustomer = (customer) =>
+	normalizePhoneComparisonValue(customer?.phone) ===
+	normalizePhoneComparisonValue(DEFAULT_WALK_IN_CUSTOMER_PHONE);
+
+const ensureDefaultWalkInCustomer = async (prisma) => {
+	const existing = await prisma.customer.findFirst({
+		where: {
+			phone: DEFAULT_WALK_IN_CUSTOMER_PHONE,
+		},
+		orderBy: {
+			id: "asc",
+		},
+	});
+	const data = {
+		name: DEFAULT_WALK_IN_CUSTOMER_NAME,
+		phone: DEFAULT_WALK_IN_CUSTOMER_PHONE,
+		whatsappOptIn: false,
+		whatsappNumber: null,
+		email: null,
+		address: null,
+		deletedAt: null,
+	};
+
+	if (existing) {
+		await prisma.customer.update({
+			where: { id: existing.id },
+			data,
+		});
+		return;
+	}
+
+	await prisma.customer.create({ data });
 };
 
 const ensureInvoiceCashierColumn = async (prisma) => {
@@ -5593,6 +5629,7 @@ const ensureCurrentRuntimeSchema = async (
 		await backfillLinkedDebtSalePayments(prisma);
 		await ensureDefaultSettings(prisma);
 		await ensureDefaultAuthUsers(prisma);
+		await ensureDefaultWalkInCustomer(prisma);
 
 		const storedVersion = await getStoredSchemaVersion(prisma);
 		if (storedVersion !== CURRENT_DATABASE_SCHEMA_VERSION) {
@@ -6080,6 +6117,7 @@ export const resetDatabase = async () => {
 			await tx.technician.deleteMany();
 			await tx.supplier.deleteMany();
 		});
+		await ensureDefaultWalkInCustomer(prisma);
 	} catch (error) {
 		console.error("Database reset failed:", error);
 		throw error;
@@ -7441,6 +7479,9 @@ export const updateCustomer = async (id, payload) => {
 	if (!existing) {
 		throw new Error("Customer not found.");
 	}
+	if (isDefaultWalkInCustomer(existing)) {
+		throw new Error("Default walk-in customer cannot be modified.");
+	}
 	const data = {};
 	if (payload.name !== undefined) {
 		const name = normalizeText(payload.name);
@@ -7510,6 +7551,9 @@ export const deleteCustomer = async (id) => {
 	});
 	if (!existing) {
 		throw new Error("Customer not found.");
+	}
+	if (isDefaultWalkInCustomer(existing)) {
+		throw new Error("Default walk-in customer cannot be deleted.");
 	}
 	const [repairCount, invoiceCount] = await Promise.all([
 		prisma.repairJob.count({

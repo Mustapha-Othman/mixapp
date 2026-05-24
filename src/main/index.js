@@ -151,6 +151,9 @@ const ALL_ROLES = ["ADMIN", "CASHIER", "TECHNICIAN"];
 const FRONT_OFFICE_ROLES = ["ADMIN", "CASHIER"];
 const ADMIN_TECH_ROLES = ["ADMIN", "TECHNICIAN"];
 const ADMIN_ONLY = ["ADMIN"];
+
+app.commandLine.appendSwitch("use-angle", "gl");
+
 let isHandlingQuitFlow = false;
 const REPORT_ROLE_ACCESS = {
 	"financial-dashboard": ALL_ROLES,

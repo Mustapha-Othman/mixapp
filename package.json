@@ -6,7 +6,7 @@
 	"main": ".vite/build/main.js",
 	"private": true,
 	"scripts": {
-		"dev": "yarn rebuild:native && electron-forge start",
+		"dev": "yarn rebuild:native && electron-forge start -- --use-angle=gl",
 		"start": "yarn dev",
 		"postinstall": "prisma generate",
 		"package": "electron-forge package",

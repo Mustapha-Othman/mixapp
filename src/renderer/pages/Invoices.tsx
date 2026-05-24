@@ -26,16 +26,12 @@ import { useAppActionsStore } from "../stores/appActionsStore";
 import { useOperationsStore } from "../stores/operationsStore";
 import { useUiStore } from "../stores/uiStore";
 
-const CARD_CLASS =
-	"rounded-xl border border-gray-200 bg-white shadow-sm dark:border-[#2a2a35] dark:bg-main-black";
+const CARD_CLASS = "rounded-xl border border-gray-200 bg-white shadow-sm dark:border-[#2a2a35] dark:bg-main-black";
 const FIELD_CLASS =
 	"w-full rounded-md border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 outline-none transition focus:border-[#6366f1] focus:ring-2 focus:ring-[#6366f1]/20 dark:border-[#2a2a35] dark:bg-[#0f0f10] dark:text-white";
 const MUTED_TEXT = "text-gray-500 dark:text-[#9ca3af]";
 
-const getPaymentLabel = (
-	method: string | null | undefined,
-	t: (key: string) => string,
-) => {
+const getPaymentLabel = (method: string | null | undefined, t: (key: string) => string) => {
 	switch (method) {
 		case "CASH":
 			return t("common.cash");
@@ -121,30 +117,25 @@ function InvoicesPage() {
 	const [isRefundPinModalOpen, setIsRefundPinModalOpen] = useState(false);
 	const [refundPinValue, setRefundPinValue] = useState("");
 	const [refundPinError, setRefundPinError] = useState("");
-	const refundPinResolverRef = useRef<
-		((value: string | "cancelled") => void) | null
-	>(null);
+	const refundPinResolverRef = useRef<((value: string | "cancelled") => void) | null>(null);
 
 	const [isRefundDetailModalOpen, setIsRefundDetailModalOpen] = useState(false);
 	const [refundAmountValue, setRefundAmountValue] = useState("");
 	const [refundReasonValue, setRefundReasonValue] = useState("");
 	const [refundMaxAmount, setRefundMaxAmount] = useState(0);
-	const refundDetailResolverRef = useRef<
-		((value: { amount: number; reason: string } | "cancelled") => void) | null
-	>(null);
+	const refundDetailResolverRef = useRef<((value: { amount: number; reason: string } | "cancelled") => void) | null>(
+		null,
+	);
 	const [isItemRefundModalOpen, setIsItemRefundModalOpen] = useState(false);
 	const [areAdvancedFiltersOpen, setAreAdvancedFiltersOpen] = useState(false);
 	const [itemRefundReasonValue, setItemRefundReasonValue] = useState("");
 	const [itemRefundInvoice, setItemRefundInvoice] = useState<any | null>(null);
-	const [itemRefundSelections, setItemRefundSelections] = useState<
-		Array<{ saleItemId: number; quantity: string }>
-	>([]);
+	const [itemRefundSelections, setItemRefundSelections] = useState<Array<{ saleItemId: number; quantity: string }>>([]);
 
 	if (!bootstrap) {
 		return null;
 	}
-	const canIssueRefund =
-		currentUser?.role === "ADMIN" || currentUser?.role === "CASHIER";
+	const canIssueRefund = currentUser?.role === "ADMIN" || currentUser?.role === "CASHIER";
 
 	const fromDateLabel = `${t("common.date")} (From)`;
 	const toDateLabel = `${t("common.date")} (To)`;
@@ -168,9 +159,7 @@ function InvoicesPage() {
 		let shouldRequirePin = true;
 		try {
 			const appConfig = await api.appConfig.get();
-			shouldRequirePin = Boolean(
-				appConfig?.refundPinConfirmationEnabled ?? true,
-			);
+			shouldRequirePin = Boolean(appConfig?.refundPinConfirmationEnabled ?? true);
 		} catch {
 			shouldRequirePin = true;
 		}
@@ -183,9 +172,7 @@ function InvoicesPage() {
 		}
 		return pinInput.trim();
 	};
-	const closeRefundDetailModal = (
-		value: { amount: number; reason: string } | "cancelled",
-	) => {
+	const closeRefundDetailModal = (value: { amount: number; reason: string } | "cancelled") => {
 		setIsRefundDetailModalOpen(false);
 		const resolver = refundDetailResolverRef.current;
 		refundDetailResolverRef.current = null;
@@ -226,42 +213,30 @@ function InvoicesPage() {
 	};
 	const updateItemRefundQuantity = (saleItemId: number, quantity: string) => {
 		setItemRefundSelections((prev) =>
-			prev.map((entry) =>
-				entry.saleItemId === saleItemId ? { ...entry, quantity } : entry,
-			),
+			prev.map((entry) => (entry.saleItemId === saleItemId ? { ...entry, quantity } : entry)),
 		);
 	};
 	const getReturnedQuantityForSaleItem = (invoice: any, saleItemId: number) =>
 		(invoice?.sale?.returns || []).reduce((sum: number, returnRow: any) => {
 			const returnedForItem = (returnRow?.items || []).reduce(
 				(itemSum: number, returnItem: any) =>
-					returnItem?.saleItemId === saleItemId
-						? itemSum + Number(returnItem?.quantity || 0)
-						: itemSum,
+					returnItem?.saleItemId === saleItemId ? itemSum + Number(returnItem?.quantity || 0) : itemSum,
 				0,
 			);
 			return sum + returnedForItem;
 		}, 0);
 	const getRemainingRefundableQuantity = (invoice: any, saleItem: any) =>
-		Math.max(
-			0,
-			Number(saleItem?.quantity || 0) -
-				getReturnedQuantityForSaleItem(invoice, Number(saleItem?.id || 0)),
-		);
+		Math.max(0, Number(saleItem?.quantity || 0) - getReturnedQuantityForSaleItem(invoice, Number(saleItem?.id || 0)));
 	const invoiceHasRefundedItems = (invoice: any) =>
-		(invoice?.sale?.items || []).some(
-			(item: any) => getReturnedQuantityForSaleItem(invoice, item.id) > 0,
-		);
+		(invoice?.sale?.items || []).some((item: any) => getReturnedQuantityForSaleItem(invoice, item.id) > 0);
 	const isDebitLinkedInvoice = (invoice: any) =>
-		Boolean(invoice?.saleId) &&
-		`${invoice?.notes || ""}`.includes("DEBIT_LINKED");
+		Boolean(invoice?.saleId) && `${invoice?.notes || ""}`.includes("DEBIT_LINKED");
 	const debitBadge = (invoice: any) => {
 		if (!isDebitLinkedInvoice(invoice)) {
 			return null;
 		}
-		const settled =
-			invoice?.status === "PAID" || Number(invoice?.amountDue || 0) <= 0;
-		return settled ? "Debit Settled" : "Debit Open";
+		const settled = invoice?.status === "PAID" || Number(invoice?.amountDue || 0) <= 0;
+		return settled ? t("invoices.DebitSettled") : t("invoices.DebitOpen");
 	};
 	const getItemRefundPreview = (invoice: any) => {
 		if (!invoice?.sale?.items?.length) {
@@ -278,44 +253,26 @@ function InvoicesPage() {
 				if (!Number.isFinite(quantity) || quantity <= 0) {
 					return sum;
 				}
-				const saleItem = invoice.sale.items.find(
-					(item: any) => item.id === selection.saleItemId,
-				);
+				const saleItem = invoice.sale.items.find((item: any) => item.id === selection.saleItemId);
 				if (!saleItem) {
 					return sum;
 				}
-				const remainingRefundableQuantity = getRemainingRefundableQuantity(
-					invoice,
-					saleItem,
-				);
+				const remainingRefundableQuantity = getRemainingRefundableQuantity(invoice, saleItem);
 				const safeQuantity = Math.min(quantity, remainingRefundableQuantity);
 				return sum + Number(saleItem.unitPrice || 0) * safeQuantity;
 			}, 0),
 		);
 		const invoiceSubtotal = roundMoneySafe(Number(invoice?.subtotal || 0));
-		const invoiceDiscountAmount = roundMoneySafe(
-			Number(invoice?.discountAmount || 0),
-		);
+		const invoiceDiscountAmount = roundMoneySafe(Number(invoice?.discountAmount || 0));
 		const invoiceTaxRate = Math.max(0, Number(invoice?.taxRate || 0));
 		const currentTotal = roundMoneySafe(Number(invoice?.total || 0));
-		const refundRatio =
-			invoiceSubtotal > 0 ? Math.min(1, refundSubtotal / invoiceSubtotal) : 0;
-		const refundedDiscountAmount = roundMoneySafe(
-			invoiceDiscountAmount * refundRatio,
-		);
-		const nextSubtotal = roundMoneySafe(
-			Math.max(0, invoiceSubtotal - refundSubtotal),
-		);
-		const nextDiscountAmount = roundMoneySafe(
-			Math.max(0, invoiceDiscountAmount - refundedDiscountAmount),
-		);
+		const refundRatio = invoiceSubtotal > 0 ? Math.min(1, refundSubtotal / invoiceSubtotal) : 0;
+		const refundedDiscountAmount = roundMoneySafe(invoiceDiscountAmount * refundRatio);
+		const nextSubtotal = roundMoneySafe(Math.max(0, invoiceSubtotal - refundSubtotal));
+		const nextDiscountAmount = roundMoneySafe(Math.max(0, invoiceDiscountAmount - refundedDiscountAmount));
 		const nextTaxableAmount = Math.max(0, nextSubtotal - nextDiscountAmount);
-		const nextTaxAmount = roundMoneySafe(
-			nextTaxableAmount * (invoiceTaxRate / 100),
-		);
-		const nextTotal = roundMoneySafe(
-			Math.max(nextSubtotal + nextTaxAmount - nextDiscountAmount, 0),
-		);
+		const nextTaxAmount = roundMoneySafe(nextTaxableAmount * (invoiceTaxRate / 100));
+		const nextTotal = roundMoneySafe(Math.max(nextSubtotal + nextTaxAmount - nextDiscountAmount, 0));
 		return {
 			refundSubtotal,
 			refundedDiscountAmount,
@@ -323,8 +280,7 @@ function InvoicesPage() {
 			nextTotal,
 		};
 	};
-	const roundMoneySafe = (value: number) =>
-		Math.round((value + Number.EPSILON) * 100) / 100;
+	const roundMoneySafe = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
 
 	const handleRefundInvoice = async (invoice: any) => {
 		if (!canIssueRefund) {
@@ -345,9 +301,7 @@ function InvoicesPage() {
 				await Promise.all([
 					loadSales(),
 					loadInvoices(),
-					selectedInvoiceId === invoice.id
-						? loadInvoiceDetail(invoice.id)
-						: Promise.resolve(),
+					selectedInvoiceId === invoice.id ? loadInvoiceDetail(invoice.id) : Promise.resolve(),
 					loadInventory(500),
 					refreshLowStock(),
 					refreshBootstrap(),
@@ -369,17 +323,11 @@ function InvoicesPage() {
 			}
 			const parsedAmount = Number.parseFloat(detailInput.amount as any);
 			if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
-				addToast(
-					"error",
-					localizeErrorMessage(uiLanguage, "invoices.refundAmountInvalid"),
-				);
+				addToast("error", localizeErrorMessage(uiLanguage, "invoices.refundAmountInvalid"));
 				return;
 			}
 			if (parsedAmount > maxRefundAmount + 0.0001) {
-				addToast(
-					"error",
-					localizeErrorMessage(uiLanguage, "invoices.refundAmountExceedsPaid"),
-				);
+				addToast("error", localizeErrorMessage(uiLanguage, "invoices.refundAmountExceedsPaid"));
 				return;
 			}
 
@@ -388,17 +336,10 @@ function InvoicesPage() {
 				if (pin === "cancelled") {
 					return { cancelled: true } as const;
 				}
-				await api.repairs.refund(
-					invoice.repairJobId,
-					parsedAmount,
-					detailInput.reason.trim() || null,
-					pin,
-				);
+				await api.repairs.refund(invoice.repairJobId, parsedAmount, detailInput.reason.trim() || null, pin);
 				await Promise.all([
 					loadInvoices(),
-					selectedInvoiceId === invoice.id
-						? loadInvoiceDetail(invoice.id)
-						: Promise.resolve(),
+					selectedInvoiceId === invoice.id ? loadInvoiceDetail(invoice.id) : Promise.resolve(),
 					refreshBootstrap(),
 					loadReports(),
 				]);
@@ -409,10 +350,7 @@ function InvoicesPage() {
 		addToast("error", t("invoices.refundAvailableForSaleOrRepairOnly"));
 	};
 	const handleConfirmItemRefund = () => {
-		if (
-			!itemRefundInvoice?.saleId ||
-			!Array.isArray(itemRefundInvoice?.sale?.items)
-		) {
+		if (!itemRefundInvoice?.saleId || !Array.isArray(itemRefundInvoice?.sale?.items)) {
 			addToast("error", t("invoices.refundAvailableForSaleOrRepairOnly"));
 			closeItemRefundModal();
 			return;
@@ -426,40 +364,20 @@ function InvoicesPage() {
 		for (const selection of itemRefundSelections) {
 			const quantity = Number.parseInt(selection.quantity || "0", 10);
 			if (!Number.isFinite(quantity) || quantity < 0) {
-				addToast(
-					"error",
-					localizeErrorMessage(
-						uiLanguage,
-						"validation.quantityWholeNumberZeroOrGreater",
-					),
-				);
+				addToast("error", localizeErrorMessage(uiLanguage, "validation.quantityWholeNumberZeroOrGreater"));
 				return;
 			}
 			if (quantity === 0) {
 				continue;
 			}
-			const saleItem = itemRefundInvoice.sale.items.find(
-				(item: any) => item.id === selection.saleItemId,
-			);
+			const saleItem = itemRefundInvoice.sale.items.find((item: any) => item.id === selection.saleItemId);
 			if (!saleItem) {
-				addToast(
-					"error",
-					localizeErrorMessage(uiLanguage, "validation.returnItemNotFound"),
-				);
+				addToast("error", localizeErrorMessage(uiLanguage, "validation.returnItemNotFound"));
 				return;
 			}
-			const remainingRefundableQuantity = getRemainingRefundableQuantity(
-				itemRefundInvoice,
-				saleItem,
-			);
+			const remainingRefundableQuantity = getRemainingRefundableQuantity(itemRefundInvoice, saleItem);
 			if (quantity > remainingRefundableQuantity) {
-				addToast(
-					"error",
-					localizeErrorMessage(
-						uiLanguage,
-						"validation.returnQuantityExceedsAvailable",
-					),
-				);
+				addToast("error", localizeErrorMessage(uiLanguage, "validation.returnQuantityExceedsAvailable"));
 				return;
 			}
 			refundItems.push({
@@ -470,10 +388,7 @@ function InvoicesPage() {
 		}
 
 		if (refundItems.length < 1) {
-			addToast(
-				"error",
-				localizeErrorMessage(uiLanguage, "validation.returnItemsRequired"),
-			);
+			addToast("error", localizeErrorMessage(uiLanguage, "validation.returnItemsRequired"));
 			return;
 		}
 
@@ -495,9 +410,7 @@ function InvoicesPage() {
 			await Promise.all([
 				loadSales(),
 				loadInvoices(),
-				selectedInvoiceId === invoice.id
-					? loadInvoiceDetail(invoice.id)
-					: Promise.resolve(),
+				selectedInvoiceId === invoice.id ? loadInvoiceDetail(invoice.id) : Promise.resolve(),
 				loadInventory(500),
 				refreshLowStock(),
 				refreshBootstrap(),
@@ -509,13 +422,9 @@ function InvoicesPage() {
 	const localText = (en: string, ar: string) => (uiLanguage === "ar" ? ar : en);
 	const invoiceRows = invoices.rows || [];
 	const getInvoiceTypeLabel = (invoice: any) =>
-		invoice.repairJobId
-			? t("invoices.repairType")
-			: invoice.saleId
-				? t("invoices.saleType")
-				: t("invoices.manualType");
+		invoice.repairJobId ? t("invoices.repairType") : invoice.saleId ? t("invoices.saleType") : t("invoices.manualType");
 	const getInvoicePaymentMethod = (invoice: any) =>
-		invoice.sale?.paymentMethod || invoice.sale?.payments?.[0]?.method || null;
+		invoice.sale?.paymentMethod || invoice.sale?.payments?.[0]?.method || t("common.cash");
 	const getStatusTone = (status: string) => {
 		switch (status) {
 			case "PAID":
@@ -580,18 +489,14 @@ function InvoicesPage() {
 			},
 		);
 	}, [invoiceRows, invoices.total, toNumber]);
-	const paymentOptions = (bootstrap.enums.paymentMethod || []).map(
-		(method: string) => ({
-			value: method,
-			label: getPaymentLabel(method, t),
-		}),
-	);
-	const statusOptions = (bootstrap.enums.invoiceStatus || []).map(
-		(status: string) => ({
-			value: status,
-			label: invoicestatus(status, t),
-		}),
-	);
+	const paymentOptions = (bootstrap.enums.paymentMethod || []).map((method: string) => ({
+		value: method,
+		label: getPaymentLabel(method, t),
+	}));
+	const statusOptions = (bootstrap.enums.invoiceStatus || []).map((status: string) => ({
+		value: status,
+		label: invoicestatus(status, t),
+	}));
 	const typeOptions = [
 		{ value: "sale", label: t("invoices.saleType") },
 		{ value: "repair", label: t("invoices.repairType") },
@@ -619,11 +524,7 @@ function InvoicesPage() {
 		</span>
 	);
 	const updateSelectedInvoiceStatus = (nextStatus: string) => {
-		if (
-			!selectedInvoice ||
-			!nextStatus ||
-			nextStatus === selectedInvoice.status
-		) {
+		if (!selectedInvoice || !nextStatus || nextStatus === selectedInvoice.status) {
 			return;
 		}
 		if (
@@ -636,12 +537,7 @@ function InvoicesPage() {
 		}
 		void runTask(async () => {
 			await api.invoices.updateStatus(selectedInvoice.id, nextStatus);
-			await Promise.all([
-				loadInvoiceDetail(selectedInvoice.id),
-				loadInvoices(),
-				refreshBootstrap(),
-				loadReports(),
-			]);
+			await Promise.all([loadInvoiceDetail(selectedInvoice.id), loadInvoices(), refreshBootstrap(), loadReports()]);
 		}, t("invoices.invoiceStatusUpdated"));
 	};
 
@@ -650,14 +546,9 @@ function InvoicesPage() {
 			<div className="space-y-4 animate-page">
 				<div className="flex flex-wrap items-center justify-between gap-3">
 					<div>
-						<h2 className="text-2xl font-semibold text-gray-950 dark:text-white">
-							{t("nav.invoices")}
-						</h2>
+						<h2 className="text-2xl font-semibold text-gray-950 dark:text-white">{t("nav.invoices")}</h2>
 						<p className={`text-sm ${MUTED_TEXT}`}>
-							{localText(
-								"Sales, repair invoices, payments and returns",
-								"فواتير البيع والصيانة والمدفوعات والمرتجعات",
-							)}
+							{localText("Sales, repair invoices, payments and returns", "فواتير البيع والصيانة والمدفوعات والمرتجعات")}
 						</p>
 					</div>
 					<button
@@ -698,12 +589,8 @@ function InvoicesPage() {
 						},
 					].map((item) => (
 						<div key={item.label} className={`${CARD_CLASS} p-3`}>
-							<p className={`text-xs font-medium ${MUTED_TEXT}`}>
-								{item.label}
-							</p>
-							<p className="mt-1 text-xl font-bold text-gray-950 dark:text-white">
-								{item.value}
-							</p>
+							<p className={`text-xs font-medium ${MUTED_TEXT}`}>{item.label}</p>
+							<p className="mt-1 text-xl font-bold text-gray-950 dark:text-white">{item.value}</p>
 						</div>
 					))}
 				</div>
@@ -716,11 +603,7 @@ function InvoicesPage() {
 								onClick={() => setAreAdvancedFiltersOpen((prev) => !prev)}
 								className="inline-flex h-10 items-center gap-2 rounded-md border border-gray-200 bg-white px-3 text-sm font-medium text-gray-700 transition hover:border-[#6366f1] dark:border-[#2a2a35] dark:bg-[#0f0f10] dark:text-white"
 							>
-								{areAdvancedFiltersOpen ? (
-									<ChevronUp className="size-4" />
-								) : (
-									<ChevronDown className="size-4" />
-								)}
+								{areAdvancedFiltersOpen ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
 								{localText("Advanced", "فلاتر متقدمة")}
 							</button>
 							<button
@@ -783,9 +666,7 @@ function InvoicesPage() {
 							/>
 							<div className="grid grid-cols-2 gap-2">
 								<label className="space-y-1">
-									<span className={`text-xs font-medium ${MUTED_TEXT}`}>
-										{fromDateLabel}
-									</span>
+									<span className={`text-xs font-medium ${MUTED_TEXT}`}>{fromDateLabel}</span>
 									<input
 										aria-label={fromDateLabel}
 										type="date"
@@ -801,9 +682,7 @@ function InvoicesPage() {
 									/>
 								</label>
 								<label className="space-y-1">
-									<span className={`text-xs font-medium ${MUTED_TEXT}`}>
-										{toDateLabel}
-									</span>
+									<span className={`text-xs font-medium ${MUTED_TEXT}`}>{toDateLabel}</span>
 									<input
 										aria-label={toDateLabel}
 										type="date"
@@ -858,36 +737,18 @@ function InvoicesPage() {
 								<table className="w-full text-sm">
 									<thead className="sticky top-0 z-10 bg-gray-50 text-md! uppercase text-gray-500 dark:bg-[#0f0f10] dark:text-[#9ca3af]">
 										<tr className="text-nowrap!">
-											<th className="px-3 py-3 text-start">
-												{t("invoices.invoiceNumber")}
-											</th>
-											<th className="px-3 py-3 text-start">
-												{t("common.date")}
-											</th>
-											<th className="px-3 py-3 text-start">
-												{t("common.customer")}
-											</th>
-											<th className="px-3 py-3 text-start">
-												{t("common.type")}
-											</th>
-											<th className="px-3 py-3 text-end">
-												{t("common.total")}
-											</th>
-											<th className="px-3 py-3 text-end">
-												{t("invoices.amountPaid")}
-											</th>
-											<th className="px-3 py-3 text-end">
-												{t("invoices.due")}
-											</th>
-											<th className="px-3 py-3 text-start">
-												{t("common.status")}
-											</th>
+											<th className="px-3 py-3 text-start">{t("invoices.invoiceNumber")}</th>
+											<th className="px-3 py-3 text-start">{t("common.date")}</th>
+											<th className="px-3 py-3 text-start">{t("common.customer")}</th>
+											<th className="px-3 py-3 text-start">{t("common.type")}</th>
+											<th className="px-3 py-3 text-end">{t("common.total")}</th>
+											<th className="px-3 py-3 text-end">{t("invoices.amountPaid")}</th>
+											<th className="px-3 py-3 text-end">{t("invoices.due")}</th>
+											<th className="px-3 py-3 text-start">{t("common.status")}</th>
 											{/* <th className="px-3 py-3 text-start">
 												{localText("Payment", "الدفع")}
 											</th> */}
-											<th className="px-3 py-3 text-end">
-												{t("common.actions")}
-											</th>
+											<th className="px-3 py-3 text-end">{t("common.actions")}</th>
 										</tr>
 									</thead>
 									<tbody className="divide-y divide-gray-100 dark:divide-[#2a2a35]">
@@ -908,14 +769,8 @@ function InvoicesPage() {
 														<File className="mx-auto mb-3 size-8" />
 														<p className="font-medium text-gray-800 dark:text-white">
 															{hasActiveFilters
-																? localText(
-																		"No invoices match these filters",
-																		"لا توجد فواتير تطابق الفلاتر",
-																	)
-																: localText(
-																		"No invoices yet",
-																		"لا توجد فواتير بعد",
-																	)}
+																? localText("No invoices match these filters", "لا توجد فواتير تطابق الفلاتر")
+																: localText("No invoices yet", "لا توجد فواتير بعد")}
 														</p>
 													</div>
 												</td>
@@ -927,30 +782,19 @@ function InvoicesPage() {
 												onClick={() => setSelectedInvoiceId(invoice.id)}
 												className={cn(
 													"cursor-pointer bg-white text-gray-800 transition hover:bg-gray-50 dark:bg-main-black dark:text-white dark:hover:bg-gray-800/70 text-nowrap! text-lg",
-													selectedInvoiceId === invoice.id &&
-														"bg-indigo-50 dark:bg-gray-800",
+													selectedInvoiceId === invoice.id && "bg-indigo-50 dark:bg-gray-800",
 												)}
 											>
 												<td className="px-3 py-3 text-sm font-semibold text-gray-950 dark:text-white">
 													{invoice.invoiceNumber}
 												</td>
-												<td
-													className={`px-3 py-3 text-sm whitespace-nowrap ${MUTED_TEXT}`}
-												>
+												<td className={`px-3 py-3 text-sm whitespace-nowrap ${MUTED_TEXT}`}>
 													{safeDateLabel(invoice.createdAt)}
 												</td>
-												<td className="px-3 py-3 text-md font-bold">
-													{invoice.customer?.name || "-"}
-												</td>
-												<td className={`px-3 py-3 ${MUTED_TEXT}`}>
-													{getInvoiceTypeLabel(invoice)}
-												</td>
-												<td className="px-3 py-3 text-end font-semibold whitespace-nowrap">
-													{money(invoice.total)}
-												</td>
-												<td className="px-3 py-3 text-end whitespace-nowrap">
-													{money(invoice.amountPaid)}
-												</td>
+												<td className="px-3 py-3 text-md font-bold">{invoice.customer?.name || "-"}</td>
+												<td className={`px-3 py-3 ${MUTED_TEXT}`}>{getInvoiceTypeLabel(invoice)}</td>
+												<td className="px-3 py-3 text-end font-semibold whitespace-nowrap">{money(invoice.total)}</td>
+												<td className="px-3 py-3 text-end whitespace-nowrap">{money(invoice.amountPaid)}</td>
 												<td className="px-3 py-3 text-end font-semibold whitespace-nowrap">
 													{money(invoice.amountDue)}
 												</td>
@@ -968,10 +812,7 @@ function InvoicesPage() {
 													{getPaymentLabel(getInvoicePaymentMethod(invoice), t)}
 												</td> */}
 												{/** biome-ignore lint/a11y/useKeyWithClickEvents: action cell stops row selection */}
-												<td
-													className="px-3 py-3"
-													onClick={(event) => event.stopPropagation()}
-												>
+												<td className="px-3 py-3" onClick={(event) => event.stopPropagation()}>
 													<div className="flex justify-end gap-1">
 														<button
 															type="button"
@@ -981,16 +822,12 @@ function InvoicesPage() {
 														>
 															<Eye className="size-4" />
 														</button>
-														{invoice.status !== "PAID" &&
-														invoice.status !== "VOID" ? (
+														{invoice.status !== "PAID" && invoice.status !== "VOID" ? (
 															<button
 																type="button"
 																onClick={() => {
 																	void runTask(async () => {
-																		await api.invoices.updateStatus(
-																			invoice.id,
-																			"PAID",
-																		);
+																		await api.invoices.updateStatus(invoice.id, "PAID");
 																		await Promise.all([
 																			selectedInvoiceId === invoice.id
 																				? loadInvoiceDetail(invoice.id)
@@ -1010,8 +847,7 @@ function InvoicesPage() {
 															type="button"
 															onClick={() =>
 																void runTask(
-																	() =>
-																		api.invoices.print(invoice.id, uiLanguage),
+																	() => api.invoices.print(invoice.id, uiLanguage),
 																	t("sales.receiptSentToPrinter"),
 																)
 															}
@@ -1024,9 +860,7 @@ function InvoicesPage() {
 															type="button"
 															onClick={() => {
 																if (
-																	!window.confirm(
-																		`${t("invoices.deleteInvoiceConfirm")} ${invoice.invoiceNumber}?`,
-																	)
+																	!window.confirm(`${t("invoices.deleteInvoiceConfirm")} ${invoice.invoiceNumber}?`)
 																) {
 																	return;
 																}
@@ -1036,10 +870,7 @@ function InvoicesPage() {
 																		setSelectedInvoiceId(null);
 																		setSelectedInvoice(null);
 																	}
-																	await Promise.all([
-																		loadInvoices(),
-																		refreshBootstrap(),
-																	]);
+																	await Promise.all([loadInvoices(), refreshBootstrap()]);
 																}, t("invoices.invoiceDeleted"));
 															}}
 															className="rounded-md border border-red-500/40 p-2 text-red-600 hover:bg-red-500 hover:text-white dark:text-red-300"
@@ -1057,31 +888,29 @@ function InvoicesPage() {
 							<Pager
 								page={invoices.page}
 								totalPages={invoices.totalPages}
-								onPageChange={(nextPage) =>
-									setInvoiceQuery((prev: any) => ({ ...prev, page: nextPage }))
-								}
+								onPageChange={(nextPage) => setInvoiceQuery((prev: any) => ({ ...prev, page: nextPage }))}
 							/>
 						</div>
 					</div>
 
 					<div className={`${CARD_CLASS} p-4`}>
 						<div className="mb-4 flex items-center justify-between gap-2">
-							<h3 className="text-lg font-semibold text-gray-950 dark:text-white">
+							<h3 className="text-lg flex-1 font-semibold text-gray-950 dark:text-white">
 								{t("invoices.invoiceDetail")}
 							</h3>
-							{selectedInvoice
-								? renderStatusBadge(selectedInvoice.status)
-								: null}
+							{selectedInvoice ? renderStatusBadge(selectedInvoice.status) : null}
+							{debitBadge(selectedInvoice) ? (
+								<p className="inline-flex rounded-full border border-amber-500/40 bg-amber-500/10 px-3 py-1 text-xs font-semibold text-amber-700 dark:text-amber-300">
+									{debitBadge(selectedInvoice)}
+								</p>
+							) : null}
 						</div>
 						{selectedInvoice ? (
 							<div className="space-y-4">
 								<div>
-									<p className="text-2xl font-bold text-gray-950 dark:text-white">
-										{selectedInvoice.invoiceNumber}
-									</p>
+									<p className="text-2xl font-bold text-gray-950 dark:text-white">{selectedInvoice.invoiceNumber}</p>
 									<p className={MUTED_TEXT}>
-										{selectedInvoice.customer?.name || "-"} ·{" "}
-										{getInvoiceTypeLabel(selectedInvoice)}
+										{selectedInvoice.customer?.name || "-"} · {getInvoiceTypeLabel(selectedInvoice)}
 									</p>
 								</div>
 								<div className="grid grid-cols-3 gap-2">
@@ -1099,80 +928,57 @@ function InvoicesPage() {
 											value: money(selectedInvoice.amountDue),
 										},
 									].map((item) => (
-										<div
-											key={item.label}
-											className="rounded-lg bg-gray-50 p-3 dark:bg-[#0f0f10]"
-										>
-											<p className={`text-[11px] ${MUTED_TEXT}`}>
-												{item.label}
-											</p>
-											<p className="mt-1 text-sm font-bold text-gray-950 dark:text-white">
-												{item.value}
-											</p>
+										<div key={item.label} className="rounded-lg bg-gray-50 p-3 dark:bg-[#0f0f10]">
+											<p className={`text-[11px] ${MUTED_TEXT}`}>{item.label}</p>
+											<p className="mt-1 text-sm font-bold text-gray-950 dark:text-white">{item.value}</p>
 										</div>
 									))}
 								</div>
 								<div className="grid grid-cols-2 gap-2 text-sm">
 									<p className={MUTED_TEXT}>
 										{t("invoices.cashier")}:{" "}
-										<span className="text-gray-900 dark:text-white">
-											{selectedInvoice.cashierName || "-"}
-										</span>
+										<span className="text-gray-900 dark:text-white">{selectedInvoice.cashierName || "-"}</span>
 									</p>
 									<p className={MUTED_TEXT}>
 										{t("invoices.dueDate")}:{" "}
-										<span className="text-gray-900 dark:text-white">
-											{safeDateLabel(selectedInvoice.dueDate)}
-										</span>
+										<span className="text-gray-900 dark:text-white">{safeDateLabel(selectedInvoice.dueDate)}</span>
 									</p>
 									<p className={MUTED_TEXT}>
 										{localText("Payment", "الدفع")}:{" "}
 										<span className="text-gray-900 dark:text-white">
-											{getPaymentLabel(
-												getInvoicePaymentMethod(selectedInvoice),
-												t,
-											)}
+											{getPaymentLabel(getInvoicePaymentMethod(selectedInvoice), t)}
 										</span>
 									</p>
 									<p className={MUTED_TEXT}>
 										{t("common.date")}:{" "}
-										<span className="text-gray-900 dark:text-white">
-											{safeDateLabel(selectedInvoice.createdAt)}
-										</span>
+										<span className="text-gray-900 dark:text-white">{safeDateLabel(selectedInvoice.createdAt)}</span>
 									</p>
 								</div>
-								{debitBadge(selectedInvoice) ? (
-									<p className="inline-flex rounded-full border border-amber-500/40 bg-amber-500/10 px-3 py-1 text-xs font-semibold text-amber-700 dark:text-amber-300">
-										{debitBadge(selectedInvoice)}
-									</p>
-								) : null}
+								{selectedInvoice?.sale?.notes && (
+									<div className="bg-gray-100/60 text-md text-black dark:text-white py-2 p-2 rounded-lg dark:bg-black">
+										<span className="text-sm text-gray-600 dark:text-gray-400">{t("common.notes")}:- </span>
+										{selectedInvoice?.sale?.notes}
+									</div>
+								)}
+
 								{selectedInvoice?.repairJob ? (
 									<button
 										className="inline-flex w-full items-center gap-x-2 rounded-md border border-main bg-white px-0 py-0 text-sm font-bold! text-main overflow-hidden dark:bg-main-black dark:text-white"
 										type="button"
-										onClick={() =>
-											openRepairDetail(selectedInvoice?.repairJob?.id)
-										}
+										onClick={() => openRepairDetail(selectedInvoice?.repairJob?.id)}
 									>
 										<Wrench className="size-10 bg-main text-white p-2" />
-										{t("customers.openRepairJob")}{" "}
-										{selectedInvoice?.repairJob?.ticketNumber}
+										{t("customers.openRepairJob")} {selectedInvoice?.repairJob?.ticketNumber}
 									</button>
 								) : null}
 								{(selectedInvoice?.sale?.items?.length || 0) > 0 ? (
 									<div className="border-t border-gray-200 pt-3 dark:border-[#2a2a35]">
-										<p className="mb-2 text-sm font-semibold text-gray-950 dark:text-white">
-											{t("sales.items")}
-										</p>
+										<p className="mb-2 text-sm font-semibold text-gray-950 dark:text-white">{t("sales.items")}</p>
 										<ul className="max-h-44 space-y-2 overflow-y-auto pr-1 text-sm">
 											{(selectedInvoice.sale?.items || []).map((item: any) => {
-												const returnedQuantity = getReturnedQuantityForSaleItem(
-													selectedInvoice,
-													item.id,
-												);
+												const returnedQuantity = getReturnedQuantityForSaleItem(selectedInvoice, item.id);
 												const isFullyRefunded =
-													returnedQuantity >= Number(item.quantity || 0) &&
-													Number(item.quantity || 0) > 0;
+													returnedQuantity >= Number(item.quantity || 0) && Number(item.quantity || 0) > 0;
 												return (
 													<li
 														key={item.id}
@@ -1192,9 +998,7 @@ function InvoicesPage() {
 															</p>
 														</div>
 														<div className="text-end">
-															<p className="font-semibold text-gray-950 dark:text-white">
-																{money(item.subtotal)}
-															</p>
+															<p className="font-semibold text-gray-950 dark:text-white">{money(item.subtotal)}</p>
 															{returnedQuantity > 0 ? (
 																<p className="text-xs text-amber-600 dark:text-amber-300">
 																	{returnedQuantity}/{item.quantity}
@@ -1213,24 +1017,16 @@ function InvoicesPage() {
 											{t("repairDetail.partsUsed") || "Parts"}
 										</p>
 										<ul className="max-h-44 space-y-2 overflow-y-auto pr-1 text-sm">
-											{(selectedInvoice.repairJob?.parts || []).map(
-												(part: any) => (
-													<li
-														key={part.id}
-														className="flex justify-between rounded-lg bg-gray-50 p-2 dark:bg-[#0f0f10]"
-													>
-														<span className="truncate text-gray-950 dark:text-white">
-															{part.partName || part.inventoryItem?.name || "-"}
-														</span>
-														<span className="font-semibold text-gray-950 dark:text-white">
-															{money(
-																Number(part.unitCost || 0) *
-																	Number(part.quantity || 1),
-															)}
-														</span>
-													</li>
-												),
-											)}
+											{(selectedInvoice.repairJob?.parts || []).map((part: any) => (
+												<li key={part.id} className="flex justify-between rounded-lg bg-gray-50 p-2 dark:bg-[#0f0f10]">
+													<span className="truncate text-gray-950 dark:text-white">
+														{part.partName || part.inventoryItem?.name || "-"}
+													</span>
+													<span className="font-semibold text-gray-950 dark:text-white">
+														{money(Number(part.unitCost || 0) * Number(part.quantity || 1))}
+													</span>
+												</li>
+											))}
 										</ul>
 									</div>
 								) : null}
@@ -1240,37 +1036,26 @@ function InvoicesPage() {
 											{t("repairDetail.services") || "Services"}
 										</p>
 										<ul className="max-h-44 space-y-2 overflow-y-auto pr-1 text-sm">
-											{(selectedInvoice.repairJob?.services || []).map(
-												(service: any) => (
-													<li
-														key={service.id}
-														className="flex justify-between rounded-lg bg-gray-50 p-2 dark:bg-[#0f0f10]"
-													>
-														<span className="truncate text-gray-950 dark:text-white">
-															{service.name || "-"}
-														</span>
-														<span className="font-semibold text-gray-950 dark:text-white">
-															{money(
-																Number(service.unitPrice || 0) *
-																	Number(service.quantity || 1),
-															)}
-														</span>
-													</li>
-												),
-											)}
+											{(selectedInvoice.repairJob?.services || []).map((service: any) => (
+												<li
+													key={service.id}
+													className="flex justify-between rounded-lg bg-gray-50 p-2 dark:bg-[#0f0f10]"
+												>
+													<span className="truncate text-gray-950 dark:text-white">{service.name || "-"}</span>
+													<span className="font-semibold text-gray-950 dark:text-white">
+														{money(Number(service.unitPrice || 0) * Number(service.quantity || 1))}
+													</span>
+												</li>
+											))}
 										</ul>
 									</div>
 								) : null}
 								<label className="space-y-1">
-									<span className={`text-xs font-medium ${MUTED_TEXT}`}>
-										{t("common.status")}
-									</span>
+									<span className={`text-xs font-medium ${MUTED_TEXT}`}>{t("common.status")}</span>
 									<select
 										aria-label={t("common.status")}
 										value={selectedInvoice.status}
-										onChange={(event) =>
-											updateSelectedInvoiceStatus(event.target.value)
-										}
+										onChange={(event) => updateSelectedInvoiceStatus(event.target.value)}
 										className={cn(FIELD_CLASS, "text-sm! mb-10")}
 									>
 										{bootstrap.enums.invoiceStatus.map((status: string) => (
@@ -1293,10 +1078,7 @@ function InvoicesPage() {
 										type="button"
 										onClick={() =>
 											void runTask(
-												() =>
-													api.invoices
-														.generatePdf(selectedInvoice.id, uiLanguage)
-														.then(() => undefined),
+												() => api.invoices.generatePdf(selectedInvoice.id, uiLanguage).then(() => undefined),
 												t("invoices.invoicePdfGenerated"),
 											)
 										}
@@ -1309,8 +1091,7 @@ function InvoicesPage() {
 										type="button"
 										onClick={() =>
 											void runTask(
-												() =>
-													api.invoices.print(selectedInvoice.id, uiLanguage),
+												() => api.invoices.print(selectedInvoice.id, uiLanguage),
 												t("sales.receiptSentToPrinter"),
 											)
 										}
@@ -1319,8 +1100,7 @@ function InvoicesPage() {
 										<PrinterIcon className="size-4" />
 										{t("invoices.reprint")}
 									</button>
-									{canIssueRefund &&
-									(selectedInvoice.saleId || selectedInvoice.repairJobId) ? (
+									{canIssueRefund && (selectedInvoice.saleId || selectedInvoice.repairJobId) ? (
 										<button
 											type="button"
 											onClick={() => handleRefundInvoice(selectedInvoice)}
@@ -1331,9 +1111,7 @@ function InvoicesPage() {
 											{t("common.refund")}
 										</button>
 									) : null}
-									{canIssueRefund &&
-									selectedInvoice.saleId &&
-									(selectedInvoice.sale?.items?.length || 0) > 1 ? (
+									{canIssueRefund && selectedInvoice.saleId && (selectedInvoice.sale?.items?.length || 0) > 1 ? (
 										<button
 											type="button"
 											onClick={() => openItemRefundModal(selectedInvoice)}
@@ -1347,21 +1125,13 @@ function InvoicesPage() {
 									<button
 										type="button"
 										onClick={() => {
-											if (
-												!window.confirm(
-													`${t("invoices.deleteInvoiceConfirm")} ${selectedInvoice.invoiceNumber}?`,
-												)
-											)
+											if (!window.confirm(`${t("invoices.deleteInvoiceConfirm")} ${selectedInvoice.invoiceNumber}?`))
 												return;
 											void runTask(async () => {
 												await api.invoices.delete(selectedInvoice.id);
 												setSelectedInvoiceId(null);
 												setSelectedInvoice(null);
-												await Promise.all([
-													loadInvoices(),
-													refreshBootstrap(),
-													loadReports(),
-												]);
+												await Promise.all([loadInvoices(), refreshBootstrap(), loadReports()]);
 											}, t("invoices.invoiceDeleted"));
 										}}
 										className="inline-flex items-center justify-center gap-2 rounded-md bg-red-600 px-3 py-2 text-sm font-medium text-white"
@@ -1380,15 +1150,9 @@ function InvoicesPage() {
 					</div>
 				</div>
 			</div>
-			<Modal
-				title={t("common.refund")}
-				open={isRefundPinModalOpen}
-				onClose={() => closeRefundPinModal("cancelled")}
-			>
+			<Modal title={t("common.refund")} open={isRefundPinModalOpen} onClose={() => closeRefundPinModal("cancelled")}>
 				<div className="space-y-3">
-					<p className="text-lg text-black dark:text-white">
-						{t("invoices.refundPinPrompt")}
-					</p>
+					<p className="text-lg text-black dark:text-white">{t("invoices.refundPinPrompt")}</p>
 					<label className="space-y-1">
 						<span className="text-md text-[#9ca3af]">PIN</span>
 						<input
@@ -1410,9 +1174,7 @@ function InvoicesPage() {
 							className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
 						/>
 					</label>
-					{refundPinError ? (
-						<p className="text-xs text-[#ef4444]">{refundPinError}</p>
-					) : null}
+					{refundPinError ? <p className="text-xs text-[#ef4444]">{refundPinError}</p> : null}
 					<div className="flex justify-end gap-2 pt-10">
 						<button
 							type="button"
@@ -1440,9 +1202,7 @@ function InvoicesPage() {
 			>
 				<div className="space-y-3">
 					<label className="space-y-1 pb-10">
-						<span className="text-lg text-[#9ca3af]">
-							{t("invoices.refundAmountPrompt")}
-						</span>
+						<span className="text-lg text-[#9ca3af]">{t("invoices.refundAmountPrompt")}</span>
 						<input
 							type="number"
 							step="0.01"
@@ -1453,9 +1213,7 @@ function InvoicesPage() {
 						/>
 					</label>
 					<label className="space-y-1">
-						<span className="text-lg text-[#9ca3af]">
-							{t("invoices.refundReasonOptional")}
-						</span>
+						<span className="text-lg text-[#9ca3af]">{t("invoices.refundReasonOptional")}</span>
 						<input
 							type="text"
 							value={refundReasonValue}
@@ -1494,25 +1252,17 @@ function InvoicesPage() {
 					</div>
 				</div>
 			</Modal>
-			<Modal
-				title={t("invoices.refundSelectedItems")}
-				open={isItemRefundModalOpen}
-				onClose={closeItemRefundModal}
-			>
+			<Modal title={t("invoices.refundSelectedItems")} open={isItemRefundModalOpen} onClose={closeItemRefundModal}>
 				<div className="space-y-4">
 					{(() => {
 						const preview = getItemRefundPreview(itemRefundInvoice);
 						return (
 							<div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3">
-								<p className="text-md font-extrabold text-[#f1f1f3] ">
-									{t("invoices.refundPreview")}
-								</p>
+								<p className="text-md font-extrabold text-[#f1f1f3] ">{t("invoices.refundPreview")}</p>
 								<div className="mt-2 grid grid-cols-2 gap-2 text-md dark:text-gray-400 text-gray-500">
 									<p>
 										{t("invoices.refundSelectedSubtotal")}:{" "}
-										<span className="dark:text-white text-main! font-extrabold">
-											{money(preview.refundSubtotal)}
-										</span>
+										<span className="dark:text-white text-main! font-extrabold">{money(preview.refundSubtotal)}</span>
 									</p>
 									<p>
 										{t("invoices.refundDiscountShare")}:{" "}
@@ -1522,51 +1272,33 @@ function InvoicesPage() {
 									</p>
 									<p>
 										{t("invoices.refundCalculatedAmount")}:{" "}
-										<span className="dark:text-white text-main! font-extrabold">
-											{money(preview.refundAmount)}
-										</span>
+										<span className="dark:text-white text-main! font-extrabold">{money(preview.refundAmount)}</span>
 									</p>
 									<p>
 										{t("invoices.refundNextInvoiceTotal")}:{" "}
-										<span className="dark:text-white text-main! font-extrabold">
-											{money(preview.nextTotal)}
-										</span>
+										<span className="dark:text-white text-main! font-extrabold">{money(preview.nextTotal)}</span>
 									</p>
 								</div>
 							</div>
 						);
 					})()}
-					<p className="text-sm text-[#9ca3af]">
-						{t("invoices.selectItemsToRefund")}
-					</p>
+					<p className="text-sm text-[#9ca3af]">{t("invoices.selectItemsToRefund")}</p>
 					<div className="max-h-[50vh] space-y-3 overflow-y-auto pr-1">
 						{itemRefundInvoice?.sale?.items?.map((item: any) => {
-							const returnedQuantity = getReturnedQuantityForSaleItem(
-								itemRefundInvoice,
-								item.id,
-							);
-							const remainingRefundableQuantity =
-								getRemainingRefundableQuantity(itemRefundInvoice, item);
+							const returnedQuantity = getReturnedQuantityForSaleItem(itemRefundInvoice, item.id);
+							const remainingRefundableQuantity = getRemainingRefundableQuantity(itemRefundInvoice, item);
 							const selectedQuantity =
-								itemRefundSelections.find(
-									(entry) => entry.saleItemId === item.id,
-								)?.quantity || "0";
+								itemRefundSelections.find((entry) => entry.saleItemId === item.id)?.quantity || "0";
 							return (
-								<div
-									key={item.id}
-									className="rounded-lg border border-[#2a2a35] p-3"
-								>
+								<div key={item.id} className="rounded-lg border border-[#2a2a35] p-3">
 									<div className="flex items-start justify-between gap-3">
 										<div>
-											<p className="text-sm font-medium text-[#f1f1f3]">
-												{item.inventoryItem?.name || "-"}
-											</p>
+											<p className="text-sm font-medium text-[#f1f1f3]">{item.inventoryItem?.name || "-"}</p>
 											<p className="text-xs text-[#9ca3af]">
 												{item.quantity} x {money(item.unitPrice)}
 											</p>
 											<p className="text-xs text-[#9ca3af]">
-												{t("invoices.availableToRefund")}:{" "}
-												{remainingRefundableQuantity}
+												{t("invoices.availableToRefund")}: {remainingRefundableQuantity}
 											</p>
 											<p className="text-xs text-[#9ca3af]">
 												{t("invoices.returnedAlready")}: {returnedQuantity}
@@ -1580,9 +1312,7 @@ function InvoicesPage() {
 												max={remainingRefundableQuantity}
 												step="1"
 												value={selectedQuantity}
-												onChange={(event) =>
-													updateItemRefundQuantity(item.id, event.target.value)
-												}
+												onChange={(event) => updateItemRefundQuantity(item.id, event.target.value)}
 												className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-2 py-1 text-sm text-[#f1f1f3]"
 											/>
 										</label>

@@ -86,6 +86,10 @@ const POS_PRODUCT_VIEW_MODE_KEY = "unoliteSystem.pos.productViewMode";
 const POS_PRODUCTS_PAGE_SIZE = 32;
 const POS_SHOW_ALL_PAGE_SIZE = 100;
 
+const isWalkInCustomer = (customer: any) =>
+	`${customer?.phone || ""}`.trim().toUpperCase() === "WALK-IN" ||
+	`${customer?.name || ""}`.trim().toLowerCase() === "walk-in customer";
+
 const formatDateInputValue = (date: Date) => {
 	const year = date.getFullYear();
 	const month = `${date.getMonth() + 1}`.padStart(2, "0");
@@ -347,17 +351,31 @@ function SalesPage() {
 					posVisibleStartIndex + visiblePosProducts.length - 1,
 				)
 			: 0;
+	const walkInCustomer = useMemo(
+		() => customers.rows.find((customer: any) => isWalkInCustomer(customer)) || null,
+		[customers.rows],
+	);
 	const selectedPosCustomer = useMemo(
 		() =>
 			customers.rows.find(
 				(customer: any) => `${customer.id}` === posCustomerId,
-			) || null,
-		[customers.rows, posCustomerId],
+			) ||
+			walkInCustomer ||
+			null,
+		[customers.rows, posCustomerId, walkInCustomer],
 	);
+	useEffect(() => {
+		if (!posCustomerId && walkInCustomer?.id) {
+			setPosCustomerId(`${walkInCustomer.id}`);
+		}
+	}, [posCustomerId, setPosCustomerId, walkInCustomer]);
 	const filteredPosCustomers = useMemo(() => {
 		const searchTerm = posCustomerSearch.trim().toLowerCase();
 		return customers.rows
 			.filter((customer: any) => {
+				if (isWalkInCustomer(customer)) {
+					return false;
+				}
 				if (!searchTerm) {
 					return true;
 				}
@@ -1130,15 +1148,18 @@ function SalesPage() {
 															);
 															return;
 														}
-														setPosCustomerId("");
+															setPosCustomerId(
+																walkInCustomer?.id ? `${walkInCustomer.id}` : "",
+															);
 														setPosCustomerSearch("");
 														setIsPosCustomerMenuOpen(false);
 												}}
 												className={cn(
 													"block w-full rounded-md px-2 py-2 text-start text-sm",
-													!posCustomerId
-														? "bg-(--primary) text-white"
-														: "text-(--subtle) hover:bg-(--bg)",
+														selectedPosCustomer &&
+														isWalkInCustomer(selectedPosCustomer)
+															? "bg-(--primary) text-white"
+															: "text-(--subtle) hover:bg-(--bg)",
 												)}
 											>
 												{t("sales.walkInCustomer")}

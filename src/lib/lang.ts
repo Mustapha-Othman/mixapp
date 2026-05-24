@@ -249,6 +249,11 @@ export const UI_TRANSLATIONS: TranslationNode = {
 			en: "Make Paid ?",
 			ar: "تم الدفع؟",
 		},
+		cash: { en: "Cash", ar: "نقدي" },
+		card: { en: "Credit Card", ar: "بطاقة" },
+		transfer: { en: "Transfer", ar: "تحويل" },
+		mobile: { en: "Mobile Cash", ar: "تحويل كاش" },
+		other: { en: "Other", ar: "آخري" },
 	},
 
 	// Customers
@@ -655,6 +660,8 @@ export const UI_TRANSLATIONS: TranslationNode = {
 
 	// Invoices
 	invoices: {
+		DebitSettled: { en: "Debit Settled", ar: "دين مدفوع" },
+		DebitOpen: { en: "Debit Open", ar: "فاتوره مدان" },
 		allStatuses: { en: "All Statuses", ar: "جميع الحالات" },
 		allTypes: { en: "All Types", ar: "جميع الأنواع" },
 		amountPaid: { en: "Amount paid", ar: "المبلغ المدفوع" },
@@ -2324,7 +2331,7 @@ export const UI_TRANSLATIONS: TranslationNode = {
 		settings: { en: "Settings", ar: "الإعدادات" },
 		cash: { en: "Cash", ar: "نقدي" },
 		card: { en: "Card", ar: "بطاقة" },
-		mobile: { en: "Mobile", ar: "هاتف" },
+		mobile: { en: "Mobile", ar: "تحويل كاش" },
 		transfer: { en: "Transfer", ar: "تحويل" },
 		other: { en: "Other", ar: "أخرى" },
 		split: { en: "Split", ar: "مجزأ" },
@@ -2422,7 +2429,7 @@ export const UI_TRANSLATIONS: TranslationNode = {
 		job: { en: "Job", ar: "عمل" },
 		cash: { en: "Cash", ar: "نقدي" },
 		card: { en: "Card", ar: "بطاقة" },
-		mobile: { en: "Mobile", ar: "هاتف" },
+		mobile: { en: "Mobile", ar: "تحويل كاش" },
 		payment: { en: "Payment", ar: "دفع" },
 		payments: { en: "Payments", ar: "مدفوعات" },
 		method: { en: "Method", ar: "طريقة" },
@@ -2749,7 +2756,7 @@ export const UI_TRANSLATIONS: TranslationNode = {
 		payment: { en: "Payment", ar: "الدفع" },
 		paymentCard: { en: "Card", ar: "بطاقة" },
 		paymentCash: { en: "Cash", ar: "نقدي" },
-		paymentMobile: { en: "Mobile", ar: "موبايل" },
+		paymentMobile: { en: "Mobile", ar: "تحويل كاش" },
 		paymentTransfer: { en: "Transfer", ar: "تحويل" },
 		percentDiscount: { en: "Percent", ar: "نسبة مئوية" },
 		placeBarcodeInFrame: {
@@ -3745,9 +3752,7 @@ export const UI_TRANSLATIONS: TranslationNode = {
 	},
 };
 
-const isTranslationEntry = (
-	value: TranslationNode | TranslationEntry,
-): value is TranslationEntry =>
+const isTranslationEntry = (value: TranslationNode | TranslationEntry): value is TranslationEntry =>
 	typeof value === "object" &&
 	value !== null &&
 	"en" in value &&
@@ -3775,14 +3780,10 @@ const FLAT_TRANSLATIONS = flattenTranslations(UI_TRANSLATIONS);
 
 const RAW_ERROR_MESSAGE_KEY_MAP: Record<string, string> = {
 	"A sale must include at least one item.": "validation.saleMustIncludeItems",
-	"Account is temporarily locked due to failed logins.":
-		"validation.accountTemporarilyLocked",
-	"Adjustment must be a non-zero integer.":
-		"validation.adjustmentMustBeNonZero",
-	"Another category with this name already exists.":
-		"validation.categoryAlreadyExists",
-	"At least one active admin user is required.":
-		"validation.activeAdminRequired",
+	"Account is temporarily locked due to failed logins.": "validation.accountTemporarilyLocked",
+	"Adjustment must be a non-zero integer.": "validation.adjustmentMustBeNonZero",
+	"Another category with this name already exists.": "validation.categoryAlreadyExists",
+	"At least one active admin user is required.": "validation.activeAdminRequired",
 	"At least one category is required.": "validation.atLeastOneCategoryRequired",
 	"Backup output path is required.": "validation.backupOutputPathRequired",
 	"Cannot hold an empty sale.": "validation.cannotHoldEmptySale",
@@ -3790,14 +3791,11 @@ const RAW_ERROR_MESSAGE_KEY_MAP: Record<string, string> = {
 	"Category already exists.": "validation.categoryAlreadyExists",
 	"Category is required.": "validation.categoryRequired",
 	"Category name is required.": "settings.categoryNameRequired",
-	"Category name must be 40 characters or fewer.":
-		"validation.categoryNameTooLong",
+	"Category name must be 40 characters or fewer.": "validation.categoryNameTooLong",
 	"Category not found.": "validation.categoryNotFound",
 	"Current PIN is invalid.": "validation.currentPinInvalid",
-	"Customer could not be resolved for invoice.":
-		"validation.customerResolutionFailed",
-	"Customer is required for new repair tickets.":
-		"validation.repairTicketCustomerRequired",
+	"Customer could not be resolved for invoice.": "validation.customerResolutionFailed",
+	"Customer is required for new repair tickets.": "validation.repairTicketCustomerRequired",
 	"Customer is required.": "validation.customerRequired",
 	"Customer name cannot be empty.": "validation.customerNameEmpty",
 	"Customer name is required.": "validation.customerNameRequired",
@@ -3807,8 +3805,7 @@ const RAW_ERROR_MESSAGE_KEY_MAP: Record<string, string> = {
 	"Cannot delete customer with linked repair jobs or invoices. Delete linked repairs and invoices first.":
 		"validation.customerHasLinkedRepairsOrInvoices",
 	"Database schema is missing.": "validation.databaseSchemaMissing",
-	"Device info and issue description are required.":
-		"validation.deviceIssueRequired",
+	"Device info and issue description are required.": "validation.deviceIssueRequired",
 	"Due date is required.": "validation.dueDateRequired",
 	"Expense description is required.": "validation.expenseDescriptionRequired",
 	"Expense not found.": "validation.expenseNotFound",
@@ -3821,80 +3818,59 @@ const RAW_ERROR_MESSAGE_KEY_MAP: Record<string, string> = {
 	"Invalid user role.": "validation.invalidUserRole",
 	"Invalid username or PIN.": "validation.loginFailed",
 	"Inventory item SKU cannot be empty.": "validation.inventorySkuRequired",
-	"Inventory item name and SKU are required.":
-		"validation.inventoryNameSkuRequired",
+	"Inventory item name and SKU are required.": "validation.inventoryNameSkuRequired",
 	"Inventory item name cannot be empty.": "validation.inventoryNameRequired",
 	"Inventory item not found.": "validation.inventoryItemNotFound",
 	"Invoice not found.": "validation.invoiceNotFound",
-	"Repair job already has an invoice.":
-		"validation.invoiceAlreadyCreatedForRepair",
+	"Repair job already has an invoice.": "validation.invoiceAlreadyCreatedForRepair",
 	"Invoice subtotal is required.": "validation.invoiceSubtotalRequired",
-	"No customer fields were provided for update.":
-		"validation.customerUpdateNoFields",
-	"No inventory categories are configured.":
-		"validation.noInventoryCategoriesConfigured",
+	"No customer fields were provided for update.": "validation.customerUpdateNoFields",
+	"No inventory categories are configured.": "validation.noInventoryCategoriesConfigured",
 	"No paid amount is available to refund.": "invoices.noPaidAmountToRefund",
 	"Not enough stock available.": "validation.notEnoughStock",
 	"No printers available on the network": "main.noPrintersAvailable",
 	"No printers available on the network.": "main.noPrintersAvailable",
-	"One of the selected inventory items no longer exists.":
-		"validation.inventorySelectionUnavailable",
+	"One of the selected inventory items no longer exists.": "validation.inventorySelectionUnavailable",
 	"Payment method is required.": "validation.paymentMethodRequired",
 	"Price change reason is required.": "validation.priceChangeReasonRequired",
-	"Provide repairJobId, saleId, or customerId for invoice creation.":
-		"validation.invoiceCreationReferenceRequired",
-	"Purchase order created but could not be loaded.":
-		"validation.purchaseOrderCreateLoadFailed",
-	"Purchase order must contain at least one item.":
-		"validation.purchaseOrderItemsRequired",
+	"Provide repairJobId, saleId, or customerId for invoice creation.": "validation.invoiceCreationReferenceRequired",
+	"Purchase order created but could not be loaded.": "validation.purchaseOrderCreateLoadFailed",
+	"Purchase order must contain at least one item.": "validation.purchaseOrderItemsRequired",
 	"Purchase order not found.": "validation.purchaseOrderNotFound",
-	"Purchase order received but could not be loaded.":
-		"validation.purchaseOrderReceiveLoadFailed",
-	"Refund amount cannot exceed amount paid.":
-		"invoices.refundAmountExceedsPaid",
+	"Purchase order received but could not be loaded.": "validation.purchaseOrderReceiveLoadFailed",
+	"Refund amount cannot exceed amount paid.": "invoices.refundAmountExceedsPaid",
 	"Refund amount must be greater than zero.": "invoices.refundAmountInvalid",
 	"Refund not found.": "validation.refundNotFound",
-	"Repair and sale are already linked to different invoices.":
-		"validation.invoiceRepairSaleConflict",
+	"Repair and sale are already linked to different invoices.": "validation.invoiceRepairSaleConflict",
 	"Repair invoice not found.": "validation.repairInvoiceNotFound",
 	"Repair job not found.": "validation.repairJobNotFound",
-	"Return quantity exceeds available quantity.":
-		"validation.returnQuantityExceedsAvailable",
+	"Return quantity exceeds available quantity.": "validation.returnQuantityExceedsAvailable",
 	"Sale item not found.": "validation.returnItemNotFound",
 	"A return must include at least one item.": "validation.returnItemsRequired",
-	"Cannot return items for a voided sale.":
-		"validation.returnNotAllowedForVoidedSale",
+	"Cannot return items for a voided sale.": "validation.returnNotAllowedForVoidedSale",
 	"Restore file does not exist.": "validation.restoreFileNotFound",
 	"Restore source path is required.": "validation.restoreSourcePathRequired",
 	"Sale not found.": "validation.saleNotFound",
-	"Selected inventory image path does not exist.":
-		"validation.inventoryImagePathMissing",
+	"Selected inventory image path does not exist.": "validation.inventoryImagePathMissing",
 	"Selected photo path does not exist.": "validation.selectedPhotoPathMissing",
 	"Stock cannot become negative.": "validation.stockCannotBeNegative",
-	"Supplier name, contact person, and phone are required.":
-		"validation.supplierFieldsRequired",
+	"Supplier name, contact person, and phone are required.": "validation.supplierFieldsRequired",
 	"Supplier not found.": "validation.supplierNotFound",
-	"Technician name, phone, and specialty are required.":
-		"validation.technicianFieldsRequired",
+	"Technician name, phone, and specialty are required.": "validation.technicianFieldsRequired",
 	"Technician not found.": "validation.technicianNotFound",
-	"Total received amount is lower than the sale total":
-		"validation.saleReceivedAmountTooLow",
-	"Total received amount is lower than the sale total.":
-		"validation.saleReceivedAmountTooLow",
-	"Unsupported report type for export.":
-		"validation.reportTypeUnsupportedExport",
+	"Total received amount is lower than the sale total": "validation.saleReceivedAmountTooLow",
+	"Total received amount is lower than the sale total.": "validation.saleReceivedAmountTooLow",
+	"Unsupported report type for export.": "validation.reportTypeUnsupportedExport",
 	"User not found.": "validation.userNotFound",
 	"Username already exists.": "validation.usernameAlreadyExists",
 	"Username is required.": "validation.usernameRequired",
-	"You cannot delete your own account while logged in.":
-		"validation.cannotDeleteOwnAccount",
+	"You cannot delete your own account while logged in.": "validation.cannotDeleteOwnAccount",
 	"validation.licenseActivationRequired": "license.reason.activationRequired",
 	"validation.licenseMachineMismatch": "license.reason.machineMismatch",
 	"validation.licenseExpired": "license.reason.expired",
 	"validation.licensePublicKeyMissing": "license.reason.publicKeyMissing",
 	"validation.licenseClockRollback": "license.reason.clockRollback",
-	"validation.licenseOfflineCheckInRequired":
-		"license.reason.offlineCheckInRequired",
+	"validation.licenseOfflineCheckInRequired": "license.reason.offlineCheckInRequired",
 	"validation.licenseNotYetValid": "license.reason.notYetValid",
 	"validation.licenseInvalid": "license.reason.validationFailed",
 };
@@ -3930,23 +3906,16 @@ const resolveErrorMessage = (message: string): ErrorResolution => {
 		return { key: directKey, type: "validation" };
 	}
 
-	const directValidationKey = normalizedMessage.match(
-		/^(validation\.[a-zA-Z0-9_.-]+)/,
-	)?.[1];
+	const directValidationKey = normalizedMessage.match(/^(validation\.[a-zA-Z0-9_.-]+)/)?.[1];
 	if (directValidationKey && FLAT_TRANSLATIONS[directValidationKey]) {
 		return { key: directValidationKey, type: "validation" };
 	}
 
-	if (
-		/SQLITE_BUSY|database is locked|database locked/i.test(normalizedMessage)
-	) {
+	if (/SQLITE_BUSY|database is locked|database locked/i.test(normalizedMessage)) {
 		return { key: "validation.databaseLocked", type: "database" };
 	}
 
-	if (
-		/foreign key/i.test(normalizedMessage) &&
-		/supplier/i.test(normalizedMessage)
-	) {
+	if (/foreign key/i.test(normalizedMessage) && /supplier/i.test(normalizedMessage)) {
 		return {
 			key: "validation.supplierMissingOrDeleted",
 			type: "business",
@@ -3954,17 +3923,11 @@ const resolveErrorMessage = (message: string): ErrorResolution => {
 		};
 	}
 
-	if (
-		/stock|quantity/i.test(normalizedMessage) &&
-		/insufficient|not enough|exceed|greater/i.test(normalizedMessage)
-	) {
+	if (/stock|quantity/i.test(normalizedMessage) && /insufficient|not enough|exceed|greater/i.test(normalizedMessage)) {
 		return { key: "validation.stockQuantityExceeded", type: "business" };
 	}
 
-	if (
-		/due date/i.test(normalizedMessage) &&
-		/required|missing/i.test(normalizedMessage)
-	) {
+	if (/due date/i.test(normalizedMessage) && /required|missing/i.test(normalizedMessage)) {
 		return {
 			key: "validation.dueDateRequired",
 			type: "validation",
@@ -3972,10 +3935,7 @@ const resolveErrorMessage = (message: string): ErrorResolution => {
 		};
 	}
 
-	if (
-		/payment method/i.test(normalizedMessage) &&
-		/required|missing|select/i.test(normalizedMessage)
-	) {
+	if (/payment method/i.test(normalizedMessage) && /required|missing|select/i.test(normalizedMessage)) {
 		return {
 			key: "validation.paymentMethodRequired",
 			type: "validation",
@@ -3983,10 +3943,7 @@ const resolveErrorMessage = (message: string): ErrorResolution => {
 		};
 	}
 
-	if (
-		/phone/i.test(normalizedMessage) &&
-		/invalid|valid/i.test(normalizedMessage)
-	) {
+	if (/phone/i.test(normalizedMessage) && /invalid|valid/i.test(normalizedMessage)) {
 		return {
 			key: "validation.phoneInvalid",
 			type: "validation",
@@ -3994,10 +3951,7 @@ const resolveErrorMessage = (message: string): ErrorResolution => {
 		};
 	}
 
-	if (
-		/duplicate|unique constraint|P2002/i.test(normalizedMessage) &&
-		/name/i.test(normalizedMessage)
-	) {
+	if (/duplicate|unique constraint|P2002/i.test(normalizedMessage) && /name/i.test(normalizedMessage)) {
 		return {
 			key: "validation.duplicateName",
 			type: "validation",
@@ -4005,9 +3959,7 @@ const resolveErrorMessage = (message: string): ErrorResolution => {
 		};
 	}
 
-	if (
-		/required|required field|cannot be empty|missing/i.test(normalizedMessage)
-	) {
+	if (/required|required field|cannot be empty|missing/i.test(normalizedMessage)) {
 		return { key: "validation.fieldRequired", type: "validation" };
 	}
 
@@ -4041,9 +3993,7 @@ const resolveErrorMessage = (message: string): ErrorResolution => {
 		return { key: "validation.saleReceivedAmountTooLow", type: "validation" };
 	}
 
-	match = normalizedMessage.match(
-		/^Category "(.+)" does not exist\. Add it from Settings > Categories first\.$/i,
-	);
+	match = normalizedMessage.match(/^Category "(.+)" does not exist\. Add it from Settings > Categories first\.$/i);
 	if (match) {
 		return {
 			key: "validation.categoryNotConfigured",
@@ -4089,9 +4039,7 @@ const resolveErrorMessage = (message: string): ErrorResolution => {
 		};
 	}
 
-	match = normalizedMessage.match(
-		/^Inventory item (\d+) not found for purchase order\.$/i,
-	);
+	match = normalizedMessage.match(/^Inventory item (\d+) not found for purchase order\.$/i);
 	if (match) {
 		return {
 			key: "validation.purchaseOrderItemNotFound",
@@ -4101,9 +4049,7 @@ const resolveErrorMessage = (message: string): ErrorResolution => {
 		};
 	}
 
-	match = normalizedMessage.match(
-		/^An inventory item with SKU "(.+)" already exists\.$/i,
-	);
+	match = normalizedMessage.match(/^An inventory item with SKU "(.+)" already exists\.$/i);
 	if (match) {
 		return {
 			key: "validation.inventoryDuplicateSku",
@@ -4113,9 +4059,7 @@ const resolveErrorMessage = (message: string): ErrorResolution => {
 		};
 	}
 
-	match = normalizedMessage.match(
-		/^An inventory item with the name "(.+)" already exists\.$/i,
-	);
+	match = normalizedMessage.match(/^An inventory item with the name "(.+)" already exists\.$/i);
 	if (match) {
 		return {
 			key: "validation.inventoryDuplicateName",
@@ -4125,9 +4069,7 @@ const resolveErrorMessage = (message: string): ErrorResolution => {
 		};
 	}
 
-	match = normalizedMessage.match(
-		/^An inventory item with these details already exists \(SKU: "(.+)"\)\.$/i,
-	);
+	match = normalizedMessage.match(/^An inventory item with these details already exists \(SKU: "(.+)"\)\.$/i);
 	if (match) {
 		return {
 			key: "validation.inventoryDuplicateDetails",
@@ -4176,13 +4118,8 @@ const resolveErrorMessage = (message: string): ErrorResolution => {
 	return { key: "validation.operationFailedFriendly", type: "unexpected" };
 };
 
-const formatMessageWithValues = (
-	template: string,
-	values: Record<string, string> = {},
-) =>
-	template.replace(/\{([a-zA-Z0-9_]+)\}/g, (_match, key) =>
-		values[key] !== undefined ? values[key] : "",
-	);
+const formatMessageWithValues = (template: string, values: Record<string, string> = {}) =>
+	template.replace(/\{([a-zA-Z0-9_]+)\}/g, (_match, key) => (values[key] !== undefined ? values[key] : ""));
 
 export const resolveInitialLanguage = (): UiLanguage => {
 	const storedValue = window.localStorage.getItem("unoliteSystem.ui.language");
@@ -4204,10 +4141,7 @@ export const normalizeErrorMessageKey = (message: string): string => {
 	return resolveErrorMessage(message).key;
 };
 
-export const normalizeError = (
-	language: UiLanguage,
-	error: unknown,
-): ErrorResolution & { message: string } => {
+export const normalizeError = (language: UiLanguage, error: unknown): ErrorResolution & { message: string } => {
 	const rawMessage = error instanceof Error ? error.message : `${error ?? ""}`;
 	const resolved = resolveErrorMessage(rawMessage);
 	const translated = translate(language, resolved.key);
@@ -4223,19 +4157,13 @@ export const normalizeError = (
 	};
 };
 
-export const localizeErrorMessage = (
-	language: UiLanguage,
-	message: string,
-): string => {
+export const localizeErrorMessage = (language: UiLanguage, message: string): string => {
 	const resolved = resolveErrorMessage(message);
 	const translated = translate(language, resolved.key);
 	if (translated === resolved.key) {
 		const normalizedMessage = toNormalizedRawError(message);
 		if (normalizedMessage) {
-			const withReasonTemplate = translate(
-				language,
-				"validation.operationFailedWithReason",
-			);
+			const withReasonTemplate = translate(language, "validation.operationFailedWithReason");
 			if (withReasonTemplate !== "validation.operationFailedWithReason") {
 				return formatMessageWithValues(withReasonTemplate, {
 					reason: normalizedMessage,
@@ -4244,9 +4172,7 @@ export const localizeErrorMessage = (
 		}
 		return translate(language, "validation.operationFailedFriendly");
 	}
-	return resolved.values
-		? formatMessageWithValues(translated, resolved.values)
-		: translated;
+	return resolved.values ? formatMessageWithValues(translated, resolved.values) : translated;
 };
 
 export const createTranslator =

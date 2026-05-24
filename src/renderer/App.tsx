@@ -3210,13 +3210,21 @@ export default function App() {
 		) {
 			return;
 		}
-		setCart([]);
-		setPosDiscountValue("0");
-		setPosNotes("");
-		setPosCustomerId("");
-		setSplitPayments([]);
-		setCashTendered("");
-	};
+			setCart([]);
+			setPosDiscountValue("0");
+			setPosNotes("");
+			const walkInCustomer = useCustomerStore
+				.getState()
+				.customers.rows.find(
+					(customer: any) =>
+						`${customer?.phone || ""}`.trim().toUpperCase() === "WALK-IN" ||
+						`${customer?.name || ""}`.trim().toLowerCase() ===
+							"walk-in customer",
+				);
+			setPosCustomerId(walkInCustomer?.id ? `${walkInCustomer.id}` : "");
+			setSplitPayments([]);
+			setCashTendered("");
+		};
 
 	const addProductByBarcode = (rawCode: string) => {
 		const normalizedRawCode = rawCode.trim();

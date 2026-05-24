@@ -65,6 +65,10 @@ const getCurrentDateTimeLocalValue = () => {
 
 const DEFAULT_INVENTORY_PRICE_CHANGE_REASON = "تغير سعر";
 
+const isWalkInCustomer = (customer: any) =>
+	`${customer?.phone || ""}`.trim().toUpperCase() === "WALK-IN" ||
+	`${customer?.name || ""}`.trim().toLowerCase() === "walk-in customer";
+
 const INITIAL_CUSTOMER_FORM = {
 	name: "",
 	phone: "",
@@ -132,6 +136,9 @@ const INVENTORY_TYPE_VALUES: InventoryType[] = [
 	"INTERNAL_USE",
 	"BOTH",
 ];
+const BARCODE_SCANNER_MAX_KEY_GAP_MS = 45;
+const BARCODE_SCANNER_MAX_TOTAL_MS = 700;
+const BARCODE_SCANNER_MIN_LENGTH = 4;
 
 const normalizeInventoryType = (value: string): InventoryType => {
 	const raw = `${value ?? ""}`.trim();
@@ -632,6 +639,10 @@ function AppGlobalModals() {
 	const inventoryScannerLastCodeRef = useRef("");
 	const inventoryScannerStableHitsRef = useRef(0);
 	const inventoryScannerLastErrorToastAtRef = useRef(0);
+	const inventoryKeyboardScanBufferRef = useRef("");
+	const inventoryKeyboardScanStartedAtRef = useRef(0);
+	const inventoryKeyboardScanLastKeyAtRef = useRef(0);
+	const inventoryKeyboardScanDetectedRef = useRef(false);
 	const inventoryImageVideoRef = useRef<HTMLVideoElement | null>(null);
 	const inventoryImageStreamRef = useRef<MediaStream | null>(null);
 	const inventoryImageCropContainerRef = useRef<HTMLDivElement | null>(null);
@@ -646,12 +657,20 @@ function AppGlobalModals() {
 			currentSellPrice !==
 				(inventoryInitialPrices?.sellPrice ?? currentSellPrice));
 
+	const walkInCustomer = useMemo(
+		() =>
+			customers?.rows?.find((customer: any) => isWalkInCustomer(customer)) ||
+			null,
+		[customers?.rows],
+	);
 	const selectedPosCustomer = useMemo(
 		() =>
 			customers?.rows?.find(
 				(customer: any) => `${customer.id}` === posCustomerId,
-			) || null,
-		[customers?.rows, posCustomerId],
+			) ||
+			walkInCustomer ||
+			null,
+		[customers?.rows, posCustomerId, walkInCustomer],
 	);
 	const quickFinalizePaidNow = useMemo(() => {
 		if (posPaymentMethod === "OTHER") {
@@ -869,6 +888,10 @@ function AppGlobalModals() {
 
 	useEffect(() => {
 		if (!isInventoryModalOpen) {
+			inventoryKeyboardScanBufferRef.current = "";
+			inventoryKeyboardScanStartedAtRef.current = 0;
+			inventoryKeyboardScanLastKeyAtRef.current = 0;
+			inventoryKeyboardScanDetectedRef.current = false;
 			setIsInventorySkuAuto(true);
 			setInventoryInitialPrices(null);
 			setInventoryPriceChangeReason("");
@@ -899,6 +922,130 @@ function AppGlobalModals() {
 		setIsInventoryImageCameraOpen,
 		setInventoryCapturedImageDataUrl,
 		setInventoryImageCrop,
+	]);
+
+	const applyScannedInventoryBarcode = useCallback(
+		(scannedCode: string) => {
+			const normalizedCode = `${scannedCode || ""}`.trim();
+			if (!normalizedCode) {
+				return;
+			}
+			setInventoryForm((prev) => ({ ...prev, barcode: normalizedCode }));
+			setInventoryErrors((prev) => {
+				if (!prev.barcode) {
+					return prev;
+				}
+				const next = { ...prev };
+				delete next.barcode;
+				return next;
+			});
+			addToast("success", t("sales.barcodeScanned"));
+		},
+		[addToast, setInventoryErrors, setInventoryForm, t],
+	);
+
+	useEffect(() => {
+		if (!isInventoryModalOpen || editingInventoryId || isInventoryScannerOpen) {
+			inventoryKeyboardScanBufferRef.current = "";
+			inventoryKeyboardScanStartedAtRef.current = 0;
+			inventoryKeyboardScanLastKeyAtRef.current = 0;
+			inventoryKeyboardScanDetectedRef.current = false;
+			return;
+		}
+
+		const resetInventoryKeyboardScanner = () => {
+			inventoryKeyboardScanBufferRef.current = "";
+			inventoryKeyboardScanStartedAtRef.current = 0;
+			inventoryKeyboardScanLastKeyAtRef.current = 0;
+			inventoryKeyboardScanDetectedRef.current = false;
+		};
+
+		const onInventoryModalScannerKeyDown = (event: KeyboardEvent) => {
+			if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey) {
+				return;
+			}
+			const target = event.target as HTMLElement | null;
+			const isBarcodeField =
+				target instanceof HTMLInputElement &&
+				target.getAttribute("aria-label") === t("inventory.barcodeOptional");
+			const isEditableTarget =
+				target instanceof HTMLInputElement ||
+				target instanceof HTMLTextAreaElement ||
+				target instanceof HTMLSelectElement ||
+				Boolean(target?.isContentEditable);
+			const now = Date.now();
+
+			if (
+				inventoryKeyboardScanLastKeyAtRef.current > 0 &&
+				now - inventoryKeyboardScanLastKeyAtRef.current >
+					BARCODE_SCANNER_MAX_KEY_GAP_MS
+			) {
+				resetInventoryKeyboardScanner();
+			}
+
+			if (event.key === "Enter") {
+				const scanValue = inventoryKeyboardScanBufferRef.current.trim();
+				const startedAt = inventoryKeyboardScanStartedAtRef.current || now;
+				const totalDuration = now - startedAt;
+				const shouldApplyScan =
+					scanValue.length >= BARCODE_SCANNER_MIN_LENGTH &&
+					totalDuration <= BARCODE_SCANNER_MAX_TOTAL_MS &&
+					(inventoryKeyboardScanDetectedRef.current || !isEditableTarget);
+				resetInventoryKeyboardScanner();
+				if (!shouldApplyScan) {
+					return;
+				}
+				event.preventDefault();
+				event.stopPropagation();
+				applyScannedInventoryBarcode(scanValue);
+				return;
+			}
+
+			if (event.key === "Tab" || event.key === "Escape") {
+				resetInventoryKeyboardScanner();
+				return;
+			}
+
+			if (event.key.length !== 1) {
+				return;
+			}
+
+			if (!inventoryKeyboardScanStartedAtRef.current) {
+				inventoryKeyboardScanStartedAtRef.current = now;
+			}
+
+			const previousKeyAt = inventoryKeyboardScanLastKeyAtRef.current;
+			inventoryKeyboardScanLastKeyAtRef.current = now;
+			inventoryKeyboardScanBufferRef.current += event.key;
+
+			if (
+				previousKeyAt > 0 &&
+				now - previousKeyAt <= BARCODE_SCANNER_MAX_KEY_GAP_MS
+			) {
+				inventoryKeyboardScanDetectedRef.current = true;
+			}
+
+			if (inventoryKeyboardScanDetectedRef.current && !isBarcodeField) {
+				event.preventDefault();
+				event.stopPropagation();
+			}
+		};
+
+		window.addEventListener("keydown", onInventoryModalScannerKeyDown, true);
+		return () => {
+			window.removeEventListener(
+				"keydown",
+				onInventoryModalScannerKeyDown,
+				true,
+			);
+			resetInventoryKeyboardScanner();
+		};
+	}, [
+		applyScannedInventoryBarcode,
+		editingInventoryId,
+		isInventoryModalOpen,
+		isInventoryScannerOpen,
+		t,
 	]);
 
 	useEffect(() => {
@@ -973,16 +1120,7 @@ function AppGlobalModals() {
 							if (inventoryScannerStableHitsRef.current < 2) {
 								return;
 							}
-							setInventoryForm((prev) => ({ ...prev, barcode: scannedCode }));
-							setInventoryErrors((prev) => {
-								if (!prev.barcode) {
-									return prev;
-								}
-								const next = { ...prev };
-								delete next.barcode;
-								return next;
-							});
-							addToast("success", t("sales.barcodeScanned"));
+							applyScannedInventoryBarcode(scannedCode);
 						}
 						setIsInventoryScannerOpen(false);
 						return;
@@ -1019,10 +1157,9 @@ function AppGlobalModals() {
 			inventoryScannerStableHitsRef.current = 0;
 		};
 	}, [
+		applyScannedInventoryBarcode,
 		addToast,
 		isInventoryScannerOpen,
-		setInventoryErrors,
-		setInventoryForm,
 		setIsInventoryScannerOpen,
 		t,
 	]);
@@ -1812,10 +1949,16 @@ function AppGlobalModals() {
 		}, t("sales.receiptSentToPrinter"));
 	}, [lastPosSale, addToast, runTask, api, t, uiLanguage]);
 
-	const resumeHeldSale = useCallback(
-		(parkedSale: any) => {
-			setCart(parkedSale.cart || []);
-			setPosCustomerId(parkedSale.customerId ? `${parkedSale.customerId}` : "");
+		const resumeHeldSale = useCallback(
+			(parkedSale: any) => {
+				setCart(parkedSale.cart || []);
+				setPosCustomerId(
+					parkedSale.customerId
+						? `${parkedSale.customerId}`
+						: walkInCustomer?.id
+							? `${walkInCustomer.id}`
+							: "",
+				);
 			setPosDiscountMode(
 				parkedSale.discountMode === "percent" ? "percent" : "fixed",
 			);
@@ -1856,12 +1999,13 @@ function AppGlobalModals() {
 			setPosTaxEnabled,
 			setPosTaxRate,
 			setSplitPayments,
-			setCashTendered,
-			setIsPosHoldListModalOpen,
-			addToast,
-			t,
-		],
-	);
+				setCashTendered,
+				setIsPosHoldListModalOpen,
+				addToast,
+				t,
+				walkInCustomer,
+			],
+		);
 
 	const onResumeParkedSale = useCallback(
 		(parkedSale: any) => {
