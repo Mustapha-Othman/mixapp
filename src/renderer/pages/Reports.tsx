@@ -1556,6 +1556,14 @@ function ReportsPage() {
 	}, [api, loadDetailReport, loadOperationalReport]);
 
 	const summary = report.summary || {};
+	const salesOnlyProfit = useMemo(
+		() =>
+			toNumber(summary.salesOnlyProfit, 0) ||
+			toNumber(summary.salesProfit, 0) ||
+			toNumber(summary.grossProfitFromSales, 0) ||
+			toNumber(summary.salesRevenue, 0) - toNumber(summary.salesCogs, 0),
+		[summary],
+	);
 	const periodMetrics = useMemo<MetricCard[]>(
 		() => [
 			{
@@ -1599,6 +1607,14 @@ function ReportsPage() {
 				icon: Boxes,
 			},
 			{
+				key: "salesOnlyProfit",
+				title: rp("metrics.salesOnlyProfit.title"),
+				help: rp("metrics.salesOnlyProfit.help"),
+				value: salesOnlyProfit,
+				tone: salesOnlyProfit >= 0 ? "green" : "red",
+				icon: TrendingUp,
+			},
+			{
 				key: "grossProfit",
 				title: t("reportFields.gross_profit"),
 				help: rp("metrics.grossProfit.help"),
@@ -1631,7 +1647,7 @@ function ReportsPage() {
 				icon: Banknote,
 			},
 		],
-		[rp, summary, t],
+		[rp, salesOnlyProfit, summary, t],
 	);
 
 	const cashDebtMetrics = useMemo<MetricCard[]>(

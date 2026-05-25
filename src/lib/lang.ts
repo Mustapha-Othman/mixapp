@@ -1760,6 +1760,13 @@ export const UI_TRANSLATIONS: TranslationNode = {
 					ar: "تكلفة الأصناف المباعة فعليًا بعد المرتجعات.",
 				},
 			},
+			salesOnlyProfit: {
+				title: { en: "Sales profit only", ar: "ربح المبيعات فقط" },
+				help: {
+					en: "Sales revenue minus sales cost, without maintenance revenue or maintenance costs.",
+					ar: "إيرادات المبيعات ناقص تكلفة المبيعات فقط، بدون إيرادات أو تكاليف الصيانة.",
+				},
+			},
 			grossProfit: {
 				help: {
 					en: "Net revenue minus cost of goods sold.",
