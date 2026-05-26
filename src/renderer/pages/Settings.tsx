@@ -1448,6 +1448,26 @@ function SettingsPage() {
 											</span>
 										</label>
 										<label className="settingLabel">
+											<span>{t("electronicServices.withdrawalPolicy")}</span>
+											<select
+												className="settingInput"
+												value={appConfig?.electronicWalletWithdrawalPolicy || "NET_AMOUNT"}
+												onChange={(event) =>
+													setAppConfig((prev: any) => ({
+														...(prev || {}),
+														electronicWalletWithdrawalPolicy: event.target.value,
+													}))
+												}
+											>
+												<option value="NET_AMOUNT">
+													{t("electronicServices.withdrawalPolicyNet")}
+												</option>
+												<option value="FULL_AMOUNT_PLUS_FEE">
+													{t("electronicServices.withdrawalPolicyFullPlusFee")}
+												</option>
+											</select>
+										</label>
+										<label className="settingLabel">
 											<p className="">
 												{t("settings.defaultLowStockThreshold")}
 											</p>

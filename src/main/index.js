@@ -22,6 +22,10 @@ import {
 	createAuthUser,
 	createCustomer,
 	createDebt,
+	createElectronicProviderSettlement,
+	createElectronicServiceCatalogItem,
+	createElectronicServiceProvider,
+	createElectronicServiceTransaction,
 	createExpense,
 	createExpenseCategory,
 	createDamagedStock,
@@ -68,6 +72,12 @@ import {
 	getDamagedStock,
 	getDebtById,
 	getDebts,
+	getElectronicProviderSettlements,
+	getElectronicServiceCatalog,
+	getElectronicServiceProviders,
+	getElectronicServiceTransactionById,
+	getElectronicServiceTransactions,
+	getElectronicServicesDashboard,
 	getExpenseReport,
 	getExpenseCategories,
 	getExpenses,
@@ -109,18 +119,22 @@ import {
 	markDebtAsPaid,
 	parkSale,
 	payPurchaseOrder,
+	previewElectronicServiceTransaction,
 	receivePurchaseOrder,
 	refundRepairPayment,
 	resetDatabase,
 	restoreDatabaseFrom,
 	resumeParkedSale,
 	revealRepairPin,
+	reverseElectronicServiceTransaction,
 	runWithAuditContext,
 	sendCustomerWhatsAppMessage,
 	sendWhatsAppBroadcast,
 	updateAuthUser,
 	updateCustomer,
 	updateDebt,
+	updateElectronicServiceCatalogItem,
+	updateElectronicServiceProvider,
 	updateExpense,
 	updateExpenseCategory,
 	updateInventoryCategory,
@@ -172,6 +186,7 @@ const REPORT_ROLE_ACCESS = {
 	"customer-revenue": ADMIN_ONLY,
 	"cashier-shift": ["ADMIN", "CASHIER"],
 	"yearly-summary": ADMIN_ONLY,
+	"electronic-services": ADMIN_ONLY,
 };
 const LEGACY_REPORT_TYPE_ALIASES = {
 	income: "income-statement",
@@ -695,6 +710,64 @@ const buildRefundReceiptHtml = (refund, settings) => {
 	</html>`;
 };
 
+const htmlEscape = (value) =>
+	`${value ?? ""}`
+		.replace(/&/g, "&amp;")
+		.replace(/</g, "&lt;")
+		.replace(/>/g, "&gt;")
+		.replace(/"/g, "&quot;");
+
+const buildElectronicServiceReceiptHtml = (transaction, settings, language = "ar") => {
+	const normalizedLanguage = normalizeUiLanguage(language);
+	const isArabic = normalizedLanguage === "ar";
+	const t = (key) => tMain(key, normalizedLanguage);
+	const row = (label, value, strong = false) => `
+		<tr>
+			<th>${htmlEscape(label)}</th>
+			<td>${strong ? `<strong>${htmlEscape(value)}</strong>` : htmlEscape(value)}</td>
+		</tr>`;
+	return `
+	<!doctype html>
+	<html lang="${normalizedLanguage}" dir="${isArabic ? "rtl" : "ltr"}">
+		<head>
+			<meta charset="utf-8" />
+			<title>${t("electronicServices.receipt")}</title>
+			<style>
+				body { font-family: Tahoma, Arial, sans-serif; width: 290px; margin: 10px auto; color: #111827; direction: ${isArabic ? "rtl" : "ltr"}; text-align: start; }
+				h1 { margin: 0 0 4px; text-align: center; font-size: 16px; }
+				.small { color: #4b5563; text-align: center; font-size: 11px; margin-bottom: 8px; }
+				table { width: 100%; border-collapse: collapse; }
+				th, td { border-bottom: 1px dashed #d1d5db; padding: 5px 0; font-size: 12px; text-align: start; vertical-align: top; }
+				th { width: 42%; color: #374151; font-weight: 700; }
+				.total td, .total th { font-size: 13px; border-bottom: 2px solid #111827; padding-top: 8px; }
+				.footer { margin-top: 8px; text-align: center; font-size: 10px; color: #6b7280; }
+			</style>
+		</head>
+		<body>
+			<h1>${htmlEscape(settings?.shopName || t("app.title"))}</h1>
+			<div class="small">${htmlEscape(settings?.phone || "")}</div>
+			<table>
+				<tbody>
+					${row(t("electronicServices.service"), transaction.serviceName || "-")}
+					${row(t("electronicServices.provider"), transaction.providerName || "-")}
+					${row(t("electronicServices.customerPhone"), transaction.customerPhone || "-")}
+					${row(t("electronicServices.amount"), moneyLocalized(transaction.amount, normalizedLanguage))}
+					${row(t("electronicServices.serviceFee"), moneyLocalized(transaction.serviceFee, normalizedLanguage))}
+					<tr class="total">
+						<th>${htmlEscape(t("electronicServices.totalCollected"))}</th>
+						<td><strong>${htmlEscape(moneyLocalized(transaction.totalCollected, normalizedLanguage))}</strong></td>
+					</tr>
+					${row(t("electronicServices.referenceNumber"), transaction.referenceNumber || "-")}
+					${row(t("common.date"), dateText(transaction.createdAt, normalizedLanguage))}
+					${row(t("electronicServices.employee"), transaction.employeeName || "-")}
+					${row(t("common.status"), transaction.status || "-")}
+				</tbody>
+			</table>
+			<div class="footer">${htmlEscape(getAppConfig()?.receiptFooter || "")}</div>
+		</body>
+	</html>`;
+};
+
 const formatPriceHistoryEntryType = (entryType, language = "en") => {
 	const normalizedLanguage = normalizeUiLanguage(language);
 	if (`${entryType ?? ""}`.toUpperCase() === "INITIAL") {
@@ -1153,6 +1226,13 @@ const registerHandlers = () => {
 		"api:debts:cancel": ["debts", "dashboard", "reports"],
 		"api:debts:addPayment": ["debts", "invoices", "dashboard", "reports"],
 		"api:debts:markPaid": ["debts", "invoices", "dashboard", "reports"],
+		"api:electronicServices:providers:create": ["electronicServices", "dashboard", "reports"],
+		"api:electronicServices:providers:update": ["electronicServices", "dashboard", "reports"],
+		"api:electronicServices:catalog:create": ["electronicServices", "dashboard", "reports"],
+		"api:electronicServices:catalog:update": ["electronicServices", "dashboard", "reports"],
+		"api:electronicServices:transactions:create": ["electronicServices", "dashboard", "reports"],
+		"api:electronicServices:transactions:reverse": ["electronicServices", "dashboard", "reports"],
+		"api:electronicServices:settlements:create": ["electronicServices", "dashboard", "debts", "reports"],
 	};
 
 	const emitDataChanged = (channel) => {
@@ -2227,6 +2307,90 @@ const registerHandlers = () => {
 		roles: ALL_ROLES,
 	});
 
+	register("api:electronicServices:dashboard", (payload) => getElectronicServicesDashboard(payload || {}), {
+		roles: FRONT_OFFICE_ROLES,
+	});
+	register("api:electronicServices:providers:getAll", (payload) => getElectronicServiceProviders(payload || {}), {
+		roles: FRONT_OFFICE_ROLES,
+	});
+	register("api:electronicServices:providers:create", (payload) => createElectronicServiceProvider(payload || {}), {
+		roles: ADMIN_ONLY,
+	});
+	register(
+		"api:electronicServices:providers:update",
+		(payload) => updateElectronicServiceProvider(payload.id, payload.data || {}),
+		{ roles: ADMIN_ONLY },
+	);
+	register("api:electronicServices:catalog:getAll", (payload) => getElectronicServiceCatalog(payload || {}), {
+		roles: FRONT_OFFICE_ROLES,
+	});
+	register("api:electronicServices:catalog:create", (payload) => createElectronicServiceCatalogItem(payload || {}), {
+		roles: ADMIN_ONLY,
+	});
+	register(
+		"api:electronicServices:catalog:update",
+		(payload) => updateElectronicServiceCatalogItem(payload.id, payload.data || {}),
+		{ roles: ADMIN_ONLY },
+	);
+	register("api:electronicServices:transactions:getAll", (payload) => getElectronicServiceTransactions(payload || {}), {
+		roles: FRONT_OFFICE_ROLES,
+	});
+	register("api:electronicServices:transactions:preview", (payload) => previewElectronicServiceTransaction(payload || {}), {
+		roles: FRONT_OFFICE_ROLES,
+	});
+	register(
+		"api:electronicServices:transactions:create",
+		(payload, { user }) =>
+			createElectronicServiceTransaction({
+				...(payload || {}),
+				auditUser: user || null,
+			}),
+		{ roles: FRONT_OFFICE_ROLES },
+	);
+	register(
+		"api:electronicServices:transactions:reverse",
+		(payload, { user }) =>
+			reverseElectronicServiceTransaction(payload.id, {
+				...(payload || {}),
+				auditUser: user || null,
+			}),
+		{ roles: ADMIN_ONLY },
+	);
+	register("api:electronicServices:settlements:getAll", (payload) => getElectronicProviderSettlements(payload || {}), {
+		roles: ADMIN_ONLY,
+	});
+	register(
+		"api:electronicServices:settlements:create",
+		(payload, { user }) =>
+			createElectronicProviderSettlement({
+				...(payload || {}),
+				auditUser: user || null,
+			}),
+		{ roles: ADMIN_ONLY },
+	);
+	register(
+		"api:electronicServices:transactions:print",
+		async (payload) => {
+			const language = normalizeUiLanguage(payload?.language);
+			const transaction = await getElectronicServiceTransactionById(payload.id);
+			const settings = await getSettings();
+			const result = await printHtmlDocument({
+				html: buildElectronicServiceReceiptHtml(transaction, settings, language),
+			});
+			if (!result?.cancelled) {
+				await logAuditAction({
+					action: "RECEIPT_PRINTED",
+					module: "ElectronicServices",
+					entityType: "electronic_service_transaction",
+					entityId: transaction.id,
+					details: tMain("electronicServices.receiptPrinted", language),
+				});
+			}
+			return result;
+		},
+		{ roles: FRONT_OFFICE_ROLES },
+	);
+
 	const toReportParams = (payload = {}) => ({
 		startDate: payload.startDate ?? payload.from ?? payload?.dateRange?.from ?? null,
 		endDate: payload.endDate ?? payload.to ?? payload?.dateRange?.to ?? null,
@@ -2345,6 +2509,11 @@ const registerHandlers = () => {
 		roles: ADMIN_ONLY,
 		features: REPORT_LICENSE_FEATURES,
 	});
+	register(
+		"api:reports:getElectronicServices",
+		(payload, context) => runReportView("electronic-services", payload, context),
+		{ roles: ADMIN_ONLY, features: REPORT_LICENSE_FEATURES },
+	);
 
 	// Legacy report channels kept for backwards compatibility with older renderer code.
 	register("api:reports:getIncomeReport", (payload, context) => runReportView("income-statement", payload, context), {

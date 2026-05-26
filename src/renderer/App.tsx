@@ -28,6 +28,7 @@ import {
 	RotateCcw,
 	Settings2,
 	ShoppingCart,
+	Smartphone,
 	Users,
 	Wrench,
 } from "lucide-react";
@@ -77,6 +78,7 @@ import ReportsPage from "./pages/Reports";
 import SalesPage from "./pages/Sales";
 import SettingsPage from "./pages/Settings";
 import DebtsPage from "./pages/Debts.tsx";
+import ElectronicServicesPage from "./pages/ElectronicServices";
 import {
 	QUICK_ACTIONS,
 	QUICK_ACTION_BY_CHANNEL,
@@ -117,6 +119,7 @@ type PageKey =
 	| "refunds"
 	| "expenses"
 	| "debts"
+	| "electronic-services"
 	| "reports"
 	| "settings"
 	| "about";
@@ -130,6 +133,7 @@ export type TopLevelPageKey =
 	| "invoices"
 	| "expenses"
 	| "debts"
+	| "electronic-services"
 	| "reports"
 	| "settings"
 	| "about";
@@ -303,6 +307,7 @@ const PAGE_PATHS: Record<PageKey, string> = {
 	refunds: "/refunds",
 	expenses: "/expenses",
 	debts: "/debts",
+	"electronic-services": "/electronic-services",
 	reports: "/reports",
 	settings: "/settings",
 	about: "/about",
@@ -363,6 +368,11 @@ const NAV_ITEMS: Array<{
 		icon: <HandCoins className="h-6 w-6" />,
 	},
 	{
+		key: "electronic-services",
+		labelKey: "nav.electronicServices",
+		icon: <Smartphone className="h-6 w-6" />,
+	},
+	{
 		key: "reports",
 		labelKey: "nav.reports",
 		icon: <FileText className="h-6 w-6" />,
@@ -392,6 +402,7 @@ const ROLE_PAGE_ACCESS: Record<UserRole, PageKey[]> = {
 		"refunds",
 		"expenses",
 		"debts",
+		"electronic-services",
 		"reports",
 		"settings",
 		"about",
@@ -404,6 +415,7 @@ const ROLE_PAGE_ACCESS: Record<UserRole, PageKey[]> = {
 		"invoices",
 		"refunds",
 		"debts",
+		"electronic-services",
 		"reports",
 		"about",
 	],
@@ -1804,7 +1816,11 @@ export default function App() {
 																			? await api.reports.getYearlySummary(
 																					reportPayload,
 																				)
-																			: reportTab === "income"
+																			: reportTab === "electronic-services"
+																				? await api.reports.getElectronicServices(
+																						reportPayload,
+																					)
+																				: reportTab === "income"
 																				? await api.reports.getIncomeStatement(
 																						reportPayload,
 																					)
@@ -2877,7 +2893,9 @@ export default function App() {
 										? t("top.search.expenses")
 										: page === "debts"
 											? t("top.search.debts")
-											: t("top.search.default");
+											: page === "electronic-services"
+												? t("electronicServices.title")
+												: t("top.search.default");
 
 	const activePageTitle =
 		page === "repair-detail"
@@ -3795,6 +3813,9 @@ export default function App() {
 		}
 		if (activePage === "debts") {
 			return <DebtsPage />;
+		}
+		if (activePage === "electronic-services") {
+			return <ElectronicServicesPage />;
 		}
 		if (activePage === "reports") {
 			return <ReportsPage />;

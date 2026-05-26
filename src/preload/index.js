@@ -194,6 +194,42 @@ contextBridge.exposeInMainWorld("api", {
 		markPaid: (id, payload = {}) =>
 			invoke("api:debts:markPaid", { id, ...payload }),
 	},
+	electronicServices: {
+		getDashboard: (filters = {}) =>
+			invoke("api:electronicServices:dashboard", filters),
+		providers: {
+			getAll: (filters = {}) =>
+				invoke("api:electronicServices:providers:getAll", filters),
+			create: (data) => invoke("api:electronicServices:providers:create", data),
+			update: (id, data) =>
+				invoke("api:electronicServices:providers:update", { id, data }),
+		},
+		catalog: {
+			getAll: (filters = {}) =>
+				invoke("api:electronicServices:catalog:getAll", filters),
+			create: (data) => invoke("api:electronicServices:catalog:create", data),
+			update: (id, data) =>
+				invoke("api:electronicServices:catalog:update", { id, data }),
+		},
+		transactions: {
+			getAll: (filters = {}) =>
+				invoke("api:electronicServices:transactions:getAll", filters),
+			preview: (payload = {}) =>
+				invoke("api:electronicServices:transactions:preview", payload),
+			create: (payload = {}) =>
+				invoke("api:electronicServices:transactions:create", payload),
+			reverse: (id, payload = {}) =>
+				invoke("api:electronicServices:transactions:reverse", { id, ...payload }),
+			print: (id, language) =>
+				invoke("api:electronicServices:transactions:print", { id, language }),
+		},
+		settlements: {
+			getAll: (filters = {}) =>
+				invoke("api:electronicServices:settlements:getAll", filters),
+			create: (payload = {}) =>
+				invoke("api:electronicServices:settlements:create", payload),
+		},
+	},
 	purchaseOrders: {
 		getAll: (filters = {}) => invoke("api:purchaseOrders:getAll", filters),
 		create: (data) => invoke("api:purchaseOrders:create", data),
@@ -232,6 +268,8 @@ contextBridge.exposeInMainWorld("api", {
 			invoke("api:reports:getCustomerRevenue", payload),
 		getCashierShift: (payload = {}) => invoke("api:reports:getCashierShift", payload),
 		getYearlySummary: (payload = {}) => invoke("api:reports:getYearlySummary", payload),
+		getElectronicServices: (payload = {}) =>
+			invoke("api:reports:getElectronicServices", payload),
 		getIncomeReport: (dateRange = {}) =>
 			invoke("api:reports:getIncomeReport", { dateRange }),
 		getExpenseReport: (dateRange = {}) =>

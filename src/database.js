@@ -61,7 +61,7 @@ const DEFAULT_INVENTORY_CATEGORIES = [
 	"مستلزمات",
 	"أجهزة",
 ];
-const CURRENT_DATABASE_SCHEMA_VERSION = 3;
+const CURRENT_DATABASE_SCHEMA_VERSION = 4;
 const MIGRATION_REPORTS_TABLE = "migration_reports";
 const SCHEMA_MIGRATIONS_TABLE = "schema_migrations";
 const REQUIRED_RUNTIME_TABLES = [
@@ -100,6 +100,11 @@ const REQUIRED_RUNTIME_TABLES = [
 	"InventoryCategoryOption",
 	"InventoryItemCategoryLink",
 	"ExpenseCategoryOption",
+	"ElectronicServiceProviders",
+	"ElectronicServiceCatalog",
+	"ElectronicServiceTransactions",
+	"ElectronicProviderSettlements",
+	"ElectronicCashMovements",
 	"audit_logs",
 ];
 const REQUIRED_RUNTIME_COLUMNS = {
@@ -2622,6 +2627,147 @@ const ensureFinancialReportingSchema = async (prisma) => {
 	if (!(await hasColumn(prisma, "PurchaseOrder", "paymentStatus"))) {
 		await prisma.$executeRawUnsafe(
 			`ALTER TABLE "PurchaseOrder" ADD COLUMN "paymentStatus" TEXT NOT NULL DEFAULT 'UNPAID';`,
+		);
+	}
+};
+
+const ensureElectronicServicesSchema = async (prisma) => {
+	await prisma.$executeRawUnsafe(`
+		CREATE TABLE IF NOT EXISTS "ElectronicServiceProviders" (
+			"id" INTEGER PRIMARY KEY AUTOINCREMENT,
+			"name" TEXT NOT NULL,
+			"type" TEXT NOT NULL DEFAULT 'provider',
+			"currentBalance" DECIMAL NOT NULL DEFAULT 0,
+			"openingBalance" DECIMAL NOT NULL DEFAULT 0,
+			"creditLimit" DECIMAL NOT NULL DEFAULT 0,
+			"payableBalance" DECIMAL NOT NULL DEFAULT 0,
+			"allowNegativeBalance" BOOLEAN NOT NULL DEFAULT false,
+			"isActive" BOOLEAN NOT NULL DEFAULT true,
+			"notes" TEXT,
+			"createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			"updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+		);
+	`);
+	await prisma.$executeRawUnsafe(`
+		CREATE TABLE IF NOT EXISTS "ElectronicServiceCatalog" (
+			"id" INTEGER PRIMARY KEY AUTOINCREMENT,
+			"providerId" INTEGER NOT NULL,
+			"name" TEXT NOT NULL,
+			"category" TEXT NOT NULL,
+			"operationType" TEXT NOT NULL,
+			"feeType" TEXT NOT NULL DEFAULT 'fixed',
+			"feeValue" DECIMAL NOT NULL DEFAULT 0,
+			"tiersJson" TEXT,
+			"affectsProviderBalance" BOOLEAN NOT NULL DEFAULT true,
+			"providerBalanceDirection" TEXT NOT NULL DEFAULT 'decrease',
+			"cashDirection" TEXT NOT NULL DEFAULT 'increase',
+			"isActive" BOOLEAN NOT NULL DEFAULT true,
+			"sortOrder" INTEGER NOT NULL DEFAULT 0,
+			"notes" TEXT,
+			"createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			"updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			FOREIGN KEY ("providerId") REFERENCES "ElectronicServiceProviders"("id") ON DELETE CASCADE
+		);
+	`);
+	await prisma.$executeRawUnsafe(`
+		CREATE TABLE IF NOT EXISTS "ElectronicServiceTransactions" (
+			"id" INTEGER PRIMARY KEY AUTOINCREMENT,
+			"providerId" INTEGER NOT NULL,
+			"serviceId" INTEGER NOT NULL,
+			"amount" DECIMAL NOT NULL DEFAULT 0,
+			"serviceFee" DECIMAL NOT NULL DEFAULT 0,
+			"totalCollected" DECIMAL NOT NULL DEFAULT 0,
+			"providerBalanceBefore" DECIMAL NOT NULL DEFAULT 0,
+			"providerBalanceAfter" DECIMAL NOT NULL DEFAULT 0,
+			"cashAmount" DECIMAL NOT NULL DEFAULT 0,
+			"profitAmount" DECIMAL NOT NULL DEFAULT 0,
+			"customerPhone" TEXT,
+			"customerName" TEXT,
+			"referenceNumber" TEXT,
+			"paymentMethod" TEXT NOT NULL DEFAULT 'CASH',
+			"status" TEXT NOT NULL DEFAULT 'completed',
+			"employeeId" INTEGER,
+			"employeeName" TEXT,
+			"reversedTransactionId" INTEGER,
+			"cancelledAt" DATETIME,
+			"cancelledByUserId" INTEGER,
+			"cancellationReason" TEXT,
+			"notes" TEXT,
+			"createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			"updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			FOREIGN KEY ("providerId") REFERENCES "ElectronicServiceProviders"("id") ON DELETE RESTRICT,
+			FOREIGN KEY ("serviceId") REFERENCES "ElectronicServiceCatalog"("id") ON DELETE RESTRICT
+		);
+	`);
+	await prisma.$executeRawUnsafe(`
+		CREATE TABLE IF NOT EXISTS "ElectronicProviderSettlements" (
+			"id" INTEGER PRIMARY KEY AUTOINCREMENT,
+			"providerId" INTEGER NOT NULL,
+			"type" TEXT NOT NULL,
+			"amount" DECIMAL NOT NULL DEFAULT 0,
+			"cashImpact" DECIMAL NOT NULL DEFAULT 0,
+			"debtImpact" DECIMAL NOT NULL DEFAULT 0,
+			"balanceBefore" DECIMAL NOT NULL DEFAULT 0,
+			"balanceAfter" DECIMAL NOT NULL DEFAULT 0,
+			"referenceNumber" TEXT,
+			"notes" TEXT,
+			"employeeId" INTEGER,
+			"employeeName" TEXT,
+			"createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			FOREIGN KEY ("providerId") REFERENCES "ElectronicServiceProviders"("id") ON DELETE RESTRICT
+		);
+	`);
+	await prisma.$executeRawUnsafe(`
+		CREATE TABLE IF NOT EXISTS "ElectronicCashMovements" (
+			"id" INTEGER PRIMARY KEY AUTOINCREMENT,
+			"sourceType" TEXT NOT NULL,
+			"sourceId" INTEGER NOT NULL,
+			"direction" TEXT NOT NULL,
+			"amount" DECIMAL NOT NULL DEFAULT 0,
+			"profitAmount" DECIMAL NOT NULL DEFAULT 0,
+			"paymentMethod" TEXT NOT NULL DEFAULT 'CASH',
+			"description" TEXT,
+			"employeeId" INTEGER,
+			"employeeName" TEXT,
+			"createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+		);
+	`);
+
+	const indexes = [
+		`CREATE INDEX IF NOT EXISTS "ElectronicServiceProviders_name_idx" ON "ElectronicServiceProviders"("name");`,
+		`CREATE INDEX IF NOT EXISTS "ElectronicServiceProviders_type_idx" ON "ElectronicServiceProviders"("type");`,
+		`CREATE INDEX IF NOT EXISTS "ElectronicServiceProviders_isActive_idx" ON "ElectronicServiceProviders"("isActive");`,
+		`CREATE INDEX IF NOT EXISTS "ElectronicServiceCatalog_providerId_idx" ON "ElectronicServiceCatalog"("providerId");`,
+		`CREATE INDEX IF NOT EXISTS "ElectronicServiceCatalog_category_idx" ON "ElectronicServiceCatalog"("category");`,
+		`CREATE INDEX IF NOT EXISTS "ElectronicServiceCatalog_operationType_idx" ON "ElectronicServiceCatalog"("operationType");`,
+		`CREATE INDEX IF NOT EXISTS "ElectronicServiceCatalog_isActive_idx" ON "ElectronicServiceCatalog"("isActive");`,
+		`CREATE INDEX IF NOT EXISTS "ElectronicServiceTransactions_providerId_idx" ON "ElectronicServiceTransactions"("providerId");`,
+		`CREATE INDEX IF NOT EXISTS "ElectronicServiceTransactions_serviceId_idx" ON "ElectronicServiceTransactions"("serviceId");`,
+		`CREATE INDEX IF NOT EXISTS "ElectronicServiceTransactions_status_idx" ON "ElectronicServiceTransactions"("status");`,
+		`CREATE INDEX IF NOT EXISTS "ElectronicServiceTransactions_createdAt_idx" ON "ElectronicServiceTransactions"("createdAt");`,
+		`CREATE INDEX IF NOT EXISTS "ElectronicProviderSettlements_providerId_idx" ON "ElectronicProviderSettlements"("providerId");`,
+		`CREATE INDEX IF NOT EXISTS "ElectronicProviderSettlements_type_idx" ON "ElectronicProviderSettlements"("type");`,
+		`CREATE INDEX IF NOT EXISTS "ElectronicProviderSettlements_createdAt_idx" ON "ElectronicProviderSettlements"("createdAt");`,
+		`CREATE INDEX IF NOT EXISTS "ElectronicCashMovements_source_idx" ON "ElectronicCashMovements"("sourceType", "sourceId");`,
+		`CREATE INDEX IF NOT EXISTS "ElectronicCashMovements_createdAt_idx" ON "ElectronicCashMovements"("createdAt");`,
+	];
+	for (const sql of indexes) {
+		await prisma.$executeRawUnsafe(sql);
+	}
+
+	if (!(await hasColumn(prisma, "ElectronicServiceProviders", "payableBalance"))) {
+		await prisma.$executeRawUnsafe(
+			`ALTER TABLE "ElectronicServiceProviders" ADD COLUMN "payableBalance" DECIMAL NOT NULL DEFAULT 0;`,
+		);
+	}
+	if (!(await hasColumn(prisma, "ElectronicServiceTransactions", "employeeName"))) {
+		await prisma.$executeRawUnsafe(
+			`ALTER TABLE "ElectronicServiceTransactions" ADD COLUMN "employeeName" TEXT;`,
+		);
+	}
+	if (!(await hasColumn(prisma, "ElectronicProviderSettlements", "debtImpact"))) {
+		await prisma.$executeRawUnsafe(
+			`ALTER TABLE "ElectronicProviderSettlements" ADD COLUMN "debtImpact" DECIMAL NOT NULL DEFAULT 0;`,
 		);
 	}
 };
@@ -5607,6 +5753,7 @@ const ensureCurrentRuntimeSchema = async (
 		await ensureInvoiceCashierColumn(prisma);
 		await ensurePosEnhancementSchema(prisma);
 		await ensureFinancialReportingSchema(prisma);
+		await ensureElectronicServicesSchema(prisma);
 		await ensureRefundSchema(prisma);
 		await ensureRepairReturnSchema(prisma);
 		await ensureInventoryCategorySchema(prisma);
@@ -7088,6 +7235,1229 @@ export const getWhatsAppDiagnostics = async (payload = {}) => {
 		summary,
 		recent,
 		recommendations,
+	};
+};
+
+const ELECTRONIC_PROVIDER_TYPES = ["machine", "wallet", "provider", "other"];
+const ELECTRONIC_FEE_TYPES = ["fixed", "percent", "tiered", "manual"];
+const ELECTRONIC_BALANCE_DIRECTIONS = ["decrease", "increase", "none"];
+const ELECTRONIC_CASH_DIRECTIONS = ["increase", "decrease", "none"];
+const ELECTRONIC_TRANSACTION_STATUSES = [
+	"completed",
+	"failed",
+	"cancelled",
+	"reversed",
+];
+const ELECTRONIC_SETTLEMENT_TYPES = [
+	"recharge_balance",
+	"withdraw_balance",
+	"credit_increase",
+	"credit_payment",
+	"manual_adjustment",
+];
+
+const normalizeElectronicEnum = (value, allowed, fallback) => {
+	const normalized = normalizeText(value || fallback).toLowerCase();
+	return allowed.includes(normalized) ? normalized : fallback;
+};
+
+const normalizeElectronicPaymentMethod = (value) =>
+	normalizePaymentMethod(value || "CASH");
+
+const normalizeElectronicPhone = (value) => {
+	const phone = normalizeDigitsToAscii(normalizeText(value));
+	if (!phone) {
+		return null;
+	}
+	if (phone.length > 40) {
+		throw new Error("validation.electronicServicesInvalidPhone");
+	}
+	return phone;
+};
+
+const mapElectronicProviderRow = (row) => ({
+	id: toNumber(row?.id, 0),
+	name: row?.name || "",
+	type: row?.type || "provider",
+	currentBalance: roundMoney(row?.currentBalance),
+	openingBalance: roundMoney(row?.openingBalance),
+	creditLimit: roundMoney(row?.creditLimit),
+	payableBalance: roundMoney(row?.payableBalance),
+	allowNegativeBalance: toBoolean(row?.allowNegativeBalance),
+	isActive: toBoolean(row?.isActive, true),
+	notes: row?.notes || null,
+	createdAt: row?.createdAt || null,
+	updatedAt: row?.updatedAt || null,
+});
+
+const mapElectronicCatalogRow = (row) => ({
+	id: toNumber(row?.id, 0),
+	providerId: toNumber(row?.providerId, 0),
+	providerName: row?.providerName || null,
+	name: row?.name || "",
+	category: row?.category || "",
+	operationType: row?.operationType || "",
+	feeType: row?.feeType || "fixed",
+	feeValue: roundMoney(row?.feeValue),
+	tiers: parseJsonOr(row?.tiersJson, []),
+	tiersJson: row?.tiersJson || null,
+	affectsProviderBalance: toBoolean(row?.affectsProviderBalance, true),
+	providerBalanceDirection: row?.providerBalanceDirection || "decrease",
+	cashDirection: row?.cashDirection || "increase",
+	isActive: toBoolean(row?.isActive, true),
+	sortOrder: toNumber(row?.sortOrder, 0),
+	notes: row?.notes || null,
+	createdAt: row?.createdAt || null,
+	updatedAt: row?.updatedAt || null,
+});
+
+const mapElectronicTransactionRow = (row) => ({
+	id: toNumber(row?.id, 0),
+	providerId: toNumber(row?.providerId, 0),
+	providerName: row?.providerName || null,
+	serviceId: toNumber(row?.serviceId, 0),
+	serviceName: row?.serviceName || null,
+	serviceCategory: row?.serviceCategory || null,
+	operationType: row?.operationType || null,
+	amount: roundMoney(row?.amount),
+	serviceFee: roundMoney(row?.serviceFee),
+	totalCollected: roundMoney(row?.totalCollected),
+	providerBalanceBefore: roundMoney(row?.providerBalanceBefore),
+	providerBalanceAfter: roundMoney(row?.providerBalanceAfter),
+	cashAmount: roundMoney(row?.cashAmount),
+	profitAmount: roundMoney(row?.profitAmount),
+	customerPhone: row?.customerPhone || null,
+	customerName: row?.customerName || null,
+	referenceNumber: row?.referenceNumber || null,
+	paymentMethod: row?.paymentMethod || "CASH",
+	status: row?.status || "completed",
+	employeeId: row?.employeeId ? toNumber(row.employeeId, 0) : null,
+	employeeName: row?.employeeName || null,
+	reversedTransactionId: row?.reversedTransactionId
+		? toNumber(row.reversedTransactionId, 0)
+		: null,
+	cancelledAt: row?.cancelledAt || null,
+	cancelledByUserId: row?.cancelledByUserId
+		? toNumber(row.cancelledByUserId, 0)
+		: null,
+	cancellationReason: row?.cancellationReason || null,
+	notes: row?.notes || null,
+	createdAt: row?.createdAt || null,
+	updatedAt: row?.updatedAt || null,
+});
+
+const mapElectronicSettlementRow = (row) => ({
+	id: toNumber(row?.id, 0),
+	providerId: toNumber(row?.providerId, 0),
+	providerName: row?.providerName || null,
+	type: row?.type || "",
+	amount: roundMoney(row?.amount),
+	cashImpact: roundMoney(row?.cashImpact),
+	debtImpact: roundMoney(row?.debtImpact),
+	balanceBefore: roundMoney(row?.balanceBefore),
+	balanceAfter: roundMoney(row?.balanceAfter),
+	referenceNumber: row?.referenceNumber || null,
+	notes: row?.notes || null,
+	employeeId: row?.employeeId ? toNumber(row.employeeId, 0) : null,
+	employeeName: row?.employeeName || null,
+	createdAt: row?.createdAt || null,
+});
+
+const calculateElectronicServiceFee = (amount, service, manualFee = null) => {
+	const normalizedAmount = roundMoney(Math.max(0, toNumber(amount, 0)));
+	const feeType = normalizeElectronicEnum(
+		service?.feeType,
+		ELECTRONIC_FEE_TYPES,
+		"fixed",
+	);
+	if (feeType === "manual") {
+		if (manualFee === null || manualFee === undefined || manualFee === "") {
+			return roundMoney(service?.feeValue || 0);
+		}
+		return roundMoney(Math.max(0, toNumber(manualFee, 0)));
+	}
+	if (feeType === "percent") {
+		return roundMoney(normalizedAmount * (toNumber(service?.feeValue, 0) / 100));
+	}
+	if (feeType === "tiered") {
+		const tiers = Array.isArray(service?.tiers)
+			? service.tiers
+			: parseJsonOr(service?.tiersJson, []);
+		const matchedTier = tiers.find((tier) => {
+			const min = toNumber(tier?.min, 0);
+			const max = tier?.max === null || tier?.max === "" ? Infinity : toNumber(tier?.max, Infinity);
+			return normalizedAmount >= min && normalizedAmount <= max;
+		});
+		return roundMoney(matchedTier?.fee ?? service?.feeValue ?? 0);
+	}
+	return roundMoney(Math.max(0, toNumber(service?.feeValue, 0)));
+};
+
+const getElectronicServiceByIdForTx = async (tx, serviceId) => {
+	const rows = await tx.$queryRawUnsafe(
+		`SELECT esc.*, esp.name as providerName, esp.type as providerType,
+		        esp."currentBalance" as providerCurrentBalance,
+		        esp."creditLimit" as providerCreditLimit,
+		        esp."allowNegativeBalance" as providerAllowNegativeBalance,
+		        esp."isActive" as providerIsActive
+		 FROM "ElectronicServiceCatalog" esc
+		 JOIN "ElectronicServiceProviders" esp ON esp.id = esc."providerId"
+		 WHERE esc.id = ?
+		 LIMIT 1`,
+		serviceId,
+	);
+	return rows?.[0] || null;
+};
+
+const buildElectronicTransactionAccounting = ({
+	amount,
+	serviceFee,
+	service,
+	withdrawalPolicy,
+}) => {
+	const normalizedAmount = roundMoney(Math.max(0, toNumber(amount, 0)));
+	const normalizedFee = roundMoney(Math.max(0, toNumber(serviceFee, 0)));
+	const providerDirection = normalizeElectronicEnum(
+		service?.providerBalanceDirection,
+		ELECTRONIC_BALANCE_DIRECTIONS,
+		"none",
+	);
+	const cashDirection = normalizeElectronicEnum(
+		service?.cashDirection,
+		ELECTRONIC_CASH_DIRECTIONS,
+		"increase",
+	);
+	const affectsProviderBalance = toBoolean(
+		service?.affectsProviderBalance,
+		true,
+	);
+	const providerDelta =
+		!affectsProviderBalance || providerDirection === "none"
+			? 0
+			: providerDirection === "increase"
+				? normalizedAmount
+				: -normalizedAmount;
+	const normalizedPolicy =
+		normalizeText(withdrawalPolicy).toUpperCase() === "FULL_AMOUNT_PLUS_FEE"
+			? "FULL_AMOUNT_PLUS_FEE"
+			: "NET_AMOUNT";
+	const cashAmount =
+		cashDirection === "none"
+			? 0
+			: cashDirection === "decrease"
+				? normalizedPolicy === "FULL_AMOUNT_PLUS_FEE"
+					? roundMoney(-normalizedAmount + normalizedFee)
+					: roundMoney(-(normalizedAmount - normalizedFee))
+				: roundMoney(normalizedAmount + normalizedFee);
+	const totalCollected =
+		cashDirection === "increase"
+			? roundMoney(normalizedAmount + normalizedFee)
+			: cashDirection === "decrease" && normalizedPolicy === "FULL_AMOUNT_PLUS_FEE"
+				? normalizedFee
+				: 0;
+	return {
+		amount: normalizedAmount,
+		serviceFee: normalizedFee,
+		providerDelta: roundMoney(providerDelta),
+		cashAmount: roundMoney(cashAmount),
+		totalCollected: roundMoney(totalCollected),
+		profitAmount: normalizedFee,
+		withdrawalPolicy: normalizedPolicy,
+	};
+};
+
+const insertElectronicCashMovement = async (
+	tx,
+	{ sourceType, sourceId, cashAmount, profitAmount = 0, paymentMethod, description, employeeId, employeeName },
+) => {
+	const amount = roundMoney(cashAmount);
+	if (Math.abs(amount) < 0.0001) {
+		return null;
+	}
+	const direction = amount > 0 ? "in" : "out";
+	await tx.$executeRawUnsafe(
+		`INSERT INTO "ElectronicCashMovements"
+		 ("sourceType", "sourceId", "direction", "amount", "profitAmount", "paymentMethod", "description", "employeeId", "employeeName", "createdAt")
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`,
+		sourceType,
+		sourceId,
+		direction,
+		Math.abs(amount),
+		roundMoney(profitAmount),
+		normalizeElectronicPaymentMethod(paymentMethod),
+		asNullableText(description),
+		employeeId || null,
+		asNullableText(employeeName),
+	);
+	return { direction, amount: Math.abs(amount) };
+};
+
+export const getElectronicServiceProviders = async (filters = {}) => {
+	const prisma = await getPrismaClient();
+	const { page, pageSize, skip, take } = toPageInput(filters);
+	const clauses = [];
+	const params = [];
+	const search = normalizeText(filters.search).toLowerCase();
+	if (search) {
+		clauses.push(`LOWER(name) LIKE ?`);
+		params.push(`%${search}%`);
+	}
+	if (filters.isActive !== undefined && filters.isActive !== "") {
+		clauses.push(`"isActive" = ?`);
+		params.push(toBoolean(filters.isActive, true) ? 1 : 0);
+	}
+	const type = normalizeText(filters.type).toLowerCase();
+	if (type) {
+		clauses.push(`type = ?`);
+		params.push(type);
+	}
+	const whereSql = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
+	const [countRows, rows] = await Promise.all([
+		prisma.$queryRawUnsafe(
+			`SELECT COUNT(*) as total FROM "ElectronicServiceProviders" ${whereSql}`,
+			...params,
+		),
+		prisma.$queryRawUnsafe(
+			`SELECT * FROM "ElectronicServiceProviders"
+			 ${whereSql}
+			 ORDER BY "isActive" DESC, name ASC
+			 LIMIT ? OFFSET ?`,
+			...params,
+			take,
+			skip,
+		),
+	]);
+	return toListResult(
+		toPlain(rows || []).map(mapElectronicProviderRow),
+		toNumber(countRows?.[0]?.total, 0),
+		page,
+		pageSize,
+	);
+};
+
+export const createElectronicServiceProvider = async (payload = {}) => {
+	const prisma = await getPrismaClient();
+	const name = normalizeText(payload.name);
+	if (!name) {
+		throw new Error("validation.electronicServicesProviderRequired");
+	}
+	const type = normalizeElectronicEnum(
+		payload.type,
+		ELECTRONIC_PROVIDER_TYPES,
+		"provider",
+	);
+	const openingBalance = roundMoney(toNumber(payload.openingBalance, 0));
+	const currentBalance =
+		payload.currentBalance === undefined
+			? openingBalance
+			: roundMoney(toNumber(payload.currentBalance, openingBalance));
+	const creditLimit = roundMoney(Math.max(0, toNumber(payload.creditLimit, 0)));
+	const result = await prisma.$transaction(async (tx) => {
+		const duplicateRows = await tx.$queryRawUnsafe(
+			`SELECT id FROM "ElectronicServiceProviders" WHERE LOWER(name) = LOWER(?) LIMIT 1`,
+			name,
+		);
+		if (duplicateRows?.length) {
+			throw new Error("validation.electronicServicesProviderDuplicate");
+		}
+		await tx.$executeRawUnsafe(
+			`INSERT INTO "ElectronicServiceProviders"
+			 ("name", "type", "currentBalance", "openingBalance", "creditLimit", "payableBalance", "allowNegativeBalance", "isActive", "notes", "createdAt", "updatedAt")
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+			name,
+			type,
+			currentBalance,
+			openingBalance,
+			creditLimit,
+			roundMoney(toNumber(payload.payableBalance, 0)),
+			toBoolean(payload.allowNegativeBalance) ? 1 : 0,
+			payload.isActive === undefined ? 1 : toBoolean(payload.isActive, true) ? 1 : 0,
+			asNullableText(payload.notes),
+		);
+		const rows = await tx.$queryRawUnsafe(
+			`SELECT * FROM "ElectronicServiceProviders" WHERE id = last_insert_rowid()`,
+		);
+		await logDomainAction(tx, {
+			action: "ELECTRONIC_PROVIDER_CREATED",
+			module: "ElectronicServices",
+			entityType: "electronic_provider",
+			entityId: rows?.[0]?.id || null,
+			entityLabel: name,
+			newValue: rows?.[0] || null,
+			details: `Electronic service provider "${name}" created.`,
+		});
+		return rows?.[0];
+	});
+	return mapElectronicProviderRow(toPlain(result));
+};
+
+export const updateElectronicServiceProvider = async (id, payload = {}) => {
+	const prisma = await getPrismaClient();
+	const providerId = toPositiveInteger(id, "Provider id");
+	const existingRows = await prisma.$queryRawUnsafe(
+		`SELECT * FROM "ElectronicServiceProviders" WHERE id = ? LIMIT 1`,
+		providerId,
+	);
+	if (!existingRows?.length) {
+		throw new Error("validation.electronicServicesProviderNotFound");
+	}
+	const existing = existingRows[0];
+	const name = normalizeText(payload.name ?? existing.name);
+	if (!name) {
+		throw new Error("validation.electronicServicesProviderRequired");
+	}
+	await prisma.$executeRawUnsafe(
+		`UPDATE "ElectronicServiceProviders"
+		 SET "name" = ?, "type" = ?, "currentBalance" = ?, "openingBalance" = ?,
+		     "creditLimit" = ?, "payableBalance" = ?, "allowNegativeBalance" = ?,
+		     "isActive" = ?, "notes" = ?, "updatedAt" = CURRENT_TIMESTAMP
+		 WHERE id = ?`,
+		name,
+		normalizeElectronicEnum(payload.type ?? existing.type, ELECTRONIC_PROVIDER_TYPES, "provider"),
+		roundMoney(toNumber(payload.currentBalance, existing.currentBalance)),
+		roundMoney(toNumber(payload.openingBalance, existing.openingBalance)),
+		roundMoney(Math.max(0, toNumber(payload.creditLimit, existing.creditLimit))),
+		roundMoney(toNumber(payload.payableBalance, existing.payableBalance)),
+		toBoolean(payload.allowNegativeBalance ?? existing.allowNegativeBalance) ? 1 : 0,
+		toBoolean(payload.isActive ?? existing.isActive, true) ? 1 : 0,
+		asNullableText(payload.notes ?? existing.notes),
+		providerId,
+	);
+	const rows = await prisma.$queryRawUnsafe(
+		`SELECT * FROM "ElectronicServiceProviders" WHERE id = ? LIMIT 1`,
+		providerId,
+	);
+	return mapElectronicProviderRow(toPlain(rows?.[0]));
+};
+
+export const getElectronicServiceCatalog = async (filters = {}) => {
+	const prisma = await getPrismaClient();
+	const { page, pageSize, skip, take } = toPageInput(filters);
+	const clauses = [];
+	const params = [];
+	const search = normalizeText(filters.search).toLowerCase();
+	if (search) {
+		clauses.push(`(LOWER(esc.name) LIKE ? OR LOWER(esc.category) LIKE ? OR LOWER(esp.name) LIKE ?)`);
+		params.push(`%${search}%`, `%${search}%`, `%${search}%`);
+	}
+	if (filters.providerId) {
+		clauses.push(`esc."providerId" = ?`);
+		params.push(toPositiveInteger(filters.providerId, "Provider id"));
+	}
+	if (filters.isActive !== undefined && filters.isActive !== "") {
+		clauses.push(`esc."isActive" = ?`);
+		params.push(toBoolean(filters.isActive, true) ? 1 : 0);
+	}
+	const whereSql = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
+	const selectSql = `SELECT esc.*, esp.name as providerName
+		FROM "ElectronicServiceCatalog" esc
+		JOIN "ElectronicServiceProviders" esp ON esp.id = esc."providerId"`;
+	const [countRows, rows] = await Promise.all([
+		prisma.$queryRawUnsafe(
+			`SELECT COUNT(*) as total
+			 FROM "ElectronicServiceCatalog" esc
+			 JOIN "ElectronicServiceProviders" esp ON esp.id = esc."providerId"
+			 ${whereSql}`,
+			...params,
+		),
+		prisma.$queryRawUnsafe(
+			`${selectSql}
+			 ${whereSql}
+			 ORDER BY esc."sortOrder" ASC, esc.name ASC
+			 LIMIT ? OFFSET ?`,
+			...params,
+			take,
+			skip,
+		),
+	]);
+	return toListResult(
+		toPlain(rows || []).map(mapElectronicCatalogRow),
+		toNumber(countRows?.[0]?.total, 0),
+		page,
+		pageSize,
+	);
+};
+
+export const createElectronicServiceCatalogItem = async (payload = {}) => {
+	const prisma = await getPrismaClient();
+	const providerId = toPositiveInteger(payload.providerId, "Provider id");
+	const name = normalizeText(payload.name);
+	if (!name) {
+		throw new Error("validation.electronicServicesServiceRequired");
+	}
+	const category = normalizeText(payload.category);
+	if (!category) {
+		throw new Error("validation.categoryRequired");
+	}
+	const providerRows = await prisma.$queryRawUnsafe(
+		`SELECT id FROM "ElectronicServiceProviders" WHERE id = ? LIMIT 1`,
+		providerId,
+	);
+	if (!providerRows?.length) {
+		throw new Error("validation.electronicServicesProviderNotFound");
+	}
+	const tiersJson = payload.tiersJson
+		? toJsonText(parseJsonOr(payload.tiersJson, []), "[]")
+		: Array.isArray(payload.tiers)
+			? toJsonText(payload.tiers, "[]")
+			: null;
+	await prisma.$executeRawUnsafe(
+		`INSERT INTO "ElectronicServiceCatalog"
+		 ("providerId", "name", "category", "operationType", "feeType", "feeValue", "tiersJson",
+		  "affectsProviderBalance", "providerBalanceDirection", "cashDirection", "isActive", "sortOrder", "notes", "createdAt", "updatedAt")
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+		providerId,
+		name,
+		category,
+		normalizeText(payload.operationType) || category,
+		normalizeElectronicEnum(payload.feeType, ELECTRONIC_FEE_TYPES, "fixed"),
+		roundMoney(toNumber(payload.feeValue, 0)),
+		tiersJson,
+		payload.affectsProviderBalance === undefined ? 1 : toBoolean(payload.affectsProviderBalance, true) ? 1 : 0,
+		normalizeElectronicEnum(payload.providerBalanceDirection, ELECTRONIC_BALANCE_DIRECTIONS, "decrease"),
+		normalizeElectronicEnum(payload.cashDirection, ELECTRONIC_CASH_DIRECTIONS, "increase"),
+		payload.isActive === undefined ? 1 : toBoolean(payload.isActive, true) ? 1 : 0,
+		toNumber(payload.sortOrder, 0),
+		asNullableText(payload.notes),
+	);
+	const rows = await prisma.$queryRawUnsafe(
+		`SELECT esc.*, esp.name as providerName
+		 FROM "ElectronicServiceCatalog" esc
+		 JOIN "ElectronicServiceProviders" esp ON esp.id = esc."providerId"
+		 WHERE esc.id = last_insert_rowid()`,
+	);
+	return mapElectronicCatalogRow(toPlain(rows?.[0]));
+};
+
+export const updateElectronicServiceCatalogItem = async (id, payload = {}) => {
+	const prisma = await getPrismaClient();
+	const serviceId = toPositiveInteger(id, "Service id");
+	const existingRows = await prisma.$queryRawUnsafe(
+		`SELECT * FROM "ElectronicServiceCatalog" WHERE id = ? LIMIT 1`,
+		serviceId,
+	);
+	if (!existingRows?.length) {
+		throw new Error("validation.electronicServicesServiceNotFound");
+	}
+	const existing = existingRows[0];
+	const tiersJson =
+		payload.tiersJson !== undefined
+			? toJsonText(parseJsonOr(payload.tiersJson, []), "[]")
+			: Array.isArray(payload.tiers)
+				? toJsonText(payload.tiers, "[]")
+				: existing.tiersJson;
+	await prisma.$executeRawUnsafe(
+		`UPDATE "ElectronicServiceCatalog"
+		 SET "providerId" = ?, "name" = ?, "category" = ?, "operationType" = ?,
+		     "feeType" = ?, "feeValue" = ?, "tiersJson" = ?,
+		     "affectsProviderBalance" = ?, "providerBalanceDirection" = ?,
+		     "cashDirection" = ?, "isActive" = ?, "sortOrder" = ?, "notes" = ?,
+		     "updatedAt" = CURRENT_TIMESTAMP
+		 WHERE id = ?`,
+		payload.providerId ? toPositiveInteger(payload.providerId, "Provider id") : toNumber(existing.providerId, 0),
+		normalizeText(payload.name ?? existing.name),
+		normalizeText(payload.category ?? existing.category),
+		normalizeText(payload.operationType ?? existing.operationType),
+		normalizeElectronicEnum(payload.feeType ?? existing.feeType, ELECTRONIC_FEE_TYPES, "fixed"),
+		roundMoney(toNumber(payload.feeValue, existing.feeValue)),
+		tiersJson,
+		toBoolean(payload.affectsProviderBalance ?? existing.affectsProviderBalance, true) ? 1 : 0,
+		normalizeElectronicEnum(payload.providerBalanceDirection ?? existing.providerBalanceDirection, ELECTRONIC_BALANCE_DIRECTIONS, "decrease"),
+		normalizeElectronicEnum(payload.cashDirection ?? existing.cashDirection, ELECTRONIC_CASH_DIRECTIONS, "increase"),
+		toBoolean(payload.isActive ?? existing.isActive, true) ? 1 : 0,
+		toNumber(payload.sortOrder, existing.sortOrder),
+		asNullableText(payload.notes ?? existing.notes),
+		serviceId,
+	);
+	const rows = await prisma.$queryRawUnsafe(
+		`SELECT esc.*, esp.name as providerName
+		 FROM "ElectronicServiceCatalog" esc
+		 JOIN "ElectronicServiceProviders" esp ON esp.id = esc."providerId"
+		 WHERE esc.id = ? LIMIT 1`,
+		serviceId,
+	);
+	return mapElectronicCatalogRow(toPlain(rows?.[0]));
+};
+
+export const previewElectronicServiceTransaction = async (payload = {}) => {
+	const prisma = await getPrismaClient();
+	const serviceId = toPositiveInteger(payload.serviceId, "Service id");
+	const amount = roundMoney(Math.max(0, toNumber(payload.amount, 0)));
+	if (amount <= 0) {
+		throw new Error("validation.electronicServicesInvalidAmount");
+	}
+	const service = await getElectronicServiceByIdForTx(prisma, serviceId);
+	if (!service) {
+		throw new Error("validation.electronicServicesServiceNotFound");
+	}
+	const serviceFee = calculateElectronicServiceFee(amount, service, payload.serviceFee);
+	return buildElectronicTransactionAccounting({
+		amount,
+		serviceFee,
+		service,
+		withdrawalPolicy: getAppConfig()?.electronicWalletWithdrawalPolicy,
+	});
+};
+
+export const createElectronicServiceTransaction = async (payload = {}) => {
+	const prisma = await getPrismaClient();
+	const serviceId = toPositiveInteger(payload.serviceId, "Service id");
+	const amount = roundMoney(Math.max(0, toNumber(payload.amount, 0)));
+	if (amount <= 0) {
+		throw new Error("validation.electronicServicesInvalidAmount");
+	}
+	const customerPhone = normalizeElectronicPhone(payload.customerPhone);
+	const referenceNumber = asNullableText(payload.referenceNumber);
+	const auditUser = resolveAuditUser(payload.auditUser || {});
+	const result = await prisma.$transaction(async (tx) => {
+		const service = await getElectronicServiceByIdForTx(tx, serviceId);
+		if (!service) {
+			throw new Error("validation.electronicServicesServiceNotFound");
+		}
+		if (!toBoolean(service.isActive, true)) {
+			throw new Error("validation.electronicServicesServiceInactive");
+		}
+		if (!toBoolean(service.providerIsActive, true)) {
+			throw new Error("validation.electronicServicesProviderInactive");
+		}
+		if (referenceNumber) {
+			const duplicateRows = await tx.$queryRawUnsafe(
+				`SELECT id FROM "ElectronicServiceTransactions"
+				 WHERE "referenceNumber" = ? AND status IN ('completed', 'reversed')
+				 LIMIT 1`,
+				referenceNumber,
+			);
+			if (duplicateRows?.length) {
+				throw new Error("validation.electronicServicesDuplicateReference");
+			}
+		}
+		const serviceFee = calculateElectronicServiceFee(amount, service, payload.serviceFee);
+		const accounting = buildElectronicTransactionAccounting({
+			amount,
+			serviceFee,
+			service,
+			withdrawalPolicy: getAppConfig()?.electronicWalletWithdrawalPolicy,
+		});
+		const providerBalanceBefore = roundMoney(service.providerCurrentBalance);
+		const providerBalanceAfter = roundMoney(
+			providerBalanceBefore + accounting.providerDelta,
+		);
+		const creditLimit = roundMoney(service.providerCreditLimit);
+		if (
+			!toBoolean(service.providerAllowNegativeBalance) &&
+			providerBalanceAfter + creditLimit < -0.0001
+		) {
+			throw new Error("validation.electronicServicesInsufficientProviderBalance");
+		}
+		await tx.$executeRawUnsafe(
+			`UPDATE "ElectronicServiceProviders"
+			 SET "currentBalance" = ?, "updatedAt" = CURRENT_TIMESTAMP
+			 WHERE id = ?`,
+			providerBalanceAfter,
+			toNumber(service.providerId, 0),
+		);
+		await tx.$executeRawUnsafe(
+			`INSERT INTO "ElectronicServiceTransactions"
+			 ("providerId", "serviceId", "amount", "serviceFee", "totalCollected",
+			  "providerBalanceBefore", "providerBalanceAfter", "cashAmount", "profitAmount",
+			  "customerPhone", "customerName", "referenceNumber", "paymentMethod", "status",
+			  "employeeId", "employeeName", "notes", "createdAt", "updatedAt")
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'completed', ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+			toNumber(service.providerId, 0),
+			serviceId,
+			accounting.amount,
+			accounting.serviceFee,
+			accounting.totalCollected,
+			providerBalanceBefore,
+			providerBalanceAfter,
+			accounting.cashAmount,
+			accounting.profitAmount,
+			customerPhone,
+			asNullableText(payload.customerName),
+			referenceNumber,
+			normalizeElectronicPaymentMethod(payload.paymentMethod),
+			auditUser.userId,
+			auditUser.userName,
+			asNullableText(payload.notes),
+		);
+		const transactionRows = await tx.$queryRawUnsafe(
+			`SELECT id FROM "ElectronicServiceTransactions" WHERE id = last_insert_rowid()`,
+		);
+		const transactionId = toNumber(transactionRows?.[0]?.id, 0);
+		await insertElectronicCashMovement(tx, {
+			sourceType: "ElectronicServiceTransaction",
+			sourceId: transactionId,
+			cashAmount: accounting.cashAmount,
+			profitAmount: accounting.profitAmount,
+			paymentMethod: payload.paymentMethod,
+			description: `${service.providerName} - ${service.name}`,
+			employeeId: auditUser.userId,
+			employeeName: auditUser.userName,
+		});
+		await logDomainAction(tx, {
+			action: "ELECTRONIC_SERVICE_TRANSACTION_COMPLETED",
+			module: "ElectronicServices",
+			entityType: "electronic_service_transaction",
+			entityId: transactionId,
+			entityLabel: referenceNumber || `${transactionId}`,
+			newValue: {
+				amount: accounting.amount,
+				serviceFee: accounting.serviceFee,
+				cashAmount: accounting.cashAmount,
+				profitAmount: accounting.profitAmount,
+				providerBalanceBefore,
+				providerBalanceAfter,
+			},
+			details: `Electronic service transaction completed for ${service.providerName}.`,
+		});
+		const rows = await tx.$queryRawUnsafe(
+			`SELECT est.*, esp.name as providerName, esc.name as serviceName,
+			        esc.category as serviceCategory, esc."operationType" as operationType
+			 FROM "ElectronicServiceTransactions" est
+			 JOIN "ElectronicServiceProviders" esp ON esp.id = est."providerId"
+			 JOIN "ElectronicServiceCatalog" esc ON esc.id = est."serviceId"
+			 WHERE est.id = ? LIMIT 1`,
+			transactionId,
+		);
+		return rows?.[0];
+	});
+	return mapElectronicTransactionRow(toPlain(result));
+};
+
+export const getElectronicServiceTransactions = async (filters = {}) => {
+	const prisma = await getPrismaClient();
+	const { page, pageSize, skip, take } = toPageInput(filters);
+	const clauses = [];
+	const params = [];
+	const search = normalizeText(filters.search).toLowerCase();
+	if (search) {
+		clauses.push(
+			`(LOWER(COALESCE(est."customerPhone", '')) LIKE ? OR LOWER(COALESCE(est."customerName", '')) LIKE ? OR LOWER(COALESCE(est."referenceNumber", '')) LIKE ? OR LOWER(esp.name) LIKE ? OR LOWER(esc.name) LIKE ?)`,
+		);
+		params.push(`%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`);
+	}
+	if (filters.providerId) {
+		clauses.push(`est."providerId" = ?`);
+		params.push(toPositiveInteger(filters.providerId, "Provider id"));
+	}
+	if (filters.serviceId) {
+		clauses.push(`est."serviceId" = ?`);
+		params.push(toPositiveInteger(filters.serviceId, "Service id"));
+	}
+	const status = normalizeText(filters.status).toLowerCase();
+	if (status) {
+		clauses.push(`est.status = ?`);
+		params.push(normalizeElectronicEnum(status, ELECTRONIC_TRANSACTION_STATUSES, "completed"));
+	}
+	const { from, to } = toDateRange(filters);
+	if (from) {
+		clauses.push(`datetime(est."createdAt") >= datetime(?)`);
+		params.push(from.toISOString());
+	}
+	if (to) {
+		clauses.push(`datetime(est."createdAt") <= datetime(?)`);
+		params.push(to.toISOString());
+	}
+	const whereSql = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
+	const baseSql = `FROM "ElectronicServiceTransactions" est
+		JOIN "ElectronicServiceProviders" esp ON esp.id = est."providerId"
+		JOIN "ElectronicServiceCatalog" esc ON esc.id = est."serviceId"
+		${whereSql}`;
+	const [countRows, rows] = await Promise.all([
+		prisma.$queryRawUnsafe(`SELECT COUNT(*) as total ${baseSql}`, ...params),
+		prisma.$queryRawUnsafe(
+			`SELECT est.*, esp.name as providerName, esc.name as serviceName,
+			        esc.category as serviceCategory, esc."operationType" as operationType
+			 ${baseSql}
+			 ORDER BY est."createdAt" DESC
+			 LIMIT ? OFFSET ?`,
+			...params,
+			take,
+			skip,
+		),
+	]);
+	return toListResult(
+		toPlain(rows || []).map(mapElectronicTransactionRow),
+		toNumber(countRows?.[0]?.total, 0),
+		page,
+		pageSize,
+	);
+};
+
+export const getElectronicServiceTransactionById = async (id) => {
+	const prisma = await getPrismaClient();
+	const transactionId = toPositiveInteger(id, "Transaction id");
+	const rows = await prisma.$queryRawUnsafe(
+		`SELECT est.*, esp.name as providerName, esc.name as serviceName,
+		        esc.category as serviceCategory, esc."operationType" as operationType
+		 FROM "ElectronicServiceTransactions" est
+		 JOIN "ElectronicServiceProviders" esp ON esp.id = est."providerId"
+		 JOIN "ElectronicServiceCatalog" esc ON esc.id = est."serviceId"
+		 WHERE est.id = ? LIMIT 1`,
+		transactionId,
+	);
+	if (!rows?.length) {
+		throw new Error("validation.electronicServicesTransactionNotFound");
+	}
+	return mapElectronicTransactionRow(toPlain(rows[0]));
+};
+
+export const reverseElectronicServiceTransaction = async (id, payload = {}) => {
+	const prisma = await getPrismaClient();
+	const transactionId = toPositiveInteger(id, "Transaction id");
+	const reason = normalizeText(payload.reason);
+	if (!reason) {
+		throw new Error("validation.electronicServicesReverseReasonRequired");
+	}
+	const auditUser = resolveAuditUser(payload.auditUser || {});
+	const result = await prisma.$transaction(async (tx) => {
+		const rows = await tx.$queryRawUnsafe(
+			`SELECT est.*, esp."currentBalance" as currentProviderBalance, esp.name as providerName,
+			        esc.name as serviceName
+			 FROM "ElectronicServiceTransactions" est
+			 JOIN "ElectronicServiceProviders" esp ON esp.id = est."providerId"
+			 JOIN "ElectronicServiceCatalog" esc ON esc.id = est."serviceId"
+			 WHERE est.id = ? LIMIT 1`,
+			transactionId,
+		);
+		const original = rows?.[0];
+		if (!original) {
+			throw new Error("validation.electronicServicesTransactionNotFound");
+		}
+		if (original.status !== "completed") {
+			throw new Error("validation.electronicServicesTransactionAlreadyCancelled");
+		}
+		const providerBalanceBefore = roundMoney(original.currentProviderBalance);
+		const providerDelta = roundMoney(
+			toNumber(original.providerBalanceBefore, 0) -
+				toNumber(original.providerBalanceAfter, 0),
+		);
+		const providerBalanceAfter = roundMoney(providerBalanceBefore + providerDelta);
+		await tx.$executeRawUnsafe(
+			`UPDATE "ElectronicServiceProviders"
+			 SET "currentBalance" = ?, "updatedAt" = CURRENT_TIMESTAMP
+			 WHERE id = ?`,
+			providerBalanceAfter,
+			toNumber(original.providerId, 0),
+		);
+		await tx.$executeRawUnsafe(
+			`UPDATE "ElectronicServiceTransactions"
+			 SET status = 'reversed', "cancelledAt" = CURRENT_TIMESTAMP,
+			     "cancelledByUserId" = ?, "cancellationReason" = ?,
+			     "updatedAt" = CURRENT_TIMESTAMP
+			 WHERE id = ?`,
+			auditUser.userId,
+			reason,
+			transactionId,
+		);
+		await tx.$executeRawUnsafe(
+			`INSERT INTO "ElectronicServiceTransactions"
+			 ("providerId", "serviceId", "amount", "serviceFee", "totalCollected",
+			  "providerBalanceBefore", "providerBalanceAfter", "cashAmount", "profitAmount",
+			  "customerPhone", "customerName", "referenceNumber", "paymentMethod", "status",
+			  "employeeId", "employeeName", "reversedTransactionId", "cancellationReason", "notes",
+			  "createdAt", "updatedAt")
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'reversed', ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+			toNumber(original.providerId, 0),
+			toNumber(original.serviceId, 0),
+			-roundMoney(original.amount),
+			-roundMoney(original.serviceFee),
+			-roundMoney(original.totalCollected),
+			providerBalanceBefore,
+			providerBalanceAfter,
+			-roundMoney(original.cashAmount),
+			-roundMoney(original.profitAmount),
+			original.customerPhone || null,
+			original.customerName || null,
+			original.referenceNumber ? `REV-${original.referenceNumber}` : `REV-${transactionId}`,
+			original.paymentMethod || "CASH",
+			auditUser.userId,
+			auditUser.userName,
+			transactionId,
+			reason,
+			`Reversal of electronic service transaction #${transactionId}`,
+		);
+		const reversalRows = await tx.$queryRawUnsafe(
+			`SELECT id FROM "ElectronicServiceTransactions" WHERE id = last_insert_rowid()`,
+		);
+		const reversalId = toNumber(reversalRows?.[0]?.id, 0);
+		await insertElectronicCashMovement(tx, {
+			sourceType: "ElectronicServiceTransactionReversal",
+			sourceId: reversalId,
+			cashAmount: -roundMoney(original.cashAmount),
+			profitAmount: -roundMoney(original.profitAmount),
+			paymentMethod: original.paymentMethod || "CASH",
+			description: `Reversal: ${original.providerName} - ${original.serviceName}`,
+			employeeId: auditUser.userId,
+			employeeName: auditUser.userName,
+		});
+		await logDomainAction(tx, {
+			action: "ELECTRONIC_SERVICE_TRANSACTION_REVERSED",
+			module: "ElectronicServices",
+			entityType: "electronic_service_transaction",
+			entityId: transactionId,
+			entityLabel: original.referenceNumber || `${transactionId}`,
+			oldValue: { status: "completed" },
+			newValue: { status: "reversed", reversalId, reason },
+			details: `Electronic service transaction #${transactionId} reversed.`,
+			isSuspicious: true,
+		});
+		const mappedRows = await tx.$queryRawUnsafe(
+			`SELECT est.*, esp.name as providerName, esc.name as serviceName,
+			        esc.category as serviceCategory, esc."operationType" as operationType
+			 FROM "ElectronicServiceTransactions" est
+			 JOIN "ElectronicServiceProviders" esp ON esp.id = est."providerId"
+			 JOIN "ElectronicServiceCatalog" esc ON esc.id = est."serviceId"
+			 WHERE est.id = ? LIMIT 1`,
+			reversalId,
+		);
+		return mappedRows?.[0];
+	});
+	return mapElectronicTransactionRow(toPlain(result));
+};
+
+export const createElectronicProviderSettlement = async (payload = {}) => {
+	const prisma = await getPrismaClient();
+	const providerId = toPositiveInteger(payload.providerId, "Provider id");
+	const type = normalizeElectronicEnum(
+		payload.type,
+		ELECTRONIC_SETTLEMENT_TYPES,
+		"manual_adjustment",
+	);
+	const amount = roundMoney(Math.max(0, toNumber(payload.amount, 0)));
+	if (amount <= 0) {
+		throw new Error("validation.electronicServicesInvalidAmount");
+	}
+	const auditUser = resolveAuditUser(payload.auditUser || {});
+	const result = await prisma.$transaction(async (tx) => {
+		const providerRows = await tx.$queryRawUnsafe(
+			`SELECT * FROM "ElectronicServiceProviders" WHERE id = ? LIMIT 1`,
+			providerId,
+		);
+		const provider = providerRows?.[0];
+		if (!provider) {
+			throw new Error("validation.electronicServicesProviderNotFound");
+		}
+		const balanceBefore = roundMoney(provider.currentBalance);
+		let balanceDelta = 0;
+		let cashImpact = 0;
+		let debtImpact = 0;
+		if (type === "recharge_balance") {
+			balanceDelta = amount;
+			cashImpact = -amount;
+		} else if (type === "withdraw_balance") {
+			balanceDelta = -amount;
+			cashImpact = amount;
+		} else if (type === "credit_increase") {
+			balanceDelta = amount;
+			debtImpact = amount;
+		} else if (type === "credit_payment") {
+			cashImpact = -amount;
+			debtImpact = -amount;
+		} else {
+			balanceDelta = roundMoney(toNumber(payload.balanceDelta, amount));
+			cashImpact = roundMoney(toNumber(payload.cashImpact, 0));
+			debtImpact = roundMoney(toNumber(payload.debtImpact, 0));
+		}
+		const balanceAfter = roundMoney(balanceBefore + balanceDelta);
+		const payableAfter = roundMoney(toNumber(provider.payableBalance, 0) + debtImpact);
+		await tx.$executeRawUnsafe(
+			`UPDATE "ElectronicServiceProviders"
+			 SET "currentBalance" = ?, "payableBalance" = ?, "updatedAt" = CURRENT_TIMESTAMP
+			 WHERE id = ?`,
+			balanceAfter,
+			payableAfter,
+			providerId,
+		);
+		await tx.$executeRawUnsafe(
+			`INSERT INTO "ElectronicProviderSettlements"
+			 ("providerId", "type", "amount", "cashImpact", "debtImpact", "balanceBefore",
+			  "balanceAfter", "referenceNumber", "notes", "employeeId", "employeeName", "createdAt")
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`,
+			providerId,
+			type,
+			amount,
+			cashImpact,
+			debtImpact,
+			balanceBefore,
+			balanceAfter,
+			asNullableText(payload.referenceNumber),
+			asNullableText(payload.notes),
+			auditUser.userId,
+			auditUser.userName,
+		);
+		const settlementRows = await tx.$queryRawUnsafe(
+			`SELECT id FROM "ElectronicProviderSettlements" WHERE id = last_insert_rowid()`,
+		);
+		const settlementId = toNumber(settlementRows?.[0]?.id, 0);
+		await insertElectronicCashMovement(tx, {
+			sourceType: "ElectronicProviderSettlement",
+			sourceId: settlementId,
+			cashAmount: cashImpact,
+			profitAmount: 0,
+			paymentMethod: payload.paymentMethod || "CASH",
+			description: `${provider.name} settlement: ${type}`,
+			employeeId: auditUser.userId,
+			employeeName: auditUser.userName,
+		});
+		await logDomainAction(tx, {
+			action: "ELECTRONIC_PROVIDER_SETTLEMENT_CREATED",
+			module: "ElectronicServices",
+			entityType: "electronic_provider_settlement",
+			entityId: settlementId,
+			entityLabel: provider.name,
+			newValue: { type, amount, cashImpact, debtImpact, balanceBefore, balanceAfter },
+			details: `Electronic provider settlement created for ${provider.name}.`,
+		});
+		const rows = await tx.$queryRawUnsafe(
+			`SELECT eps.*, esp.name as providerName
+			 FROM "ElectronicProviderSettlements" eps
+			 JOIN "ElectronicServiceProviders" esp ON esp.id = eps."providerId"
+			 WHERE eps.id = ? LIMIT 1`,
+			settlementId,
+		);
+		return rows?.[0];
+	});
+	return mapElectronicSettlementRow(toPlain(result));
+};
+
+export const getElectronicProviderSettlements = async (filters = {}) => {
+	const prisma = await getPrismaClient();
+	const { page, pageSize, skip, take } = toPageInput(filters);
+	const clauses = [];
+	const params = [];
+	if (filters.providerId) {
+		clauses.push(`eps."providerId" = ?`);
+		params.push(toPositiveInteger(filters.providerId, "Provider id"));
+	}
+	const type = normalizeText(filters.type).toLowerCase();
+	if (type) {
+		clauses.push(`eps.type = ?`);
+		params.push(type);
+	}
+	const { from, to } = toDateRange(filters);
+	if (from) {
+		clauses.push(`datetime(eps."createdAt") >= datetime(?)`);
+		params.push(from.toISOString());
+	}
+	if (to) {
+		clauses.push(`datetime(eps."createdAt") <= datetime(?)`);
+		params.push(to.toISOString());
+	}
+	const whereSql = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
+	const baseSql = `FROM "ElectronicProviderSettlements" eps
+		JOIN "ElectronicServiceProviders" esp ON esp.id = eps."providerId"
+		${whereSql}`;
+	const [countRows, rows] = await Promise.all([
+		prisma.$queryRawUnsafe(`SELECT COUNT(*) as total ${baseSql}`, ...params),
+		prisma.$queryRawUnsafe(
+			`SELECT eps.*, esp.name as providerName
+			 ${baseSql}
+			 ORDER BY eps."createdAt" DESC
+			 LIMIT ? OFFSET ?`,
+			...params,
+			take,
+			skip,
+		),
+	]);
+	return toListResult(
+		toPlain(rows || []).map(mapElectronicSettlementRow),
+		toNumber(countRows?.[0]?.total, 0),
+		page,
+		pageSize,
+	);
+};
+
+export const getElectronicServicesDashboard = async (filters = {}) => {
+	const prisma = await getPrismaClient();
+	const { from, to } = toDateRange(
+		filters.from || filters.to
+			? filters
+			: { from: startOfDay(new Date()), to: endOfDay(new Date()) },
+	);
+	const params = [from.toISOString(), to.toISOString()];
+	const [
+		summaryRows,
+		topServiceRows,
+		topProviderRows,
+		lowBalanceRows,
+		providerRows,
+	] = await Promise.all([
+		prisma.$queryRawUnsafe(
+			`SELECT COUNT(*) as transactionCount,
+			        COALESCE(SUM(CASE WHEN status = 'completed' THEN amount ELSE 0 END), 0) as totalAmount,
+			        COALESCE(SUM(CASE WHEN status = 'completed' THEN "serviceFee" ELSE 0 END), 0) as totalFees,
+			        COALESCE(SUM(CASE WHEN status = 'completed' THEN "profitAmount" ELSE 0 END), 0) as totalProfit,
+			        COALESCE(SUM(CASE WHEN status = 'completed' AND "cashAmount" > 0 THEN "cashAmount" ELSE 0 END), 0) as cashIn,
+			        COALESCE(SUM(CASE WHEN status = 'completed' AND "cashAmount" < 0 THEN ABS("cashAmount") ELSE 0 END), 0) as cashOut
+			 FROM "ElectronicServiceTransactions"
+			 WHERE datetime("createdAt") >= datetime(?) AND datetime("createdAt") <= datetime(?)`,
+			...params,
+		),
+		prisma.$queryRawUnsafe(
+			`SELECT esc.name, COUNT(*) as count
+			 FROM "ElectronicServiceTransactions" est
+			 JOIN "ElectronicServiceCatalog" esc ON esc.id = est."serviceId"
+			 WHERE est.status = 'completed'
+			   AND datetime(est."createdAt") >= datetime(?) AND datetime(est."createdAt") <= datetime(?)
+			 GROUP BY esc.id, esc.name
+			 ORDER BY count DESC
+			 LIMIT 1`,
+			...params,
+		),
+		prisma.$queryRawUnsafe(
+			`SELECT esp.name, COUNT(*) as count
+			 FROM "ElectronicServiceTransactions" est
+			 JOIN "ElectronicServiceProviders" esp ON esp.id = est."providerId"
+			 WHERE est.status = 'completed'
+			   AND datetime(est."createdAt") >= datetime(?) AND datetime(est."createdAt") <= datetime(?)
+			 GROUP BY esp.id, esp.name
+			 ORDER BY count DESC
+			 LIMIT 1`,
+			...params,
+		),
+		prisma.$queryRawUnsafe(
+			`SELECT * FROM "ElectronicServiceProviders"
+			 WHERE "isActive" = 1
+			   AND ("currentBalance" < 0 OR "currentBalance" <= "creditLimit")
+			 ORDER BY "currentBalance" ASC
+			 LIMIT 10`,
+		),
+		prisma.$queryRawUnsafe(
+			`SELECT * FROM "ElectronicServiceProviders"
+			 ORDER BY "isActive" DESC, name ASC`,
+		),
+	]);
+	const summary = summaryRows?.[0] || {};
+	return {
+		period: { from: from.toISOString(), to: to.toISOString() },
+		transactionCount: toNumber(summary.transactionCount, 0),
+		totalAmount: roundMoney(summary.totalAmount),
+		totalFees: roundMoney(summary.totalFees),
+		totalProfit: roundMoney(summary.totalProfit),
+		cashIn: roundMoney(summary.cashIn),
+		cashOut: roundMoney(summary.cashOut),
+		netCash: roundMoney(toNumber(summary.cashIn, 0) - toNumber(summary.cashOut, 0)),
+		topService: topServiceRows?.[0]?.name || null,
+		topProvider: topProviderRows?.[0]?.name || null,
+		lowBalanceProviders: toPlain(lowBalanceRows || []).map(mapElectronicProviderRow),
+		providers: toPlain(providerRows || []).map(mapElectronicProviderRow),
+	};
+};
+
+export const getElectronicServicesReport = async (filters = {}) => {
+	const prisma = await getPrismaClient();
+	const parsedRange = toDateRange(filters);
+	const from = parsedRange.from || startOfDay(subDays(new Date(), 29));
+	const to = parsedRange.to || endOfDay(new Date());
+	const params = [from.toISOString(), to.toISOString()];
+	const [summaryRows, providerRows, categoryRows, employeeRows, settlementRows] =
+		await Promise.all([
+			prisma.$queryRawUnsafe(
+				`SELECT COUNT(*) as transactionCount,
+				        COALESCE(SUM(CASE WHEN status = 'completed' THEN amount ELSE 0 END), 0) as totalAmount,
+				        COALESCE(SUM(CASE WHEN status = 'completed' THEN "serviceFee" ELSE 0 END), 0) as totalFees,
+				        COALESCE(SUM(CASE WHEN status = 'completed' THEN "profitAmount" ELSE 0 END), 0) as netProfit,
+				        COALESCE(AVG(CASE WHEN status = 'completed' THEN "profitAmount" ELSE NULL END), 0) as averageProfit
+				 FROM "ElectronicServiceTransactions"
+				 WHERE datetime("createdAt") >= datetime(?) AND datetime("createdAt") <= datetime(?)`,
+				...params,
+			),
+			prisma.$queryRawUnsafe(
+				`SELECT esp.id as providerId, esp.name as providerName,
+				        esp."currentBalance" as currentBalance,
+				        esp."payableBalance" as payableBalance,
+				        COUNT(est.id) as transactionCount,
+				        COALESCE(SUM(CASE WHEN est.status = 'completed' THEN est.amount ELSE 0 END), 0) as totalAmount,
+				        COALESCE(SUM(CASE WHEN est.status = 'completed' THEN est."serviceFee" ELSE 0 END), 0) as totalFees,
+				        COALESCE(SUM(CASE WHEN est.status = 'completed' THEN est."profitAmount" ELSE 0 END), 0) as netProfit
+				 FROM "ElectronicServiceProviders" esp
+				 LEFT JOIN "ElectronicServiceTransactions" est ON est."providerId" = esp.id
+				   AND datetime(est."createdAt") >= datetime(?) AND datetime(est."createdAt") <= datetime(?)
+				 GROUP BY esp.id, esp.name
+				 ORDER BY netProfit DESC`,
+				...params,
+			),
+			prisma.$queryRawUnsafe(
+				`SELECT esc.category,
+				        COUNT(est.id) as transactionCount,
+				        COALESCE(SUM(CASE WHEN est.status = 'completed' THEN est.amount ELSE 0 END), 0) as totalAmount,
+				        COALESCE(SUM(CASE WHEN est.status = 'completed' THEN est."serviceFee" ELSE 0 END), 0) as totalFees,
+				        COALESCE(SUM(CASE WHEN est.status = 'completed' THEN est."profitAmount" ELSE 0 END), 0) as netProfit
+				 FROM "ElectronicServiceTransactions" est
+				 JOIN "ElectronicServiceCatalog" esc ON esc.id = est."serviceId"
+				 WHERE datetime(est."createdAt") >= datetime(?) AND datetime(est."createdAt") <= datetime(?)
+				 GROUP BY esc.category
+				 ORDER BY netProfit DESC`,
+				...params,
+			),
+			prisma.$queryRawUnsafe(
+				`SELECT COALESCE(est."employeeName", 'Unknown') as employeeName,
+				        est."employeeId" as employeeId,
+				        COUNT(*) as transactionCount,
+				        COALESCE(SUM(CASE WHEN est.status = 'completed' THEN est."profitAmount" ELSE 0 END), 0) as netProfit,
+				        COALESCE(SUM(CASE WHEN est.status IN ('cancelled', 'reversed') THEN 1 ELSE 0 END), 0) as cancelledCount
+				 FROM "ElectronicServiceTransactions" est
+				 WHERE datetime(est."createdAt") >= datetime(?) AND datetime(est."createdAt") <= datetime(?)
+				 GROUP BY est."employeeId", est."employeeName"
+				 ORDER BY netProfit DESC`,
+				...params,
+			),
+			prisma.$queryRawUnsafe(
+				`SELECT eps.type,
+				        COUNT(*) as count,
+				        COALESCE(SUM(eps.amount), 0) as amount,
+				        COALESCE(SUM(eps."cashImpact"), 0) as cashImpact,
+				        COALESCE(SUM(eps."debtImpact"), 0) as debtImpact
+				 FROM "ElectronicProviderSettlements" eps
+				 WHERE datetime(eps."createdAt") >= datetime(?) AND datetime(eps."createdAt") <= datetime(?)
+				 GROUP BY eps.type
+				 ORDER BY amount DESC`,
+				...params,
+			),
+		]);
+	const summary = summaryRows?.[0] || {};
+	return {
+		reportType: "electronic-services",
+		period: { startDate: from.toISOString(), endDate: to.toISOString() },
+		summary: {
+			transactionCount: toNumber(summary.transactionCount, 0),
+			totalAmount: roundMoney(summary.totalAmount),
+			totalFees: roundMoney(summary.totalFees),
+			netProfit: roundMoney(summary.netProfit),
+			averageProfit: roundMoney(summary.averageProfit),
+		},
+		byProvider: toPlain(providerRows || []).map((row) => ({
+			providerId: toNumber(row.providerId, 0),
+			providerName: row.providerName,
+			transactionCount: toNumber(row.transactionCount, 0),
+			totalAmount: roundMoney(row.totalAmount),
+			totalFees: roundMoney(row.totalFees),
+			netProfit: roundMoney(row.netProfit),
+			currentBalance: roundMoney(row.currentBalance),
+			payableBalance: roundMoney(row.payableBalance),
+		})),
+		byCategory: toPlain(categoryRows || []).map((row) => ({
+			category: row.category,
+			transactionCount: toNumber(row.transactionCount, 0),
+			totalAmount: roundMoney(row.totalAmount),
+			totalFees: roundMoney(row.totalFees),
+			netProfit: roundMoney(row.netProfit),
+		})),
+		byEmployee: toPlain(employeeRows || []).map((row) => ({
+			employeeId: row.employeeId ? toNumber(row.employeeId, 0) : null,
+			employeeName: row.employeeName,
+			transactionCount: toNumber(row.transactionCount, 0),
+			netProfit: roundMoney(row.netProfit),
+			cancelledCount: toNumber(row.cancelledCount, 0),
+		})),
+		settlements: toPlain(settlementRows || []).map((row) => ({
+			type: row.type,
+			count: toNumber(row.count, 0),
+			amount: roundMoney(row.amount),
+			cashImpact: roundMoney(row.cashImpact),
+			debtImpact: roundMoney(row.debtImpact),
+		})),
 	};
 };
 

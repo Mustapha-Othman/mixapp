@@ -24,6 +24,7 @@
 		"test:reports:scope": "electron scripts/test-report-scopes.mjs",
 		"test:reports:payment-refresh": "electron scripts/test-report-payment-refresh.mjs",
 		"test:reports:returns": "node scripts/test-report-return-accounting.mjs",
+		"test:electronic-services": "node scripts/test-electronic-services-accounting.mjs",
 		"test:inventory:adjustments": "ELECTRON_RUN_AS_NODE=1 electron scripts/test-inventory-adjustments.mjs",
 		"license:keys": "node scripts/license/generate-keypair.mjs",
 		"license:issue": "node scripts/license/issue-license.mjs",

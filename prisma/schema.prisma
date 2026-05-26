@@ -489,6 +489,139 @@ model AppSetting {
   updatedAt                     DateTime @updatedAt
 }
 
+model ElectronicServiceProvider {
+  id                   Int      @id @default(autoincrement())
+  name                 String
+  type                 String   @default("provider")
+  currentBalance       Decimal  @default(0)
+  openingBalance       Decimal  @default(0)
+  creditLimit          Decimal  @default(0)
+  payableBalance       Decimal  @default(0)
+  allowNegativeBalance Boolean  @default(false)
+  isActive             Boolean  @default(true)
+  notes                String?
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  catalog      ElectronicServiceCatalog[]
+  transactions ElectronicServiceTransaction[]
+  settlements  ElectronicProviderSettlement[]
+
+  @@index([name])
+  @@index([type])
+  @@index([isActive])
+  @@map("ElectronicServiceProviders")
+}
+
+model ElectronicServiceCatalog {
+  id                       Int      @id @default(autoincrement())
+  providerId               Int
+  name                     String
+  category                 String
+  operationType            String
+  feeType                  String   @default("fixed")
+  feeValue                 Decimal  @default(0)
+  tiersJson                String?
+  affectsProviderBalance   Boolean  @default(true)
+  providerBalanceDirection String   @default("decrease")
+  cashDirection            String   @default("increase")
+  isActive                 Boolean  @default(true)
+  sortOrder                Int      @default(0)
+  notes                    String?
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @updatedAt
+
+  provider     ElectronicServiceProvider      @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  transactions ElectronicServiceTransaction[]
+
+  @@index([providerId])
+  @@index([category])
+  @@index([operationType])
+  @@index([isActive])
+  @@index([sortOrder])
+  @@map("ElectronicServiceCatalog")
+}
+
+model ElectronicServiceTransaction {
+  id                    Int      @id @default(autoincrement())
+  providerId            Int
+  serviceId             Int
+  amount                Decimal  @default(0)
+  serviceFee            Decimal  @default(0)
+  totalCollected        Decimal  @default(0)
+  providerBalanceBefore Decimal  @default(0)
+  providerBalanceAfter  Decimal  @default(0)
+  cashAmount            Decimal  @default(0)
+  profitAmount          Decimal  @default(0)
+  customerPhone         String?
+  customerName          String?
+  referenceNumber       String?
+  paymentMethod         String   @default("CASH")
+  status                String   @default("completed")
+  employeeId            Int?
+  employeeName          String?
+  reversedTransactionId Int?
+  cancelledAt           DateTime?
+  cancelledByUserId     Int?
+  cancellationReason    String?
+  notes                 String?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  provider ElectronicServiceProvider @relation(fields: [providerId], references: [id], onDelete: Restrict)
+  service  ElectronicServiceCatalog  @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+
+  @@index([providerId])
+  @@index([serviceId])
+  @@index([status])
+  @@index([createdAt])
+  @@index([employeeId])
+  @@map("ElectronicServiceTransactions")
+}
+
+model ElectronicProviderSettlement {
+  id                    Int      @id @default(autoincrement())
+  providerId            Int
+  type                  String
+  amount                Decimal  @default(0)
+  cashImpact            Decimal  @default(0)
+  debtImpact            Decimal  @default(0)
+  balanceBefore         Decimal  @default(0)
+  balanceAfter          Decimal  @default(0)
+  referenceNumber       String?
+  notes                 String?
+  employeeId            Int?
+  employeeName          String?
+  createdAt             DateTime @default(now())
+
+  provider ElectronicServiceProvider @relation(fields: [providerId], references: [id], onDelete: Restrict)
+
+  @@index([providerId])
+  @@index([type])
+  @@index([createdAt])
+  @@map("ElectronicProviderSettlements")
+}
+
+model ElectronicCashMovement {
+  id                    Int      @id @default(autoincrement())
+  sourceType            String
+  sourceId              Int
+  direction             String
+  amount                Decimal  @default(0)
+  profitAmount          Decimal  @default(0)
+  paymentMethod         String   @default("CASH")
+  description           String?
+  employeeId            Int?
+  employeeName          String?
+  createdAt             DateTime @default(now())
+
+  @@index([sourceType, sourceId])
+  @@index([direction])
+  @@index([paymentMethod])
+  @@index([createdAt])
+  @@map("ElectronicCashMovements")
+}
+
 model WhatsAppMessageLog {
   id                   Int       @id @default(autoincrement())
   customerId           Int?

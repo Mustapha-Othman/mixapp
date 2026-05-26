@@ -20,6 +20,7 @@ export type PageKey =
 	| "refunds"
 	| "expenses"
 	| "debts"
+	| "electronic-services"
 	| "reports"
 	| "settings"
 	| "about";
@@ -51,6 +52,7 @@ const PAGE_KEYS: PageKey[] = [
 	"refunds",
 	"expenses",
 	"debts",
+	"electronic-services",
 	"reports",
 	"settings",
 	"about",

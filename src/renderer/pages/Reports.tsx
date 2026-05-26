@@ -1310,6 +1310,12 @@ function ReportsPage() {
 						kind: "report",
 					},
 					{
+						key: "electronic-services",
+						label: t("reportsTabs.electronicServices"),
+						description: t("reportTitles.electronicServicesReport"),
+						kind: "report",
+					},
+					{
 						key: "tax-report",
 						label: t("reportsTabs.tax"),
 						description: rp("reports.tax.description"),
@@ -1521,6 +1527,8 @@ function ReportsPage() {
 				"cashier-shift": () => reportsApi.getCashierShift(payload),
 				"repair-jobs-financial": () =>
 					reportsApi.getRepairJobsFinancial(payload),
+				"electronic-services": () =>
+					reportsApi.getElectronicServices(payload),
 			};
 			const loader = reportLoaders[selectedReport.key];
 			if (!loader) {

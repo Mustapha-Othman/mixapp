@@ -480,6 +480,7 @@ export type AppConfig = {
 	purchasingMonthlyBudget: Numeric;
 	cashierOwnInvoicesOnly: boolean;
 	refundPinConfirmationEnabled: boolean;
+	electronicWalletWithdrawalPolicy: "NET_AMOUNT" | "FULL_AMOUNT_PLUS_FEE";
 	reportThresholdCashDifferenceRiskAmount: Numeric;
 	reportThresholdExpenseRatioWatchPercent: Numeric;
 	reportThresholdExpenseRatioRiskPercent: Numeric;
@@ -501,6 +502,90 @@ export type AppConfig = {
 	dashboardLowStockCountWarning: Numeric;
 	dashboardLowStockValueCriticalAmount: Numeric;
 	dashboardLowStockValueWarningAmount: Numeric;
+};
+
+export type ElectronicServiceProvider = {
+	id: number;
+	name: string;
+	type: "machine" | "wallet" | "provider" | "other" | string;
+	currentBalance: Numeric;
+	openingBalance: Numeric;
+	creditLimit: Numeric;
+	payableBalance: Numeric;
+	allowNegativeBalance: boolean;
+	isActive: boolean;
+	notes: string | null;
+	createdAt: string;
+	updatedAt: string;
+};
+
+export type ElectronicServiceCatalogItem = {
+	id: number;
+	providerId: number;
+	providerName?: string | null;
+	name: string;
+	category: string;
+	operationType: string;
+	feeType: "fixed" | "percent" | "tiered" | "manual" | string;
+	feeValue: Numeric;
+	tiers?: Array<Record<string, unknown>>;
+	tiersJson?: string | null;
+	affectsProviderBalance: boolean;
+	providerBalanceDirection: "decrease" | "increase" | "none" | string;
+	cashDirection: "increase" | "decrease" | "none" | string;
+	isActive: boolean;
+	sortOrder: number;
+	notes: string | null;
+	createdAt: string;
+	updatedAt: string;
+};
+
+export type ElectronicServiceTransaction = {
+	id: number;
+	providerId: number;
+	providerName?: string | null;
+	serviceId: number;
+	serviceName?: string | null;
+	serviceCategory?: string | null;
+	operationType?: string | null;
+	amount: Numeric;
+	serviceFee: Numeric;
+	totalCollected: Numeric;
+	providerBalanceBefore: Numeric;
+	providerBalanceAfter: Numeric;
+	cashAmount: Numeric;
+	profitAmount: Numeric;
+	customerPhone: string | null;
+	customerName: string | null;
+	referenceNumber: string | null;
+	paymentMethod: string;
+	status: "completed" | "failed" | "cancelled" | "reversed" | string;
+	employeeId: number | null;
+	employeeName: string | null;
+	reversedTransactionId: number | null;
+	cancelledAt: string | null;
+	cancelledByUserId: number | null;
+	cancellationReason: string | null;
+	notes: string | null;
+	createdAt: string;
+	updatedAt: string;
+};
+
+export type ElectronicProviderSettlement = {
+	id: number;
+	providerId: number;
+	providerName?: string | null;
+	type: string;
+	amount: Numeric;
+	cashImpact: Numeric;
+	debtImpact: Numeric;
+	balanceBefore: Numeric;
+	balanceAfter: Numeric;
+	referenceNumber: string | null;
+	notes: string | null;
+	employeeId: number | null;
+	employeeName: string | null;
+	createdAt: string;
 };
 
 export type SystemPrinter = {
@@ -1340,6 +1425,55 @@ export type UnoLiteSystemApi = {
 			},
 		) => Promise<Debt>;
 	};
+	electronicServices: {
+		getDashboard: (filters?: Filters) => Promise<Record<string, unknown>>;
+		providers: {
+			getAll: (
+				filters?: Filters,
+			) => Promise<ApiListResult<ElectronicServiceProvider>>;
+			create: (
+				data: Partial<ElectronicServiceProvider>,
+			) => Promise<ElectronicServiceProvider>;
+			update: (
+				id: number,
+				data: Partial<ElectronicServiceProvider>,
+			) => Promise<ElectronicServiceProvider>;
+		};
+		catalog: {
+			getAll: (
+				filters?: Filters,
+			) => Promise<ApiListResult<ElectronicServiceCatalogItem>>;
+			create: (
+				data: Partial<ElectronicServiceCatalogItem>,
+			) => Promise<ElectronicServiceCatalogItem>;
+			update: (
+				id: number,
+				data: Partial<ElectronicServiceCatalogItem>,
+			) => Promise<ElectronicServiceCatalogItem>;
+		};
+		transactions: {
+			getAll: (
+				filters?: Filters,
+			) => Promise<ApiListResult<ElectronicServiceTransaction>>;
+			preview: (payload?: Record<string, unknown>) => Promise<Record<string, unknown>>;
+			create: (
+				payload?: Record<string, unknown>,
+			) => Promise<ElectronicServiceTransaction>;
+			reverse: (
+				id: number,
+				payload?: Record<string, unknown>,
+			) => Promise<ElectronicServiceTransaction>;
+			print: (id: number, language?: "en" | "ar") => Promise<{ cancelled: boolean }>;
+		};
+		settlements: {
+			getAll: (
+				filters?: Filters,
+			) => Promise<ApiListResult<ElectronicProviderSettlement>>;
+			create: (
+				payload?: Record<string, unknown>,
+			) => Promise<ElectronicProviderSettlement>;
+		};
+	};
 	purchaseOrders: {
 		getAll: (filters?: Filters) => Promise<ApiListResult<PurchaseOrder>>;
 		create: (payload: {
@@ -1413,6 +1547,9 @@ export type UnoLiteSystemApi = {
 			payload?: ReportRequestPayload,
 		) => Promise<Record<string, unknown>>;
 		getYearlySummary: (
+			payload?: ReportRequestPayload,
+		) => Promise<Record<string, unknown>>;
+		getElectronicServices: (
 			payload?: ReportRequestPayload,
 		) => Promise<Record<string, unknown>>;
 		getIncomeReport: (

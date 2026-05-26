@@ -31,6 +31,7 @@ const DEFAULT_APP_CONFIG = {
 	purchasingMonthlyBudget: 0,
 	cashierOwnInvoicesOnly: true,
 	refundPinConfirmationEnabled: true,
+	electronicWalletWithdrawalPolicy: "NET_AMOUNT",
 	reportThresholdCashDifferenceRiskAmount: 100,
 	reportThresholdExpenseRatioWatchPercent: 45,
 	reportThresholdExpenseRatioRiskPercent: 60,
@@ -302,6 +303,11 @@ export const updateAppConfig = (payload = {}) => {
 			payload.refundPinConfirmationEnabled === undefined
 				? current.refundPinConfirmationEnabled
 				: Boolean(payload.refundPinConfirmationEnabled),
+		electronicWalletWithdrawalPolicy: toEnum(
+			payload.electronicWalletWithdrawalPolicy,
+			["NET_AMOUNT", "FULL_AMOUNT_PLUS_FEE"],
+			current.electronicWalletWithdrawalPolicy,
+		),
 		reportThresholdCashDifferenceRiskAmount: Math.max(
 			0,
 			asNumber(

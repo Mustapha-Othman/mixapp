@@ -41,6 +41,7 @@ const REPORT_TITLE_KEYS = {
 	"customer-revenue": "reportTitles.customerRevenueReport",
 	"cashier-shift": "reportTitles.cashierShiftReport",
 	"yearly-summary": "reportTitles.yearToDateAndAnnualSummary",
+	"electronic-services": "reportTitles.electronicServicesReport",
 };
 
 const normalizeUiLanguage = (language) => (language === "ar" ? "ar" : "en");
@@ -4046,6 +4047,133 @@ export class ReportService {
 		}
 	}
 
+	async getElectronicServicesReport(params = {}, context = {}) {
+		const range = toPeriodRange(params, {
+			startDate: startOfDay(new Date()),
+			endDate: endOfDay(new Date()),
+		});
+		const prisma = await getPrismaClient();
+		const startIso = range.start.toISOString();
+		const endIso = range.end.toISOString();
+		const [summaryRows, providerRows, categoryRows, employeeRows, settlementRows] =
+			await Promise.all([
+				prisma.$queryRawUnsafe(
+					`SELECT COUNT(*) as transactionCount,
+					        COALESCE(SUM(CASE WHEN status = 'completed' THEN amount ELSE 0 END), 0) as totalAmount,
+					        COALESCE(SUM(CASE WHEN status = 'completed' THEN "serviceFee" ELSE 0 END), 0) as totalFees,
+					        COALESCE(SUM(CASE WHEN status = 'completed' THEN "profitAmount" ELSE 0 END), 0) as netProfit,
+					        COALESCE(AVG(CASE WHEN status = 'completed' THEN "profitAmount" ELSE NULL END), 0) as averageProfit
+					 FROM "ElectronicServiceTransactions"
+					 WHERE datetime("createdAt") >= datetime(?) AND datetime("createdAt") <= datetime(?)`,
+					startIso,
+					endIso,
+				),
+				prisma.$queryRawUnsafe(
+					`SELECT esp.name as providerName,
+					        esp."currentBalance" as currentBalance,
+					        esp."payableBalance" as payableBalance,
+					        COUNT(est.id) as transactionCount,
+					        COALESCE(SUM(CASE WHEN est.status = 'completed' THEN est.amount ELSE 0 END), 0) as totalAmount,
+					        COALESCE(SUM(CASE WHEN est.status = 'completed' THEN est."serviceFee" ELSE 0 END), 0) as totalFees,
+					        COALESCE(SUM(CASE WHEN est.status = 'completed' THEN est."profitAmount" ELSE 0 END), 0) as netProfit
+					 FROM "ElectronicServiceProviders" esp
+					 LEFT JOIN "ElectronicServiceTransactions" est ON est."providerId" = esp.id
+					   AND datetime(est."createdAt") >= datetime(?) AND datetime(est."createdAt") <= datetime(?)
+					 GROUP BY esp.id, esp.name
+					 ORDER BY netProfit DESC`,
+					startIso,
+					endIso,
+				),
+				prisma.$queryRawUnsafe(
+					`SELECT esc.category,
+					        COUNT(est.id) as transactionCount,
+					        COALESCE(SUM(CASE WHEN est.status = 'completed' THEN est.amount ELSE 0 END), 0) as totalAmount,
+					        COALESCE(SUM(CASE WHEN est.status = 'completed' THEN est."serviceFee" ELSE 0 END), 0) as totalFees,
+					        COALESCE(SUM(CASE WHEN est.status = 'completed' THEN est."profitAmount" ELSE 0 END), 0) as netProfit
+					 FROM "ElectronicServiceTransactions" est
+					 JOIN "ElectronicServiceCatalog" esc ON esc.id = est."serviceId"
+					 WHERE datetime(est."createdAt") >= datetime(?) AND datetime(est."createdAt") <= datetime(?)
+					 GROUP BY esc.category
+					 ORDER BY netProfit DESC`,
+					startIso,
+					endIso,
+				),
+				prisma.$queryRawUnsafe(
+					`SELECT COALESCE(est."employeeName", 'Unknown') as employeeName,
+					        COUNT(*) as transactionCount,
+					        COALESCE(SUM(CASE WHEN est.status = 'completed' THEN est."profitAmount" ELSE 0 END), 0) as netProfit,
+					        COALESCE(SUM(CASE WHEN est.status IN ('cancelled', 'reversed') THEN 1 ELSE 0 END), 0) as cancelledCount
+					 FROM "ElectronicServiceTransactions" est
+					 WHERE datetime(est."createdAt") >= datetime(?) AND datetime(est."createdAt") <= datetime(?)
+					 GROUP BY est."employeeId", est."employeeName"
+					 ORDER BY netProfit DESC`,
+					startIso,
+					endIso,
+				),
+				prisma.$queryRawUnsafe(
+					`SELECT eps.type,
+					        COUNT(*) as count,
+					        COALESCE(SUM(eps.amount), 0) as amount,
+					        COALESCE(SUM(eps."cashImpact"), 0) as cashImpact,
+					        COALESCE(SUM(eps."debtImpact"), 0) as debtImpact
+					 FROM "ElectronicProviderSettlements" eps
+					 WHERE datetime(eps."createdAt") >= datetime(?) AND datetime(eps."createdAt") <= datetime(?)
+					 GROUP BY eps.type
+					 ORDER BY amount DESC`,
+					startIso,
+					endIso,
+				),
+			]);
+		const summary = summaryRows?.[0] || {};
+		return {
+			reportType: "electronic-services",
+			period: { startDate: startIso, endDate: endIso },
+			header: await this._buildHeader(
+				prisma,
+				getReportTitle("electronic-services", context?.language || "en"),
+				context,
+			),
+			summary: {
+				transactionCount: toNumber(summary.transactionCount, 0),
+				totalAmount: roundMoney(summary.totalAmount),
+				totalFees: roundMoney(summary.totalFees),
+				netProfit: roundMoney(summary.netProfit),
+				averageProfit: roundMoney(summary.averageProfit),
+			},
+			details: {
+				byProvider: (providerRows || []).map((row) => ({
+					providerName: row.providerName,
+					transactionCount: toNumber(row.transactionCount, 0),
+					totalAmount: roundMoney(row.totalAmount),
+					totalFees: roundMoney(row.totalFees),
+					netProfit: roundMoney(row.netProfit),
+					currentBalance: roundMoney(row.currentBalance),
+					payableBalance: roundMoney(row.payableBalance),
+				})),
+				byCategory: (categoryRows || []).map((row) => ({
+					category: row.category,
+					transactionCount: toNumber(row.transactionCount, 0),
+					totalAmount: roundMoney(row.totalAmount),
+					totalFees: roundMoney(row.totalFees),
+					netProfit: roundMoney(row.netProfit),
+				})),
+				byEmployee: (employeeRows || []).map((row) => ({
+					employeeName: row.employeeName,
+					transactionCount: toNumber(row.transactionCount, 0),
+					netProfit: roundMoney(row.netProfit),
+					cancelledCount: toNumber(row.cancelledCount, 0),
+				})),
+				settlements: (settlementRows || []).map((row) => ({
+					type: row.type,
+					count: toNumber(row.count, 0),
+					amount: roundMoney(row.amount),
+					cashImpact: roundMoney(row.cashImpact),
+					debtImpact: roundMoney(row.debtImpact),
+				})),
+			},
+		};
+	}
+
 	async getReportByType(type, params = {}, context = {}) {
 		switch (type) {
 			case "financial-dashboard":
@@ -4082,6 +4210,8 @@ export class ReportService {
 				return this.getCashierShiftReport(params, context);
 			case "yearly-summary":
 				return this.getYearToDateAnnualSummary(params, context);
+			case "electronic-services":
+				return this.getElectronicServicesReport(params, context);
 			default:
 				throw new Error("validation.unsupportedReportType");
 		}
@@ -5022,6 +5152,7 @@ export class ReportService {
 			salesCategories,
 			salesOverview,
 			repairAccounting,
+			electronicServicesRows,
 			expensesRows,
 			commissionRows,
 			inventoryLossRows,
@@ -5030,6 +5161,18 @@ export class ReportService {
 				this._fetchSalesCategoryBreakdown(prisma, start, end),
 				this._fetchSalesOverview(prisma, start, end),
 				this._fetchRepairInvoiceAccounting(prisma, start, end),
+				prisma.$queryRawUnsafe(
+					`SELECT COALESCE(SUM("profitAmount"), 0) as profit,
+					        COALESCE(SUM(amount), 0) as operationAmount,
+					        COALESCE(SUM("serviceFee"), 0) as fees,
+					        COUNT(*) as transactions
+					 FROM "ElectronicServiceTransactions"
+					 WHERE status = 'completed'
+					   AND datetime("createdAt") >= datetime(?)
+					   AND datetime("createdAt") <= datetime(?)`,
+					start.toISOString(),
+					end.toISOString(),
+				),
 				prisma.$queryRawUnsafe(
 					`SELECT category,
 					        COALESCE(SUM("amount"), 0) as amount
@@ -5103,7 +5246,8 @@ export class ReportService {
 		const grossRevenue = roundMoney(
 			accessories.revenue +
 				repairParts.revenue +
-				repairAccounting.serviceRevenue,
+				repairAccounting.serviceRevenue +
+				toNumber(electronicServicesRows?.[0]?.profit, 0),
 		);
 		const discountsGiven = roundMoney(salesOverview.totalDiscounts);
 		const refundsIssued = roundMoney(
@@ -5163,6 +5307,13 @@ export class ReportService {
 				repairServicesNetRevenue: roundMoney(
 					repairAccounting.netServiceRevenue,
 				),
+				electronicServicesProfit: roundMoney(
+					electronicServicesRows?.[0]?.profit,
+				),
+				electronicServicesOperationAmount: roundMoney(
+					electronicServicesRows?.[0]?.operationAmount,
+				),
+				electronicServicesFees: roundMoney(electronicServicesRows?.[0]?.fees),
 				grossRevenue,
 				discountsGiven,
 				refundsIssued,
@@ -5186,6 +5337,12 @@ export class ReportService {
 				repairServiceProfit: roundMoney(repairAccounting.repairServiceProfit),
 				repairLaborProfit: roundMoney(repairAccounting.repairLaborProfit),
 				totalRepairProfit: roundMoney(repairAccounting.totalRepairProfit),
+			},
+			electronicServices: {
+				operationAmount: roundMoney(electronicServicesRows?.[0]?.operationAmount),
+				fees: roundMoney(electronicServicesRows?.[0]?.fees),
+				profit: roundMoney(electronicServicesRows?.[0]?.profit),
+				transactions: toNumber(electronicServicesRows?.[0]?.transactions, 0),
 			},
 			grossProfit,
 			grossMarginPercent,
