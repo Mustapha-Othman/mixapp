@@ -1560,6 +1560,8 @@ export default function App() {
 	};
 
 	const clearAuthenticatedData = () => {
+		const keepPublicAboutRoute =
+			location.pathname === PAGE_PATHS.about || pageRef.current === "about";
 		invalidateAllRequests();
 		activeTasksRef.current = 0;
 		if (topSearchDebounceRef.current !== null) {
@@ -1589,9 +1591,11 @@ export default function App() {
 		setAuthUsers([]);
 		setRuntimeAppConfig(null);
 		backupReminderShownForRef.current = "";
-		setPage("dashboard");
-		if (location.pathname !== PAGE_PATHS.dashboard) {
-			navigate(PAGE_PATHS.dashboard);
+		const nextPage: PageKey = keepPublicAboutRoute ? "about" : "dashboard";
+		setPage(nextPage);
+		const nextPath = PAGE_PATHS[nextPage];
+		if (location.pathname !== nextPath) {
+			navigate(nextPath);
 		}
 	};
 
