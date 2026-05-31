@@ -4,13 +4,12 @@ import type { InventoryType, PaymentMethod } from "../../types/database";
 type StateUpdater<T> = T | ((previous: T) => T);
 
 const POS_CART_STORAGE_KEY = "unoliteSystem.pos.cart";
+let pendingCartWrite: number | null = null;
 
-const withUpdater = <T,>(nextValue: StateUpdater<T>, previous: T): T =>
-	typeof nextValue === "function"
-		? (nextValue as (value: T) => T)(previous)
-		: nextValue;
+const withUpdater = <T>(nextValue: StateUpdater<T>, previous: T): T =>
+	typeof nextValue === "function" ? (nextValue as (value: T) => T)(previous) : nextValue;
 
-type CartItem = {
+export type CartItem = {
 	inventoryItemId: number;
 	name: string;
 	sku: string;
@@ -40,6 +39,20 @@ const readStoredCart = (): CartItem[] => {
 };
 
 const writeStoredCart = (cart: CartItem[]) => {
+	if (typeof window === "undefined") {
+		return;
+	}
+	if (pendingCartWrite !== null) {
+		window.clearTimeout(pendingCartWrite);
+	}
+	const cartSnapshot = cart.map((item) => ({ ...item }));
+	pendingCartWrite = window.setTimeout(() => {
+		pendingCartWrite = null;
+		writeStoredCartNow(cartSnapshot);
+	}, 80);
+};
+
+const writeStoredCartNow = (cart: CartItem[]) => {
 	if (typeof window === "undefined") {
 		return;
 	}
@@ -185,8 +198,7 @@ export const usePosStore = create<PosStoreState>((set) => ({
 		set((state) => ({
 			posTaxRate: withUpdater(nextValue, state.posTaxRate),
 		})),
-	setPosNotes: (nextValue) =>
-		set((state) => ({ posNotes: withUpdater(nextValue, state.posNotes) })),
+	setPosNotes: (nextValue) => set((state) => ({ posNotes: withUpdater(nextValue, state.posNotes) })),
 	setPosDebitEnabled: (nextValue) =>
 		set((state) => ({
 			posDebitEnabled: withUpdater(nextValue, state.posDebitEnabled),
@@ -217,10 +229,7 @@ export const usePosStore = create<PosStoreState>((set) => ({
 		})),
 	setIsPosQuickFinalizeConfirmOpen: (nextValue) =>
 		set((state) => ({
-			isPosQuickFinalizeConfirmOpen: withUpdater(
-				nextValue,
-				state.isPosQuickFinalizeConfirmOpen,
-			),
+			isPosQuickFinalizeConfirmOpen: withUpdater(nextValue, state.isPosQuickFinalizeConfirmOpen),
 		})),
 	setPosQuickFinalizePrint: (nextValue) =>
 		set((state) => ({
@@ -228,10 +237,7 @@ export const usePosStore = create<PosStoreState>((set) => ({
 		})),
 	setIsPosPostSaleModalOpen: (nextValue) =>
 		set((state) => ({
-			isPosPostSaleModalOpen: withUpdater(
-				nextValue,
-				state.isPosPostSaleModalOpen,
-			),
+			isPosPostSaleModalOpen: withUpdater(nextValue, state.isPosPostSaleModalOpen),
 		})),
 	setIsPosHoldListModalOpen: (nextValue) =>
 		set((state) => ({
@@ -245,16 +251,14 @@ export const usePosStore = create<PosStoreState>((set) => ({
 		set((state) => ({
 			splitPayments: withUpdater(nextValue, state.splitPayments),
 		})),
-	setLastPosSale: (nextValue) =>
-		set((state) => ({ lastPosSale: withUpdater(nextValue, state.lastPosSale) })),
+	setLastPosSale: (nextValue) => set((state) => ({ lastPosSale: withUpdater(nextValue, state.lastPosSale) })),
 	setCart: (nextValue) =>
 		set((state) => {
 			const nextCart = withUpdater(nextValue, state.cart);
 			writeStoredCart(nextCart);
 			return { cart: nextCart };
 		}),
-	triggerPosProductsRefresh: () =>
-		set((state) => ({ posProductsRefreshKey: state.posProductsRefreshKey + 1 })),
+	triggerPosProductsRefresh: () => set((state) => ({ posProductsRefreshKey: state.posProductsRefreshKey + 1 })),
 	resetPosStore: () =>
 		set(() => {
 			writeStoredCart([]);

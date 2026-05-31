@@ -2,37 +2,18 @@ import assert from "node:assert/strict";
 
 const roundMoney = (value) => Math.round(Number(value || 0) * 100) / 100;
 
-const calculateSaleAccounting = ({
-	items,
-	discountAmount = 0,
-	taxRate = 0,
-	paidAmount = 0,
-}) => {
-	const grossBeforeReturns = roundMoney(
-		items.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0),
-	);
-	const returnedGross = roundMoney(
-		items.reduce(
-			(sum, item) => sum + item.unitPrice * (item.returnedQuantity || 0),
-			0,
-		),
-	);
+const calculateSaleAccounting = ({ items, discountAmount = 0, taxRate = 0, paidAmount = 0 }) => {
+	const grossBeforeReturns = roundMoney(items.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0));
+	const returnedGross = roundMoney(items.reduce((sum, item) => sum + item.unitPrice * (item.returnedQuantity || 0), 0));
 	const netGross = roundMoney(grossBeforeReturns - returnedGross);
-	const discountRatio =
-		grossBeforeReturns > 0 ? discountAmount / grossBeforeReturns : 0;
+	const discountRatio = grossBeforeReturns > 0 ? discountAmount / grossBeforeReturns : 0;
 	const returnedDiscount = roundMoney(returnedGross * discountRatio);
 	const netDiscount = roundMoney(discountAmount - returnedDiscount);
 	const netRevenueBeforeTax = roundMoney(netGross - netDiscount);
 	const tax = roundMoney(netRevenueBeforeTax * (taxRate / 100));
 	const netRevenue = roundMoney(netRevenueBeforeTax + tax);
 	const netCogs = roundMoney(
-		items.reduce(
-			(sum, item) =>
-				sum +
-				item.unitCost *
-					Math.max(0, item.quantity - (item.returnedQuantity || 0)),
-			0,
-		),
+		items.reduce((sum, item) => sum + item.unitCost * Math.max(0, item.quantity - (item.returnedQuantity || 0)), 0),
 	);
 	const grossProfit = roundMoney(netRevenueBeforeTax - netCogs);
 	const debt = roundMoney(Math.max(0, netRevenue - paidAmount));

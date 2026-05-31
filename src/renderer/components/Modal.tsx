@@ -1,4 +1,4 @@
-import { CircleX, X } from "lucide-react";
+import { X } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef } from "react";
 import { createTranslator } from "../../lib/lang";
 import { cn } from "../../lib/utils";
@@ -15,22 +15,10 @@ type ModalProps = {
 	size?: string;
 };
 
-export default function Modal({
-	title,
-	open,
-	t,
-	onClose,
-	noClose = true,
-	children,
-	footer,
-	size,
-}: ModalProps) {
+export default function Modal({ title, open, t, onClose, noClose = true, children, footer, size }: ModalProps) {
 	const containerRef = useRef<HTMLDivElement>(null);
 	const uiLanguage = useUiStore((state) => state.uiLanguage);
-	const fallbackTranslator = useMemo(
-		() => createTranslator(uiLanguage),
-		[uiLanguage],
-	);
+	const fallbackTranslator = useMemo(() => createTranslator(uiLanguage), [uiLanguage]);
 	const translate = t || fallbackTranslator;
 	const modalCloseText = useMemo(() => {
 		const nextCloseText = translate("modal.close");
@@ -58,11 +46,7 @@ export default function Modal({
 				// Don't trigger if we're in a textarea or already on a button/link
 				if (activeElement) {
 					const tagName = activeElement.tagName.toUpperCase();
-					if (
-						tagName === "TEXTAREA" ||
-						tagName === "BUTTON" ||
-						tagName === "A"
-					) {
+					if (tagName === "TEXTAREA" || tagName === "BUTTON" || tagName === "A") {
 						return;
 					}
 					// Check for react-select or other custom inputs that might handle Enter
@@ -84,17 +68,9 @@ export default function Modal({
 					const className = b.className;
 
 					// Exclude close/cancel buttons
-					const isCancellation = [
-						"cancel",
-						"close",
-						"clear",
-						"back",
-						"no",
-						"إلغاء",
-						"إغلاق",
-						"مسح",
-						"رجوع",
-					].some((t) => text.includes(t));
+					const isCancellation = ["cancel", "close", "clear", "back", "no", "إلغاء", "إغلاق", "مسح", "رجوع"].some((t) =>
+						text.includes(t),
+					);
 					if (isCancellation && !text.includes("confirm")) return false; // "confirm cancel" check
 
 					// Include if type/color/text matches
@@ -151,31 +127,25 @@ export default function Modal({
 		>
 			<div
 				className={cn(
-					"modal-panel w-full max-w-3xl rounded-xl border border-[#2a2a35] bg-[#1a1a1f] overflow-hidden",
+					"modal-panel w-full max-w-3xl overflow-hidden rounded-xl border border-[#2a2a35] bg-main-black",
 					size,
 				)}
 			>
-				<div className="flex items-center justify-between border-b border-[#2a2a35] px-5 py-3">
-					<h3 className="text-2xl font-semibold text-[#f1f1f3]">{title}</h3>
+				<div className="flex items-center justify-between border-[#2a2a35] border-b px-5 py-3 bg-(--white)">
+					<h3 className="font-semibold text-2xl text-[#f1f1f3]">{title}</h3>
 					{noClose === true ? (
 						<button
 							type="button"
 							onClick={onClose}
-							className="rounded-md border border-[#2a2a35] bg-white px-5 py-2 text-sm! text-red-700 hover:bg-red-900 hover:text-white dark:bg-red-800 dark:text-white flex gap-2 items-center font-bold!"
+							className="flex items-center gap-2 rounded-md border border-[#2a2a35] bg-white px-5 py-2 font-bold! text-red-700 text-sm! hover:bg-red-900 hover:text-white dark:bg-red-800 dark:text-white"
 						>
 							<X className="size-5 stroke-5" />
 							{modalCloseText}
 						</button>
 					) : null}
 				</div>
-				<div className="modal-scroll-area max-h-[70vh] overflow-auto p-5">
-					{children}
-				</div>
-				{footer && (
-					<div className="modal-footer w-full bg-white dark:bg-main-black p-5 rounded-b-xl">
-						{footer}
-					</div>
-				)}
+				<div className="modal-scroll-area max-h-[80vh] overflow-auto p-5 bg-(--white)">{children}</div>
+				{footer && <div className="modal-footer w-full rounded-b-xl bg-white p-5 dark:bg-main-black">{footer}</div>}
 			</div>
 		</div>
 	);

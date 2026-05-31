@@ -17,11 +17,19 @@ import {
 	UserRound,
 	Wrench,
 } from "lucide-react";
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useShallow } from "zustand/react/shallow";
 import { cn, RepairPrio, RepairStatus } from "../../lib/utils";
-import type { RepairServiceCatalogItem } from "../../types/database";
+import type {
+	InventoryItem,
+	RepairJobPart,
+	RepairJobService,
+	RepairPhoto,
+	RepairServiceCatalogItem,
+	RepairStatusHistory,
+	RepairStatus as RepairStatusValue,
+} from "../../types/database";
 import ComboBox from "../components/ComboBox";
 import Modal from "../components/Modal";
 import { useLang } from "../hooks/useLang";
@@ -51,6 +59,23 @@ const statusTone = (status: string) => {
 		default:
 			return "border-slate-300 bg-slate-50 text-slate-700 dark:border-slate-500/30 dark:bg-slate-500/10 dark:text-slate-200";
 	}
+};
+
+const REPAIR_STATUS_VALUES = [
+	"RECEIVED",
+	"DIAGNOSING",
+	"WAITING_PARTS",
+	"IN_REPAIR",
+	"READY",
+	"DELIVERED",
+	"CANCELLED",
+] as const satisfies readonly RepairStatusValue[];
+const isRepairStatus = (value: string): value is RepairStatusValue =>
+	REPAIR_STATUS_VALUES.includes(value as RepairStatusValue);
+
+type RepairPhotoItem = RepairPhoto & { src: string | null };
+type RepairPartWithCost = RepairJobPart & {
+	inventoryCost?: number | string | null;
 };
 
 function RepairJobDetailPage() {
@@ -87,9 +112,7 @@ function RepairJobDetailPage() {
 		addService: isArabic ? "إضافة خدمة" : "Add service",
 		serviceCatalog: isArabic ? "كتالوج الخدمات" : "Service catalog",
 		manageServices: isArabic ? "إدارة الخدمات" : "Manage services",
-		customService: isArabic
-			? "خدمة مخصصة لهذا الطلب"
-			: "Custom service for this repair",
+		customService: isArabic ? "خدمة مخصصة لهذا الطلب" : "Custom service for this repair",
 		saveToCatalog: isArabic ? "حفظ في الكتالوج" : "Save to catalog",
 		serviceAlreadyAdded: isArabic
 			? "هذه الخدمة مضافة بالفعل، هل تريد إضافتها مرة أخرى؟"
@@ -113,12 +136,8 @@ function RepairJobDetailPage() {
 		returnRepairConfirm: isArabic
 			? "سيتم تنفيذ مرتجع طلب الصيانة. إذا كانت الفاتورة مدفوعة سيتم إنشاء استرجاع، وإذا كانت مدفوعة جزئيًا سيتم استرجاع المدفوع وإلغاء المتبقي، وإذا كانت غير مدفوعة سيتم إلغاء الفاتورة فقط. سيتم إرجاع قطع الغيار المستخدمة للمخزون إذا كانت خُصمت. هل تريد المتابعة؟"
 			: "This will return the repair. Paid invoices will create a refund, partially paid invoices will refund the paid amount and cancel the remaining balance, and unpaid invoices will be voided only. Used parts will be restored to inventory when applicable. Continue?",
-		alreadyReturned: isArabic
-			? "تم تنفيذ المرتجع لهذا الطلب بالفعل."
-			: "This repair has already been returned.",
-		selectedInventoryPart: isArabic
-			? "القطعة المختارة من المخزون"
-			: "Selected inventory part",
+		alreadyReturned: isArabic ? "تم تنفيذ المرتجع لهذا الطلب بالفعل." : "This repair has already been returned.",
+		selectedInventoryPart: isArabic ? "القطعة المختارة من المخزون" : "Selected inventory part",
 		availableQty: isArabic ? "المتاح" : "Available",
 		inventoryCost: isArabic ? "تكلفة المخزون" : "Inventory cost",
 		salePrice: isArabic ? "سعر البيع" : "Sale price",
@@ -135,14 +154,13 @@ function RepairJobDetailPage() {
 			setSelectedCustomerId: state.setSelectedCustomerId,
 		})),
 	);
-	const { bootstrap, setSelectedInvoiceId, setSelectedInvoice } =
-		useOperationsStore(
-			useShallow((state) => ({
-				bootstrap: state.bootstrap,
-				setSelectedInvoiceId: state.setSelectedInvoiceId,
-				setSelectedInvoice: state.setSelectedInvoice,
-			})),
-		);
+	const { bootstrap, setSelectedInvoiceId, setSelectedInvoice } = useOperationsStore(
+		useShallow((state) => ({
+			bootstrap: state.bootstrap,
+			setSelectedInvoiceId: state.setSelectedInvoiceId,
+			setSelectedInvoice: state.setSelectedInvoice,
+		})),
+	);
 	const whatsAppEnabled = Boolean(bootstrap?.settings?.whatsappEnabled);
 	const {
 		diagnosisDraft,
@@ -171,12 +189,8 @@ function RepairJobDetailPage() {
 			isRevealingRepairPin: state.isRevealingRepairPin,
 		})),
 	);
-	const { inventory } = useInventoryStore(
-		useShallow((state) => ({ inventory: state.inventory })),
-	);
-	const { selectedRepair } = useRepairStore(
-		useShallow((state) => ({ selectedRepair: state.selectedRepair })),
-	);
+	const { inventory } = useInventoryStore(useShallow((state) => ({ inventory: state.inventory })));
+	const { selectedRepair } = useRepairStore(useShallow((state) => ({ selectedRepair: state.selectedRepair })));
 	const {
 		runTask,
 		api,
@@ -217,8 +231,7 @@ function RepairJobDetailPage() {
 			toNumber: state.actions.toNumber,
 			loadInventory: state.actions.loadInventory,
 			refreshLowStock: state.actions.refreshLowStock,
-			toggleSelectedRepairPinVisibility:
-				state.actions.toggleSelectedRepairPinVisibility,
+			toggleSelectedRepairPinVisibility: state.actions.toggleSelectedRepairPinVisibility,
 			getDeliveryRemainingClass: state.actions.getDeliveryRemainingClass,
 			getDeliveryRemainingLabel: state.actions.getDeliveryRemainingLabel,
 			getRepairDurationClass: state.actions.getRepairDurationClass,
@@ -238,14 +251,11 @@ function RepairJobDetailPage() {
 	const [isWhatsAppModalOpen, setIsWhatsAppModalOpen] = useState(false);
 	const [whatsAppMessageDraft, setWhatsAppMessageDraft] = useState("");
 	const [paymentDraft, setPaymentDraft] = useState("");
-	const [serviceCatalog, setServiceCatalog] = useState<
-		RepairServiceCatalogItem[]
-	>([]);
+	const [serviceCatalog, setServiceCatalog] = useState<RepairServiceCatalogItem[]>([]);
 	const [serviceCatalogValue, setServiceCatalogValue] = useState("");
 	const [saveServiceToCatalog, setSaveServiceToCatalog] = useState(false);
 	const [isServiceModalOpen, setIsServiceModalOpen] = useState(false);
-	const [isServiceCatalogModalOpen, setIsServiceCatalogModalOpen] =
-		useState(false);
+	const [isServiceCatalogModalOpen, setIsServiceCatalogModalOpen] = useState(false);
 	const [editingServiceId, setEditingServiceId] = useState<number | null>(null);
 	const [serviceDraft, setServiceDraft] = useState({
 		serviceCatalogId: null as number | null,
@@ -265,13 +275,11 @@ function RepairJobDetailPage() {
 		isActive: true,
 	});
 
-	const refundPinResolverRef = useRef<
-		((value: string | "cancelled") => void) | null
-	>(null);
+	const refundPinResolverRef = useRef<((value: string | "cancelled") => void) | null>(null);
 
 	const photoItems = useMemo(
 		() =>
-			(selectedRepair?.photos || []).map((photo: any) => ({
+			(selectedRepair?.photos || []).map((photo: RepairPhoto) => ({
 				...photo,
 				src: toFileImageSrc(photo.filePath),
 			})),
@@ -279,9 +287,7 @@ function RepairJobDetailPage() {
 	);
 	const photoCount = photoItems.length;
 	const activePhoto =
-		activePhotoIndex !== null &&
-		activePhotoIndex >= 0 &&
-		activePhotoIndex < photoCount
+		activePhotoIndex !== null && activePhotoIndex >= 0 && activePhotoIndex < photoCount
 			? photoItems[activePhotoIndex]
 			: null;
 
@@ -296,14 +302,17 @@ function RepairJobDetailPage() {
 		});
 	}, [photoCount]);
 
-	const loadServiceCatalog = async (includeInactive = false) => {
-		const rows = await api.repairs.listServiceCatalog({ includeInactive });
-		setServiceCatalog(rows || []);
-	};
+	const loadServiceCatalog = useCallback(
+		async (includeInactive = false) => {
+			const rows = await api.repairs.listServiceCatalog({ includeInactive });
+			setServiceCatalog(rows || []);
+		},
+		[api],
+	);
 
 	useEffect(() => {
 		void loadServiceCatalog(true);
-	}, [api]);
+	}, [loadServiceCatalog]);
 
 	useEffect(() => {
 		if (activePhotoIndex === null || photoCount < 1) return;
@@ -341,72 +350,42 @@ function RepairJobDetailPage() {
 	}
 
 	const repairStatusOptions = bootstrap.enums.repairStatus;
-	const canIssueRefund =
-		currentUser?.role === "ADMIN" || currentUser?.role === "CASHIER";
+	const canIssueRefund = currentUser?.role === "ADMIN" || currentUser?.role === "CASHIER";
 	const partsCost = (selectedRepair.parts || []).reduce(
-		(sum: number, part: any) =>
-			sum + toNumber(part.unitCost, 0) * toNumber(part.quantity, 0),
+		(sum, part: RepairJobPart) => sum + toNumber(part.unitCost, 0) * toNumber(part.quantity, 0),
 		0,
 	);
 	const servicesTotal = (selectedRepair.services || []).reduce(
-		(sum: number, service: any) =>
-			sum + toNumber(service.unitPrice, 0) * toNumber(service.quantity, 1),
+		(sum, service: RepairJobService) => sum + toNumber(service.unitPrice, 0) * toNumber(service.quantity, 1),
 		0,
 	);
 	const servicesCost = (selectedRepair.services || []).reduce(
-		(sum: number, service: any) =>
-			sum + toNumber(service.internalCost, 0) * toNumber(service.quantity, 1),
+		(sum, service: RepairJobService) => sum + toNumber(service.internalCost, 0) * toNumber(service.quantity, 1),
 		0,
 	);
 	const laborCost = Math.max(0, toNumber(selectedRepair.laborCost, 0));
-	const invoiceTotal = Math.max(
-		0,
-		toNumber(
-			selectedRepair.invoice?.total,
-			partsCost + servicesTotal + laborCost,
-		),
-	);
+	const invoiceTotal = Math.max(0, toNumber(selectedRepair.invoice?.total, partsCost + servicesTotal + laborCost));
 	const hasRepairPayment =
-		Math.max(
-			0,
-			toNumber(
-				selectedRepair.invoice?.amountPaid,
-				toNumber(selectedRepair.deposit, 0),
-			),
-		) > 0.0001;
-	const canAddServices = !["DELIVERED", "CANCELLED"].includes(
-		selectedRepair.status,
-	);
+		Math.max(0, toNumber(selectedRepair.invoice?.amountPaid, toNumber(selectedRepair.deposit, 0))) > 0.0001;
+	const canAddServices = !["DELIVERED", "CANCELLED"].includes(selectedRepair.status);
 	const canEditServices = canAddServices && !hasRepairPayment;
-	const paidAmount = Math.max(
-		0,
-		toNumber(
-			selectedRepair.invoice?.amountPaid,
-			toNumber(selectedRepair.deposit, 0),
-		),
-	);
-	const dueAmount = Math.max(
-		0,
-		toNumber(selectedRepair.invoice?.amountDue, invoiceTotal - paidAmount),
-	);
-	const inventoryOptions = inventory.rows.map((item: any) => ({
+	const paidAmount = Math.max(0, toNumber(selectedRepair.invoice?.amountPaid, toNumber(selectedRepair.deposit, 0)));
+	const dueAmount = Math.max(0, toNumber(selectedRepair.invoice?.amountDue, invoiceTotal - paidAmount));
+	const inventoryOptions = inventory.rows.map((item: InventoryItem) => ({
 		value: `${item.id}`,
 		label: `${item.name} (${item.quantity})`,
 		searchText: `${item.name} ${item.sku || ""} ${item.barcode || ""} ${item.brand || ""} ${item.model || ""}`,
 		disabled: item.quantity <= 0,
 	}));
 	const selectedInventoryItem = inventory.rows.find(
-		(item: any) => `${item.id}` === `${partForm.inventoryItemId || ""}`,
+		(item: InventoryItem) => `${item.id}` === `${partForm.inventoryItemId || ""}`,
 	);
 	const requestedPartQty = Math.max(0, toNumber(partForm.qty, 0));
 	const hasInsufficientSelectedStock =
-		Boolean(selectedInventoryItem) &&
-		requestedPartQty > toNumber(selectedInventoryItem?.quantity, 0);
+		Boolean(selectedInventoryItem) && requestedPartQty > toNumber(selectedInventoryItem?.quantity, 0);
 	const handleInventoryPartChange = (value: string) => {
-		const item = inventory.rows.find(
-			(candidate: any) => `${candidate.id}` === `${value}`,
-		);
-		setPartForm((prev: any) => ({
+		const item = inventory.rows.find((candidate: InventoryItem) => `${candidate.id}` === `${value}`);
+		setPartForm((prev) => ({
 			...prev,
 			inventoryItemId: value,
 			manualPartName: item ? item.name : "",
@@ -433,9 +412,7 @@ function RepairJobDetailPage() {
 		let shouldRequirePin = true;
 		try {
 			const appConfig = await api.appConfig.get();
-			shouldRequirePin = Boolean(
-				appConfig?.refundPinConfirmationEnabled ?? true,
-			);
+			shouldRequirePin = Boolean(appConfig?.refundPinConfirmationEnabled ?? true);
 		} catch {
 			shouldRequirePin = true;
 		}
@@ -452,11 +429,7 @@ function RepairJobDetailPage() {
 				laborCost: Number(laborCostDraft),
 				internalNotes: notesDraft,
 			});
-			await Promise.all([
-				loadRepairDetail(selectedRepair.id),
-				loadRepairs(),
-				refreshBootstrap(),
-			]);
+			await Promise.all([loadRepairDetail(selectedRepair.id), loadRepairs(), refreshBootstrap()]);
 		}, t("repairDetail.diagnosisUpdated"));
 
 	const resetServiceDraft = () =>
@@ -479,9 +452,7 @@ function RepairJobDetailPage() {
 
 	const applyCatalogService = (catalogIdValue: string) => {
 		setServiceCatalogValue(catalogIdValue);
-		const catalogItem = serviceCatalog.find(
-			(item) => `${item.id}` === `${catalogIdValue}`,
-		);
+		const catalogItem = serviceCatalog.find((item) => `${item.id}` === `${catalogIdValue}`);
 		if (!catalogItem) {
 			setServiceDraft((draft) => ({
 				...draft,
@@ -500,12 +471,10 @@ function RepairJobDetailPage() {
 		}));
 	};
 
-	const openServiceModal = (service: any = null) => {
+	const openServiceModal = (service: RepairJobService | null = null) => {
 		if (service) {
 			setEditingServiceId(service.id);
-			setServiceCatalogValue(
-				service.serviceCatalogId ? `${service.serviceCatalogId}` : "",
-			);
+			setServiceCatalogValue(service.serviceCatalogId ? `${service.serviceCatalogId}` : "");
 			setSaveServiceToCatalog(false);
 			setServiceDraft({
 				serviceCatalogId: service.serviceCatalogId || null,
@@ -580,20 +549,15 @@ function RepairJobDetailPage() {
 					serviceCatalogId = catalogItem.id;
 					await loadServiceCatalog(true);
 				}
-				if (
-					!editingServiceId &&
-					hasRepairPayment &&
-					!window.confirm(labels.serviceAfterPaymentWarning)
-				) {
+				if (!editingServiceId && hasRepairPayment && !window.confirm(labels.serviceAfterPaymentWarning)) {
 					return;
 				}
 				if (
 					!editingServiceId &&
 					serviceDraft.name.trim() &&
 					(selectedRepair.services || []).some(
-						(service: any) =>
-							service.name?.trim().toLowerCase() ===
-							serviceDraft.name.trim().toLowerCase(),
+						(service: RepairJobService) =>
+							service.name?.trim().toLowerCase() === serviceDraft.name.trim().toLowerCase(),
 					) &&
 					!window.confirm(labels.serviceAlreadyAdded)
 				) {
@@ -623,11 +587,7 @@ function RepairJobDetailPage() {
 					refreshBootstrap(),
 				]);
 			},
-			editingServiceId
-				? isArabic
-					? "تعديل خدمة"
-					: "Update service"
-				: labels.addService,
+			editingServiceId ? (isArabic ? "تعديل خدمة" : "Update service") : labels.addService,
 		);
 
 	const deleteService = (serviceId: number) =>
@@ -666,11 +626,7 @@ function RepairJobDetailPage() {
 			if (!window.confirm(labels.returnRepairConfirm)) {
 				return;
 			}
-			await api.repairs.updateStatus(
-				selectedRepair.id,
-				"CANCELLED",
-				isArabic ? "مرتجع صيانة" : "Repair returned",
-			);
+			await api.repairs.updateStatus(selectedRepair.id, "CANCELLED", isArabic ? "مرتجع صيانة" : "Repair returned");
 			await Promise.all([
 				loadRepairDetail(selectedRepair.id),
 				loadRepairs(),
@@ -813,12 +769,7 @@ function RepairJobDetailPage() {
 			await new Promise((resolve) => window.setTimeout(resolve, 0));
 			const pin = await requestRefundPinIfRequired();
 			if (pin === "cancelled") return { cancelled: true } as const;
-			await api.repairs.refund(
-				selectedRepair.id,
-				refundAmount,
-				refundReason || null,
-				pin,
-			);
+			await api.repairs.refund(selectedRepair.id, refundAmount, refundReason || null, pin);
 			await Promise.all([
 				loadRepairDetail(selectedRepair.id),
 				loadRepairs(),
@@ -829,7 +780,7 @@ function RepairJobDetailPage() {
 		}, t("invoices.repairRefunded"));
 	};
 
-	const handleReturnRepairPart = (part: any) => {
+	const handleReturnRepairPart = (part: RepairJobPart) => {
 		if (!selectedRepair.invoice) {
 			addToast("error", t("repairDetail.noInvoiceLinkedForRefund"));
 			return;
@@ -840,9 +791,7 @@ function RepairJobDetailPage() {
 		}
 		const maxQuantity = Math.max(0, Math.round(toNumber(part.quantity, 0)));
 		const rawQuantity = window.prompt(
-			isArabic
-				? `كمية القطعة المرتجعة؟ الحد الأقصى ${maxQuantity}`
-				: `Quantity to return? Max ${maxQuantity}`,
+			isArabic ? `كمية القطعة المرتجعة؟ الحد الأقصى ${maxQuantity}` : `Quantity to return? Max ${maxQuantity}`,
 			"1",
 		);
 		if (rawQuantity === null) return;
@@ -852,21 +801,15 @@ function RepairJobDetailPage() {
 			return;
 		}
 		const refundAmount = quantity * Math.max(0, toNumber(part.unitCost, 0));
-		const partName =
-			part.inventoryItem?.name || part.partName || t("repairDetail.part");
+		const partName = part.inventoryItem?.name || part.partName || t("repairDetail.part");
 		void runTask(
 			async () => {
 				const pin = await requestRefundPinIfRequired();
 				if (pin === "cancelled") return { cancelled: true } as const;
 				await api.repairs.refund(
 					selectedRepair.id,
-					Math.min(
-						refundAmount,
-						Math.max(0, toNumber(selectedRepair.invoice?.amountPaid, 0)),
-					),
-					isArabic
-						? `مرتجع قطعة صيانة: ${partName}`
-						: `Repair part return: ${partName}`,
+					Math.min(refundAmount, Math.max(0, toNumber(selectedRepair.invoice?.amountPaid, 0))),
+					isArabic ? `مرتجع قطعة صيانة: ${partName}` : `Repair part return: ${partName}`,
 					pin,
 					{ parts: [{ repairJobPartId: part.id, quantity }], laborAmount: 0 },
 				);
@@ -885,10 +828,7 @@ function RepairJobDetailPage() {
 	};
 
 	return (
-		<div
-			className="animate-page space-y-3 text-slate-900 dark:text-slate-100"
-			dir={isArabic ? "rtl" : "ltr"}
-		>
+		<div className="animate-page space-y-3 text-slate-900 dark:text-slate-100" dir={isArabic ? "rtl" : "ltr"}>
 			<div className="rounded-md border border-slate-200 bg-white p-2 shadow-sm dark:border-[#2a2a35] dark:bg-[#17171c]">
 				<div className="flex flex-wrap items-center gap-2">
 					<button
@@ -899,24 +839,13 @@ function RepairJobDetailPage() {
 						}}
 						className="inline-flex h-8 items-center gap-1 rounded border border-slate-200 px-2 text-base hover:bg-slate-50 dark:border-[#2a2a35] dark:hover:bg-[#23232a]"
 					>
-						{isArabic ? (
-							<ArrowRight className="size-4" />
-						) : (
-							<ArrowLeft className="size-4" />
-						)}
+						{isArabic ? <ArrowRight className="size-4" /> : <ArrowLeft className="size-4" />}
 						{labels.back}
 					</button>
 					<div className="min-w-45">
 						<div className="flex items-center gap-2">
-							<span className="text-lg font-black text-main">
-								{selectedRepair.ticketNumber}
-							</span>
-							<span
-								className={cn(
-									"rounded border px-2 py-1 text-base font-bold",
-									statusTone(selectedRepair.status),
-								)}
-							>
+							<span className="font-black text-lg text-main">{selectedRepair.ticketNumber}</span>
+							<span className={cn("rounded border px-2 py-1 font-bold text-base", statusTone(selectedRepair.status))}>
 								{RepairStatus(selectedRepair.status, t)}
 							</span>
 							<span className="rounded border border-slate-200 px-2 py-1 text-base dark:border-[#2a2a35]">
@@ -933,10 +862,11 @@ function RepairJobDetailPage() {
 						value={selectedRepair.status}
 						onChange={(event) =>
 							void runTask(async () => {
-								await api.repairs.updateStatus(
-									selectedRepair.id,
-									event.target.value,
-								);
+								const nextStatus = event.target.value;
+								if (!isRepairStatus(nextStatus)) {
+									return;
+								}
+								await api.repairs.updateStatus(selectedRepair.id, nextStatus);
 								await Promise.all([
 									loadRepairDetail(selectedRepair.id),
 									loadRepairs(),
@@ -945,7 +875,7 @@ function RepairJobDetailPage() {
 								]);
 							}, t("repairDetail.repairStatusUpdated"))
 						}
-						className="rounded border border-slate-200 bg-white px-2 dark:border-[#2a2a35] dark:bg-[#0f0f10] text-md! py-0"
+						className="rounded border border-slate-200 bg-white px-2 py-0 text-md! dark:border-[#2a2a35] dark:bg-[#0f0f10]"
 					>
 						{repairStatusOptions.map((status: string) => (
 							<option key={status} value={status}>
@@ -957,7 +887,7 @@ function RepairJobDetailPage() {
 						<button
 							type="button"
 							onClick={saveWork}
-							className="inline-flex h-8 items-center gap-1 rounded bg-main px-3 text-base font-bold text-white"
+							className="inline-flex h-8 items-center gap-1 rounded bg-main px-3 font-bold text-base text-white"
 						>
 							<Save className="size-4" />
 							{labels.saveWork}
@@ -974,10 +904,7 @@ function RepairJobDetailPage() {
 							type="button"
 							onClick={() =>
 								void runTask(
-									() =>
-										api.repairs
-											.generateTicketPdf(selectedRepair.id)
-											.then(() => undefined),
+									() => api.repairs.generateTicketPdf(selectedRepair.id).then(() => undefined),
 									t("repairDetail.ticketGenerated"),
 								)
 							}
@@ -1004,7 +931,7 @@ function RepairJobDetailPage() {
 							type="button"
 							onClick={markDelivered}
 							disabled={selectedRepair.status === "DELIVERED"}
-							className="inline-flex h-8 items-center gap-1 rounded bg-emerald-600 px-3 text-base font-bold text-white disabled:opacity-50"
+							className="inline-flex h-8 items-center gap-1 rounded bg-emerald-600 px-3 font-bold text-base text-white disabled:opacity-50"
 						>
 							<CheckCircle2 className="size-4" />
 							{t("repairDetail.markDelivered")}
@@ -1013,7 +940,7 @@ function RepairJobDetailPage() {
 							type="button"
 							onClick={returnRepair}
 							disabled={selectedRepair.status === "CANCELLED"}
-							className="inline-flex h-8 items-center gap-1 rounded border border-amber-300 bg-amber-50 px-3 text-base font-bold text-amber-800 disabled:opacity-50 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200"
+							className="inline-flex h-8 items-center gap-1 rounded border border-amber-300 bg-amber-50 px-3 font-bold text-amber-800 text-base disabled:opacity-50 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200"
 						>
 							<Undo2 className="size-4" />
 							{labels.returnRepair}
@@ -1025,17 +952,15 @@ function RepairJobDetailPage() {
 			<div className="grid grid-cols-12 gap-3">
 				<div className="col-span-12 space-y-3 xl:col-span-8">
 					<div className="grid grid-cols-12 gap-3">
-						<section className="col-span-12 rounded-md border border-slate-200 bg-white p-3 dark:border-[#2a2a35] dark:bg-[#17171c] lg:col-span-5">
-							<header className="mb-2 flex items-center gap-2 text-base font-bold text-slate-500 dark:text-slate-400">
+						<section className="col-span-12 rounded-md border border-slate-200 bg-white p-3 lg:col-span-5 dark:border-[#2a2a35] dark:bg-[#17171c]">
+							<header className="mb-2 flex items-center gap-2 font-bold text-base text-slate-500 dark:text-slate-400">
 								<UserRound className="size-4 text-main" />
 								{labels.customerData}
 							</header>
 							<div className="grid grid-cols-2 gap-2 text-base">
 								<div>
 									<p className="text-slate-500">{t("r.customer")}</p>
-									<p className="font-bold">
-										{selectedRepair.customer?.name || "-"}
-									</p>
+									<p className="font-bold">{selectedRepair.customer?.name || "-"}</p>
 								</div>
 								<div>
 									<p className="text-slate-500">{t("common.phone")}</p>
@@ -1057,8 +982,8 @@ function RepairJobDetailPage() {
 							</div>
 						</section>
 
-						<section className="col-span-12 rounded-md border border-slate-200 bg-white p-3 dark:border-[#2a2a35] dark:bg-[#17171c] lg:col-span-7">
-							<header className="mb-2 flex items-center gap-2 text-base font-bold text-slate-500 dark:text-slate-400">
+						<section className="col-span-12 rounded-md border border-slate-200 bg-white p-3 lg:col-span-7 dark:border-[#2a2a35] dark:bg-[#17171c]">
+							<header className="mb-2 flex items-center gap-2 font-bold text-base text-slate-500 dark:text-slate-400">
 								<Wrench className="size-4 text-main" />
 								{labels.deviceData}
 							</header>
@@ -1071,20 +996,14 @@ function RepairJobDetailPage() {
 								</div>
 								<div>
 									<p className="text-slate-500">{labels.serial}</p>
-									<p className="font-bold">
-										{selectedRepair.serialNumber || "-"}
-									</p>
+									<p className="font-bold">{selectedRepair.serialNumber || "-"}</p>
 								</div>
 								<div>
 									<p className="text-slate-500">{t("repairDetail.color")}</p>
-									<p className="font-bold">
-										{selectedRepair.deviceColor || "-"}
-									</p>
+									<p className="font-bold">{selectedRepair.deviceColor || "-"}</p>
 								</div>
 								<div>
-									<p className="text-slate-500">
-										{t("repairDetail.pinPassword")}
-									</p>
+									<p className="text-slate-500">{t("repairDetail.pinPassword")}</p>
 									<div className="flex items-center gap-1">
 										<p className="font-bold">
 											{selectedRepair.passwordPin
@@ -1109,15 +1028,11 @@ function RepairJobDetailPage() {
 								</div>
 								<div>
 									<p className="text-slate-500">{t("repairDetail.received")}</p>
-									<p className="font-bold">
-										{safeDateLabel(selectedRepair.receivedAt)}
-									</p>
+									<p className="font-bold">{safeDateLabel(selectedRepair.receivedAt)}</p>
 								</div>
 								<div>
 									<p className="text-slate-500">{t("r.est.completion")}</p>
-									<p className="font-bold">
-										{safeDateLabel(selectedRepair.estimatedCompletionDate)}
-									</p>
+									<p className="font-bold">{safeDateLabel(selectedRepair.estimatedCompletionDate)}</p>
 								</div>
 								<div>
 									<p className="text-slate-500">{t("repairDetail.daysLeft")}</p>
@@ -1127,25 +1042,21 @@ function RepairJobDetailPage() {
 								</div>
 								<div>
 									<p className="text-slate-500">{t("repairDetail.inRepair")}</p>
-									<p className={getRepairDurationClass(selectedRepair)}>
-										{getRepairDurationLabel(selectedRepair)}
-									</p>
+									<p className={getRepairDurationClass(selectedRepair)}>{getRepairDurationLabel(selectedRepair)}</p>
 								</div>
 							</div>
 						</section>
 					</div>
 
 					<div className="grid grid-cols-12 gap-3">
-						<section className="col-span-12 rounded-md border border-slate-200 bg-white p-3 dark:border-[#2a2a35] dark:bg-[#17171c] lg:col-span-6">
-							<header className="mb-2 text-base font-bold text-slate-500 dark:text-slate-400">
-								{labels.issue}
-							</header>
+						<section className="col-span-12 rounded-md border border-slate-200 bg-white p-3 lg:col-span-6 dark:border-[#2a2a35] dark:bg-[#17171c]">
+							<header className="mb-2 font-bold text-base text-slate-500 dark:text-slate-400">{labels.issue}</header>
 							<div className="h-24 overflow-auto rounded border border-slate-200 bg-slate-50 p-2 text-base leading-6 dark:border-[#2a2a35] dark:bg-[#0f0f10]">
 								{selectedRepair.issueDescription || "-"}
 							</div>
 						</section>
-						<section className="col-span-12 relative rounded-md border border-slate-200 bg-white p-3 dark:border-[#2a2a35] dark:bg-[#17171c] lg:col-span-6">
-							<header className="mb-2 text-base font-bold text-slate-500 dark:text-slate-400">
+						<section className="relative col-span-12 rounded-md border border-slate-200 bg-white p-3 lg:col-span-6 dark:border-[#2a2a35] dark:bg-[#17171c]">
+							<header className="mb-2 font-bold text-base text-slate-500 dark:text-slate-400">
 								{labels.diagnosis}
 							</header>
 							<textarea
@@ -1157,7 +1068,7 @@ function RepairJobDetailPage() {
 							<button
 								type="button"
 								onClick={saveWork}
-								className="inline-flex absolute bottom-6.5 left-4.5 h-8 items-center gap-1 rounded bg-main px-3 text-base font-bold text-white"
+								className="absolute bottom-6.5 left-4.5 inline-flex h-8 items-center gap-1 rounded bg-main px-3 font-bold text-base text-white"
 							>
 								<Save className="size-4" />
 								{t("common.save")}
@@ -1166,7 +1077,7 @@ function RepairJobDetailPage() {
 					</div>
 
 					<section className="rounded-md border border-slate-200 bg-white p-3 dark:border-[#2a2a35] dark:bg-[#17171c]">
-						<header className="mb-2 flex items-center justify-between text-base font-bold text-slate-500 dark:text-slate-400">
+						<header className="mb-2 flex items-center justify-between font-bold text-base text-slate-500 dark:text-slate-400">
 							<span>{labels.services}</span>
 							<button
 								type="button"
@@ -1182,9 +1093,7 @@ function RepairJobDetailPage() {
 							<table className="w-full min-w-170 text-base">
 								<thead className="bg-slate-100 text-slate-500 dark:bg-[#0f0f10] dark:text-slate-400">
 									<tr>
-										<th className="px-2 py-2 text-start">
-											{labels.serviceName}
-										</th>
+										<th className="px-2 py-2 text-start">{labels.serviceName}</th>
 										<th className="px-2 py-2">{labels.serviceQuantity}</th>
 										<th className="px-2 py-2">{labels.servicePrice}</th>
 										<th className="px-2 py-2">{labels.serviceInternalCost}</th>
@@ -1194,29 +1103,18 @@ function RepairJobDetailPage() {
 									</tr>
 								</thead>
 								<tbody>
-									{(selectedRepair.services || []).map((service: any) => {
+									{(selectedRepair.services || []).map((service: RepairJobService) => {
 										const quantity = toNumber(service.quantity, 1);
 										const revenue = quantity * toNumber(service.unitPrice, 0);
 										const cost = quantity * toNumber(service.internalCost, 0);
 										return (
-											<tr
-												key={service.id}
-												className="border-t border-slate-200 dark:border-[#2a2a35]"
-											>
-												<td className="px-2 py-2 font-semibold">
-													{service.name}
-												</td>
+											<tr key={service.id} className="border-slate-200 border-t dark:border-[#2a2a35]">
+												<td className="px-2 py-2 font-semibold">{service.name}</td>
 												<td className="px-2 py-2 text-center">{quantity}</td>
-												<td className="px-2 py-2 text-center">
-													{money(revenue)}
-												</td>
+												<td className="px-2 py-2 text-center">{money(revenue)}</td>
 												<td className="px-2 py-2 text-center">{money(cost)}</td>
-												<td className="px-2 py-2 text-center">
-													{money(revenue - cost)}
-												</td>
-												<td className="max-w-70 px-2 py-2 text-slate-500">
-													{service.notes || "-"}
-												</td>
+												<td className="px-2 py-2 text-center">{money(revenue - cost)}</td>
+												<td className="max-w-70 px-2 py-2 text-slate-500">{service.notes || "-"}</td>
 												<td className="px-2 py-2 text-center">
 													<button
 														type="button"
@@ -1240,10 +1138,7 @@ function RepairJobDetailPage() {
 									})}
 									{(selectedRepair.services || []).length < 1 ? (
 										<tr>
-											<td
-												colSpan={7}
-												className="px-2 py-4 text-center text-slate-500"
-											>
+											<td colSpan={7} className="px-2 py-4 text-center text-slate-500">
 												{labels.noServices}
 											</td>
 										</tr>
@@ -1255,10 +1150,10 @@ function RepairJobDetailPage() {
 
 					<section className="rounded-md border border-slate-200 bg-white p-3 dark:border-[#2a2a35] dark:bg-[#17171c]">
 						<header className="mb-2">
-							<div className="text-base mb-2 font-bold text-slate-500 dark:text-slate-400">
+							<div className="mb-2 font-bold text-base text-slate-500 dark:text-slate-400">
 								{t("repairDetail.partsUsed")}
 							</div>
-							<div className="flex space-y-1 items-center justify-center gap-2">
+							<div className="flex items-center justify-center gap-2 space-y-1">
 								<div className="flex-1 grow">
 									<ComboBox
 										value={partForm.inventoryItemId}
@@ -1274,7 +1169,7 @@ function RepairJobDetailPage() {
 									aria-label={t("repairDetail.manualPartName")}
 									value={partForm.manualPartName}
 									onChange={(event) =>
-										setPartForm((prev: any) => ({
+										setPartForm((prev) => ({
 											...prev,
 											manualPartName: event.target.value,
 										}))
@@ -1282,11 +1177,7 @@ function RepairJobDetailPage() {
 									placeholder={t("repairDetail.manualPartName")}
 									readOnly={Boolean(selectedInventoryItem)}
 									disabled={Boolean(selectedInventoryItem)}
-									title={
-										selectedInventoryItem
-											? labels.selectedInventoryPart
-											: t("repairDetail.manualPartName")
-									}
+									title={selectedInventoryItem ? labels.selectedInventoryPart : t("repairDetail.manualPartName")}
 									className="h-9 flex-1 rounded border border-slate-200 bg-white px-2 text-base disabled:bg-slate-100 disabled:text-slate-500 dark:border-[#2a2a35] dark:bg-[#0f0f10] dark:disabled:bg-[#23232a]"
 								/>
 								<input
@@ -1294,7 +1185,7 @@ function RepairJobDetailPage() {
 									aria-label={t("repairDetail.qty")}
 									value={partForm.qty}
 									onChange={(event) =>
-										setPartForm((prev: any) => ({
+										setPartForm((prev) => ({
 											...prev,
 											qty: event.target.value,
 										}))
@@ -1305,42 +1196,30 @@ function RepairJobDetailPage() {
 									aria-label={labels.salePrice}
 									value={partForm.unitCost}
 									onChange={(event) =>
-										setPartForm((prev: any) => ({
+										setPartForm((prev) => ({
 											...prev,
 											unitCost: event.target.value,
 										}))
 									}
 									placeholder={labels.salePrice}
-									title={
-										selectedInventoryItem
-											? labels.partPriceNote
-											: labels.salePrice
-									}
-									className="h-9 w-34 rounded border text-md! border-slate-200 bg-white px-2 dark:border-[#2a2a35] dark:bg-[#0f0f10]"
+									title={selectedInventoryItem ? labels.partPriceNote : labels.salePrice}
+									className="h-9 w-34 rounded border border-slate-200 bg-white px-2 text-md! dark:border-[#2a2a35] dark:bg-[#0f0f10]"
 								/>
 								<button
 									type="button"
 									onClick={() =>
 										void runTask(async () => {
-											const parsedInventoryItemId = Number.parseInt(
-												`${partForm.inventoryItemId || ""}`,
-												10,
-											);
+											const parsedInventoryItemId = Number.parseInt(`${partForm.inventoryItemId || ""}`, 10);
 											const inventoryPartId =
-												Number.isInteger(parsedInventoryItemId) &&
-												parsedInventoryItemId > 0
+												Number.isInteger(parsedInventoryItemId) && parsedInventoryItemId > 0
 													? parsedInventoryItemId
 													: null;
-											const manualPartName =
-												`${partForm.manualPartName || ""}`.trim();
-											if (inventoryPartId && !selectedInventoryItem)
-												throw new Error("Inventory item not found.");
+											const manualPartName = `${partForm.manualPartName || ""}`.trim();
+											if (inventoryPartId && !selectedInventoryItem) throw new Error("Inventory item not found.");
 											if (selectedInventoryItem && hasInsufficientSelectedStock)
 												throw new Error(labels.insufficientStock);
 											if (!inventoryPartId && !manualPartName)
-												throw new Error(
-													"repairDetail.selectPartOrManualPartToAdd",
-												);
+												throw new Error("repairDetail.selectPartOrManualPartToAdd");
 											await api.repairs.addPart(
 												selectedRepair.id,
 												inventoryPartId,
@@ -1362,7 +1241,7 @@ function RepairJobDetailPage() {
 											]);
 										}, t("repairDetail.partAdded"))
 									}
-									className="inline-flex h-9 items-center gap-1 rounded bg-emerald-600 px-3 text-base font-bold text-white"
+									className="inline-flex h-9 items-center gap-1 rounded bg-emerald-600 px-3 font-bold text-base text-white"
 								>
 									<Plus className="size-4" />
 									{t("common.add")}
@@ -1371,9 +1250,7 @@ function RepairJobDetailPage() {
 							{selectedInventoryItem ? (
 								<div className="mt-2 grid grid-cols-4 gap-2 rounded border border-slate-200 bg-slate-50 p-2 text-sm dark:border-[#2a2a35] dark:bg-[#0f0f10]">
 									<div>
-										<p className="text-slate-500">
-											{labels.selectedInventoryPart}
-										</p>
+										<p className="text-slate-500">{labels.selectedInventoryPart}</p>
 										<p className="font-bold">{selectedInventoryItem.name}</p>
 									</div>
 									<div>
@@ -1381,9 +1258,7 @@ function RepairJobDetailPage() {
 										<p
 											className={cn(
 												"font-bold",
-												hasInsufficientSelectedStock
-													? "text-rose-600 dark:text-rose-300"
-													: "",
+												hasInsufficientSelectedStock ? "text-rose-600 dark:text-rose-300" : "",
 											)}
 										>
 											{selectedInventoryItem.quantity}
@@ -1391,18 +1266,14 @@ function RepairJobDetailPage() {
 									</div>
 									<div>
 										<p className="text-slate-500">{labels.inventoryCost}</p>
-										<p className="font-bold">
-											{money(selectedInventoryItem.costPrice)}
-										</p>
+										<p className="font-bold">{money(selectedInventoryItem.costPrice)}</p>
 									</div>
 									<div>
 										<p className="text-slate-500">{labels.salePrice}</p>
 										<p className="font-bold">{money(partForm.unitCost)}</p>
 									</div>
 									<p className="col-span-4 text-slate-500">
-										{hasInsufficientSelectedStock
-											? labels.insufficientStock
-											: labels.partPriceNote}
+										{hasInsufficientSelectedStock ? labels.insufficientStock : labels.partPriceNote}
 									</p>
 								</div>
 							) : null}
@@ -1411,9 +1282,7 @@ function RepairJobDetailPage() {
 							<table className="w-full min-w-180 text-base">
 								<thead className="sticky top-0 bg-slate-100 text-slate-600 dark:bg-[#0f0f10] dark:text-slate-300">
 									<tr>
-										<th className="px-2 py-2 text-start">
-											{t("repairDetail.item")}
-										</th>
+										<th className="px-2 py-2 text-start">{t("repairDetail.item")}</th>
 										<th className="px-2 py-2">{t("repairDetail.qty")}</th>
 										<th className="px-2 py-2">{labels.cost}</th>
 										<th className="px-2 py-2">{labels.sale}</th>
@@ -1422,36 +1291,25 @@ function RepairJobDetailPage() {
 									</tr>
 								</thead>
 								<tbody className="divide-y divide-slate-100 dark:divide-[#2a2a35]">
-									{(selectedRepair.parts || []).map((part: any) => {
+									{(selectedRepair.parts || []).map((part: RepairPartWithCost) => {
 										const qty = toNumber(part.quantity, 0);
 										const unitSale = toNumber(part.unitCost, 0);
-										const unitInventory = toNumber(
-											part.inventoryCost,
-											toNumber(part.inventoryItem?.costPrice, 0),
-										);
+										const unitInventory = toNumber(part.inventoryCost, toNumber(part.inventoryItem?.costPrice, 0));
 										return (
 											<tr key={part.id}>
 												<td className="px-2 py-2 font-bold">
-													{part.inventoryItem?.name ||
-														part.partName ||
-														t("repairDetail.part")}
+													{part.inventoryItem?.name || part.partName || t("repairDetail.part")}
 												</td>
 												<td className="px-2 py-2 text-center">{qty}</td>
-												<td className="px-2 py-2 text-center">
-													{money(unitInventory * qty)}
-												</td>
-												<td className="px-2 py-2 text-center">
-													{money(unitSale * qty)}
-												</td>
-												<td className="px-2 py-2 text-center">
-													{money((unitSale - unitInventory) * qty)}
-												</td>
+												<td className="px-2 py-2 text-center">{money(unitInventory * qty)}</td>
+												<td className="px-2 py-2 text-center">{money(unitSale * qty)}</td>
+												<td className="px-2 py-2 text-center">{money((unitSale - unitInventory) * qty)}</td>
 												<td className="px-2 py-2">
 													<div className="flex justify-center gap-1">
 														<button
 															type="button"
 															onClick={() => handleReturnRepairPart(part)}
-															className="inline-flex h-7 items-center gap-1 rounded border border-amber-200 px-2 text-base text-amber-700 dark:border-amber-500/30 dark:text-amber-300"
+															className="inline-flex h-7 items-center gap-1 rounded border border-amber-200 px-2 text-amber-700 text-base dark:border-amber-500/30 dark:text-amber-300"
 														>
 															<Undo2 className="size-3.5" />
 															{labels.returnPart}
@@ -1459,12 +1317,7 @@ function RepairJobDetailPage() {
 														<button
 															type="button"
 															onClick={() => {
-																if (
-																	!window.confirm(
-																		t("repairDetail.deletePartConfirm"),
-																	)
-																)
-																	return;
+																if (!window.confirm(t("repairDetail.deletePartConfirm"))) return;
 																void runTask(async () => {
 																	await api.repairs.deletePart(part.id);
 																	await Promise.all([
@@ -1487,9 +1340,7 @@ function RepairJobDetailPage() {
 								</tbody>
 							</table>
 							{(selectedRepair.parts || []).length === 0 ? (
-								<div className="p-6 text-center text-base text-slate-500">
-									{labels.noParts}
-								</div>
+								<div className="p-6 text-center text-base text-slate-500">{labels.noParts}</div>
 							) : null}
 						</div>
 					</section>
@@ -1497,7 +1348,7 @@ function RepairJobDetailPage() {
 
 				<aside className="col-span-12 space-y-3 xl:col-span-4">
 					<section className="rounded-md border border-slate-200 bg-white p-3 dark:border-[#2a2a35] dark:bg-[#17171c]">
-						<header className="mb-2 flex items-center gap-2 text-base font-bold text-slate-500 dark:text-slate-400">
+						<header className="mb-2 flex items-center gap-2 font-bold text-base text-slate-500 dark:text-slate-400">
 							<CreditCard className="size-4 text-main" />
 							{labels.payments}
 						</header>
@@ -1528,7 +1379,7 @@ function RepairJobDetailPage() {
 							<button
 								type="button"
 								onClick={addPayment}
-								className="h-8 rounded bg-main px-3 text-base font-bold text-white"
+								className="h-8 rounded bg-main px-3 font-bold text-base text-white"
 							>
 								{labels.addPayment}
 							</button>
@@ -1542,22 +1393,16 @@ function RepairJobDetailPage() {
 							<button
 								type="button"
 								onClick={selectedRepair.invoice ? viewInvoice : createInvoice}
-								title={
-									selectedRepair.invoice
-										? t("validation.invoiceAlreadyCreatedForRepair")
-										: labels.createInvoice
-								}
+								title={selectedRepair.invoice ? t("validation.invoiceAlreadyCreatedForRepair") : labels.createInvoice}
 								className="mt-2 h-7 w-full rounded border border-slate-200 text-base dark:border-[#2a2a35]"
 							>
-								{selectedRepair.invoice
-									? labels.viewInvoice
-									: labels.createInvoice}
+								{selectedRepair.invoice ? labels.viewInvoice : labels.createInvoice}
 							</button>
 						</div>
 					</section>
 
 					<section className="rounded-md border border-slate-200 bg-white p-3 dark:border-[#2a2a35] dark:bg-[#17171c]">
-						<header className="mb-2 text-base font-bold text-slate-500 dark:text-slate-400">
+						<header className="mb-2 font-bold text-base text-slate-500 dark:text-slate-400">
 							{t("repairDetail.costBreakdown")}
 						</header>
 						<div className="space-y-1 text-base">
@@ -1583,14 +1428,14 @@ function RepairJobDetailPage() {
 									<button
 										type="button"
 										onClick={saveWork}
-										className="inline-flex h-7 items-center gap-1 rounded bg-main px-3 text-base font-bold text-white"
+										className="inline-flex h-7 items-center gap-1 rounded bg-main px-3 font-bold text-base text-white"
 									>
 										<Save className="size-4" />
 										{t("common.save")}
 									</button>
 								</div>
 							</div>
-							<div className="flex justify-between border-t border-slate-200 pt-2 text-base dark:border-[#2a2a35]">
+							<div className="flex justify-between border-slate-200 border-t pt-2 text-base dark:border-[#2a2a35]">
 								<span>{labels.total}</span>
 								<b>{money(partsCost + servicesTotal + laborCost)}</b>
 							</div>
@@ -1602,9 +1447,7 @@ function RepairJobDetailPage() {
 					</section>
 
 					<section className="relative rounded-md border border-slate-200 bg-white p-3 dark:border-[#2a2a35] dark:bg-[#17171c]">
-						<header className="mb-2 text-base font-bold text-slate-500 dark:text-slate-400">
-							{labels.notes}
-						</header>
+						<header className="mb-2 font-bold text-base text-slate-500 dark:text-slate-400">{labels.notes}</header>
 						<textarea
 							aria-label={labels.notes}
 							value={notesDraft}
@@ -1614,7 +1457,7 @@ function RepairJobDetailPage() {
 						<button
 							type="button"
 							onClick={saveWork}
-							className="inline-flex absolute bottom-6.5 left-4.5 h-8 items-center gap-1 rounded bg-main px-3 text-base font-bold text-white"
+							className="absolute bottom-6.5 left-4.5 inline-flex h-8 items-center gap-1 rounded bg-main px-3 font-bold text-base text-white"
 						>
 							<Save className="size-4" />
 							{t("common.save")}
@@ -1622,34 +1465,26 @@ function RepairJobDetailPage() {
 					</section>
 
 					<section className="rounded-md border border-slate-200 bg-white p-3 dark:border-[#2a2a35] dark:bg-[#17171c]">
-						<header className="mb-2 flex items-center justify-between text-base font-bold text-slate-500 dark:text-slate-400">
+						<header className="mb-2 flex items-center justify-between font-bold text-base text-slate-500 dark:text-slate-400">
 							<span>{labels.timeline}</span>
 							<CalendarCheck className="size-4 text-main" />
 						</header>
 						<div className="max-h-44 space-y-1 overflow-auto">
-							{(selectedRepair.statusHistory || []).map((item: any) => (
+							{(selectedRepair.statusHistory || []).map((item: RepairStatusHistory) => (
 								<div
 									key={item.id}
 									className="rounded border border-slate-200 bg-slate-50 px-2 py-1.5 text-base dark:border-[#2a2a35] dark:bg-[#0f0f10]"
 								>
 									<div className="flex items-center gap-1 font-bold">
-										<span>
-											{item.fromStatus
-												? RepairStatus(item.fromStatus, t)
-												: t("repairDetail.newStatus")}
-										</span>
+										<span>{item.fromStatus ? RepairStatus(item.fromStatus, t) : t("repairDetail.newStatus")}</span>
 										{isArabic ? (
 											<ChevronLeft className="size-4 text-main" />
 										) : (
 											<ChevronRight className="size-4 text-main" />
 										)}
-										<span>
-											{item.toStatus ? RepairStatus(item.toStatus, t) : "-"}
-										</span>
+										<span>{item.toStatus ? RepairStatus(item.toStatus, t) : "-"}</span>
 									</div>
-									<p className="text-base text-slate-500">
-										{safeDateLabel(item.changedAt)}
-									</p>
+									<p className="text-base text-slate-500">{safeDateLabel(item.changedAt)}</p>
 								</div>
 							))}
 							{(selectedRepair.statusHistory || []).length === 0 ? (
@@ -1659,7 +1494,7 @@ function RepairJobDetailPage() {
 					</section>
 
 					<section className="rounded-md border border-slate-200 bg-white p-3 dark:border-[#2a2a35] dark:bg-[#17171c]">
-						<header className="mb-2 flex items-center justify-between text-base font-bold text-slate-500 dark:text-slate-400">
+						<header className="mb-2 flex items-center justify-between font-bold text-base text-slate-500 dark:text-slate-400">
 							<span>{labels.attachments}</span>
 							<button
 								type="button"
@@ -1683,7 +1518,7 @@ function RepairJobDetailPage() {
 						</header>
 						{photoCount > 0 ? (
 							<div className="grid max-h-36 grid-cols-4 gap-1 overflow-auto">
-								{photoItems.map((photo: any, index: number) => (
+								{photoItems.map((photo: RepairPhotoItem, index: number) => (
 									<button
 										key={photo.id}
 										type="button"
@@ -1694,10 +1529,7 @@ function RepairJobDetailPage() {
 										{photo.src ? (
 											<img
 												src={photo.src}
-												alt={
-													photo.caption ||
-													`${t("repairDetail.photo")} ${index + 1}`
-												}
+												alt={photo.caption || `${t("repairDetail.photo")} ${index + 1}`}
 												className="h-16 w-full object-cover"
 											/>
 										) : (
@@ -1707,7 +1539,7 @@ function RepairJobDetailPage() {
 								))}
 							</div>
 						) : (
-							<p className="rounded border border-dashed border-slate-200 p-3 text-center text-base text-slate-500 dark:border-[#2a2a35]">
+							<p className="rounded border border-slate-200 border-dashed p-3 text-center text-base text-slate-500 dark:border-[#2a2a35]">
 								{labels.noPhotos}
 							</p>
 						)}
@@ -1727,7 +1559,7 @@ function RepairJobDetailPage() {
 							<button
 								type="button"
 								onClick={handleOpenRepairRefundModal}
-								className="h-8 flex-1 rounded border border-amber-200 text-base text-amber-700 dark:border-amber-500/30 dark:text-amber-300"
+								className="h-8 flex-1 rounded border border-amber-200 text-amber-700 text-base dark:border-amber-500/30 dark:text-amber-300"
 							>
 								{labels.refund}
 							</button>
@@ -1739,41 +1571,27 @@ function RepairJobDetailPage() {
 			{activePhoto ? (
 				// biome-ignore lint/a11y/useKeyWithClickEvents: <event>
 				// biome-ignore lint/a11y/noStaticElementInteractions: <event>
-				<div
-					className="fixed inset-0 z-70 bg-black/90 p-3 md:p-6"
-					onClick={() => setActivePhotoIndex(null)}
-				>
+				<div className="fixed inset-0 z-70 bg-black/90 p-3 md:p-6" onClick={() => setActivePhotoIndex(null)}>
 					{/** biome-ignore lint/a11y/useKeyWithClickEvents: <event> */}
 					{/** biome-ignore lint/a11y/noStaticElementInteractions: <event> */}
-					<div
-						className="mx-auto flex h-full w-full max-w-6xl flex-col"
-						onClick={(event) => event.stopPropagation()}
-					>
+					<div className="mx-auto flex h-full w-full max-w-6xl flex-col" onClick={(event) => event.stopPropagation()}>
 						<div className="mb-2 flex items-center justify-between gap-2">
-							<p className="text-base text-[#d1d5db]">
-								{activePhotoIndex! + 1} / {photoCount}
+							<p className="text-[#d1d5db] text-base">
+								{(activePhotoIndex ?? 0) + 1} / {photoCount}
 							</p>
 							<div className="flex items-center gap-2">
 								{photoCount > 1 ? (
 									<>
 										<button
 											type="button"
-											onClick={() =>
-												setActivePhotoIndex((i) =>
-													i === null ? i : i - 1 < 0 ? photoCount - 1 : i - 1,
-												)
-											}
+											onClick={() => setActivePhotoIndex((i) => (i === null ? i : i - 1 < 0 ? photoCount - 1 : i - 1))}
 											className="rounded border border-[#2a2a35] bg-[#11131b] px-3 py-1 text-base text-white"
 										>
 											{t("common.prev")}
 										</button>
 										<button
 											type="button"
-											onClick={() =>
-												setActivePhotoIndex((i) =>
-													i === null ? i : i + 1 > photoCount - 1 ? 0 : i + 1,
-												)
-											}
+											onClick={() => setActivePhotoIndex((i) => (i === null ? i : i + 1 > photoCount - 1 ? 0 : i + 1))}
 											className="rounded border border-[#2a2a35] bg-[#11131b] px-3 py-1 text-base text-white"
 										>
 											{t("common.next")}
@@ -1783,8 +1601,7 @@ function RepairJobDetailPage() {
 								<button
 									type="button"
 									onClick={() => {
-										if (!window.confirm(t("repairDetail.deletePhotoConfirm")))
-											return;
+										if (!window.confirm(t("repairDetail.deletePhotoConfirm"))) return;
 										void runTask(async () => {
 											await api.repairs.deletePhoto(activePhoto.id);
 											setActivePhotoIndex(null);
@@ -1807,10 +1624,7 @@ function RepairJobDetailPage() {
 						<div className="flex min-h-0 flex-1 items-center justify-center rounded border border-[#2a2a35] bg-[#0f0f10]">
 							<img
 								src={activePhoto.src || undefined}
-								alt={
-									activePhoto.caption ||
-									`${t("repairDetail.photo")} ${(activePhotoIndex || 0) + 1}`
-								}
+								alt={activePhoto.caption || `${t("repairDetail.photo")} ${(activePhotoIndex || 0) + 1}`}
 								className="h-full w-full object-contain"
 							/>
 						</div>
@@ -1833,9 +1647,7 @@ function RepairJobDetailPage() {
 					{!editingServiceId ? (
 						<div className="space-y-2 md:col-span-2">
 							<div className="flex items-center justify-between gap-2">
-								<span className="text-base text-slate-500">
-									{labels.serviceCatalog}
-								</span>
+								<span className="text-base text-slate-500">{labels.serviceCatalog}</span>
 								<button
 									type="button"
 									onClick={() => setIsServiceCatalogModalOpen(true)}
@@ -1856,11 +1668,8 @@ function RepairJobDetailPage() {
 						</div>
 					) : null}
 					<label className="space-y-1 md:col-span-2">
-						<span className="text-base text-slate-500">
-							{labels.serviceName}
-						</span>
+						<span className="text-base text-slate-500">{labels.serviceName}</span>
 						<input
-							autoFocus
 							value={serviceDraft.name}
 							onChange={(event) =>
 								setServiceDraft((draft) => ({
@@ -1872,9 +1681,7 @@ function RepairJobDetailPage() {
 						/>
 					</label>
 					<label className="space-y-1">
-						<span className="text-base text-slate-500">
-							{labels.servicePrice}
-						</span>
+						<span className="text-base text-slate-500">{labels.servicePrice}</span>
 						<input
 							type="number"
 							step="0.01"
@@ -1890,9 +1697,7 @@ function RepairJobDetailPage() {
 						/>
 					</label>
 					<label className="space-y-1">
-						<span className="text-base text-slate-500">
-							{labels.serviceInternalCost}
-						</span>
+						<span className="text-base text-slate-500">{labels.serviceInternalCost}</span>
 						<input
 							type="number"
 							step="0.01"
@@ -1908,9 +1713,7 @@ function RepairJobDetailPage() {
 						/>
 					</label>
 					<label className="space-y-1">
-						<span className="text-base text-slate-500">
-							{labels.serviceQuantity}
-						</span>
+						<span className="text-base text-slate-500">{labels.serviceQuantity}</span>
 						<input
 							type="number"
 							step="0.01"
@@ -1943,9 +1746,7 @@ function RepairJobDetailPage() {
 							<input
 								type="checkbox"
 								checked={saveServiceToCatalog}
-								onChange={(event) =>
-									setSaveServiceToCatalog(event.target.checked)
-								}
+								onChange={(event) => setSaveServiceToCatalog(event.target.checked)}
 							/>
 							<span>{labels.saveToCatalog}</span>
 						</label>
@@ -1968,13 +1769,9 @@ function RepairJobDetailPage() {
 							type="button"
 							onClick={saveService}
 							disabled={!serviceDraft.name.trim() || !serviceDraft.unitPrice}
-							className="rounded-md bg-main px-3 py-1.5 text-base font-medium text-white disabled:opacity-50"
+							className="rounded-md bg-main px-3 py-1.5 font-medium text-base text-white disabled:opacity-50"
 						>
-							{editingServiceId
-								? isArabic
-									? "حفظ التعديل"
-									: "Save changes"
-								: labels.addService}
+							{editingServiceId ? (isArabic ? "حفظ التعديل" : "Save changes") : labels.addService}
 						</button>
 					</div>
 				</div>
@@ -1990,9 +1787,7 @@ function RepairJobDetailPage() {
 				<div className="space-y-4">
 					<div className="grid gap-3 md:grid-cols-6">
 						<label className="space-y-1 md:col-span-2">
-							<span className="text-base text-slate-500">
-								{labels.serviceName}
-							</span>
+							<span className="text-base text-slate-500">{labels.serviceName}</span>
 							<input
 								value={catalogDraft.name}
 								onChange={(event) =>
@@ -2005,9 +1800,7 @@ function RepairJobDetailPage() {
 							/>
 						</label>
 						<label className="space-y-1">
-							<span className="text-base text-slate-500">
-								{labels.servicePrice}
-							</span>
+							<span className="text-base text-slate-500">{labels.servicePrice}</span>
 							<input
 								type="number"
 								min={0}
@@ -2023,9 +1816,7 @@ function RepairJobDetailPage() {
 							/>
 						</label>
 						<label className="space-y-1">
-							<span className="text-base text-slate-500">
-								{labels.serviceInternalCost}
-							</span>
+							<span className="text-base text-slate-500">{labels.serviceInternalCost}</span>
 							<input
 								type="number"
 								min={0}
@@ -2041,9 +1832,7 @@ function RepairJobDetailPage() {
 							/>
 						</label>
 						<label className="space-y-1">
-							<span className="text-base text-slate-500">
-								{isArabic ? "الترتيب" : "Sort"}
-							</span>
+							<span className="text-base text-slate-500">{isArabic ? "الترتيب" : "Sort"}</span>
 							<input
 								type="number"
 								min={0}
@@ -2094,10 +1883,8 @@ function RepairJobDetailPage() {
 							<button
 								type="button"
 								onClick={saveCatalogItem}
-								disabled={
-									!catalogDraft.name.trim() || !catalogDraft.defaultPrice
-								}
-								className="rounded-md bg-main px-3 py-1.5 text-base font-medium text-white disabled:opacity-50"
+								disabled={!catalogDraft.name.trim() || !catalogDraft.defaultPrice}
+								className="rounded-md bg-main px-3 py-1.5 font-medium text-base text-white disabled:opacity-50"
 							>
 								{catalogDraft.id
 									? isArabic
@@ -2116,40 +1903,21 @@ function RepairJobDetailPage() {
 									<th className="px-2 py-1 text-start">{labels.serviceName}</th>
 									<th className="px-2 py-1">{labels.servicePrice}</th>
 									<th className="px-2 py-1">{labels.serviceInternalCost}</th>
-									<th className="px-2 py-1">
-										{isArabic ? "الحالة" : "Status"}
-									</th>
+									<th className="px-2 py-1">{isArabic ? "الحالة" : "Status"}</th>
 									<th className="px-2 py-1" />
 								</tr>
 							</thead>
 							<tbody>
 								{serviceCatalog.map((item) => (
-									<tr
-										key={item.id}
-										className="border-t border-slate-200 dark:border-[#2a2a35]"
-									>
+									<tr key={item.id} className="border-slate-200 border-t dark:border-[#2a2a35]">
 										<td className="px-2 py-1">
 											<p className="font-semibold">{item.name}</p>
-											{item.description ? (
-												<p className="text-sm text-slate-500">
-													{item.description}
-												</p>
-											) : null}
+											{item.description ? <p className="text-slate-500 text-sm">{item.description}</p> : null}
 										</td>
+										<td className="px-2 py-1 text-center">{money(item.defaultPrice)}</td>
+										<td className="px-2 py-1 text-center">{money(item.defaultInternalCost)}</td>
 										<td className="px-2 py-1 text-center">
-											{money(item.defaultPrice)}
-										</td>
-										<td className="px-2 py-1 text-center">
-											{money(item.defaultInternalCost)}
-										</td>
-										<td className="px-2 py-1 text-center">
-											{item.isActive
-												? isArabic
-													? "نشطة"
-													: "Active"
-												: isArabic
-													? "غير نشطة"
-													: "Inactive"}
+											{item.isActive ? (isArabic ? "نشطة" : "Active") : isArabic ? "غير نشطة" : "Inactive"}
 										</td>
 										<td className="px-2 py-1 text-center">
 											<button
@@ -2167,33 +1935,23 @@ function RepairJobDetailPage() {
 					</div>
 				</div>
 			</Modal>
-			<Modal
-				title={t("common.refund")}
-				open={isRefundPinModalOpen}
-				onClose={() => closeRefundPinModal("cancelled")}
-			>
+			<Modal title={t("common.refund")} open={isRefundPinModalOpen} onClose={() => closeRefundPinModal("cancelled")}>
 				<div className="space-y-3">
-					<p className="text-base text-[#9ca3af]">
-						{t("invoices.refundPinPrompt")}
-					</p>
+					<p className="text-[#9ca3af] text-base">{t("invoices.refundPinPrompt")}</p>
 					<input
 						type="password"
 						inputMode="numeric"
-						autoFocus
 						value={refundPinValue}
 						onChange={(event) => {
 							setRefundPinValue(event.target.value);
 							if (refundPinError) setRefundPinError("");
 						}}
 						onKeyDown={(event) => {
-							if (event.key === "Enter")
-								closeRefundPinModal(refundPinValue.trim());
+							if (event.key === "Enter") closeRefundPinModal(refundPinValue.trim());
 						}}
 						className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-base"
 					/>
-					{refundPinError ? (
-						<p className="text-base text-[#ef4444]">{refundPinError}</p>
-					) : null}
+					{refundPinError ? <p className="text-[#ef4444] text-base">{refundPinError}</p> : null}
 					<div className="flex justify-end gap-2">
 						<button
 							type="button"
@@ -2205,18 +1963,14 @@ function RepairJobDetailPage() {
 						<button
 							type="button"
 							onClick={() => closeRefundPinModal(refundPinValue.trim())}
-							className="rounded-md bg-[#6366f1] px-3 py-1.5 text-base font-medium text-white"
+							className="rounded-md bg-[#6366f1] px-3 py-1.5 font-medium text-base text-white"
 						>
 							{t("common.save")}
 						</button>
 					</div>
 				</div>
 			</Modal>
-			<Modal
-				title={t("common.refund")}
-				open={isRepairRefundModalOpen}
-				onClose={closeRepairRefundModal}
-			>
+			<Modal title={t("common.refund")} open={isRepairRefundModalOpen} onClose={closeRepairRefundModal}>
 				<div className="space-y-3">
 					<input
 						type="number"
@@ -2244,18 +1998,14 @@ function RepairJobDetailPage() {
 						<button
 							type="button"
 							onClick={handleConfirmRepairRefund}
-							className="rounded-md bg-[#f59e0b] px-3 py-1.5 text-base font-medium text-black"
+							className="rounded-md bg-[#f59e0b] px-3 py-1.5 font-medium text-base text-black"
 						>
 							{t("common.refund")}
 						</button>
 					</div>
 				</div>
 			</Modal>
-			<Modal
-				title="WhatsApp message"
-				open={isWhatsAppModalOpen}
-				onClose={() => setIsWhatsAppModalOpen(false)}
-			>
+			<Modal title="WhatsApp message" open={isWhatsAppModalOpen} onClose={() => setIsWhatsAppModalOpen(false)}>
 				<div className="space-y-3">
 					<textarea
 						value={whatsAppMessageDraft}
@@ -2275,7 +2025,7 @@ function RepairJobDetailPage() {
 							type="button"
 							onClick={handleSendWhatsApp}
 							disabled={!whatsAppMessageDraft.trim()}
-							className="rounded-md bg-[#22c55e] px-3 py-1.5 text-base font-medium text-black disabled:opacity-50"
+							className="rounded-md bg-[#22c55e] px-3 py-1.5 font-medium text-base text-black disabled:opacity-50"
 						>
 							Send
 						</button>

@@ -7,4 +7,3 @@ export const useLang = () => {
 	const t = useMemo(() => createTranslator(uiLanguage), [uiLanguage]);
 	return { t, uiLanguage };
 };
-

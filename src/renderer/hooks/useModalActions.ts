@@ -1,8 +1,8 @@
 import { useCallback } from "react";
 import type {
 	Customer,
-	InventoryItem,
 	InventoryCategory,
+	InventoryItem,
 	InventoryType,
 	Invoice,
 	Numeric,
@@ -73,12 +73,7 @@ const normalizeInventoryType = (value: unknown): InventoryType => {
 	if (lower === "for_sale" || lower === "for sale" || lower === "forsale") {
 		return "FOR_SALE";
 	}
-	if (
-		lower === "internal_use" ||
-		lower === "internal use" ||
-		lower === "internal-use" ||
-		lower === "internal"
-	) {
+	if (lower === "internal_use" || lower === "internal use" || lower === "internal-use" || lower === "internal") {
 		return "INTERNAL_USE";
 	}
 	return "BOTH";
@@ -102,10 +97,7 @@ type UseModalActionsParams = {
 	toDateTimeInputValue: (value: string | null | undefined) => string;
 };
 
-function useModalActions({
-	toNumber,
-	toDateTimeInputValue,
-}: UseModalActionsParams) {
+function useModalActions({ toNumber, toDateTimeInputValue }: UseModalActionsParams) {
 	const closeCustomerModal = useCallback(() => {
 		const ui = useUiStore.getState();
 		const forms = useFormsStore.getState();
@@ -194,12 +186,8 @@ function useModalActions({
 				priority: repair.priority,
 				deposit: depositValue > 0 ? `${depositValue}` : "",
 				estimatedCost: estimatedCostValue > 0 ? `${estimatedCostValue}` : "",
-				estimatedCompletionDate: toDateTimeInputValue(
-					repair.estimatedCompletionDate,
-				),
-				assignedTechnicianId: repair.assignedTechnicianId
-					? `${repair.assignedTechnicianId}`
-					: "",
+				estimatedCompletionDate: toDateTimeInputValue(repair.estimatedCompletionDate),
+				assignedTechnicianId: repair.assignedTechnicianId ? `${repair.assignedTechnicianId}` : "",
 				internalNotes: repair.internalNotes || "",
 			});
 			forms.setRepairCustomerSearch("");
@@ -266,16 +254,13 @@ function useModalActions({
 		forms.setInvoiceForm({ ...INITIAL_INVOICE_FORM });
 	}, []);
 
-	const openCreateInvoiceModal = useCallback(
-		(defaults?: Partial<typeof INITIAL_INVOICE_FORM>) => {
-			const ui = useUiStore.getState();
-			const forms = useFormsStore.getState();
-			forms.setEditingInvoiceId(null);
-			forms.setInvoiceForm({ ...INITIAL_INVOICE_FORM, ...(defaults || {}) });
-			ui.setIsInvoiceModalOpen(true);
-		},
-		[],
-	);
+	const openCreateInvoiceModal = useCallback((defaults?: Partial<typeof INITIAL_INVOICE_FORM>) => {
+		const ui = useUiStore.getState();
+		const forms = useFormsStore.getState();
+		forms.setEditingInvoiceId(null);
+		forms.setInvoiceForm({ ...INITIAL_INVOICE_FORM, ...(defaults || {}) });
+		ui.setIsInvoiceModalOpen(true);
+	}, []);
 
 	const openEditInvoiceModal = useCallback(
 		(invoice: Invoice) => {
@@ -310,12 +295,7 @@ function useModalActions({
 		closeInvoiceModal();
 		pos.setIsPosFinalizeModalOpen(false);
 		pos.setIsPosPostSaleModalOpen(false);
-	}, [
-		closeCustomerModal,
-		closeRepairModal,
-		closeInventoryModal,
-		closeInvoiceModal,
-	]);
+	}, [closeCustomerModal, closeRepairModal, closeInventoryModal, closeInvoiceModal]);
 
 	const openNewRecordForPage = useCallback(
 		(targetPage: string) => {
@@ -339,12 +319,7 @@ function useModalActions({
 				openCreateInvoiceModal();
 			}
 		},
-		[
-			openCreateCustomerModal,
-			openCreateRepairModal,
-			openCreateInventoryModal,
-			openCreateInvoiceModal,
-		],
+		[openCreateCustomerModal, openCreateRepairModal, openCreateInventoryModal, openCreateInvoiceModal],
 	);
 
 	return {

@@ -17,7 +17,7 @@ export type InventoryQueryState = {
 	sortOrder: SortOrder;
 };
 
-const emptyResult = <T,>(): ApiListResult<T> => ({
+const emptyResult = <T>(): ApiListResult<T> => ({
 	rows: [],
 	total: 0,
 	page: 1,
@@ -50,10 +50,7 @@ export const useInventoryStore = create<InventoryStoreState>((set) => ({
 	inventory: emptyResult<InventoryItem>(),
 	setInventoryQuery: (nextValue) =>
 		set((state) => ({
-			inventoryQuery:
-				typeof nextValue === "function"
-					? nextValue(state.inventoryQuery)
-					: nextValue,
+			inventoryQuery: typeof nextValue === "function" ? nextValue(state.inventoryQuery) : nextValue,
 		})),
 	setInventory: (nextValue) => set({ inventory: nextValue }),
 	resetInventoryStore: () =>

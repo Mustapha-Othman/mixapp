@@ -3,10 +3,8 @@ import type { AuthSession, AuthUser, UserRole } from "../../types/database";
 
 type StateUpdater<T> = T | ((previous: T) => T);
 
-const withUpdater = <T,>(nextValue: StateUpdater<T>, previous: T): T =>
-	typeof nextValue === "function"
-		? (nextValue as (value: T) => T)(previous)
-		: nextValue;
+const withUpdater = <T>(nextValue: StateUpdater<T>, previous: T): T =>
+	typeof nextValue === "function" ? (nextValue as (value: T) => T)(previous) : nextValue;
 
 type LoginForm = {
 	username: string;
@@ -56,14 +54,10 @@ export const useAuthStore = create<AuthStoreState>((set) => ({
 		currentPassword: "",
 		nextPassword: "",
 	},
-	setAuthSession: (nextValue) =>
-		set((state) => ({ authSession: withUpdater(nextValue, state.authSession) })),
-	setAuthUsers: (nextValue) =>
-		set((state) => ({ authUsers: withUpdater(nextValue, state.authUsers) })),
-	setLoginForm: (nextValue) =>
-		set((state) => ({ loginForm: withUpdater(nextValue, state.loginForm) })),
-	setAuthUserForm: (nextValue) =>
-		set((state) => ({ authUserForm: withUpdater(nextValue, state.authUserForm) })),
+	setAuthSession: (nextValue) => set((state) => ({ authSession: withUpdater(nextValue, state.authSession) })),
+	setAuthUsers: (nextValue) => set((state) => ({ authUsers: withUpdater(nextValue, state.authUsers) })),
+	setLoginForm: (nextValue) => set((state) => ({ loginForm: withUpdater(nextValue, state.loginForm) })),
+	setAuthUserForm: (nextValue) => set((state) => ({ authUserForm: withUpdater(nextValue, state.authUserForm) })),
 	setPasswordChangeForm: (nextValue) =>
 		set((state) => ({
 			passwordChangeForm: withUpdater(nextValue, state.passwordChangeForm),

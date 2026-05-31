@@ -1,22 +1,14 @@
 import { app } from "electron";
-import {
-	closeDatabase,
-	createSale,
-	getAuthUsers,
-	getPrismaClient,
-	initializeDatabase,
-} from "../src/database.js";
+import { closeDatabase, createSale, getAuthUsers, getPrismaClient, initializeDatabase } from "../src/database.js";
 import { ReportService } from "../src/main/reportService.js";
 
 const roundMoney = (value) => Math.round(Number.parseFloat(`${value ?? 0}`) * 100) / 100;
 const toNumber = (value) => Number.parseFloat(`${value ?? 0}`) || 0;
 const normalizeText = (value) => `${value ?? ""}`.trim();
 
-const minutesFrom = (baseDate, deltaMinutes) =>
-	new Date(baseDate.getTime() + deltaMinutes * 60 * 1000);
+const minutesFrom = (baseDate, deltaMinutes) => new Date(baseDate.getTime() + deltaMinutes * 60 * 1000);
 
-const approxEqual = (left, right, tolerance = 0.06) =>
-	Math.abs(roundMoney(left) - roundMoney(right)) <= tolerance;
+const approxEqual = (left, right, tolerance = 0.06) => Math.abs(roundMoney(left) - roundMoney(right)) <= tolerance;
 
 const assertOrThrow = (condition, message) => {
 	if (!condition) {
@@ -25,9 +17,7 @@ const assertOrThrow = (condition, message) => {
 };
 
 const findUserByUsername = (users, username) =>
-	users.find(
-		(user) => normalizeText(user?.username).toLowerCase() === username.toLowerCase(),
-	);
+	users.find((user) => normalizeText(user?.username).toLowerCase() === username.toLowerCase());
 
 const buildRangePayload = (startDate, endDate) => ({
 	startDate: startDate.toISOString(),
@@ -96,11 +86,7 @@ const run = async () => {
 		items: [{ inventoryItemId: testItem.id, quantity: 1, unitPrice: cashierSaleAmount }],
 		notes: `report-scope-cashier-${token}`,
 	});
-	await prisma.$executeRawUnsafe(
-		`UPDATE "Sale" SET "cashierName" = ? WHERE id = ?`,
-		adminUser.username,
-		adminSale.id,
-	);
+	await prisma.$executeRawUnsafe(`UPDATE "Sale" SET "cashierName" = ? WHERE id = ?`, adminUser.username, adminSale.id);
 	await prisma.$executeRawUnsafe(
 		`UPDATE "Sale" SET "cashierName" = ? WHERE id = ?`,
 		cashierUser.username,
@@ -153,15 +139,9 @@ const run = async () => {
 		reportService.getDailySalesSummary(reportPayload, { user: cashierUser }),
 	]);
 
-	const adminNetDelta = roundMoney(
-		adminAfter.salesOverview.netRevenue - adminBefore.salesOverview.netRevenue,
-	);
-	const cashierNetDelta = roundMoney(
-		cashierAfter.salesOverview.netRevenue - cashierBefore.salesOverview.netRevenue,
-	);
-	const expectedAdminNetDelta = roundMoney(
-		toNumber(adminSale.finalAmount) + toNumber(cashierSale.finalAmount),
-	);
+	const adminNetDelta = roundMoney(adminAfter.salesOverview.netRevenue - adminBefore.salesOverview.netRevenue);
+	const cashierNetDelta = roundMoney(cashierAfter.salesOverview.netRevenue - cashierBefore.salesOverview.netRevenue);
+	const expectedAdminNetDelta = roundMoney(toNumber(adminSale.finalAmount) + toNumber(cashierSale.finalAmount));
 	const expectedCashierNetDelta = roundMoney(toNumber(cashierSale.finalAmount));
 
 	assertOrThrow(
@@ -174,12 +154,10 @@ const run = async () => {
 	);
 
 	const adminOpeningDelta = roundMoney(
-		adminAfter.cashRegisterReconciliation.openingFloat -
-			adminBefore.cashRegisterReconciliation.openingFloat,
+		adminAfter.cashRegisterReconciliation.openingFloat - adminBefore.cashRegisterReconciliation.openingFloat,
 	);
 	const cashierOpeningDelta = roundMoney(
-		cashierAfter.cashRegisterReconciliation.openingFloat -
-			cashierBefore.cashRegisterReconciliation.openingFloat,
+		cashierAfter.cashRegisterReconciliation.openingFloat - cashierBefore.cashRegisterReconciliation.openingFloat,
 	);
 	assertOrThrow(
 		approxEqual(adminOpeningDelta, 170),
@@ -191,9 +169,7 @@ const run = async () => {
 	);
 
 	const allowedCashierNames = new Set(
-		[cashierUser.username, cashierUser.displayName]
-			.map((entry) => normalizeText(entry).toLowerCase())
-			.filter(Boolean),
+		[cashierUser.username, cashierUser.displayName].map((entry) => normalizeText(entry).toLowerCase()).filter(Boolean),
 	);
 	const invalidCashierRows = (cashierAfter.staffPerformance || []).filter((row) => {
 		const rowName = normalizeText(row.cashier).toLowerCase();
@@ -201,9 +177,7 @@ const run = async () => {
 	});
 	assertOrThrow(
 		invalidCashierRows.length === 0,
-		`Cashier staff performance leaked rows for other users: ${invalidCashierRows
-			.map((row) => row.cashier)
-			.join(", ")}`,
+		`Cashier staff performance leaked rows for other users: ${invalidCashierRows.map((row) => row.cashier).join(", ")}`,
 	);
 
 	console.log("Report scope test passed.");

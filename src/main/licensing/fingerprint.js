@@ -5,8 +5,7 @@ import os from "node:os";
 
 const normalizeText = (value) => `${value ?? ""}`.trim();
 
-const normalizeComponentValue = (value) =>
-	normalizeText(value).replace(/\s+/g, " ").toLowerCase();
+const normalizeComponentValue = (value) => normalizeText(value).replace(/\s+/g, " ").toLowerCase();
 
 const hashValue = (value) => {
 	const normalized = normalizeComponentValue(value);
@@ -41,22 +40,14 @@ const runCommand = (command, args = [], timeout = 1800) => {
 };
 
 const runPowerShell = (script) =>
-	runCommand("powershell.exe", [
-		"-NoProfile",
-		"-NonInteractive",
-		"-ExecutionPolicy",
-		"Bypass",
-		"-Command",
-		script,
-	]);
+	runCommand("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script]);
 
 const firstNonEmptyLine = (value) =>
 	normalizeText(value)
 		.split(/\r?\n/g)
 		.map((line) => normalizeText(line))
 		.filter(Boolean)
-		.find((line) => !/^(uuid|serialnumber|model|processorid|volume)/i.test(line)) ||
-	"";
+		.find((line) => !/^(uuid|serialnumber|model|processorid|volume)/i.test(line)) || "";
 
 const getMacAddresses = () => {
 	const interfaces = os.networkInterfaces();
@@ -64,12 +55,7 @@ const getMacAddresses = () => {
 	for (const entries of Object.values(interfaces)) {
 		for (const details of entries || []) {
 			const mac = normalizeText(details?.mac).toLowerCase();
-			if (
-				mac &&
-				mac !== "00:00:00:00:00:00" &&
-				!details?.internal &&
-				/^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/.test(mac)
-			) {
+			if (mac && mac !== "00:00:00:00:00:00" && !details?.internal && /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/.test(mac)) {
 				macs.push(mac);
 			}
 		}
@@ -81,33 +67,20 @@ const readLinuxIdentifiers = async () => ({
 	machineGuid:
 		normalizeText(await readFileIfExists("/etc/machine-id")) ||
 		normalizeText(await readFileIfExists("/var/lib/dbus/machine-id")),
-	systemUuid: normalizeText(
-		await readFileIfExists("/sys/class/dmi/id/product_uuid"),
-	),
-	motherboardSerial: normalizeText(
-		await readFileIfExists("/sys/class/dmi/id/board_serial"),
-	),
+	systemUuid: normalizeText(await readFileIfExists("/sys/class/dmi/id/product_uuid")),
+	motherboardSerial: normalizeText(await readFileIfExists("/sys/class/dmi/id/board_serial")),
 	diskSerial:
 		normalizeText(await readFileIfExists("/sys/block/sda/device/serial")) ||
 		normalizeText(await readFileIfExists("/sys/block/nvme0n1/device/serial")),
 });
 
 const readMacIdentifiers = () => {
-	const platformOutput = runCommand("/usr/sbin/ioreg", [
-		"-rd1",
-		"-c",
-		"IOPlatformExpertDevice",
-	]);
-	const systemUuid = normalizeText(
-		platformOutput.match(/"IOPlatformUUID"\s*=\s*"([^"]+)"/i)?.[1],
-	);
-	const motherboardSerial = normalizeText(
-		platformOutput.match(/"IOPlatformSerialNumber"\s*=\s*"([^"]+)"/i)?.[1],
-	);
+	const platformOutput = runCommand("/usr/sbin/ioreg", ["-rd1", "-c", "IOPlatformExpertDevice"]);
+	const systemUuid = normalizeText(platformOutput.match(/"IOPlatformUUID"\s*=\s*"([^"]+)"/i)?.[1]);
+	const motherboardSerial = normalizeText(platformOutput.match(/"IOPlatformSerialNumber"\s*=\s*"([^"]+)"/i)?.[1]);
 	const diskOutput = runCommand("/usr/sbin/diskutil", ["info", "/"]);
 	const volumeId = normalizeText(
-		diskOutput.match(/Volume UUID:\s*([^\n]+)/i)?.[1] ||
-			diskOutput.match(/APFS Volume UUID:\s*([^\n]+)/i)?.[1],
+		diskOutput.match(/Volume UUID:\s*([^\n]+)/i)?.[1] || diskOutput.match(/APFS Volume UUID:\s*([^\n]+)/i)?.[1],
 	);
 	return {
 		systemUuid,
@@ -119,22 +92,17 @@ const readMacIdentifiers = () => {
 
 const readWindowsIdentifiers = () => {
 	const machineGuid = normalizeText(
-		runPowerShell(
-			"(Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Cryptography').MachineGuid",
-		),
+		runPowerShell("(Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Cryptography').MachineGuid"),
 	);
 	const systemUuid =
-		normalizeText(
-			runPowerShell("(Get-CimInstance Win32_ComputerSystemProduct).UUID"),
-		) || firstNonEmptyLine(runCommand("wmic", ["csproduct", "get", "uuid"]));
+		normalizeText(runPowerShell("(Get-CimInstance Win32_ComputerSystemProduct).UUID")) ||
+		firstNonEmptyLine(runCommand("wmic", ["csproduct", "get", "uuid"]));
 	const motherboardSerial =
 		normalizeText(runPowerShell("(Get-CimInstance Win32_BaseBoard).SerialNumber")) ||
 		firstNonEmptyLine(runCommand("wmic", ["baseboard", "get", "serialnumber"]));
 	const diskSerial =
 		normalizeText(
-			runPowerShell(
-				"(Get-CimInstance Win32_DiskDrive | Select-Object -First 1 -ExpandProperty SerialNumber)",
-			),
+			runPowerShell("(Get-CimInstance Win32_DiskDrive | Select-Object -First 1 -ExpandProperty SerialNumber)"),
 		) || firstNonEmptyLine(runCommand("wmic", ["diskdrive", "get", "serialnumber"]));
 	const volumeId = firstNonEmptyLine(runCommand("cmd.exe", ["/c", "vol", "C:"]));
 	const cpuId =
@@ -207,10 +175,7 @@ export const buildDeviceFingerprint = async () => {
 	const hostname = normalizeText(os.hostname()) || "unknown";
 	const platform = os.platform();
 	const arch = os.arch();
-	const machineIdentifier =
-		normalizeText(identifiers.machineGuid) ||
-		normalizeText(identifiers.systemUuid) ||
-		"";
+	const machineIdentifier = normalizeText(identifiers.machineGuid) || normalizeText(identifiers.systemUuid) || "";
 
 	const components = [
 		buildComponent("machineGuid", identifiers.machineGuid, 25),
@@ -250,10 +215,7 @@ export const buildDeviceFingerprint = async () => {
 	};
 };
 
-export const calculateFingerprintMatch = (
-	currentFingerprint,
-	licensedFingerprint,
-) => {
+export const calculateFingerprintMatch = (currentFingerprint, licensedFingerprint) => {
 	const currentComponents = currentFingerprint?.components || {};
 	const licensedComponents = licensedFingerprint?.components || {};
 	const keys = Object.keys(licensedComponents);
@@ -264,11 +226,7 @@ export const calculateFingerprintMatch = (
 	for (const key of keys) {
 		const current = currentComponents[key];
 		const licensed = licensedComponents[key];
-		const weight = Math.max(
-			Number(current?.weight) || 0,
-			Number(licensed?.weight) || 0,
-			1,
-		);
+		const weight = Math.max(Number(current?.weight) || 0, Number(licensed?.weight) || 0, 1);
 		if (!current?.hash && !licensed?.hash) {
 			continue;
 		}

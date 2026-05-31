@@ -39,8 +39,7 @@ export const normalizeJsonForSignature = (value) => {
 	return value;
 };
 
-export const stableStringify = (value) =>
-	JSON.stringify(normalizeJsonForSignature(value));
+export const stableStringify = (value) => JSON.stringify(normalizeJsonForSignature(value));
 
 export const ensureIsoDate = (value, fieldName) => {
 	const text = normalizeText(value);
@@ -77,9 +76,7 @@ export const readPrivateKey = async (privateKeyPath) => {
 export const signPayload = (payload, privateKeyObject) => {
 	const message = Buffer.from(stableStringify(payload), "utf8");
 	const keyType = privateKeyObject.asymmetricKeyType;
-	const signAlgorithm = ["ed25519", "ed448"].includes(keyType)
-		? null
-		: "sha256";
+	const signAlgorithm = ["ed25519", "ed448"].includes(keyType) ? null : "sha256";
 	return crypto.sign(signAlgorithm, message, privateKeyObject).toString("base64");
 };
 
@@ -90,7 +87,4 @@ export const buildLicenseEnvelope = ({ payload, privateKeyObject, keyId = null }
 });
 
 export const hashActivationCode = (value) =>
-	crypto
-		.createHash("sha256")
-		.update(normalizeText(value).toUpperCase())
-		.digest("hex");
+	crypto.createHash("sha256").update(normalizeText(value).toUpperCase()).digest("hex");

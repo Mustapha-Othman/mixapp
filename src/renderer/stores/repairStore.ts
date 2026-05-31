@@ -19,7 +19,7 @@ export type RepairQueryState = {
 
 type StateUpdater<T> = T | ((previous: T) => T);
 
-const emptyResult = <T,>(): ApiListResult<T> => ({
+const emptyResult = <T>(): ApiListResult<T> => ({
 	rows: [],
 	total: 0,
 	page: 1,
@@ -37,7 +37,7 @@ export const INITIAL_REPAIR_QUERY: RepairQueryState = {
 	paymentState: "",
 	from: "",
 	to: "",
-	sortBy: "receivedAt",
+	sortBy: "",
 	sortOrder: "desc",
 };
 
@@ -60,19 +60,13 @@ export const useRepairStore = create<RepairStoreState>((set) => ({
 	selectedRepair: null,
 	setRepairQuery: (nextValue) =>
 		set((state) => ({
-			repairQuery:
-				typeof nextValue === "function"
-					? nextValue(state.repairQuery)
-					: nextValue,
+			repairQuery: typeof nextValue === "function" ? nextValue(state.repairQuery) : nextValue,
 		})),
 	setRepairs: (nextValue) => set({ repairs: nextValue }),
 	setSelectedRepairId: (nextValue) => set({ selectedRepairId: nextValue }),
 	setSelectedRepair: (nextValue) =>
 		set((state) => ({
-			selectedRepair:
-				typeof nextValue === "function"
-					? nextValue(state.selectedRepair)
-					: nextValue,
+			selectedRepair: typeof nextValue === "function" ? nextValue(state.selectedRepair) : nextValue,
 		})),
 	resetRepairStore: () =>
 		set({

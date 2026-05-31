@@ -1,48 +1,36 @@
-import {
-	BrowserMultiFormatReader,
-	type IScannerControls,
-} from "@zxing/browser";
+import { BrowserMultiFormatReader, type IScannerControls } from "@zxing/browser";
 import { BarcodeFormat, DecodeHintType } from "@zxing/library";
-import {
-	CheckIcon,
-	Mail,
-	MapPin,
-	MessageCircle,
-	Phone,
-	Play,
-	PlaySquare,
-	Save,
-	ThumbsUpIcon,
-	User,
-	X,
-} from "lucide-react";
+import { Mail, MapPin, MessageCircle, Phone, Play, Save, ThumbsUpIcon, User, X } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Select, { type MultiValue } from "react-select";
 import { useShallow } from "zustand/react/shallow";
 import { cn } from "../../lib/utils";
 import type {
 	ApiListResult,
+	Customer,
 	ExpenseCategory,
 	InventoryCategory,
 	InventoryPriceHistoryEntry,
 	InventoryType,
+	InvoiceStatus,
 	ParkedSale,
+	PaymentMethod,
 	RepairJob,
+	Sale,
 } from "../../types/database";
 import { useLang } from "../hooks/useLang";
 import { useAppActionsStore } from "../stores/appActionsStore";
 import { useCustomerStore } from "../stores/customerStore";
 import { useFormsStore } from "../stores/formsStore";
 import { useOperationsStore } from "../stores/operationsStore";
-import { usePosStore } from "../stores/posStore";
+import { type CartItem, type SplitPayment, usePosStore } from "../stores/posStore";
 import { useRepairStore } from "../stores/repairStore";
 import { useUiStore } from "../stores/uiStore";
-import { translateExpenseCategory } from "../utils/expenseCategoryLabel";
 import { toFileImageSrc } from "../utils/fileImageSrc";
 import { translateInventoryType } from "../utils/inventoryTypeLabel";
+import ComboBox from "./ComboBox";
 import ExpenseCategoryPicker from "./ExpenseCategoryPicker";
 import Modal from "./Modal";
-import ComboBox from "./ComboBox";
 
 const formatDateInputValue = (date: Date) => {
 	const year = date.getFullYear();
@@ -65,9 +53,38 @@ const getCurrentDateTimeLocalValue = () => {
 
 const DEFAULT_INVENTORY_PRICE_CHANGE_REASON = "تغير سعر";
 
-const isWalkInCustomer = (customer: any) =>
+const isWalkInCustomer = (customer: Customer | null | undefined) =>
 	`${customer?.phone || ""}`.trim().toUpperCase() === "WALK-IN" ||
 	`${customer?.name || ""}`.trim().toLowerCase() === "walk-in customer";
+
+type ParkedSalePaymentDraft = {
+	method?: PaymentMethod;
+	taxEnabled?: boolean;
+	taxRate?: number | string;
+	split?: SplitPayment[];
+	cashTendered?: number | string;
+};
+
+const PAYMENT_METHODS = ["CASH", "CARD", "TRANSFER", "MOBILE", "OTHER"] as const;
+const isPaymentMethod = (value: string): value is PaymentMethod => PAYMENT_METHODS.includes(value as PaymentMethod);
+const INVOICE_STATUSES = ["DRAFT", "SENT", "PAID", "PARTIAL", "VOID"] as const;
+const isInvoiceStatus = (value: string): value is InvoiceStatus => INVOICE_STATUSES.includes(value as InvoiceStatus);
+
+const parseParkedSalePaymentDraft = (value: ParkedSale["paymentDraft"]): ParkedSalePaymentDraft => {
+	if (!value || typeof value !== "object") {
+		return {};
+	}
+	const draft = value;
+	const methodValue = typeof draft.method === "string" ? draft.method : "";
+	return {
+		method: isPaymentMethod(methodValue) ? methodValue : undefined,
+		taxEnabled: typeof draft.taxEnabled === "boolean" ? draft.taxEnabled : undefined,
+		taxRate: typeof draft.taxRate === "string" || typeof draft.taxRate === "number" ? draft.taxRate : undefined,
+		split: Array.isArray(draft.split) ? (draft.split as SplitPayment[]) : undefined,
+		cashTendered:
+			typeof draft.cashTendered === "string" || typeof draft.cashTendered === "number" ? draft.cashTendered : undefined,
+	};
+};
 
 const INITIAL_CUSTOMER_FORM = {
 	name: "",
@@ -104,6 +121,16 @@ const INITIAL_EXPENSE_FORM = {
 	receiptPath: "",
 };
 
+const INITIAL_DEBT_FORM = {
+	title: "",
+	personName: "",
+	debtType: "OWE" as "OWE" | "OWED_TO_ME",
+	totalAmount: "0",
+	createdAt: formatDateInputValue(new Date()),
+	dueDate: formatDateInputValue(new Date()),
+	notes: "",
+};
+
 const INITIAL_INVOICE_FORM = {
 	customerId: "",
 	repairJobId: "",
@@ -131,11 +158,7 @@ const INITIAL_TECHNICIAN_FORM = {
 };
 
 const SKU_MAX_LENGTH = 20;
-const INVENTORY_TYPE_VALUES: InventoryType[] = [
-	"FOR_SALE",
-	"INTERNAL_USE",
-	"BOTH",
-];
+const INVENTORY_TYPE_VALUES: InventoryType[] = ["FOR_SALE", "INTERNAL_USE", "BOTH"];
 const BARCODE_SCANNER_MAX_KEY_GAP_MS = 45;
 const BARCODE_SCANNER_MAX_TOTAL_MS = 700;
 const BARCODE_SCANNER_MIN_LENGTH = 4;
@@ -153,12 +176,7 @@ const normalizeInventoryType = (value: string): InventoryType => {
 	if (lower === "for_sale" || lower === "for sale" || lower === "forsale") {
 		return "FOR_SALE";
 	}
-	if (
-		lower === "internal_use" ||
-		lower === "internal use" ||
-		lower === "internal-use" ||
-		lower === "internal"
-	) {
+	if (lower === "internal_use" || lower === "internal use" || lower === "internal-use" || lower === "internal") {
 		return "INTERNAL_USE";
 	}
 	return "BOTH";
@@ -231,8 +249,7 @@ const generateSkuFromName = (value: string) => {
 	if (!slug && !normalized) return "";
 	const prefix = (slug || "SKU").slice(0, SKU_PREFIX_MAX).replace(/-+$/, "");
 	let rand = "";
-	for (let i = 0; i < SKU_RAND_LEN; i++)
-		rand += SKU_RAND_CHARS[Math.floor(Math.random() * SKU_RAND_CHARS.length)];
+	for (let i = 0; i < SKU_RAND_LEN; i++) rand += SKU_RAND_CHARS[Math.floor(Math.random() * SKU_RAND_CHARS.length)];
 	return `${prefix}-${rand}`;
 };
 
@@ -249,11 +266,7 @@ const WEBCAM_SCANNER_FORMATS = [
 	BarcodeFormat.QR_CODE,
 ];
 
-const WEBCAM_SCANNER_IGNORED_ERRORS = new Set([
-	"NotFoundException",
-	"ChecksumException",
-	"FormatException",
-]);
+const WEBCAM_SCANNER_IGNORED_ERRORS = new Set(["NotFoundException", "ChecksumException", "FormatException"]);
 
 const WEBCAM_SCANNER_CONSTRAINTS: MediaStreamConstraints = {
 	audio: false,
@@ -292,8 +305,7 @@ type InventoryCropDragState = {
 	containerHeight: number;
 };
 
-const clamp = (value: number, min: number, max: number) =>
-	Math.min(max, Math.max(min, value));
+const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
 const parsePriceInputValue = (value: string) => {
 	const parsed = Number(value);
@@ -313,13 +325,10 @@ const isValidCustomerPhone = (value: string) => {
 	return /^[+]?\d{7,15}$/.test(compact);
 };
 
-const isValidCustomerEmail = (value: string) =>
-	!value.trim() || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
+const isValidCustomerEmail = (value: string) => !value.trim() || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
 
 const getDuplicatePhoneFieldError = (message: string, isArabic: boolean) => {
-	const match = message.match(
-		/^Phone number "(.+?)" is already used by customer "(.+?)"(?: \(ID:\s*(\d+)\))?\.?$/i,
-	);
+	const match = message.match(/^Phone number "(.+?)" is already used by customer "(.+?)"(?: \(ID:\s*(\d+)\))?\.?$/i);
 	if (!match) {
 		return "";
 	}
@@ -338,6 +347,8 @@ function AppGlobalModals() {
 		setIsInventoryModalOpen,
 		isExpenseModalOpen,
 		setIsExpenseModalOpen,
+		isDebtModalOpen,
+		setIsDebtModalOpen,
 		isInvoiceModalOpen,
 		setIsInvoiceModalOpen,
 		isTechnicianModalOpen,
@@ -357,6 +368,8 @@ function AppGlobalModals() {
 			setIsInventoryModalOpen: state.setIsInventoryModalOpen,
 			isExpenseModalOpen: state.isExpenseModalOpen,
 			setIsExpenseModalOpen: state.setIsExpenseModalOpen,
+			isDebtModalOpen: state.isDebtModalOpen,
+			setIsDebtModalOpen: state.setIsDebtModalOpen,
 			isInvoiceModalOpen: state.isInvoiceModalOpen,
 			setIsInvoiceModalOpen: state.setIsInvoiceModalOpen,
 			isTechnicianModalOpen: state.isTechnicianModalOpen,
@@ -437,12 +450,7 @@ function AppGlobalModals() {
 		})),
 	);
 
-	const {
-		customers,
-		selectedCustomerId,
-		setSelectedCustomerId,
-		setSelectedCustomer,
-	} = useCustomerStore(
+	const { customers, selectedCustomerId, setSelectedCustomerId, setSelectedCustomer } = useCustomerStore(
 		useShallow((state) => ({
 			customers: state.customers,
 			selectedCustomerId: state.selectedCustomerId,
@@ -451,13 +459,7 @@ function AppGlobalModals() {
 		})),
 	);
 
-	const {
-		bootstrap,
-		suppliers,
-		sales,
-		selectedInvoiceId,
-		setSelectedInvoiceId,
-	} = useOperationsStore(
+	const { bootstrap, suppliers, sales, selectedInvoiceId, setSelectedInvoiceId } = useOperationsStore(
 		useShallow((state) => ({
 			bootstrap: state.bootstrap,
 			suppliers: state.suppliers,
@@ -472,8 +474,6 @@ function AppGlobalModals() {
 		cart,
 		posPaymentMethod,
 		posCustomerId,
-		posDiscountMode,
-		posDiscountValue,
 		posTaxEnabled,
 		posTaxRate,
 		cashTendered,
@@ -482,13 +482,13 @@ function AppGlobalModals() {
 		posDebitEnabled,
 		posDebitPaidAmount,
 		posDebitDueDate,
-			isPosFinalizeModalOpen,
-			setIsPosFinalizeModalOpen,
-			isPosQuickFinalizeConfirmOpen,
-			setIsPosQuickFinalizeConfirmOpen,
-			posQuickFinalizePrint,
-			setPosQuickFinalizePrint,
-			isPosPostSaleModalOpen,
+		isPosFinalizeModalOpen,
+		setIsPosFinalizeModalOpen,
+		isPosQuickFinalizeConfirmOpen,
+		setIsPosQuickFinalizeConfirmOpen,
+		posQuickFinalizePrint,
+		setPosQuickFinalizePrint,
+		isPosPostSaleModalOpen,
 		setIsPosPostSaleModalOpen,
 		isPosHoldListModalOpen,
 		setIsPosHoldListModalOpen,
@@ -513,8 +513,6 @@ function AppGlobalModals() {
 			cart: state.cart,
 			posPaymentMethod: state.posPaymentMethod,
 			posCustomerId: state.posCustomerId,
-			posDiscountMode: state.posDiscountMode,
-			posDiscountValue: state.posDiscountValue,
 			posTaxEnabled: state.posTaxEnabled,
 			posTaxRate: state.posTaxRate,
 			cashTendered: state.cashTendered,
@@ -523,14 +521,13 @@ function AppGlobalModals() {
 			posDebitEnabled: state.posDebitEnabled,
 			posDebitPaidAmount: state.posDebitPaidAmount,
 			posDebitDueDate: state.posDebitDueDate,
-				isPosFinalizeModalOpen: state.isPosFinalizeModalOpen,
-				setIsPosFinalizeModalOpen: state.setIsPosFinalizeModalOpen,
-				isPosQuickFinalizeConfirmOpen: state.isPosQuickFinalizeConfirmOpen,
-				setIsPosQuickFinalizeConfirmOpen:
-					state.setIsPosQuickFinalizeConfirmOpen,
-				posQuickFinalizePrint: state.posQuickFinalizePrint,
-				setPosQuickFinalizePrint: state.setPosQuickFinalizePrint,
-				isPosPostSaleModalOpen: state.isPosPostSaleModalOpen,
+			isPosFinalizeModalOpen: state.isPosFinalizeModalOpen,
+			setIsPosFinalizeModalOpen: state.setIsPosFinalizeModalOpen,
+			isPosQuickFinalizeConfirmOpen: state.isPosQuickFinalizeConfirmOpen,
+			setIsPosQuickFinalizeConfirmOpen: state.setIsPosQuickFinalizeConfirmOpen,
+			posQuickFinalizePrint: state.posQuickFinalizePrint,
+			setPosQuickFinalizePrint: state.setPosQuickFinalizePrint,
+			isPosPostSaleModalOpen: state.isPosPostSaleModalOpen,
 			setIsPosPostSaleModalOpen: state.setIsPosPostSaleModalOpen,
 			isPosHoldListModalOpen: state.isPosHoldListModalOpen,
 			setIsPosHoldListModalOpen: state.setIsPosHoldListModalOpen,
@@ -571,10 +568,10 @@ function AppGlobalModals() {
 		computedDiscount,
 		computedTax,
 		cartSubtotal,
-			cartFinal,
-			clearCart,
-			quickFinalizeSale,
-			isAdmin,
+		cartFinal,
+		clearCart,
+		quickFinalizeSale,
+		isAdmin,
 		addToast,
 	} = useAppActionsStore(
 		useShallow((state) => ({
@@ -595,10 +592,10 @@ function AppGlobalModals() {
 			computedDiscount: state.actions.computedDiscount,
 			computedTax: state.actions.computedTax,
 			cartSubtotal: state.actions.cartSubtotal,
-				cartFinal: state.actions.cartFinal,
-				clearCart: state.actions.clearCart,
-				quickFinalizeSale: state.actions.quickFinalizeSale,
-				isAdmin: state.actions.isAdmin,
+			cartFinal: state.actions.cartFinal,
+			clearCart: state.actions.clearCart,
+			quickFinalizeSale: state.actions.quickFinalizeSale,
+			isAdmin: state.actions.isAdmin,
 			addToast: state.actions.addToast,
 		})),
 	);
@@ -613,27 +610,20 @@ function AppGlobalModals() {
 	const [customerLoyaltyPoints, setCustomerLoyaltyPoints] = useState(0);
 	const [loyaltyRedeemPoints, setLoyaltyRedeemPoints] = useState("0");
 	const [isInventoryScannerOpen, setIsInventoryScannerOpen] = useState(false);
+	const [debtForm, setDebtForm] = useState(INITIAL_DEBT_FORM);
+	const [debtErrors, setDebtErrors] = useState<Record<string, string>>({});
 	const [isInventorySkuAuto, setIsInventorySkuAuto] = useState(true);
 	const [inventoryInitialPrices, setInventoryInitialPrices] = useState<{
 		costPrice: number;
 		sellPrice: number;
 	} | null>(null);
-	const [inventoryPriceChangeReason, setInventoryPriceChangeReason] =
-		useState("");
-	const [inventoryPriceHistory, setInventoryPriceHistory] = useState<
-		InventoryPriceHistoryEntry[]
-	>([]);
-	const [isInventoryPriceHistoryLoading, setIsInventoryPriceHistoryLoading] =
-		useState(false);
-	const [isInventoryImageCameraOpen, setIsInventoryImageCameraOpen] =
-		useState(false);
-	const [isCapturingInventoryImage, setIsCapturingInventoryImage] =
-		useState(false);
-	const [inventoryCapturedImageDataUrl, setInventoryCapturedImageDataUrl] =
-		useState<string | null>(null);
-	const [inventoryImageCrop, setInventoryImageCrop] = useState(
-		DEFAULT_INVENTORY_IMAGE_CROP,
-	);
+	const [inventoryPriceChangeReason, setInventoryPriceChangeReason] = useState("");
+	const [inventoryPriceHistory, setInventoryPriceHistory] = useState<InventoryPriceHistoryEntry[]>([]);
+	const [isInventoryPriceHistoryLoading, setIsInventoryPriceHistoryLoading] = useState(false);
+	const [isInventoryImageCameraOpen, setIsInventoryImageCameraOpen] = useState(false);
+	const [isCapturingInventoryImage, setIsCapturingInventoryImage] = useState(false);
+	const [inventoryCapturedImageDataUrl, setInventoryCapturedImageDataUrl] = useState<string | null>(null);
+	const [inventoryImageCrop, setInventoryImageCrop] = useState(DEFAULT_INVENTORY_IMAGE_CROP);
 	const inventoryScannerVideoRef = useRef<HTMLVideoElement | null>(null);
 	const inventoryScannerControlsRef = useRef<IScannerControls | null>(null);
 	const inventoryScannerLastCodeRef = useRef("");
@@ -652,32 +642,20 @@ function AppGlobalModals() {
 	const hasInventoryPriceChanged =
 		Boolean(editingInventoryId) &&
 		Boolean(inventoryInitialPrices) &&
-		(currentCostPrice !==
-			(inventoryInitialPrices?.costPrice ?? currentCostPrice) ||
-			currentSellPrice !==
-				(inventoryInitialPrices?.sellPrice ?? currentSellPrice));
+		(currentCostPrice !== (inventoryInitialPrices?.costPrice ?? currentCostPrice) ||
+			currentSellPrice !== (inventoryInitialPrices?.sellPrice ?? currentSellPrice));
 
 	const walkInCustomer = useMemo(
-		() =>
-			customers?.rows?.find((customer: any) => isWalkInCustomer(customer)) ||
-			null,
+		() => customers?.rows?.find((customer: Customer) => isWalkInCustomer(customer)) || null,
 		[customers?.rows],
 	);
 	const selectedPosCustomer = useMemo(
-		() =>
-			customers?.rows?.find(
-				(customer: any) => `${customer.id}` === posCustomerId,
-			) ||
-			walkInCustomer ||
-			null,
+		() => customers?.rows?.find((customer: Customer) => `${customer.id}` === posCustomerId) || walkInCustomer || null,
 		[customers?.rows, posCustomerId, walkInCustomer],
 	);
 	const quickFinalizePaidNow = useMemo(() => {
 		if (posPaymentMethod === "OTHER") {
-			return splitPayments.reduce(
-				(sum, payment) => sum + Math.max(0, Number(payment.amount || 0)),
-				0,
-			);
+			return splitPayments.reduce((sum, payment) => sum + Math.max(0, Number(payment.amount || 0)), 0);
 		}
 		if (posDebitEnabled) {
 			return Math.max(0, Number(posDebitPaidAmount || 0));
@@ -686,14 +664,7 @@ function AppGlobalModals() {
 			return Math.min(Number(cashTendered || 0), cartFinal);
 		}
 		return cartFinal;
-	}, [
-		cartFinal,
-		cashTendered,
-		posDebitEnabled,
-		posDebitPaidAmount,
-		posPaymentMethod,
-		splitPayments,
-	]);
+	}, [cartFinal, cashTendered, posDebitEnabled, posDebitPaidAmount, posPaymentMethod, splitPayments]);
 	const quickFinalizeDue = useMemo(
 		() => Math.max(0, cartFinal - Math.min(quickFinalizePaidNow, cartFinal)),
 		[cartFinal, quickFinalizePaidNow],
@@ -731,34 +702,14 @@ function AppGlobalModals() {
 		setEditingInventoryId(null);
 		setInventoryErrors({});
 		setInventoryForm({ ...INITIAL_INVENTORY_FORM });
-	}, [
-		setIsInventoryScannerOpen,
-		setIsInventorySkuAuto,
-		setInventoryInitialPrices,
-		setInventoryPriceChangeReason,
-		setInventoryPriceHistory,
-		setIsInventoryPriceHistoryLoading,
-		setIsInventoryImageCameraOpen,
-		setIsCapturingInventoryImage,
-		setInventoryCapturedImageDataUrl,
-		setInventoryImageCrop,
-		setIsInventoryModalOpen,
-		setEditingInventoryId,
-		setInventoryErrors,
-		setInventoryForm,
-	]);
+	}, [setIsInventoryModalOpen, setEditingInventoryId, setInventoryErrors, setInventoryForm]);
 
 	const closeCustomerModal = useCallback(() => {
 		setIsCustomerModalOpen(false);
 		setEditingCustomerId(null);
 		setCustomerErrors({});
 		setCustomerForm({ ...INITIAL_CUSTOMER_FORM });
-	}, [
-		setIsCustomerModalOpen,
-		setEditingCustomerId,
-		setCustomerErrors,
-		setCustomerForm,
-	]);
+	}, [setIsCustomerModalOpen, setEditingCustomerId, setCustomerErrors, setCustomerForm]);
 
 	useEffect(() => {
 		if (!isPosHoldListModalOpen) {
@@ -839,21 +790,15 @@ function AppGlobalModals() {
 				if (repair.invoice) {
 					addToast("error", t("validation.invoiceAlreadyCreatedForRepair"));
 					setInvoiceForm((prev) =>
-						`${prev.repairJobId || ""}` === `${selectedRepairId}`
-							? { ...prev, repairJobId: "" }
-							: prev,
+						`${prev.repairJobId || ""}` === `${selectedRepairId}` ? { ...prev, repairJobId: "" } : prev,
 					);
 					return;
 				}
 				const partsCost = toNumber(repair.partsCost, 0);
 				const laborCost = toNumber(repair.laborCost, 0);
 				const computedSubtotal = Math.max(partsCost + laborCost, 0);
-				const fallbackSubtotal = toNumber(
-					repair.finalCost,
-					toNumber(repair.estimatedCost, 0),
-				);
-				const subtotal =
-					computedSubtotal > 0 ? computedSubtotal : fallbackSubtotal;
+				const fallbackSubtotal = toNumber(repair.finalCost, toNumber(repair.estimatedCost, 0));
+				const subtotal = computedSubtotal > 0 ? computedSubtotal : fallbackSubtotal;
 				const amountPaid = Math.max(toNumber(repair.deposit, 0), 0);
 
 				setInvoiceForm((prev) => {
@@ -875,16 +820,7 @@ function AppGlobalModals() {
 		return () => {
 			active = false;
 		};
-	}, [
-		api,
-		editingInvoiceId,
-		invoiceForm.repairJobId,
-		isInvoiceModalOpen,
-		setInvoiceForm,
-		toNumber,
-		addToast,
-		t,
-	]);
+	}, [api, editingInvoiceId, invoiceForm.repairJobId, isInvoiceModalOpen, setInvoiceForm, toNumber, addToast, t]);
 
 	useEffect(() => {
 		if (!isInventoryModalOpen) {
@@ -912,17 +848,7 @@ function AppGlobalModals() {
 					}
 				: null,
 		);
-	}, [
-		isInventoryModalOpen,
-		editingInventoryId,
-		setInventoryInitialPrices,
-		setInventoryPriceChangeReason,
-		setInventoryPriceHistory,
-		setIsInventoryPriceHistoryLoading,
-		setIsInventoryImageCameraOpen,
-		setInventoryCapturedImageDataUrl,
-		setInventoryImageCrop,
-	]);
+	}, [isInventoryModalOpen, editingInventoryId, inventoryForm.costPrice, inventoryForm.sellPrice, inventoryForm.sku]);
 
 	const applyScannedInventoryBarcode = useCallback(
 		(scannedCode: string) => {
@@ -966,8 +892,7 @@ function AppGlobalModals() {
 			}
 			const target = event.target as HTMLElement | null;
 			const isBarcodeField =
-				target instanceof HTMLInputElement &&
-				target.getAttribute("aria-label") === t("inventory.barcodeOptional");
+				target instanceof HTMLInputElement && target.getAttribute("aria-label") === t("inventory.barcodeOptional");
 			const isEditableTarget =
 				target instanceof HTMLInputElement ||
 				target instanceof HTMLTextAreaElement ||
@@ -977,8 +902,7 @@ function AppGlobalModals() {
 
 			if (
 				inventoryKeyboardScanLastKeyAtRef.current > 0 &&
-				now - inventoryKeyboardScanLastKeyAtRef.current >
-					BARCODE_SCANNER_MAX_KEY_GAP_MS
+				now - inventoryKeyboardScanLastKeyAtRef.current > BARCODE_SCANNER_MAX_KEY_GAP_MS
 			) {
 				resetInventoryKeyboardScanner();
 			}
@@ -1018,10 +942,7 @@ function AppGlobalModals() {
 			inventoryKeyboardScanLastKeyAtRef.current = now;
 			inventoryKeyboardScanBufferRef.current += event.key;
 
-			if (
-				previousKeyAt > 0 &&
-				now - previousKeyAt <= BARCODE_SCANNER_MAX_KEY_GAP_MS
-			) {
+			if (previousKeyAt > 0 && now - previousKeyAt <= BARCODE_SCANNER_MAX_KEY_GAP_MS) {
 				inventoryKeyboardScanDetectedRef.current = true;
 			}
 
@@ -1033,20 +954,10 @@ function AppGlobalModals() {
 
 		window.addEventListener("keydown", onInventoryModalScannerKeyDown, true);
 		return () => {
-			window.removeEventListener(
-				"keydown",
-				onInventoryModalScannerKeyDown,
-				true,
-			);
+			window.removeEventListener("keydown", onInventoryModalScannerKeyDown, true);
 			resetInventoryKeyboardScanner();
 		};
-	}, [
-		applyScannedInventoryBarcode,
-		editingInventoryId,
-		isInventoryModalOpen,
-		isInventoryScannerOpen,
-		t,
-	]);
+	}, [applyScannedInventoryBarcode, editingInventoryId, isInventoryModalOpen, isInventoryScannerOpen, t]);
 
 	useEffect(() => {
 		if (!isInventoryModalOpen || !editingInventoryId) {
@@ -1101,39 +1012,35 @@ function AppGlobalModals() {
 			delayBetweenScanSuccess: 120,
 		});
 		void reader
-			.decodeFromConstraints(
-				WEBCAM_SCANNER_CONSTRAINTS,
-				videoElement,
-				(result, error) => {
-					if (!active) {
-						return;
-					}
-					if (result) {
-						const scannedCode = `${result.getText() || ""}`.trim();
-						if (scannedCode) {
-							if (scannedCode === inventoryScannerLastCodeRef.current) {
-								inventoryScannerStableHitsRef.current += 1;
-							} else {
-								inventoryScannerLastCodeRef.current = scannedCode;
-								inventoryScannerStableHitsRef.current = 1;
-							}
-							if (inventoryScannerStableHitsRef.current < 2) {
-								return;
-							}
-							applyScannedInventoryBarcode(scannedCode);
+			.decodeFromConstraints(WEBCAM_SCANNER_CONSTRAINTS, videoElement, (result, error) => {
+				if (!active) {
+					return;
+				}
+				if (result) {
+					const scannedCode = `${result.getText() || ""}`.trim();
+					if (scannedCode) {
+						if (scannedCode === inventoryScannerLastCodeRef.current) {
+							inventoryScannerStableHitsRef.current += 1;
+						} else {
+							inventoryScannerLastCodeRef.current = scannedCode;
+							inventoryScannerStableHitsRef.current = 1;
 						}
-						setIsInventoryScannerOpen(false);
-						return;
-					}
-					if (error && !WEBCAM_SCANNER_IGNORED_ERRORS.has(error.name)) {
-						const now = Date.now();
-						if (now - inventoryScannerLastErrorToastAtRef.current > 2500) {
-							inventoryScannerLastErrorToastAtRef.current = now;
-							addToast("error", t("sales.cameraScanFailed"));
+						if (inventoryScannerStableHitsRef.current < 2) {
+							return;
 						}
+						applyScannedInventoryBarcode(scannedCode);
 					}
-				},
-			)
+					setIsInventoryScannerOpen(false);
+					return;
+				}
+				if (error && !WEBCAM_SCANNER_IGNORED_ERRORS.has(error.name)) {
+					const now = Date.now();
+					if (now - inventoryScannerLastErrorToastAtRef.current > 2500) {
+						inventoryScannerLastErrorToastAtRef.current = now;
+						addToast("error", t("sales.cameraScanFailed"));
+					}
+				}
+			})
 			.then((controls) => {
 				if (!active) {
 					controls.stop();
@@ -1156,13 +1063,7 @@ function AppGlobalModals() {
 			inventoryScannerLastCodeRef.current = "";
 			inventoryScannerStableHitsRef.current = 0;
 		};
-	}, [
-		applyScannedInventoryBarcode,
-		addToast,
-		isInventoryScannerOpen,
-		setIsInventoryScannerOpen,
-		t,
-	]);
+	}, [applyScannedInventoryBarcode, addToast, isInventoryScannerOpen, t]);
 
 	useEffect(() => {
 		const stopStream = () => {
@@ -1174,7 +1075,7 @@ function AppGlobalModals() {
 			}
 			inventoryImageStreamRef.current = null;
 			const videoElement = inventoryImageVideoRef.current;
-			if (videoElement && videoElement.srcObject) {
+			if (videoElement?.srcObject) {
 				videoElement.srcObject = null;
 			}
 		};
@@ -1221,7 +1122,7 @@ function AppGlobalModals() {
 			active = false;
 			stopStream();
 		};
-	}, [addToast, isInventoryImageCameraOpen, setIsInventoryImageCameraOpen, t]);
+	}, [addToast, isInventoryImageCameraOpen, t]);
 
 	useEffect(() => {
 		const endDrag = () => {
@@ -1237,10 +1138,8 @@ function AppGlobalModals() {
 				return;
 			}
 
-			const deltaXPercent =
-				((event.clientX - dragState.startX) / dragState.containerWidth) * 100;
-			const deltaYPercent =
-				((event.clientY - dragState.startY) / dragState.containerHeight) * 100;
+			const deltaXPercent = ((event.clientX - dragState.startX) / dragState.containerWidth) * 100;
+			const deltaYPercent = ((event.clientY - dragState.startY) / dragState.containerHeight) * 100;
 			const startCrop = dragState.initialCrop;
 
 			if (dragState.mode === "move") {
@@ -1274,7 +1173,7 @@ function AppGlobalModals() {
 			window.removeEventListener("pointerup", endDrag);
 			window.removeEventListener("pointercancel", endDrag);
 		};
-	}, [setInventoryImageCrop]);
+	}, []);
 
 	const closeInvoiceModal = useCallback(() => {
 		setIsInvoiceModalOpen(false);
@@ -1282,34 +1181,68 @@ function AppGlobalModals() {
 		setInvoiceForm({ ...INITIAL_INVOICE_FORM });
 	}, [setIsInvoiceModalOpen, setEditingInvoiceId, setInvoiceForm]);
 
+	const closeDebtModal = useCallback(() => {
+		setIsDebtModalOpen(false);
+		setDebtErrors({});
+		setDebtForm({ ...INITIAL_DEBT_FORM });
+	}, [setIsDebtModalOpen]);
+
+	const submitDebtForm = useCallback(() => {
+		const nextErrors: Record<string, string> = {};
+		if (!debtForm.title.trim()) {
+			nextErrors.title = uiLanguage === "ar" ? "عنوان الدين مطلوب." : "Debt title is required.";
+		}
+		if (!debtForm.personName.trim()) {
+			nextErrors.personName = uiLanguage === "ar" ? "اسم الشخص مطلوب." : "Person name is required.";
+		}
+		if (toNumber(debtForm.totalAmount, 0) <= 0) {
+			nextErrors.totalAmount = uiLanguage === "ar" ? "المبلغ يجب أن يكون أكبر من صفر." : "Amount must be greater than zero.";
+		}
+		if (!debtForm.createdAt) {
+			nextErrors.createdAt = uiLanguage === "ar" ? "تاريخ الإنشاء مطلوب." : "Created date is required.";
+		}
+		if (!debtForm.dueDate) {
+			nextErrors.dueDate = uiLanguage === "ar" ? "تاريخ الاستحقاق مطلوب." : "Due date is required.";
+		}
+		setDebtErrors(nextErrors);
+		if (Object.keys(nextErrors).length > 0) {
+			return;
+		}
+		void runTask(
+			async () => {
+				await api.debts.create({
+					title: debtForm.title.trim(),
+					personName: debtForm.personName.trim(),
+					debtType: debtForm.debtType,
+					totalAmount: toNumber(debtForm.totalAmount, 0),
+					createdAt: `${debtForm.createdAt}T00:00:00`,
+					dueDate: `${debtForm.dueDate}T00:00:00`,
+					notes: debtForm.notes.trim() || null,
+				});
+				closeDebtModal();
+				await refreshBootstrap();
+			},
+			uiLanguage === "ar" ? "تم إنشاء الدين بنجاح." : "Debt created successfully.",
+		);
+	}, [api, closeDebtModal, debtForm, refreshBootstrap, runTask, toNumber, uiLanguage]);
+
 	const submitCustomerForm = useCallback(() => {
 		const errors: Record<string, string> = {};
 		if (!customerForm.name.trim()) {
-			errors.name = isArabic
-				? "اسم العميل مطلوب."
-				: t("validation.nameRequired");
+			errors.name = isArabic ? "اسم العميل مطلوب." : t("validation.nameRequired");
 		}
 		if (!customerForm.phone.trim()) {
-			errors.phone = isArabic
-				? "رقم الهاتف مطلوب."
-				: t("validation.phoneRequired");
+			errors.phone = isArabic ? "رقم الهاتف مطلوب." : t("validation.phoneRequired");
 		} else if (!isValidCustomerPhone(customerForm.phone)) {
 			errors.phone = isArabic
 				? "رقم الهاتف غير صحيح. استخدم 7 إلى 15 رقماً."
 				: "Phone number is invalid. Use 7 to 15 digits.";
 		}
-		if (
-			customerForm.whatsappNumber.trim() &&
-			!isValidCustomerPhone(customerForm.whatsappNumber)
-		) {
-			errors.whatsappNumber = isArabic
-				? "رقم واتساب غير صحيح."
-				: "WhatsApp number is invalid.";
+		if (customerForm.whatsappNumber.trim() && !isValidCustomerPhone(customerForm.whatsappNumber)) {
+			errors.whatsappNumber = isArabic ? "رقم واتساب غير صحيح." : "WhatsApp number is invalid.";
 		}
 		if (!isValidCustomerEmail(customerForm.email)) {
-			errors.email = isArabic
-				? "البريد الإلكتروني غير صحيح."
-				: "Email address is invalid.";
+			errors.email = isArabic ? "البريد الإلكتروني غير صحيح." : "Email address is invalid.";
 		}
 		setCustomerErrors(errors);
 		if (Object.keys(errors).length > 0) {
@@ -1344,10 +1277,7 @@ function AppGlobalModals() {
 					}
 				} catch (error) {
 					if (error instanceof Error) {
-						const duplicatePhoneError = getDuplicatePhoneFieldError(
-							error.message,
-							isArabic,
-						);
+						const duplicatePhoneError = getDuplicatePhoneFieldError(error.message, isArabic);
 						if (duplicatePhoneError) {
 							setCustomerErrors((prev) => ({
 								...prev,
@@ -1359,9 +1289,7 @@ function AppGlobalModals() {
 				}
 				closeCustomerModal();
 			},
-			editingCustomerId
-				? t("customers.customerUpdated")
-				: t("customers.customerCreated"),
+			editingCustomerId ? t("customers.customerUpdated") : t("customers.customerCreated"),
 		);
 	}, [
 		customerForm,
@@ -1389,7 +1317,7 @@ function AppGlobalModals() {
 			setInventoryCapturedImageDataUrl(null);
 			return result;
 		});
-	}, [runTask, api, setInventoryForm, setInventoryCapturedImageDataUrl]);
+	}, [runTask, api, setInventoryForm]);
 
 	const beginInventoryCropDrag = useCallback(
 		(mode: InventoryCropDragMode, clientX: number, clientY: number) => {
@@ -1434,28 +1362,12 @@ function AppGlobalModals() {
 			addToast("error", t("inventory.unableToCaptureImageFromWebcam"));
 			return;
 		}
-		context.drawImage(
-			videoElement,
-			sourceX,
-			sourceY,
-			sourceWidth,
-			sourceHeight,
-			0,
-			0,
-			sourceWidth,
-			sourceHeight,
-		);
+		context.drawImage(videoElement, sourceX, sourceY, sourceWidth, sourceHeight, 0, 0, sourceWidth, sourceHeight);
 		const capturedDataUrl = captureCanvas.toDataURL("image/jpeg", 0.92);
 		inventoryCropDragRef.current = null;
 		setInventoryCapturedImageDataUrl(capturedDataUrl);
 		setIsInventoryImageCameraOpen(false);
-	}, [
-		addToast,
-		inventoryImageCrop,
-		setInventoryCapturedImageDataUrl,
-		setIsInventoryImageCameraOpen,
-		t,
-	]);
+	}, [addToast, inventoryImageCrop, t]);
 
 	const saveCapturedInventoryImage = useCallback(() => {
 		if (!inventoryCapturedImageDataUrl) {
@@ -1464,9 +1376,7 @@ function AppGlobalModals() {
 		}
 		setIsCapturingInventoryImage(true);
 		void runTask(async () => {
-			const result = await api.inventory.saveCapturedImage(
-				inventoryCapturedImageDataUrl,
-			);
+			const result = await api.inventory.saveCapturedImage(inventoryCapturedImageDataUrl);
 			if (!result || result.cancelled || !result.path) {
 				return;
 			}
@@ -1475,27 +1385,17 @@ function AppGlobalModals() {
 		}, t("inventory.productImageCaptured")).finally(() => {
 			setIsCapturingInventoryImage(false);
 		});
-	}, [
-		addToast,
-		api,
-		inventoryCapturedImageDataUrl,
-		runTask,
-		setInventoryForm,
-		setIsCapturingInventoryImage,
-		setInventoryCapturedImageDataUrl,
-		t,
-	]);
+	}, [addToast, api, inventoryCapturedImageDataUrl, runTask, setInventoryForm, t]);
 
 	const retakeCapturedInventoryImage = useCallback(() => {
 		setInventoryCapturedImageDataUrl(null);
 		setIsInventoryImageCameraOpen(true);
-	}, [setInventoryCapturedImageDataUrl, setIsInventoryImageCameraOpen]);
+	}, []);
 
 	const submitInventoryForm = useCallback(() => {
 		const errors: Record<string, string> = {};
 		const resolvedSku =
-			inventoryForm.sku.trim() ||
-			(!editingInventoryId ? generateSkuFromName(inventoryForm.name) : "");
+			inventoryForm.sku.trim() || (!editingInventoryId ? generateSkuFromName(inventoryForm.name) : "");
 		if (!resolvedSku) {
 			errors.sku = t("validation.skuRequired");
 		}
@@ -1511,9 +1411,7 @@ function AppGlobalModals() {
 			Boolean(inventoryInitialPrices) &&
 			(costPrice !== (inventoryInitialPrices?.costPrice ?? costPrice) ||
 				sellPrice !== (inventoryInitialPrices?.sellPrice ?? sellPrice));
-		const priceChangeReason =
-			inventoryPriceChangeReason.trim() ||
-			DEFAULT_INVENTORY_PRICE_CHANGE_REASON;
+		const priceChangeReason = inventoryPriceChangeReason.trim() || DEFAULT_INVENTORY_PRICE_CHANGE_REASON;
 		if (!Number.isInteger(quantity) || quantity < 0) {
 			errors.quantity = t("validation.quantityWholeNumberZeroOrGreater");
 		}
@@ -1529,12 +1427,7 @@ function AppGlobalModals() {
 			async () => {
 				const categories = [
 					...new Set(
-						[
-							...(Array.isArray(inventoryForm.categories)
-								? inventoryForm.categories
-								: []),
-							inventoryForm.category,
-						]
+						[...(Array.isArray(inventoryForm.categories) ? inventoryForm.categories : []), inventoryForm.category]
 							.map((value) => `${value ?? ""}`.trim())
 							.filter(Boolean),
 					),
@@ -1554,12 +1447,8 @@ function AppGlobalModals() {
 					minQuantity,
 					costPrice,
 					sellPrice,
-					supplierId: inventoryForm.supplierId
-						? Number(inventoryForm.supplierId)
-						: null,
-					...(editingInventoryId && hasPriceChanged
-						? { priceChangeReason }
-						: {}),
+					supplierId: inventoryForm.supplierId ? Number(inventoryForm.supplierId) : null,
+					...(editingInventoryId && hasPriceChanged ? { priceChangeReason } : {}),
 				};
 				if (editingInventoryId) {
 					await api.inventory.update(editingInventoryId, payload);
@@ -1567,16 +1456,9 @@ function AppGlobalModals() {
 					await api.inventory.create(payload);
 				}
 				closeInventoryModal();
-				await Promise.all([
-					loadInventory(),
-					refreshLowStock(),
-					refreshBootstrap(),
-					loadReports(true),
-				]);
+				await Promise.all([loadInventory(), refreshLowStock(), refreshBootstrap(), loadReports(true)]);
 			},
-			editingInventoryId
-				? t("inventory.inventoryItemUpdated")
-				: t("inventory.inventoryItemCreated"),
+			editingInventoryId ? t("inventory.inventoryItemUpdated") : t("inventory.inventoryItemCreated"),
 		);
 	}, [
 		inventoryForm,
@@ -1610,9 +1492,7 @@ function AppGlobalModals() {
 			return;
 		}
 		const availableExpenseCategories = bootstrap?.enums.expenseCategory || [];
-		const selectedCategory = availableExpenseCategories.includes(
-			expenseForm.category,
-		)
+		const selectedCategory = availableExpenseCategories.includes(expenseForm.category)
 			? expenseForm.category
 			: availableExpenseCategories[0] || expenseForm.category || "OTHER";
 
@@ -1647,9 +1527,7 @@ function AppGlobalModals() {
 
 	const submitInvoiceForm = useCallback(() => {
 		const selectedRepair = invoiceForm.repairJobId
-			? repairs.rows.find(
-					(repair) => `${repair.id}` === `${invoiceForm.repairJobId}`,
-				)
+			? repairs.rows.find((repair) => `${repair.id}` === `${invoiceForm.repairJobId}`)
 			: null;
 		if (!editingInvoiceId && selectedRepair?.invoice) {
 			addToast("error", t("validation.invoiceAlreadyCreatedForRepair"));
@@ -1658,49 +1536,33 @@ function AppGlobalModals() {
 		void runTask(
 			async () => {
 				const payload = {
-					customerId: invoiceForm.customerId
-						? Number(invoiceForm.customerId)
-						: undefined,
-					repairJobId: invoiceForm.repairJobId
-						? Number(invoiceForm.repairJobId)
-						: null,
+					customerId: invoiceForm.customerId ? Number(invoiceForm.customerId) : undefined,
+					repairJobId: invoiceForm.repairJobId ? Number(invoiceForm.repairJobId) : null,
 					saleId: invoiceForm.saleId ? Number(invoiceForm.saleId) : null,
-					subtotal:
-						`${invoiceForm.subtotal ?? ""}`.trim() === ""
-							? undefined
-							: Number(invoiceForm.subtotal),
+					subtotal: `${invoiceForm.subtotal ?? ""}`.trim() === "" ? undefined : Number(invoiceForm.subtotal),
 					taxRate: Number(invoiceForm.taxRate),
 					discountAmount: Number(invoiceForm.discountAmount),
 					amountPaid: Number(invoiceForm.amountPaid),
 					dueDate: invoiceForm.dueDate || null,
 					notes: invoiceForm.notes,
-					...(invoiceForm.status ? { status: invoiceForm.status } : {}),
+					...(invoiceForm.status && isInvoiceStatus(invoiceForm.status) ? { status: invoiceForm.status } : {}),
 				};
 				if (editingInvoiceId) {
 					await api.invoices.update(editingInvoiceId, payload);
 					await Promise.all([
 						loadInvoices(),
-						selectedInvoiceId === editingInvoiceId
-							? loadInvoiceDetail(editingInvoiceId)
-							: Promise.resolve(),
+						selectedInvoiceId === editingInvoiceId ? loadInvoiceDetail(editingInvoiceId) : Promise.resolve(),
 						refreshBootstrap(),
 						loadReports(),
 					]);
 				} else {
 					const created = await api.invoices.create(payload);
 					setSelectedInvoiceId(created.id);
-					await Promise.all([
-						loadInvoices(),
-						loadInvoiceDetail(created.id),
-						refreshBootstrap(),
-						loadReports(),
-					]);
+					await Promise.all([loadInvoices(), loadInvoiceDetail(created.id), refreshBootstrap(), loadReports()]);
 				}
 				closeInvoiceModal();
 			},
-			editingInvoiceId
-				? t("invoices.invoiceUpdated")
-				: t("invoices.invoiceCreated"),
+			editingInvoiceId ? t("invoices.invoiceUpdated") : t("invoices.invoiceCreated"),
 		);
 	}, [
 		runTask,
@@ -1795,16 +1657,7 @@ function AppGlobalModals() {
 			setIsSetupWizardOpen(false);
 			await refreshBootstrap();
 		}, t("settings.setupComplete"));
-	}, [
-		isAdmin,
-		addToast,
-		t,
-		runTask,
-		api,
-		settingsForm,
-		setIsSetupWizardOpen,
-		refreshBootstrap,
-	]);
+	}, [isAdmin, addToast, t, runTask, api, settingsForm, setIsSetupWizardOpen, refreshBootstrap]);
 
 	const confirmFinalizeSale = useCallback(() => {
 		if (posDebitEnabled) {
@@ -1820,15 +1673,9 @@ function AppGlobalModals() {
 			}
 		}
 		void runTask(async () => {
-			const redeemPoints = Math.max(
-				0,
-				Math.floor(Number(loyaltyRedeemPoints || 0)),
-			);
+			const redeemPoints = Math.max(0, Math.floor(Number(loyaltyRedeemPoints || 0)));
 			const validRedeemPoints = Math.min(redeemPoints, customerLoyaltyPoints);
-			const debitPaidAmount = Math.max(
-				0,
-				Number(posDebitEnabled ? posDebitPaidAmount || 0 : cartFinal),
-			);
+			const debitPaidAmount = Math.max(0, Number(posDebitEnabled ? posDebitPaidAmount || 0 : cartFinal));
 			const maxPayableNow = Math.max(0, cartFinal);
 			const normalizedPayments =
 				posPaymentMethod === "OTHER"
@@ -1843,9 +1690,7 @@ function AppGlobalModals() {
 							{
 								method: posPaymentMethod,
 								amount:
-									!posDebitEnabled &&
-									posPaymentMethod === "CASH" &&
-									Number(cashTendered) > 0
+									!posDebitEnabled && posPaymentMethod === "CASH" && Number(cashTendered) > 0
 										? Math.min(Number(cashTendered), maxPayableNow)
 										: Math.min(debitPaidAmount, maxPayableNow),
 								reference: null,
@@ -1860,9 +1705,7 @@ function AppGlobalModals() {
 				discountAmount: computedDiscount,
 				loyaltyRedeemedPoints: validRedeemPoints,
 				debitEnabled: Boolean(posDebitEnabled),
-				debitDueDate: posDebitEnabled
-					? posDebitDueDate || getDefaultDebitDueDate()
-					: null,
+				debitDueDate: posDebitEnabled ? posDebitDueDate || getDefaultDebitDueDate() : null,
 				notes: posNotes,
 				items: cart.map((item) => ({
 					inventoryItemId: item.inventoryItemId,
@@ -1891,22 +1734,16 @@ function AppGlobalModals() {
 			setPosDebitPaidAmount("");
 			setPosDebitDueDate("");
 			setLoyaltyRedeemPoints("0");
-			await Promise.all([
-				loadSales(),
-				loadInventory(500),
-				loadInvoices(),
-				refreshBootstrap(),
-				refreshLowStock(),
-			]);
+			await Promise.all([loadSales(), loadInventory(500), loadInvoices(), refreshBootstrap(), refreshLowStock()]);
 		}, t("sales.saleFinalized"));
-		}, [
-			addToast,
-			runTask,
-			t,
-			api,
-			isArabic,
-			posCustomerId,
-			posPaymentMethod,
+	}, [
+		addToast,
+		runTask,
+		t,
+		api,
+		isArabic,
+		posCustomerId,
+		posPaymentMethod,
 		computedDiscount,
 		posTaxEnabled,
 		posTaxRate,
@@ -1915,10 +1752,10 @@ function AppGlobalModals() {
 		cashTendered,
 		splitPayments,
 		posDebitEnabled,
-			posDebitPaidAmount,
-			posDebitDueDate,
-			selectedPosCustomer,
-			customerLoyaltyPoints,
+		posDebitPaidAmount,
+		posDebitDueDate,
+		selectedPosCustomer,
+		customerLoyaltyPoints,
 		loyaltyRedeemPoints,
 		cartFinal,
 		setIsPosFinalizeModalOpen,
@@ -1949,45 +1786,29 @@ function AppGlobalModals() {
 		}, t("sales.receiptSentToPrinter"));
 	}, [lastPosSale, addToast, runTask, api, t, uiLanguage]);
 
-		const resumeHeldSale = useCallback(
-			(parkedSale: any) => {
-				setCart(parkedSale.cart || []);
-				setPosCustomerId(
-					parkedSale.customerId
-						? `${parkedSale.customerId}`
-						: walkInCustomer?.id
-							? `${walkInCustomer.id}`
-							: "",
-				);
-			setPosDiscountMode(
-				parkedSale.discountMode === "percent" ? "percent" : "fixed",
+	const resumeHeldSale = useCallback(
+		(parkedSale: ParkedSale) => {
+			const paymentDraft = parseParkedSalePaymentDraft(parkedSale.paymentDraft);
+			setCart((parkedSale.cart || []) as CartItem[]);
+			setPosCustomerId(
+				parkedSale.customerId ? `${parkedSale.customerId}` : walkInCustomer?.id ? `${walkInCustomer.id}` : "",
 			);
+			setPosDiscountMode(parkedSale.discountMode === "percent" ? "percent" : "fixed");
 			setPosDiscountValue(`${parkedSale.discountValue ?? 0}`);
 			setPosNotes(parkedSale.notes || "");
-			if (parkedSale.paymentDraft?.method) {
-				setPosPaymentMethod(parkedSale.paymentDraft.method);
+			if (paymentDraft.method) {
+				setPosPaymentMethod(paymentDraft.method);
 			}
-			if (parkedSale.paymentDraft?.taxEnabled !== undefined) {
-				setPosTaxEnabled(Boolean(parkedSale.paymentDraft.taxEnabled));
+			if (paymentDraft.taxEnabled !== undefined) {
+				setPosTaxEnabled(Boolean(paymentDraft.taxEnabled));
 			}
-			if (parkedSale.paymentDraft?.taxRate !== undefined) {
-				setPosTaxRate(`${parkedSale.paymentDraft.taxRate}`);
+			if (paymentDraft.taxRate !== undefined) {
+				setPosTaxRate(`${paymentDraft.taxRate}`);
 			}
-			setSplitPayments(
-				Array.isArray(parkedSale.paymentDraft?.split)
-					? parkedSale.paymentDraft.split
-					: [],
-			);
-			setCashTendered(
-				parkedSale.paymentDraft?.cashTendered !== undefined
-					? `${parkedSale.paymentDraft.cashTendered}`
-					: "",
-			);
+			setSplitPayments(paymentDraft.split || []);
+			setCashTendered(paymentDraft.cashTendered !== undefined ? `${paymentDraft.cashTendered}` : "");
 			setIsPosHoldListModalOpen(false);
-			addToast(
-				"success",
-				`${t("sales.heldSaleResumed")} ${parkedSale.reference}.`,
-			);
+			addToast("success", `${t("sales.heldSaleResumed")} ${parkedSale.reference}.`);
 		},
 		[
 			setCart,
@@ -1999,16 +1820,16 @@ function AppGlobalModals() {
 			setPosTaxEnabled,
 			setPosTaxRate,
 			setSplitPayments,
-				setCashTendered,
-				setIsPosHoldListModalOpen,
-				addToast,
-				t,
-				walkInCustomer,
-			],
-		);
+			setCashTendered,
+			setIsPosHoldListModalOpen,
+			addToast,
+			t,
+			walkInCustomer,
+		],
+	);
 
 	const onResumeParkedSale = useCallback(
-		(parkedSale: any) => {
+		(parkedSale: ParkedSale) => {
 			void runTask(async () => {
 				const resumed = await api.sales.resumeParked(parkedSale.id);
 				resumeHeldSale(resumed);
@@ -2025,12 +1846,7 @@ function AppGlobalModals() {
 		setIsPosQuickFinalizeConfirmOpen(false);
 		setPosQuickFinalizePrint(false);
 		quickFinalizeSale({ print: shouldPrint });
-	}, [
-		posQuickFinalizePrint,
-		quickFinalizeSale,
-		setIsPosQuickFinalizeConfirmOpen,
-		setPosQuickFinalizePrint,
-	]);
+	}, [posQuickFinalizePrint, quickFinalizeSale, setIsPosQuickFinalizeConfirmOpen, setPosQuickFinalizePrint]);
 	useEffect(() => {
 		if (!isPosQuickFinalizeConfirmOpen) {
 			return;
@@ -2051,119 +1867,88 @@ function AppGlobalModals() {
 		return () => {
 			window.removeEventListener("keydown", onQuickFinalizeKeyDown, true);
 		};
-	}, [
-		closeQuickFinalizeConfirm,
-		confirmQuickFinalizeSale,
-		isPosQuickFinalizeConfirmOpen,
-	]);
+	}, [closeQuickFinalizeConfirm, confirmQuickFinalizeSale, isPosQuickFinalizeConfirmOpen]);
 
 	return (
-			<>
-				{isPosQuickFinalizeConfirmOpen ? (
-					<Modal
-						title={isArabic ? "تأكيد البيع" : "Confirm Sale"}
-						open={isPosQuickFinalizeConfirmOpen}
-						onClose={closeQuickFinalizeConfirm}
-						size="max-w-md"
-					>
-						<div className="space-y-4 text-sm">
-							<p className="text-[#9ca3af]">
-								{isArabic
-									? "راجع الملخص ثم اضغط تأكيد لإتمام البيع."
-									: "Review the summary, then confirm to complete the sale."}
-							</p>
-							<div className="rounded-lg border border-[#2a2a35] bg-[#0f0f10] p-3">
-								<div className="flex items-center justify-between gap-3">
-									<span className="text-[#9ca3af]">{t("sales.total")}</span>
-									<strong className="text-xl text-[#f1f1f3]">
-										{money(cartFinal)}
-									</strong>
-								</div>
-								<div className="mt-2 flex items-center justify-between gap-3">
-									<span className="text-[#9ca3af]">
-										{isArabic ? "المدفوع" : "Paid"}
-									</span>
-									<strong className="text-[#22c55e]">
-										{money(Math.min(quickFinalizePaidNow, cartFinal))}
-									</strong>
-								</div>
-								<div className="mt-2 flex items-center justify-between gap-3">
-									<span className="text-[#9ca3af]">
-										{isArabic ? "المتبقي" : "Due"}
-									</span>
-									<strong className="text-[#ef4444]">
-										{money(quickFinalizeDue)}
-									</strong>
-								</div>
-								<div className="mt-2 flex items-center justify-between gap-3">
-									<span className="text-[#9ca3af]">{t("sales.payment")}</span>
-									<strong className="text-[#f1f1f3]">
-										{posDebitEnabled
-											? isArabic
-												? "آجل"
-												: "Credit"
-											: posPaymentMethod}
-									</strong>
-								</div>
-								<div className="mt-2 flex items-center justify-between gap-3">
-									<span className="text-[#9ca3af]">{t("common.customer")}</span>
-									<strong className="max-w-56 truncate text-[#f1f1f3]">
-										{selectedPosCustomer
-											? selectedPosCustomer.name
-											: t("sales.walkInCustomer")}
-									</strong>
-								</div>
+		<>
+			{isPosQuickFinalizeConfirmOpen ? (
+				<Modal
+					title={isArabic ? "تأكيد البيع" : "Confirm Sale"}
+					open={isPosQuickFinalizeConfirmOpen}
+					onClose={closeQuickFinalizeConfirm}
+					size="max-w-md"
+				>
+					<div className="space-y-4 text-sm">
+						<p className="text-[#9ca3af]">
+							{isArabic
+								? "راجع الملخص ثم اضغط تأكيد لإتمام البيع."
+								: "Review the summary, then confirm to complete the sale."}
+						</p>
+						<div className="rounded-lg border border-[#2a2a35] bg-[#0f0f10] p-3">
+							<div className="flex items-center justify-between gap-3">
+								<span className="text-[#9ca3af]">{t("sales.total")}</span>
+								<strong className="text-[#f1f1f3] text-xl">{money(cartFinal)}</strong>
 							</div>
-							{posQuickFinalizePrint ? (
-								<p className="rounded-md border border-[#22c55e]/40 bg-[#22c55e]/10 px-3 py-2 text-[#22c55e]">
-									{isArabic
-										? "سيتم إرسال الفاتورة للطباعة بعد الحفظ."
-										: "Receipt will be sent to printer after saving."}
-								</p>
-							) : null}
-							<div className="flex justify-end gap-2">
-								<button
-									type="button"
-									onClick={closeQuickFinalizeConfirm}
-									className="inline-flex items-center gap-2 rounded border border-[#2a2a35] px-3 py-2 text-sm text-[#f1f1f3]"
-								>
-									{t("common.cancel")}
-									<kbd className="rounded border border-[#2a2a35] bg-[#0f0f10] px-1.5 py-0.5 text-[11px]">
-										Esc
-									</kbd>
-								</button>
-								<button
-									type="button"
-									onClick={confirmQuickFinalizeSale}
-									className="inline-flex items-center gap-2 rounded bg-green-600 px-4 py-2 text-sm font-bold text-white"
-								>
-									{isArabic ? "تأكيد البيع" : "Confirm Sale"}
-									<kbd className="rounded border border-white/30 bg-white/15 px-1.5 py-0.5 text-[11px]">
-										F4
-									</kbd>
-								</button>
+							<div className="mt-2 flex items-center justify-between gap-3">
+								<span className="text-[#9ca3af]">{isArabic ? "المدفوع" : "Paid"}</span>
+								<strong className="text-[#22c55e]">{money(Math.min(quickFinalizePaidNow, cartFinal))}</strong>
+							</div>
+							<div className="mt-2 flex items-center justify-between gap-3">
+								<span className="text-[#9ca3af]">{isArabic ? "المتبقي" : "Due"}</span>
+								<strong className="text-[#ef4444]">{money(quickFinalizeDue)}</strong>
+							</div>
+							<div className="mt-2 flex items-center justify-between gap-3">
+								<span className="text-[#9ca3af]">{t("sales.payment")}</span>
+								<strong className="text-[#f1f1f3]">
+									{posDebitEnabled ? (isArabic ? "آجل" : "Credit") : posPaymentMethod}
+								</strong>
+							</div>
+							<div className="mt-2 flex items-center justify-between gap-3">
+								<span className="text-[#9ca3af]">{t("common.customer")}</span>
+								<strong className="max-w-56 truncate text-[#f1f1f3]">
+									{selectedPosCustomer ? selectedPosCustomer.name : t("sales.walkInCustomer")}
+								</strong>
 							</div>
 						</div>
-					</Modal>
-				) : null}
-				{isPosFinalizeModalOpen ? (
-					<Modal
+						{posQuickFinalizePrint ? (
+							<p className="rounded-md border border-[#22c55e]/40 bg-[#22c55e]/10 px-3 py-2 text-[#22c55e]">
+								{isArabic ? "سيتم إرسال الفاتورة للطباعة بعد الحفظ." : "Receipt will be sent to printer after saving."}
+							</p>
+						) : null}
+						<div className="flex justify-end gap-2">
+							<button
+								type="button"
+								onClick={closeQuickFinalizeConfirm}
+								className="inline-flex items-center gap-2 rounded border border-[#2a2a35] px-3 py-2 text-[#f1f1f3] text-sm"
+							>
+								{t("common.cancel")}
+								<kbd className="rounded border border-[#2a2a35] bg-[#0f0f10] px-1.5 py-0.5 text-[11px]">Esc</kbd>
+							</button>
+							<button
+								type="button"
+								onClick={confirmQuickFinalizeSale}
+								className="inline-flex items-center gap-2 rounded bg-green-600 px-4 py-2 font-bold text-sm text-white"
+							>
+								{isArabic ? "تأكيد البيع" : "Confirm Sale"}
+								<kbd className="rounded border border-white/30 bg-white/15 px-1.5 py-0.5 text-[11px]">F4</kbd>
+							</button>
+						</div>
+					</div>
+				</Modal>
+			) : null}
+			{isPosFinalizeModalOpen ? (
+				<Modal
 					title={t("sales.finalizeSale")}
 					open={isPosFinalizeModalOpen}
 					onClose={() => setIsPosFinalizeModalOpen(false)}
 					size="max-w-5xl"
 				>
 					<div className="space-y-3 text-lg!">
-						<p className="text-[#9ca3af]">
-							{t("sales.reviewOrderBeforeFinalizing")}
-						</p>
+						<p className="text-[#9ca3af]">{t("sales.reviewOrderBeforeFinalizing")}</p>
 						<div className="grid grid-cols-3 gap-4">
-							<div className="max-h-48 col-span-2 space-y-2 overflow-auto rounded border border-[#2a2a35] bg-[#0f0f10] p-3 text-xs">
+							<div className="col-span-2 max-h-48 space-y-2 overflow-auto rounded border border-[#2a2a35] bg-[#0f0f10] p-3 text-xs">
 								{cart.map((item) => (
-									<div
-										key={item.inventoryItemId}
-										className="flex items-center gap-2 text-[#f1f1f3]"
-									>
+									<div key={item.inventoryItemId} className="flex items-center gap-2 text-[#f1f1f3]">
 										{item.imagePath ? (
 											<img
 												src={toFileImageSrc(item.imagePath) || undefined}
@@ -2171,15 +1956,12 @@ function AppGlobalModals() {
 												className="h-7 w-7 rounded border border-[#2a2a35] object-cover"
 											/>
 										) : (
-											<div className="h-7 w-7 rounded border border-dashed border-[#2a2a35]" />
+											<div className="h-7 w-7 rounded border border-[#2a2a35] border-dashed" />
 										)}
-										<div className="text-md text-right! flex gap-1">
-											{item.name} ({item.sku}) {" • "}{" "}
-											<span className="text-main">{money(item.unitPrice)}</span>{" "}
+										<div className="flex gap-1 text-md text-right!">
+											{item.name} ({item.sku}) {" • "} <span className="text-main">{money(item.unitPrice)}</span>{" "}
 											{" × "}
-											<span className="text-green-700 font-extrabold">
-												{item.quantity}
-											</span>
+											<span className="font-extrabold text-green-700">{item.quantity}</span>
 										</div>
 									</div>
 								))}
@@ -2190,65 +1972,46 @@ function AppGlobalModals() {
 								</p>
 								<p className="text-[#9ca3af]">
 									{t("common.customer")}:{" "}
-									<span className="text-black dark:text-white font-bold">
+									<span className="font-bold text-black dark:text-white">
 										{selectedPosCustomer
 											? `#${posCustomerId} - ${selectedPosCustomer.name} `
 											: t("sales.walkInCustomer")}
 									</span>
 								</p>
 								<p className="text-[#9ca3af]">
-									{t("sales.subtotal")}:{" "}
-									<span className="text-black dark:text-white">
-										{money(cartSubtotal)}
-									</span>
+									{t("sales.subtotal")}: <span className="text-black dark:text-white">{money(cartSubtotal)}</span>
 								</p>
 								<p className="text-[#9ca3af]">
-									{t("sales.discount")}:{" "}
-									<span className="text-red-600">
-										{money(computedDiscount)}
-									</span>
+									{t("sales.discount")}: <span className="text-red-600">{money(computedDiscount)}</span>
 								</p>
 								<p className="text-[#9ca3af]">
-									{t("sales.tax")}:{" "}
-									<span className="text-yellow-700">{money(computedTax)}</span>
+									{t("sales.tax")}: <span className="text-yellow-700">{money(computedTax)}</span>
 								</p>
 								<p className="mt-3 font-semibold text-[#f1f1f3]">
-									{t("sales.total")}:{" "}
-									<span className="text-main text-xl! font-bold">
-										{money(cartFinal)}
-									</span>
+									{t("sales.total")}: <span className="font-bold text-main text-xl!">{money(cartFinal)}</span>
 								</p>
-								{posPaymentMethod === "CASH" &&
-								Number(cashTendered || 0) > 0 ? (
+								{posPaymentMethod === "CASH" && Number(cashTendered || 0) > 0 ? (
 									<p className="text-[#9ca3af]">
-										{t("sales.change")}:{" "}
-										{money(Math.max(0, Number(cashTendered) - cartFinal))}
+										{t("sales.change")}: {money(Math.max(0, Number(cashTendered) - cartFinal))}
 									</p>
 								) : null}
 								{posDebitEnabled ? (
 									<>
 										<p className="text-[#9ca3af]">
-											{t("sales.debitPaidNow")}:{" "}
-											{money(Math.max(0, Number(posDebitPaidAmount || 0)))}
+											{t("sales.debitPaidNow")}: {money(Math.max(0, Number(posDebitPaidAmount || 0)))}
 										</p>
 										<p className="text-[#9ca3af]">
 											{t("sales.debitDue")}:{" "}
-											{money(
-												Math.max(
-													0,
-													cartFinal -
-														Math.max(0, Number(posDebitPaidAmount || 0)),
-												),
-											)}
+											{money(Math.max(0, cartFinal - Math.max(0, Number(posDebitPaidAmount || 0))))}
 											{posDebitDueDate ? ` • ${posDebitDueDate}` : ""}
 										</p>
 									</>
 								) : null}
 								{posPaymentMethod === "OTHER" ? (
-									<div className="mt-2 rounded border border-[#2a2a35] bg-[#1a1a1f] p-2">
+									<div className="mt-2 rounded border border-[#2a2a35] bg-main-black p-2">
 										<p className="text-[#9ca3af]">{t("sales.splitPayments")}</p>
-										{splitPayments.map((payment, index) => (
-											<p key={`payment-${index}`} className="text-[#9ca3af]">
+										{splitPayments.map((payment) => (
+											<p key={`${payment.method}-${payment.reference}-${payment.amount}`} className="text-[#9ca3af]">
 												{payment.method}: {money(payment.amount)}
 											</p>
 										))}
@@ -2259,24 +2022,19 @@ function AppGlobalModals() {
 						{posCustomerId ? (
 							<div className="rounded border border-[#2a2a35] bg-[#0f0f10] p-3 text-xs">
 								<p className="text-[#9ca3af]">
-									{t("sales.loyaltyBalance")}: {customerLoyaltyPoints}{" "}
-									{t("sales.pointsShort")}
+									{t("sales.loyaltyBalance")}: {customerLoyaltyPoints} {t("sales.pointsShort")}
 								</p>
 								<label className="mt-2 block space-y-1">
-									<span className="text-[11px] text-[#9ca3af]">
-										{t("sales.redeemPoints")}
-									</span>
+									<span className="text-[#9ca3af] text-[11px]">{t("sales.redeemPoints")}</span>
 									<input
 										aria-label={t("sales.redeemPoints")}
 										type="number"
 										min={0}
 										max={customerLoyaltyPoints}
 										value={loyaltyRedeemPoints}
-										onChange={(event) =>
-											setLoyaltyRedeemPoints(event.target.value)
-										}
+										onChange={(event) => setLoyaltyRedeemPoints(event.target.value)}
 										placeholder={t("sales.redeemPoints")}
-										className="w-full rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1"
+										className="w-full rounded border border-[#2a2a35] bg-main-black px-2 py-1"
 									/>
 								</label>
 							</div>
@@ -2292,7 +2050,7 @@ function AppGlobalModals() {
 							<button
 								type="button"
 								onClick={confirmFinalizeSale}
-								className="rounded bg-[#6366f1] px-3 py-1.5 text-xs font-medium text-white"
+								className="rounded bg-main px-3 py-1.5 font-medium text-white text-xs"
 							>
 								{t("sales.confirmSale")}
 							</button>
@@ -2308,19 +2066,16 @@ function AppGlobalModals() {
 					onClose={() => setIsPosPostSaleModalOpen(false)}
 				>
 					<div className="space-y-3 text-md">
-						<p className="text-[#f1f1f3] text-lg flex items-center gap-1 py-6 justify-center">
-							<ThumbsUpIcon className="text-green-600 stroke-2" />
+						<p className="flex items-center justify-center gap-1 py-6 text-[#f1f1f3] text-lg">
+							<ThumbsUpIcon className="stroke-2 text-green-600" />
 							{t("sales.sale")}
-							<span className="font-semibold">
-								{lastPosSale?.saleNumber || "-"}
-							</span>{" "}
-							{t("sales.completed")}
+							<span className="font-semibold">{lastPosSale?.saleNumber || "-"}</span> {t("sales.completed")}
 						</p>
-						<div className="flex gap-2 items-center justify-center">
+						<div className="flex items-center justify-center gap-2">
 							<button
 								type="button"
 								onClick={printLastSaleReceipt}
-								className="rounded border border-[#2a2a35] bg-green-600 text-white px-3 py-1.5 text-md!"
+								className="rounded border border-[#2a2a35] bg-green-600 px-3 py-1.5 text-md! text-white"
 							>
 								{t("sales.printReceipt")}
 							</button>
@@ -2330,7 +2085,7 @@ function AppGlobalModals() {
 									setIsPosPostSaleModalOpen(false);
 									setLastPosSale(null);
 								}}
-								className="rounded bg-[#6366f1] px-3 py-1.5 text-md! font-medium text-white"
+								className="rounded bg-main px-3 py-1.5 font-medium text-md! text-white"
 							>
 								{t("sales.newSale")}
 							</button>
@@ -2352,20 +2107,12 @@ function AppGlobalModals() {
 							<p className="text-[#9ca3af]">{t("sales.noHeldSales")}</p>
 						) : (
 							parkedSalesRows.map((parkedSale) => (
-								<div
-									key={parkedSale.id}
-									className="rounded border border-[#2a2a35] bg-[#0f0f10] p-2"
-								>
+								<div key={parkedSale.id} className="rounded border border-[#2a2a35] bg-[#0f0f10] p-2">
 									<div className="flex items-center justify-between gap-2">
 										<div className="text-md!">
-											<p className="text-[#f1f1f3] font-bold! text-lg!">
-												{parkedSale.reference}
-											</p>
+											<p className="font-bold! text-[#f1f1f3] text-lg!">{parkedSale.reference}</p>
 											<p className="text-[#9ca3af]">
-												<span className="text-main">
-													{parkedSale.customerName || t("sales.walkInCustomer")}
-												</span>{" "}
-												•{" "}
+												<span className="text-main">{parkedSale.customerName || t("sales.walkInCustomer")}</span> •{" "}
 												<span className="font-bold text-black dark:text-white">
 													{(parkedSale.cart || []).length} {t("sales.items")}
 												</span>
@@ -2375,7 +2122,7 @@ function AppGlobalModals() {
 											<button
 												type="button"
 												onClick={() => onResumeParkedSale(parkedSale)}
-												className="rounded-lg border border-[#2a2a35] px-2 py-1 text-[11px] flex gap-1 items-center bg-main text-white font-bold!"
+												className="flex items-center gap-1 rounded-lg border border-[#2a2a35] bg-main px-2 py-1 font-bold! text-[11px] text-white"
 											>
 												{t("sales.resume")}
 												<Play className="stroke-2" />
@@ -2385,12 +2132,10 @@ function AppGlobalModals() {
 												onClick={() =>
 													void runTask(async () => {
 														await api.sales.deleteParked(parkedSale.id);
-														setParkedSalesRows((prev) =>
-															prev.filter((row) => row.id !== parkedSale.id),
-														);
+														setParkedSalesRows((prev) => prev.filter((row) => row.id !== parkedSale.id));
 													}, t("sales.heldSaleRemoved"))
 												}
-												className="rounded-lg border border-[#ef4444]/50 px-2 py-1 text-[11px] bg-[#ef4444] text-white"
+												className="rounded-lg border border-[#ef4444]/50 bg-[#ef4444] px-2 py-1 text-[11px] text-white"
 											>
 												<X className="stroke-3" />
 												{/* {t("common.delete")} */}
@@ -2406,28 +2151,21 @@ function AppGlobalModals() {
 
 			{isCustomerModalOpen ? (
 				<Modal
-					title={
-						editingCustomerId ? t("customers.editCustomer") : t("new.customer")
-					}
+					title={editingCustomerId ? t("customers.editCustomer") : t("new.customer")}
 					open={isCustomerModalOpen}
 					onClose={closeCustomerModal}
 				>
-					<div className="min-w-[min(720px,calc(100vw-56px))] space-y-4 text-[var(--text)]">
-						<div className="rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3">
+					<div className="min-w-[min(720px,calc(100vw-56px))] space-y-4 text-(--text)">
+						<div className="rounded-lg border border-(--border) bg-(--bg) p-3">
 							<div className="mb-3 flex items-center gap-2">
-								<User className="size-4 text-[var(--primary)]" />
-								<h3 className="text-sm font-black text-[var(--text)]">
-									{isArabic ? "بيانات أساسية" : "Basic information"}
-								</h3>
+								<User className="size-4 text-(--primary)" />
+								<h3 className="font-black text-(--text) text-sm">{isArabic ? "بيانات أساسية" : "Basic information"}</h3>
 							</div>
 							<div className="grid gap-3 md:grid-cols-2">
 								<label className="space-y-1">
-									<span className="text-[11px] font-bold text-[var(--muted)]">
-										{t("common.name")}
-									</span>
+									<span className="font-bold text-(--muted) text-[11px]">{t("common.name")}</span>
 									<input
 										aria-label={t("common.name")}
-										autoFocus
 										value={customerForm.name}
 										onChange={(event) =>
 											setCustomerForm((prev) => ({
@@ -2441,20 +2179,14 @@ function AppGlobalModals() {
 											}
 										}}
 										placeholder={t("common.name")}
-										className="h-10 w-full rounded-md border border-[var(--border)] bg-[var(--surface)] px-3 text-sm! font-semibold text-[var(--text)] outline-none focus:border-[var(--primary)]"
+										className="h-10 w-full rounded-md border border-(--border) bg-(--surface) px-3 font-semibold text-(--text) text-sm! outline-none focus:border-(--primary)"
 									/>
-									{customerErrors.name ? (
-										<p className="text-xs text-[var(--danger)]">
-											{customerErrors.name}
-										</p>
-									) : null}
+									{customerErrors.name ? <p className="text-(--danger) text-xs">{customerErrors.name}</p> : null}
 								</label>
 								<label className="space-y-1">
-									<span className="text-[11px] font-bold text-[var(--muted)]">
-										{t("common.phone")}
-									</span>
+									<span className="font-bold text-(--muted) text-[11px]">{t("common.phone")}</span>
 									<div className="relative">
-										<Phone className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-[var(--muted)]" />
+										<Phone className="pointer-events-none absolute inset-s-3 top-1/2 size-4 -translate-y-1/2 text-(--muted)" />
 										<input
 											aria-label={t("common.phone")}
 											dir="ltr"
@@ -2471,30 +2203,24 @@ function AppGlobalModals() {
 												}
 											}}
 											placeholder={t("common.phone")}
-											className="h-10 w-full rounded-md border border-[var(--border)] bg-[var(--surface)] px-10 text-sm! font-semibold text-[var(--text)] outline-none focus:border-[var(--primary)]"
+											className="h-10 w-full rounded-md border border-(--border) bg-(--surface) px-10 font-semibold text-(--text) text-sm! outline-none focus:border-(--primary)"
 										/>
 									</div>
-									{customerErrors.phone ? (
-										<p className="text-xs text-[var(--danger)]">
-											{customerErrors.phone}
-										</p>
-									) : null}
+									{customerErrors.phone ? <p className="text-(--danger) text-xs">{customerErrors.phone}</p> : null}
 								</label>
 							</div>
 						</div>
 
-						<div className="rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3">
+						<div className="rounded-lg border border-(--border) bg-(--bg) p-3">
 							<div className="mb-3 flex items-center gap-2">
-								<Mail className="size-4 text-[var(--primary)]" />
-								<h3 className="text-sm font-black text-[var(--text)]">
+								<Mail className="size-4 text-(--primary)" />
+								<h3 className="font-black text-(--text) text-sm">
 									{isArabic ? "بيانات التواصل" : "Contact information"}
 								</h3>
 							</div>
 							<div className="grid gap-3 md:grid-cols-2">
 								<label className="space-y-1">
-									<span className="text-[11px] font-bold text-[var(--muted)]">
-										{t("common.email")}
-									</span>
+									<span className="font-bold text-(--muted) text-[11px]">{t("common.email")}</span>
 									<input
 										aria-label={t("common.email")}
 										value={customerForm.email}
@@ -2505,21 +2231,15 @@ function AppGlobalModals() {
 											}))
 										}
 										placeholder={t("common.email")}
-										className="h-10 w-full rounded-md border border-[var(--border)] bg-[var(--surface)] px-3 text-sm! font-semibold text-[var(--text)] outline-none focus:border-[var(--primary)]"
+										className="h-10 w-full rounded-md border border-(--border) bg-(--surface) px-3 font-semibold text-(--text) text-sm! outline-none focus:border-(--primary)"
 									/>
-									{customerErrors.email ? (
-										<p className="text-xs text-[var(--danger)]">
-											{customerErrors.email}
-										</p>
-									) : null}
+									{customerErrors.email ? <p className="text-(--danger) text-xs">{customerErrors.email}</p> : null}
 								</label>
 								{whatsAppEnabled ? (
 									<label className="space-y-1">
-										<span className="text-[11px] font-bold text-[var(--muted)]">
-											WhatsApp Number
-										</span>
+										<span className="font-bold text-(--muted) text-[11px]">WhatsApp Number</span>
 										<div className="relative">
-											<MessageCircle className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-[var(--success)]" />
+											<MessageCircle className="pointer-events-none absolute inset-s-3 top-1/2 size-4 -translate-y-1/2 text-(--success)" />
 											<input
 												aria-label="WhatsApp Number"
 												dir="ltr"
@@ -2531,19 +2251,17 @@ function AppGlobalModals() {
 													}))
 												}
 												placeholder="+1XXXXXXXXXX"
-												className="h-10 w-full rounded-md border border-[var(--border)] bg-[var(--surface)] px-10 text-sm! font-semibold text-[var(--text)] outline-none focus:border-[var(--primary)]"
+												className="h-10 w-full rounded-md border border-(--border) bg-(--surface) px-10 font-semibold text-(--text) text-sm! outline-none focus:border-(--primary)"
 											/>
 										</div>
 										{customerErrors.whatsappNumber ? (
-											<p className="text-xs text-[var(--danger)]">
-												{customerErrors.whatsappNumber}
-											</p>
+											<p className="text-(--danger) text-xs">{customerErrors.whatsappNumber}</p>
 										) : null}
 									</label>
 								) : null}
 							</div>
 							{whatsAppEnabled ? (
-								<label className="mt-3 flex items-center gap-2 rounded-md border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text)]">
+								<label className="mt-3 flex items-center gap-2 rounded-md border border-(--border) bg-(--surface) px-3 py-2 text-(--text) text-sm">
 									<input
 										type="checkbox"
 										checked={Boolean(customerForm.whatsappOptIn)}
@@ -2554,26 +2272,20 @@ function AppGlobalModals() {
 											}))
 										}
 									/>
-									<span>
-										{isArabic
-											? "العميل موافق على تنبيهات واتساب"
-											: "Customer opted in for WhatsApp alerts"}
-									</span>
+									<span>{isArabic ? "العميل موافق على تنبيهات واتساب" : "Customer opted in for WhatsApp alerts"}</span>
 								</label>
 							) : null}
 						</div>
 
-						<div className="rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3">
+						<div className="rounded-lg border border-(--border) bg-(--bg) p-3">
 							<div className="mb-3 flex items-center gap-2">
-								<MapPin className="size-4 text-[var(--primary)]" />
-								<h3 className="text-sm font-black text-[var(--text)]">
+								<MapPin className="size-4 text-(--primary)" />
+								<h3 className="font-black text-(--text) text-sm">
 									{isArabic ? "العنوان والملاحظات" : "Address and notes"}
 								</h3>
 							</div>
 							<label className="space-y-1">
-								<span className="text-[11px] font-bold text-[var(--muted)]">
-									{t("customers.address")}
-								</span>
+								<span className="font-bold text-(--muted) text-[11px]">{t("customers.address")}</span>
 								<textarea
 									aria-label={t("customers.address")}
 									value={customerForm.address}
@@ -2584,33 +2296,31 @@ function AppGlobalModals() {
 										}))
 									}
 									placeholder={t("customers.address")}
-									className="h-24 w-full resize-none rounded-md border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm! font-semibold text-[var(--text)] outline-none focus:border-[var(--primary)]"
+									className="h-24 w-full resize-none rounded-md border border-(--border) bg-(--surface) px-3 py-2 font-semibold text-(--text) text-sm! outline-none focus:border-(--primary)"
 								/>
 							</label>
-							<p className="mt-2 text-xs text-[var(--muted)]">
+							<p className="mt-2 text-(--muted) text-xs">
 								{isArabic
 									? "ملاحظات العميل غير مخزنة كحقل مستقل في قاعدة البيانات الحالية."
 									: "Customer notes are not a separate stored field in the current database schema."}
 							</p>
 						</div>
 
-						<div className="flex justify-end gap-2 border-t border-[var(--border)] pt-3">
+						<div className="flex justify-end gap-2 border-(--border) border-t pt-3">
 							<button
 								type="button"
 								onClick={closeCustomerModal}
-								className="rounded-md border border-[var(--border)] px-4 py-2 text-sm! font-semibold text-[var(--text)]"
+								className="rounded-md border border-(--border) px-4 py-2 font-semibold text-(--text) text-sm!"
 							>
 								{t("common.cancel")}
 							</button>
 							<button
 								type="button"
 								onClick={submitCustomerForm}
-								className="inline-flex items-center gap-2 rounded-md bg-[var(--primary)] px-4 py-2 text-sm! font-bold text-white"
+								className="inline-flex items-center gap-2 rounded-md bg-(--primary) px-4 py-2 font-bold text-sm! text-white"
 							>
 								<Save className="size-4" />
-								{editingCustomerId
-									? t("customers.updateCustomer")
-									: t("customers.createCustomer")}
+								{editingCustomerId ? t("customers.updateCustomer") : t("customers.createCustomer")}
 							</button>
 						</div>
 					</div>
@@ -2619,11 +2329,7 @@ function AppGlobalModals() {
 
 			{isInventoryModalOpen ? (
 				<Modal
-					title={
-						editingInventoryId
-							? t("inventory.editInventoryItem")
-							: t("inventory.addInventoryItem")
-					}
+					title={editingInventoryId ? t("inventory.editInventoryItem") : t("inventory.addInventoryItem")}
 					open={isInventoryModalOpen}
 					onClose={closeInventoryModal}
 					t={t}
@@ -2631,11 +2337,9 @@ function AppGlobalModals() {
 						<button
 							type="button"
 							onClick={submitInventoryForm}
-							className="md:col-span-2 w-full rounded-md bg-[#6366f1] px-3 py-2 text-sm font-medium text-white"
+							className="w-full rounded-md bg-main px-3 py-2 font-medium text-sm text-white md:col-span-2"
 						>
-							{editingInventoryId
-								? t("inventory.updateItem")
-								: t("inventory.createItem")}
+							{editingInventoryId ? t("inventory.updateItem") : t("inventory.createItem")}
 						</button>
 					}
 				>
@@ -2643,10 +2347,10 @@ function AppGlobalModals() {
 						<div className="rounded-lg border border-slate-200 bg-slate-50 p-3 dark:border-[#2a2a35] dark:bg-[#111114]">
 							<div className="mb-3 flex items-center justify-between gap-3">
 								<div>
-									<p className="text-xs font-black uppercase text-slate-500 dark:text-[#9ca3af]">
+									<p className="font-black text-slate-500 text-xs uppercase dark:text-[#9ca3af]">
 										{t("inventory.addInventoryItem")}
 									</p>
-									<p className="text-sm font-semibold text-slate-500 dark:text-[#9ca3af]">
+									<p className="font-semibold text-slate-500 text-sm dark:text-[#9ca3af]">
 										{uiLanguage === "ar"
 											? "ابدأ بالبيانات المطلوبة للحفظ ثم أكمل التفاصيل الاختيارية."
 											: "Start with required save fields, then complete optional details."}
@@ -2654,8 +2358,8 @@ function AppGlobalModals() {
 								</div>
 							</div>
 							<div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-								<label className="space-y-1 col-span-1">
-									<span className="text-xs font-bold text-slate-600 dark:text-[#9ca3af]">
+								<label className="col-span-1 space-y-1">
+									<span className="font-bold text-slate-600 text-xs dark:text-[#9ca3af]">
 										{t("common.name")}
 										<span className="text-[#ef4444]"> *</span>
 									</span>
@@ -2667,25 +2371,16 @@ function AppGlobalModals() {
 											setInventoryForm((prev) => ({
 												...prev,
 												name: nextName,
-												sku: isInventorySkuAuto
-													? generateSkuFromName(nextName)
-													: prev.sku,
+												sku: isInventorySkuAuto ? generateSkuFromName(nextName) : prev.sku,
 											}));
 										}}
 										placeholder={t("common.name")}
-										autoFocus={!editingInventoryId}
-										className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm font-semibold outline-none focus:border-[#6366f1] focus:ring-2 focus:ring-[#6366f1]/20 dark:border-[#2a2a35] dark:bg-[#0f0f10]"
+										className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 font-semibold text-sm outline-none focus:border-main focus:ring-2 focus:ring-main/20 dark:border-[#2a2a35] dark:bg-[#0f0f10]"
 									/>
-									{inventoryErrors.name ? (
-										<p className="text-xs text-[#ef4444]">
-											{inventoryErrors.name}
-										</p>
-									) : null}
+									{inventoryErrors.name ? <p className="text-[#ef4444] text-xs">{inventoryErrors.name}</p> : null}
 								</label>
-								<label className="space-y-1 col-span-1">
-									<span className="text-xs font-bold text-slate-600 dark:text-[#9ca3af]">
-										{t("common.sku")}
-									</span>
+								<label className="col-span-1 space-y-1">
+									<span className="font-bold text-slate-600 text-xs dark:text-[#9ca3af]">{t("common.sku")}</span>
 									<input
 										aria-label={t("common.sku")}
 										value={inventoryForm.sku}
@@ -2695,16 +2390,12 @@ function AppGlobalModals() {
 											setInventoryForm((prev) => ({ ...prev, sku: nextSku }));
 										}}
 										placeholder={t("common.sku")}
-										className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm font-semibold outline-none focus:border-[#6366f1] focus:ring-2 focus:ring-[#6366f1]/20 dark:border-[#2a2a35] dark:bg-[#0f0f10]"
+										className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 font-semibold text-sm outline-none focus:border-main focus:ring-2 focus:ring-main/20 dark:border-[#2a2a35] dark:bg-[#0f0f10]"
 									/>
-									{inventoryErrors.sku ? (
-										<p className="text-xs text-[#ef4444]">
-											{inventoryErrors.sku}
-										</p>
-									) : null}
+									{inventoryErrors.sku ? <p className="text-[#ef4444] text-xs">{inventoryErrors.sku}</p> : null}
 								</label>
 								<label className="space-y-1">
-									<span className="text-xs font-bold text-slate-600 dark:text-[#9ca3af]">
+									<span className="font-bold text-slate-600 text-xs dark:text-[#9ca3af]">
 										{t("inventory.quantity")}
 										<span className="text-[#ef4444]"> *</span>
 									</span>
@@ -2719,17 +2410,15 @@ function AppGlobalModals() {
 											}))
 										}
 										placeholder={t("inventory.quantity")}
-										className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm font-semibold outline-none focus:border-[#6366f1] focus:ring-2 focus:ring-[#6366f1]/20 dark:border-[#2a2a35] dark:bg-[#0f0f10]"
+										className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 font-semibold text-sm outline-none focus:border-main focus:ring-2 focus:ring-main/20 dark:border-[#2a2a35] dark:bg-[#0f0f10]"
 									/>
 									{inventoryErrors.quantity ? (
-										<p className="text-xs text-[#ef4444]">
-											{inventoryErrors.quantity}
-										</p>
+										<p className="text-[#ef4444] text-xs">{inventoryErrors.quantity}</p>
 									) : null}
 								</label>
 
 								<label className="space-y-1">
-									<span className="text-xs font-bold text-slate-600 dark:text-[#9ca3af]">
+									<span className="font-bold text-slate-600 text-xs dark:text-[#9ca3af]">
 										{t("inventory.minQuantity")}
 										<span className="text-[#ef4444]"> *</span>
 									</span>
@@ -2744,16 +2433,14 @@ function AppGlobalModals() {
 											}))
 										}
 										placeholder={t("inventory.minQuantity")}
-										className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm font-semibold outline-none focus:border-[#6366f1] focus:ring-2 focus:ring-[#6366f1]/20 dark:border-[#2a2a35] dark:bg-[#0f0f10]"
+										className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 font-semibold text-sm outline-none focus:border-main focus:ring-2 focus:ring-main/20 dark:border-[#2a2a35] dark:bg-[#0f0f10]"
 									/>
 									{inventoryErrors.minQuantity ? (
-										<p className="text-xs text-[#ef4444]">
-											{inventoryErrors.minQuantity}
-										</p>
+										<p className="text-[#ef4444] text-xs">{inventoryErrors.minQuantity}</p>
 									) : null}
 								</label>
 								<label className="space-y-1">
-									<span className="text-xs font-bold text-slate-600 dark:text-[#9ca3af]">
+									<span className="font-bold text-slate-600 text-xs dark:text-[#9ca3af]">
 										{t("inventory.costPrice")}
 									</span>
 									<input
@@ -2768,11 +2455,11 @@ function AppGlobalModals() {
 											}))
 										}
 										placeholder={t("inventory.costPrice")}
-										className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm font-semibold outline-none focus:border-[#6366f1] focus:ring-2 focus:ring-[#6366f1]/20 dark:border-[#2a2a35] dark:bg-[#0f0f10]"
+										className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 font-semibold text-sm outline-none focus:border-main focus:ring-2 focus:ring-main/20 dark:border-[#2a2a35] dark:bg-[#0f0f10]"
 									/>
 								</label>
 								<label className="space-y-1">
-									<span className="text-xs font-bold text-slate-600 dark:text-[#9ca3af]">
+									<span className="font-bold text-slate-600 text-xs dark:text-[#9ca3af]">
 										{t("inventory.retailPrice")}
 									</span>
 									<input
@@ -2787,17 +2474,15 @@ function AppGlobalModals() {
 											}))
 										}
 										placeholder={t("inventory.retailPrice")}
-										className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm font-semibold outline-none focus:border-[#6366f1] focus:ring-2 focus:ring-[#6366f1]/20 dark:border-[#2a2a35] dark:bg-[#0f0f10]"
+										className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 font-semibold text-sm outline-none focus:border-main focus:ring-2 focus:ring-main/20 dark:border-[#2a2a35] dark:bg-[#0f0f10]"
 									/>
 								</label>
 							</div>
 						</div>
 
-						<div className="grid grid-cols-1 gap-3 rounded-lg border border-slate-200 bg-white p-3 dark:border-[#2a2a35] dark:bg-[#15161a] md:grid-cols-2">
+						<div className="grid grid-cols-1 gap-3 rounded-lg border border-slate-200 bg-white p-3 md:grid-cols-2 dark:border-[#2a2a35] dark:bg-[#15161a]">
 							<label className="space-y-1" htmlFor="categories">
-								<span className="text-xs font-bold text-slate-600 dark:text-[#9ca3af]">
-									{t("common.category")}
-								</span>
+								<span className="font-bold text-slate-600 text-xs dark:text-[#9ca3af]">{t("common.category")}</span>
 								<Select
 									id="categories"
 									inputId="inventory-categories-select"
@@ -2808,14 +2493,11 @@ function AppGlobalModals() {
 									hideSelectedOptions={false}
 									menuPosition="fixed"
 									placeholder={t("inventory.autoDefaultCategory")}
-									options={(bootstrap?.enums.inventoryCategory || []).map(
-										(category) => ({
-											value: category as InventoryCategory,
-											label: category,
-										}),
-									)}
-									value={(Array.isArray(inventoryForm.categories) &&
-									inventoryForm.categories.length > 0
+									options={(bootstrap?.enums.inventoryCategory || []).map((category) => ({
+										value: category as InventoryCategory,
+										label: category,
+									}))}
+									value={(Array.isArray(inventoryForm.categories) && inventoryForm.categories.length > 0
 										? inventoryForm.categories
 										: inventoryForm.category
 											? [inventoryForm.category]
@@ -2830,21 +2512,15 @@ function AppGlobalModals() {
 											label: string;
 										}>,
 									) => {
-										const nextCategories = selectedOptions.map(
-											(option) => option.value as InventoryCategory,
-										);
+										const nextCategories = selectedOptions.map((option) => option.value as InventoryCategory);
 										setInventoryForm((prev) => ({
 											...prev,
 											category: (nextCategories[0] || "") as InventoryCategory,
 											categories: nextCategories,
 										}));
 									}}
-									noOptionsMessage={() =>
-										t("validation.noInventoryCategoriesConfigured")
-									}
-									menuPortalTarget={
-										typeof document !== "undefined" ? document.body : null
-									}
+									noOptionsMessage={() => t("validation.noInventoryCategoriesConfigured")}
+									menuPortalTarget={typeof document !== "undefined" ? document.body : null}
 									styles={{
 										menuPortal: (base) => ({ ...base, zIndex: 20000 }),
 										menu: (base) => ({ ...base, zIndex: 20000 }),
@@ -2855,55 +2531,40 @@ function AppGlobalModals() {
 												"min-h-11! w-full rounded-md border px-2 py-1 text-md! transition-colors",
 												"border-[#2a2a35] bg-[#0f0f10] text-[#f1f1f3]",
 												"light:border-[#d7dce8] light:bg-white light:text-[#141924]",
-												state.isFocused
-													? "border-[#6366f1] ring-1 ring-[#6366f1]"
-													: "",
+												state.isFocused ? "border-main ring-1 ring-main" : "",
 											),
 										valueContainer: () => "gap-1",
 										placeholder: () => "text-[#6b7280] light:text-[#74809a]",
-										input: () =>
-											"!text-[#f1f1f3] text-md! light:!text-[#141924]",
+										input: () => "text-[#f1f1f3]! text-md! light:text-[#141924]!",
 										indicatorsContainer: () => "gap-1",
-										indicatorSeparator: () =>
-											"mx-1 my-1 w-px bg-[#2a2a35] light:bg-[#d7dce8]",
+										indicatorSeparator: () => "mx-1 my-1 w-px bg-[#2a2a35] light:bg-[#d7dce8]",
 										dropdownIndicator: (state) =>
 											cn(
 												"p-1 text-[#9ca3af] light:text-[#74809a]",
-												state.isFocused
-													? "text-[#f1f1f3] light:text-[#141924]"
-													: "",
+												state.isFocused ? "text-[#f1f1f3] light:text-[#141924]" : "",
 											),
 										clearIndicator: () =>
 											"p-1 text-[#9ca3af] light:text-[#74809a] hover:text-[#f1f1f3] light:hover:text-[#141924]",
-										menuPortal: () => "z-[20000]",
+										menuPortal: () => "z-20000",
 										menu: () =>
 											"mt-1 rounded-md border border-[#2a2a35] bg-[#111114] shadow-xl light:border-[#d7dce8] light:bg-white",
 										menuList: () => "max-h-56 overflow-auto py-1 text-sm!",
 										option: (state) =>
 											cn(
 												"cursor-pointer px-3 py-2 text-sm text-[#f1f1f3] light:text-[#141924]",
-												state.isFocused
-													? "bg-[#1f2937] light:bg-[#eef3ff]"
-													: "",
-												state.isSelected
-													? "bg-[#374151] light:bg-[#dfe9ff]"
-													: "",
+												state.isFocused ? "bg-[#1f2937] light:bg-[#eef3ff]" : "",
+												state.isSelected ? "bg-[#374151] light:bg-[#dfe9ff]" : "",
 											),
-										noOptionsMessage: () =>
-											"px-3 py-2 text-sm text-[#9ca3af] light:text-[#74809a]",
-										multiValue: () =>
-											"rounded bg-[#1f2937] px-1 light:bg-[#e8edf9]",
-										multiValueLabel: () =>
-											"text-sm text-[#f1f1f3] light:text-[#141924]",
+										noOptionsMessage: () => "px-3 py-2 text-sm text-[#9ca3af] light:text-[#74809a]",
+										multiValue: () => "rounded bg-[#1f2937] px-1 light:bg-[#e8edf9]",
+										multiValueLabel: () => "text-sm text-[#f1f1f3] light:text-[#141924]",
 										multiValueRemove: () =>
 											"cursor-pointer rounded text-[#f1f1f3] hover:bg-[#374151] light:text-[#141924] light:hover:bg-[#d7e2f7]",
 									}}
 								/>
 							</label>
 							<label className="space-y-1">
-								<span className="text-xs font-bold text-slate-600 dark:text-[#9ca3af]">
-									{t("common.type")}
-								</span>
+								<span className="font-bold text-slate-600 text-xs dark:text-[#9ca3af]">{t("common.type")}</span>
 								<select
 									aria-label={t("common.type")}
 									value={normalizeInventoryType(`${inventoryForm.type ?? ""}`)}
@@ -2913,7 +2574,7 @@ function AppGlobalModals() {
 											type: normalizeInventoryType(event.target.value),
 										}))
 									}
-									className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm! font-semibold dark:border-[#2a2a35] dark:bg-[#0f0f10]"
+									className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 font-semibold text-sm! dark:border-[#2a2a35] dark:bg-[#0f0f10]"
 								>
 									{(bootstrap?.enums.inventoryType || []).map((type) => (
 										<option key={type} value={type}>
@@ -2923,9 +2584,7 @@ function AppGlobalModals() {
 								</select>
 							</label>
 							<label className="space-y-1">
-								<span className="text-xs font-bold text-slate-600 dark:text-[#9ca3af]">
-									{t("common.brand")}
-								</span>
+								<span className="font-bold text-slate-600 text-xs dark:text-[#9ca3af]">{t("common.brand")}</span>
 								<input
 									aria-label={t("common.brand")}
 									value={inventoryForm.brand}
@@ -2936,13 +2595,11 @@ function AppGlobalModals() {
 										}))
 									}
 									placeholder={t("common.brand")}
-									className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm font-semibold dark:border-[#2a2a35] dark:bg-[#0f0f10]"
+									className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 font-semibold text-sm dark:border-[#2a2a35] dark:bg-[#0f0f10]"
 								/>
 							</label>
 							<label className="space-y-1">
-								<span className="text-xs font-bold text-slate-600 dark:text-[#9ca3af]">
-									{t("inventory.model")}
-								</span>
+								<span className="font-bold text-slate-600 text-xs dark:text-[#9ca3af]">{t("inventory.model")}</span>
 								<input
 									aria-label={t("inventory.model")}
 									value={inventoryForm.model}
@@ -2953,14 +2610,12 @@ function AppGlobalModals() {
 										}))
 									}
 									placeholder={t("inventory.model")}
-									className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm font-semibold dark:border-[#2a2a35] dark:bg-[#0f0f10]"
+									className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 font-semibold text-sm dark:border-[#2a2a35] dark:bg-[#0f0f10]"
 								/>
 							</label>
 							{/** biome-ignore lint/a11y/noLabelWithoutControl: <combobox> */}
 							<label className="space-y-1 md:col-span-2">
-								<span className="text-xs font-bold text-slate-600 dark:text-[#9ca3af]">
-									{t("common.supplier")}
-								</span>
+								<span className="font-bold text-slate-600 text-xs dark:text-[#9ca3af]">{t("common.supplier")}</span>
 								<ComboBox
 									value={inventoryForm.supplierId}
 									onChange={(value) =>
@@ -2982,14 +2637,12 @@ function AppGlobalModals() {
 						</div>
 
 						<div className="rounded-lg border border-slate-200 bg-white p-3 dark:border-[#2a2a35] dark:bg-[#15161a]">
-							<p className="mb-3 text-sm font-black text-slate-700 dark:text-[#f1f1f3]">
+							<p className="mb-3 font-black text-slate-700 text-sm dark:text-[#f1f1f3]">
 								{uiLanguage === "ar" ? "الباركود والصورة" : "Barcode and media"}
 							</p>
 							<div className="space-y-2">
 								<div className="space-y-1">
-									<p className="text-[11px] text-[#9ca3af]">
-										{t("inventory.barcode")}
-									</p>
+									<p className="text-[#9ca3af] text-[11px]">{t("inventory.barcode")}</p>
 									<div className="flex flex-wrap items-center gap-2">
 										<input
 											aria-label={t("inventory.barcodeOptional")}
@@ -3001,7 +2654,7 @@ function AppGlobalModals() {
 												}))
 											}
 											placeholder={t("inventory.barcodeOptional")}
-											className="min-w-[220px] flex-1 rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+											className="min-w-55 flex-1 rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
 										/>
 										<button
 											type="button"
@@ -3014,7 +2667,7 @@ function AppGlobalModals() {
 											<button
 												type="button"
 												onClick={() => setIsInventoryScannerOpen(false)}
-												className="rounded-md border border-[#ef4444]/50 px-3 py-2 text-xs text-[#ef4444]"
+												className="rounded-md border border-[#ef4444]/50 px-3 py-2 text-[#ef4444] text-xs"
 											>
 												{t("inventory.stopScanner")}
 											</button>
@@ -3023,9 +2676,7 @@ function AppGlobalModals() {
 								</div>
 								{isInventoryScannerOpen ? (
 									<div className="rounded-md border border-[#2a2a35] bg-[#0f0f10] p-2">
-										<p className="mb-2 text-xs text-[#9ca3af]">
-											{t("inventory.placeBarcodeInsideGreenFrame")}
-										</p>
+										<p className="mb-2 text-[#9ca3af] text-xs">{t("inventory.placeBarcodeInsideGreenFrame")}</p>
 										<div className="relative overflow-hidden rounded-md border border-[#2a2a35] bg-black">
 											<video
 												ref={inventoryScannerVideoRef}
@@ -3042,11 +2693,9 @@ function AppGlobalModals() {
 								) : null}
 							</div>
 
-							<div className="md:col-span-2 rounded-md border border-[#2a2a35] bg-[#0f0f10] p-2">
+							<div className="rounded-md border border-[#2a2a35] bg-[#0f0f10] p-2 md:col-span-2">
 								<div className="space-y-1">
-									<p className="text-[11px] text-[#9ca3af]">
-										{t("inventory.imageFilePath")}
-									</p>
+									<p className="text-[#9ca3af] text-[11px]">{t("inventory.imageFilePath")}</p>
 									<div className="flex flex-wrap items-center gap-2">
 										<input
 											aria-label={t("inventory.imageFilePath")}
@@ -3058,7 +2707,7 @@ function AppGlobalModals() {
 												}))
 											}
 											placeholder={t("inventory.imageFilePath")}
-											className="min-w-[220px] flex-1 rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-3 py-2 text-sm"
+											className="min-w-55 flex-1 rounded-md border border-[#2a2a35] bg-main-black px-3 py-2 text-sm"
 										/>
 										<button
 											type="button"
@@ -3075,16 +2724,12 @@ function AppGlobalModals() {
 											}}
 											className="rounded-md border border-[#2a2a35] px-3 py-2 text-xs"
 										>
-											{isInventoryImageCameraOpen
-												? t("inventory.closeWebcam")
-												: t("inventory.useWebcam")}
+											{isInventoryImageCameraOpen ? t("inventory.closeWebcam") : t("inventory.useWebcam")}
 										</button>
 										<button
 											type="button"
-											onClick={() =>
-												setInventoryForm((prev) => ({ ...prev, imagePath: "" }))
-											}
-											className="rounded-md border border-[#ef4444]/50 px-3 py-2 text-xs text-[#ef4444]"
+											onClick={() => setInventoryForm((prev) => ({ ...prev, imagePath: "" }))}
+											className="rounded-md border border-[#ef4444]/50 px-3 py-2 text-[#ef4444] text-xs"
 										>
 											{t("common.remove")}
 										</button>
@@ -3092,9 +2737,7 @@ function AppGlobalModals() {
 								</div>
 								{isInventoryImageCameraOpen ? (
 									<div className="mt-2 rounded-md border border-[#2a2a35] bg-[#0b0b0c] p-2">
-										<p className="mb-2 text-xs text-[#9ca3af]">
-											{t("inventory.webcamCaptureOptionalAdjustCrop")}
-										</p>
+										<p className="mb-2 text-[#9ca3af] text-xs">{t("inventory.webcamCaptureOptionalAdjustCrop")}</p>
 										<div className="relative overflow-hidden rounded-md border border-[#2a2a35] bg-black">
 											<video
 												ref={inventoryImageVideoRef}
@@ -3103,20 +2746,11 @@ function AppGlobalModals() {
 												playsInline
 												className="h-44 w-full object-cover"
 											/>
-											<div
-												ref={inventoryImageCropContainerRef}
-												className="absolute inset-0"
-											>
+											<div ref={inventoryImageCropContainerRef} className="absolute inset-0">
 												<div
-													role="button"
-													tabIndex={0}
 													onPointerDown={(event) => {
 														event.preventDefault();
-														beginInventoryCropDrag(
-															"move",
-															event.clientX,
-															event.clientY,
-														);
+														beginInventoryCropDrag("move", event.clientX, event.clientY);
 													}}
 													className="absolute cursor-move border-2 border-[#22c55e] bg-transparent shadow-[0_0_0_9999px_rgba(0,0,0,0.35)]"
 													style={{
@@ -3133,26 +2767,20 @@ function AppGlobalModals() {
 														onPointerDown={(event) => {
 															event.preventDefault();
 															event.stopPropagation();
-															beginInventoryCropDrag(
-																"resize-se",
-																event.clientX,
-																event.clientY,
-															);
+															beginInventoryCropDrag("resize-se", event.clientX, event.clientY);
 														}}
-														className="absolute -bottom-1 -right-1 h-4 w-4 rounded-sm border border-white bg-[#22c55e] cursor-se-resize"
+														className="absolute -right-1 -bottom-1 h-4 w-4 cursor-se-resize rounded-sm border border-white bg-[#22c55e]"
 													/>
 												</div>
 											</div>
 										</div>
-										<p className="mt-2 text-[11px] text-[#9ca3af]">
-											{t("inventory.dragFrameToMove")}
-										</p>
+										<p className="mt-2 text-[#9ca3af] text-[11px]">{t("inventory.dragFrameToMove")}</p>
 										<div className="mt-2 flex items-center gap-2">
 											<button
 												type="button"
 												onClick={captureInventoryImage}
 												disabled={isCapturingInventoryImage}
-												className="rounded-md bg-[#22c55e] px-3 py-2 text-xs font-semibold text-black disabled:opacity-60"
+												className="rounded-md bg-[#22c55e] px-3 py-2 font-semibold text-black text-xs disabled:opacity-60"
 											>
 												{t("inventory.capturePhoto")}
 											</button>
@@ -3165,9 +2793,7 @@ function AppGlobalModals() {
 											</button>
 											<button
 												type="button"
-												onClick={() =>
-													setInventoryImageCrop(DEFAULT_INVENTORY_IMAGE_CROP)
-												}
+												onClick={() => setInventoryImageCrop(DEFAULT_INVENTORY_IMAGE_CROP)}
 												className="rounded-md border border-[#2a2a35] px-3 py-2 text-xs"
 											>
 												{t("inventory.resetCrop")}
@@ -3175,12 +2801,9 @@ function AppGlobalModals() {
 										</div>
 									</div>
 								) : null}
-								{!isInventoryImageCameraOpen &&
-								inventoryCapturedImageDataUrl ? (
+								{!isInventoryImageCameraOpen && inventoryCapturedImageDataUrl ? (
 									<div className="mt-2 rounded-md border border-[#2a2a35] bg-[#0b0b0c] p-2">
-										<p className="mb-2 text-xs text-[#9ca3af]">
-											{t("inventory.capturedImagePreview")}
-										</p>
+										<p className="mb-2 text-[#9ca3af] text-xs">{t("inventory.capturedImagePreview")}</p>
 										<img
 											src={inventoryCapturedImageDataUrl}
 											alt={t("inventory.capturedProduct")}
@@ -3198,11 +2821,9 @@ function AppGlobalModals() {
 												type="button"
 												onClick={saveCapturedInventoryImage}
 												disabled={isCapturingInventoryImage}
-												className="rounded-md bg-[#22c55e] px-3 py-2 text-xs font-semibold text-black disabled:opacity-60"
+												className="rounded-md bg-[#22c55e] px-3 py-2 font-semibold text-black text-xs disabled:opacity-60"
 											>
-												{isCapturingInventoryImage
-													? t("common.saving")
-													: t("inventory.savePhoto")}
+												{isCapturingInventoryImage ? t("common.saving") : t("inventory.savePhoto")}
 											</button>
 										</div>
 									</div>
@@ -3215,7 +2836,7 @@ function AppGlobalModals() {
 											className="h-24 w-24 rounded-md border border-[#2a2a35] object-cover"
 										/>
 									) : (
-										<div className="flex h-24 w-24 items-center justify-center rounded-md border border-dashed border-[#2a2a35] text-[11px] text-[#6b7280]">
+										<div className="flex h-24 w-24 items-center justify-center rounded-md border border-[#2a2a35] border-dashed text-[#6b7280] text-[11px]">
 											{t("inventory.noImage")}
 										</div>
 									)}
@@ -3223,23 +2844,16 @@ function AppGlobalModals() {
 							</div>
 						</div>
 						{editingInventoryId ? (
-							<div className="md:col-span-2 space-y-2 rounded-md border border-[#2a2a35] bg-[#0f0f10] p-3 mt-4">
+							<div className="mt-4 space-y-2 rounded-md border border-[#2a2a35] bg-[#0f0f10] p-3 md:col-span-2">
 								<div className="flex flex-wrap items-center justify-between gap-2">
-									<p className="text-md! font-semibold text-[#9ca3af]">
-										{t("inventory.priceHistory")}
-									</p>
+									<p className="font-semibold text-[#9ca3af] text-md!">{t("inventory.priceHistory")}</p>
 									<div className="flex gap-1">
 										<button
 											type="button"
 											onClick={() =>
 												void runTask(
 													() =>
-														api.inventory
-															.exportPriceHistoryCsv(
-																editingInventoryId,
-																uiLanguage,
-															)
-															.then(() => undefined),
+														api.inventory.exportPriceHistoryCsv(editingInventoryId, uiLanguage).then(() => undefined),
 													t("inventory.priceHistoryExportedCsv"),
 												)
 											}
@@ -3252,63 +2866,39 @@ function AppGlobalModals() {
 											type="button"
 											onClick={() =>
 												void runTask(
-													() =>
-														api.inventory
-															.printPriceHistory(editingInventoryId, uiLanguage)
-															.then(() => undefined),
+													() => api.inventory.printPriceHistory(editingInventoryId, uiLanguage).then(() => undefined),
 													t("inventory.priceHistoryPrinted"),
 												)
 											}
 											disabled={inventoryPriceHistory.length < 1}
-											className="rounded border border-[#2a2a35] px-2 py-0.5 disabled:cursor-not-allowed text-sm! disabled:opacity-50"
+											className="rounded border border-[#2a2a35] px-2 py-0.5 text-sm! disabled:cursor-not-allowed disabled:opacity-50"
 										>
 											{t("r.print")}
 										</button>
 									</div>
 								</div>
 								{isInventoryPriceHistoryLoading ? (
-									<p className="text-md! text-[#9ca3af]">
-										{t("inventory.priceHistoryLoading")}
-									</p>
+									<p className="text-[#9ca3af] text-md!">{t("inventory.priceHistoryLoading")}</p>
 								) : inventoryPriceHistory.length < 1 ? (
-									<p className="text-md! text-[#9ca3af]">
-										{t("inventory.priceHistoryEmpty")}
-									</p>
+									<p className="text-[#9ca3af] text-md!">{t("inventory.priceHistoryEmpty")}</p>
 								) : (
 									<div className="max-h-40 space-y-2 overflow-auto">
 										{inventoryPriceHistory.map((entry) => (
-											<div
-												key={entry.id}
-												className="rounded border border-[#2a2a35] bg-white dark:bg-[#111114] p-2"
-											>
-												<p className="text-sm! text-[#9ca3af]">
-													{new Date(entry.timestamp).toLocaleString(
-														uiLanguage === "ar" ? "ar-EG" : "en-US",
-													)}{" "}
-													• {entry.changedByName}
+											<div key={entry.id} className="rounded border border-[#2a2a35] bg-white p-2 dark:bg-[#111114]">
+												<p className="text-[#9ca3af] text-sm!">
+													{new Date(entry.timestamp).toLocaleString(uiLanguage === "ar" ? "ar-EG" : "en-US")} •{" "}
+													{entry.changedByName}
 												</p>
-												<p className="text-md text-[#f1f1f3]">
-													{t("inventory.costPrice")}:{" "}
-													{entry.oldCostPrice === null
-														? "—"
-														: money(entry.oldCostPrice)}{" "}
-													→{" "}
-													{entry.newCostPrice === null
-														? "—"
-														: money(entry.newCostPrice)}
+												<p className="text-[#f1f1f3] text-md">
+													{t("inventory.costPrice")}: {entry.oldCostPrice === null ? "—" : money(entry.oldCostPrice)} →{" "}
+													{entry.newCostPrice === null ? "—" : money(entry.newCostPrice)}
 												</p>
-												<p className="text-md text-[#f1f1f3]">
-													{t("inventory.retailPrice")}:{" "}
-													{entry.oldSellPrice === null
-														? "—"
-														: money(entry.oldSellPrice)}{" "}
-													→{" "}
-													{entry.newSellPrice === null
-														? "—"
-														: money(entry.newSellPrice)}
+												<p className="text-[#f1f1f3] text-md">
+													{t("inventory.retailPrice")}: {entry.oldSellPrice === null ? "—" : money(entry.oldSellPrice)}{" "}
+													→ {entry.newSellPrice === null ? "—" : money(entry.newSellPrice)}
 												</p>
 												{entry.reason ? (
-													<p className="text-xs text-[#9ca3af]">
+													<p className="text-[#9ca3af] text-xs">
 														{t("inventory.priceChangeReason")}: {entry.reason}
 													</p>
 												) : null}
@@ -3323,16 +2913,10 @@ function AppGlobalModals() {
 			) : null}
 
 			{isExpenseModalOpen ? (
-				<Modal
-					title={t("expenses.addExpense")}
-					open={isExpenseModalOpen}
-					onClose={() => setIsExpenseModalOpen(false)}
-				>
+				<Modal title={t("expenses.addExpense")} open={isExpenseModalOpen} onClose={() => setIsExpenseModalOpen(false)}>
 					<div className="grid grid-cols-1 gap-2">
 						<label className="space-y-1">
-							<span className="text-[11px] text-[#9ca3af]">
-								{t("common.description")}
-							</span>
+							<span className="text-[#9ca3af] text-[11px]">{t("common.description")}</span>
 							<input
 								aria-label={t("common.description")}
 								value={expenseForm.description}
@@ -3346,15 +2930,9 @@ function AppGlobalModals() {
 								className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
 							/>
 						</label>
-						{expenseErrors.description ? (
-							<p className="text-xs text-[#ef4444]">
-								{expenseErrors.description}
-							</p>
-						) : null}
+						{expenseErrors.description ? <p className="text-[#ef4444] text-xs">{expenseErrors.description}</p> : null}
 						<label className="space-y-1">
-							<span className="text-[11px] text-[#9ca3af]">
-								{t("common.amount")}
-							</span>
+							<span className="text-[#9ca3af] text-[11px]">{t("common.amount")}</span>
 							<input
 								aria-label={t("common.amount")}
 								type="number"
@@ -3370,9 +2948,7 @@ function AppGlobalModals() {
 								className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
 							/>
 						</label>
-						{expenseErrors.amount ? (
-							<p className="text-xs text-[#ef4444]">{expenseErrors.amount}</p>
-						) : null}
+						{expenseErrors.amount ? <p className="text-[#ef4444] text-xs">{expenseErrors.amount}</p> : null}
 						<ExpenseCategoryPicker
 							value={expenseForm.category}
 							onChange={(nextCategory) =>
@@ -3386,9 +2962,7 @@ function AppGlobalModals() {
 							inputClassName="py-2 text-sm"
 						/>
 						<label className="space-y-1">
-							<span className="text-[11px] text-[#9ca3af]">
-								{t("common.date")}
-							</span>
+							<span className="text-[#9ca3af] text-[11px]">{t("common.date")}</span>
 							<input
 								aria-label={t("common.date")}
 								type="datetime-local"
@@ -3402,13 +2976,9 @@ function AppGlobalModals() {
 								className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
 							/>
 						</label>
-						{expenseErrors.paidAt ? (
-							<p className="text-xs text-[#ef4444]">{expenseErrors.paidAt}</p>
-						) : null}
+						{expenseErrors.paidAt ? <p className="text-[#ef4444] text-xs">{expenseErrors.paidAt}</p> : null}
 						<label className="space-y-1">
-							<span className="text-[11px] text-[#9ca3af]">
-								{t("common.notes")}
-							</span>
+							<span className="text-[#9ca3af] text-[11px]">{t("common.notes")}</span>
 							<textarea
 								aria-label={t("common.notes")}
 								value={expenseForm.notes}
@@ -3422,11 +2992,9 @@ function AppGlobalModals() {
 								className="h-20 w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
 							/>
 						</label>
-						<div className="flex gap-2 items-end">
+						<div className="flex items-end gap-2">
 							<label className="w-full space-y-1">
-								<span className="text-[11px] text-[#9ca3af]">
-									{t("expenses.receiptImagePathOptional")}
-								</span>
+								<span className="text-[#9ca3af] text-[11px]">{t("expenses.receiptImagePathOptional")}</span>
 								<input
 									aria-label={t("expenses.receiptImagePathOptional")}
 									value={expenseForm.receiptPath}
@@ -3455,7 +3023,7 @@ function AppGlobalModals() {
 										return result;
 									})
 								}
-								className="rounded-md h-11 mb-0.5 border border-[#2a2a35] px-3 py-2 text-xs"
+								className="mb-0.5 h-11 rounded-md border border-[#2a2a35] px-3 py-2 text-xs"
 							>
 								{t("common.choose")}
 							</button>
@@ -3463,7 +3031,7 @@ function AppGlobalModals() {
 						<button
 							type="button"
 							onClick={submitExpenseForm}
-							className="rounded-md bg-[#6366f1] px-3 py-2 text-sm font-medium text-white"
+							className="rounded-md bg-main px-3 py-2 font-medium text-sm text-white"
 						>
 							{t("expenses.saveExpense")}
 						</button>
@@ -3471,13 +3039,100 @@ function AppGlobalModals() {
 				</Modal>
 			) : null}
 
+			{isDebtModalOpen ? (
+				<Modal
+					title={uiLanguage === "ar" ? "إضافة دين" : "Add Debt"}
+					open={isDebtModalOpen}
+					onClose={closeDebtModal}
+				>
+					<div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+						<label className="space-y-1 md:col-span-2">
+							<span className="text-[#9ca3af] text-[11px]">{uiLanguage === "ar" ? "عنوان الدين" : "Debt title"}</span>
+							<input
+								value={debtForm.title}
+								onChange={(event) => setDebtForm((prev) => ({ ...prev, title: event.target.value }))}
+								className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+							/>
+							{debtErrors.title ? <p className="text-[#ef4444] text-xs">{debtErrors.title}</p> : null}
+						</label>
+						<label className="space-y-1">
+							<span className="text-[#9ca3af] text-[11px]">{uiLanguage === "ar" ? "اسم الشخص" : "Person name"}</span>
+							<input
+								value={debtForm.personName}
+								onChange={(event) => setDebtForm((prev) => ({ ...prev, personName: event.target.value }))}
+								className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+							/>
+							{debtErrors.personName ? <p className="text-[#ef4444] text-xs">{debtErrors.personName}</p> : null}
+						</label>
+						<label className="space-y-1">
+							<span className="text-[#9ca3af] text-[11px]">{uiLanguage === "ar" ? "النوع" : "Type"}</span>
+							<select
+								value={debtForm.debtType}
+								onChange={(event) =>
+									setDebtForm((prev) => ({
+										...prev,
+										debtType: event.target.value === "OWED_TO_ME" ? "OWED_TO_ME" : "OWE",
+									}))
+								}
+								className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+							>
+								<option value="OWE">{uiLanguage === "ar" ? "عليّ" : "I owe"}</option>
+								<option value="OWED_TO_ME">{uiLanguage === "ar" ? "لي" : "Owed to me"}</option>
+							</select>
+						</label>
+						<label className="space-y-1">
+							<span className="text-[#9ca3af] text-[11px]">{t("common.amount")}</span>
+							<input
+								type="number"
+								step="0.01"
+								value={debtForm.totalAmount}
+								onChange={(event) => setDebtForm((prev) => ({ ...prev, totalAmount: event.target.value }))}
+								className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+							/>
+							{debtErrors.totalAmount ? <p className="text-[#ef4444] text-xs">{debtErrors.totalAmount}</p> : null}
+						</label>
+						<label className="space-y-1">
+							<span className="text-[#9ca3af] text-[11px]">{uiLanguage === "ar" ? "تاريخ الإنشاء" : "Created date"}</span>
+							<input
+								type="date"
+								value={debtForm.createdAt}
+								onChange={(event) => setDebtForm((prev) => ({ ...prev, createdAt: event.target.value }))}
+								className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+							/>
+							{debtErrors.createdAt ? <p className="text-[#ef4444] text-xs">{debtErrors.createdAt}</p> : null}
+						</label>
+						<label className="space-y-1">
+							<span className="text-[#9ca3af] text-[11px]">{uiLanguage === "ar" ? "تاريخ الاستحقاق" : "Due date"}</span>
+							<input
+								type="date"
+								value={debtForm.dueDate}
+								onChange={(event) => setDebtForm((prev) => ({ ...prev, dueDate: event.target.value }))}
+								className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+							/>
+							{debtErrors.dueDate ? <p className="text-[#ef4444] text-xs">{debtErrors.dueDate}</p> : null}
+						</label>
+						<label className="space-y-1 md:col-span-2">
+							<span className="text-[#9ca3af] text-[11px]">{t("common.notes")}</span>
+							<textarea
+								value={debtForm.notes}
+								onChange={(event) => setDebtForm((prev) => ({ ...prev, notes: event.target.value }))}
+								className="h-20 w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+							/>
+						</label>
+						<button
+							type="button"
+							onClick={submitDebtForm}
+							className="rounded-md bg-main px-3 py-2 font-medium text-sm text-white md:col-span-2"
+						>
+							{uiLanguage === "ar" ? "حفظ الدين" : "Save debt"}
+						</button>
+					</div>
+				</Modal>
+			) : null}
+
 			{isInvoiceModalOpen ? (
 				<Modal
-					title={
-						editingInvoiceId
-							? t("invoices.editInvoice")
-							: t("invoices.createInvoice")
-					}
+					title={editingInvoiceId ? t("invoices.editInvoice") : t("invoices.createInvoice")}
 					open={isInvoiceModalOpen}
 					onClose={closeInvoiceModal}
 				>
@@ -3534,7 +3189,7 @@ function AppGlobalModals() {
 								}))
 							}
 							disabled={Boolean(editingInvoiceId)}
-							options={sales.rows.map((sale: any) => ({
+							options={sales.rows.map((sale: Sale) => ({
 								value: `${sale.id}`,
 								label: sale.saleNumber,
 								searchText: `${sale.id} ${sale.saleNumber} ${sale.customer?.name || ""}`,
@@ -3542,9 +3197,7 @@ function AppGlobalModals() {
 							allowCustomValue={false}
 						/>
 						<label className="space-y-1">
-							<span className="text-[11px] text-[#9ca3af]">
-								{t("invoices.subtotal")}
-							</span>
+							<span className="text-[#9ca3af] text-[11px]">{t("invoices.subtotal")}</span>
 							<input
 								aria-label={t("invoices.subtotal")}
 								type="number"
@@ -3561,9 +3214,7 @@ function AppGlobalModals() {
 							/>
 						</label>
 						<label className="space-y-1">
-							<span className="text-[11px] text-[#9ca3af]">
-								{t("invoices.taxRatePercent")}
-							</span>
+							<span className="text-[#9ca3af] text-[11px]">{t("invoices.taxRatePercent")}</span>
 							<input
 								aria-label={t("invoices.taxRatePercent")}
 								type="number"
@@ -3580,9 +3231,7 @@ function AppGlobalModals() {
 							/>
 						</label>
 						<label className="space-y-1">
-							<span className="text-[11px] text-[#9ca3af]">
-								{t("sales.discount")}
-							</span>
+							<span className="text-[#9ca3af] text-[11px]">{t("sales.discount")}</span>
 							<input
 								aria-label={t("sales.discount")}
 								type="number"
@@ -3599,9 +3248,7 @@ function AppGlobalModals() {
 							/>
 						</label>
 						<label className="space-y-1">
-							<span className="text-[11px] text-[#9ca3af]">
-								{t("invoices.amountPaid")}
-							</span>
+							<span className="text-[#9ca3af] text-[11px]">{t("invoices.amountPaid")}</span>
 							<input
 								aria-label={t("invoices.amountPaid")}
 								type="number"
@@ -3618,9 +3265,7 @@ function AppGlobalModals() {
 							/>
 						</label>
 						<label className="space-y-1">
-							<span className="text-[11px] text-[#9ca3af]">
-								{t("invoices.dueDate")}
-							</span>
+							<span className="text-[#9ca3af] text-[11px]">{t("invoices.dueDate")}</span>
 							<input
 								aria-label={t("invoices.dueDate")}
 								type="datetime-local"
@@ -3634,10 +3279,8 @@ function AppGlobalModals() {
 								className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
 							/>
 						</label>
-						<label className="md:col-span-2 space-y-1">
-							<span className="text-[11px] text-[#9ca3af]">
-								{t("common.notes")}
-							</span>
+						<label className="space-y-1 md:col-span-2">
+							<span className="text-[#9ca3af] text-[11px]">{t("common.notes")}</span>
 							<textarea
 								aria-label={t("common.notes")}
 								value={invoiceForm.notes}
@@ -3654,11 +3297,9 @@ function AppGlobalModals() {
 						<button
 							type="button"
 							onClick={submitInvoiceForm}
-							className="md:col-span-2 rounded-md bg-[#6366f1] px-3 py-2 text-sm font-medium text-white"
+							className="rounded-md bg-main px-3 py-2 font-medium text-sm text-white md:col-span-2"
 						>
-							{editingInvoiceId
-								? t("invoices.updateInvoice")
-								: t("invoices.createInvoice")}
+							{editingInvoiceId ? t("invoices.updateInvoice") : t("invoices.createInvoice")}
 						</button>
 					</div>
 				</Modal>
@@ -3666,11 +3307,7 @@ function AppGlobalModals() {
 
 			{isTechnicianModalOpen ? (
 				<Modal
-					title={
-						editingTechnicianId
-							? t("settings.editTechnician")
-							: t("settings.addTechnician")
-					}
+					title={editingTechnicianId ? t("settings.editTechnician") : t("settings.addTechnician")}
 					open={isTechnicianModalOpen}
 					onClose={() => {
 						setIsTechnicianModalOpen(false);
@@ -3680,9 +3317,7 @@ function AppGlobalModals() {
 				>
 					<div className="grid grid-cols-1 gap-2">
 						<label className="space-y-1">
-							<span className="text-[11px] text-[#9ca3af]">
-								{t("common.name")}
-							</span>
+							<span className="text-[#9ca3af] text-[11px]">{t("common.name")}</span>
 							<input
 								aria-label={t("common.name")}
 								value={technicianForm.name}
@@ -3697,9 +3332,7 @@ function AppGlobalModals() {
 							/>
 						</label>
 						<label className="space-y-1">
-							<span className="text-[11px] text-[#9ca3af]">
-								{t("common.phone")}
-							</span>
+							<span className="text-[#9ca3af] text-[11px]">{t("common.phone")}</span>
 							<input
 								aria-label={t("common.phone")}
 								value={technicianForm.phone}
@@ -3714,9 +3347,7 @@ function AppGlobalModals() {
 							/>
 						</label>
 						<label className="space-y-1">
-							<span className="text-[11px] text-[#9ca3af]">
-								{t("settings.specialty")}
-							</span>
+							<span className="text-[#9ca3af] text-[11px]">{t("settings.specialty")}</span>
 							<input
 								aria-label={t("settings.specialty")}
 								value={technicianForm.specialty}
@@ -3733,7 +3364,7 @@ function AppGlobalModals() {
 						<button
 							type="button"
 							onClick={saveTechnician}
-							className="rounded-md bg-[#6366f1] px-3 py-2 text-sm font-medium text-white"
+							className="rounded-md bg-main px-3 py-2 font-medium text-sm text-white"
 						>
 							{editingTechnicianId ? t("common.save") : t("common.create")}
 						</button>
@@ -3743,9 +3374,7 @@ function AppGlobalModals() {
 
 			{isSupplierModalOpen ? (
 				<Modal
-					title={
-						editingSupplierId ? t("settings.editSupplier") : t("add.supplier")
-					}
+					title={editingSupplierId ? t("settings.editSupplier") : t("add.supplier")}
 					open={isSupplierModalOpen}
 					onClose={() => {
 						setIsSupplierModalOpen(false);
@@ -3756,9 +3385,7 @@ function AppGlobalModals() {
 				>
 					<div className="grid grid-cols-1 gap-2">
 						<label className="space-y-1">
-							<span className="text-[11px] text-[#9ca3af]">
-								{t("common.name")}
-							</span>
+							<span className="text-[#9ca3af] text-[11px]">{t("common.name")}</span>
 							<input
 								aria-label={t("common.name")}
 								value={supplierForm.name}
@@ -3773,9 +3400,7 @@ function AppGlobalModals() {
 							/>
 						</label>
 						<label className="space-y-1">
-							<span className="text-[11px] text-[#9ca3af]">
-								{t("settings.contactPerson")}
-							</span>
+							<span className="text-[#9ca3af] text-[11px]">{t("settings.contactPerson")}</span>
 							<input
 								aria-label={t("settings.contactPerson")}
 								value={supplierForm.contactPerson}
@@ -3790,9 +3415,7 @@ function AppGlobalModals() {
 							/>
 						</label>
 						<label className="space-y-1">
-							<span className="text-[11px] text-[#9ca3af]">
-								{t("common.phone")}
-							</span>
+							<span className="text-[#9ca3af] text-[11px]">{t("common.phone")}</span>
 							<input
 								aria-label={t("common.phone")}
 								value={supplierForm.phone}
@@ -3807,9 +3430,7 @@ function AppGlobalModals() {
 							/>
 						</label>
 						<label className="space-y-1">
-							<span className="text-[11px] text-[#9ca3af]">
-								{t("common.email")}
-							</span>
+							<span className="text-[#9ca3af] text-[11px]">{t("common.email")}</span>
 							<input
 								aria-label={t("common.email")}
 								value={supplierForm.email}
@@ -3824,9 +3445,7 @@ function AppGlobalModals() {
 							/>
 						</label>
 						<label className="space-y-1">
-							<span className="text-[11px] text-[#9ca3af]">
-								{t("customers.address")}
-							</span>
+							<span className="text-[#9ca3af] text-[11px]">{t("customers.address")}</span>
 							<textarea
 								aria-label={t("customers.address")}
 								value={supplierForm.address}
@@ -3843,7 +3462,7 @@ function AppGlobalModals() {
 						<button
 							type="button"
 							onClick={saveSupplier}
-							className="rounded-md bg-[#6366f1] px-3 py-2 text-sm font-medium text-white"
+							className="rounded-md bg-main px-3 py-2 font-medium text-sm text-white"
 						>
 							{editingSupplierId ? t("common.save") : t("common.create")}
 						</button>
@@ -3852,48 +3471,35 @@ function AppGlobalModals() {
 			) : null}
 
 			{isSetupWizardOpen ? (
-				<Modal
-					title={t("settings.firstLaunchSetup")}
-					open={isSetupWizardOpen}
-					onClose={() => {}}
-					noClose={false}
-				>
+				<Modal title={t("settings.firstLaunchSetup")} open={isSetupWizardOpen} onClose={() => {}} noClose={false}>
 					<div className="space-y-2 text-sm">
-						<div className="flex justify-start px-4 rounded-lg border border-[#2a2a35] p-2 gap-8">
-							<label className="flex flex-row gap-4 justify-center items-center">
+						<div className="flex justify-start gap-8 rounded-lg border border-[#2a2a35] p-2 px-4">
+							<label className="flex flex-row items-center justify-center gap-4">
 								<p> {t("settings.language")}</p>
 								<select
 									value={uiLanguage}
-									onChange={(event) =>
-										setUiLanguage(event.target.value as "en" | "ar")
-									}
-									className="rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-sm!"
+									onChange={(event) => setUiLanguage(event.target.value as "en" | "ar")}
+									className="rounded border border-[#2a2a35] bg-main-black px-2 py-1 text-sm!"
 								>
 									<option value="en">{t("lang.en")}</option>
 									<option value="ar">{t("lang.ar")}</option>
 								</select>
 							</label>
-							<label className="flex flex-row gap-4 justify-center items-center">
+							<label className="flex flex-row items-center justify-center gap-4">
 								<p>{t("settings.theme")}</p>
 								<select
 									value={uiTheme}
-									onChange={(event) =>
-										setUiTheme(event.target.value as "dark" | "light")
-									}
-									className="rounded border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-sm"
+									onChange={(event) => setUiTheme(event.target.value as "dark" | "light")}
+									className="rounded border border-[#2a2a35] bg-main-black px-2 py-1 text-sm"
 								>
 									<option value="dark">{t("theme.dark")}</option>
 									<option value="light">{t("theme.light")}</option>
 								</select>
 							</label>
 						</div>
-						<p className="text-[#9ca3af] text-center text-md! mt-4">
-							{t("settings.setShopInfoFinishSetup")}
-						</p>
-						<label className="block mb-4">
-							<span className="text-md mb-1 text-[#9ca3af]">
-								{t("settings.shopName")}
-							</span>
+						<p className="mt-4 text-center text-[#9ca3af] text-md!">{t("settings.setShopInfoFinishSetup")}</p>
+						<label className="mb-4 block">
+							<span className="mb-1 text-[#9ca3af] text-md">{t("settings.shopName")}</span>
 							<input
 								aria-label={t("settings.shopName")}
 								value={settingsForm.shopName}
@@ -3904,13 +3510,11 @@ function AppGlobalModals() {
 									}))
 								}
 								placeholder={t("settings.shopName")}
-								className="w-full rounded-md text-md! mt-1 border border-[#2a2a35] bg-[#0f0f10] px-3 py-2"
+								className="mt-1 w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-md!"
 							/>
 						</label>
-						<label className="block mb-4">
-							<span className="text-md mb-1 text-[#9ca3af]">
-								{t("common.phone")}
-							</span>
+						<label className="mb-4 block">
+							<span className="mb-1 text-[#9ca3af] text-md">{t("common.phone")}</span>
 							<input
 								aria-label={t("common.phone")}
 								value={settingsForm.phone}
@@ -3921,13 +3525,11 @@ function AppGlobalModals() {
 									}))
 								}
 								placeholder={t("common.phone")}
-								className="w-full rounded-md border mt-1 text-md! border-[#2a2a35] bg-[#0f0f10] px-3 py-2"
+								className="mt-1 w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-md!"
 							/>
 						</label>
-						<label className="block mb-4">
-							<span className="text-md mb-1 text-[#9ca3af]">
-								{t("customers.address")}
-							</span>
+						<label className="mb-4 block">
+							<span className="mb-1 text-[#9ca3af] text-md">{t("customers.address")}</span>
 							<input
 								aria-label={t("customers.address")}
 								value={settingsForm.address}
@@ -3938,13 +3540,11 @@ function AppGlobalModals() {
 									}))
 								}
 								placeholder={t("customers.address")}
-								className="w-full rounded-md border mt-1 text-md! border-[#2a2a35] bg-[#0f0f10] px-3 py-2"
+								className="mt-1 w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-md!"
 							/>
 						</label>
-						<label className="block mb-4">
-							<span className="text-md mb-1 text-[#9ca3af]">
-								{t("common.email")}
-							</span>
+						<label className="mb-4 block">
+							<span className="mb-1 text-[#9ca3af] text-md">{t("common.email")}</span>
 							<input
 								aria-label={t("common.email")}
 								value={settingsForm.email}
@@ -3955,13 +3555,11 @@ function AppGlobalModals() {
 									}))
 								}
 								placeholder={t("common.email")}
-								className="w-full rounded-md border mt-1 text-md! border-[#2a2a35] bg-[#0f0f10] px-3 py-2"
+								className="mt-1 w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-md!"
 							/>
 						</label>
-						<label className="block mb-4!">
-							<span className="text-md mb-1 text-[#9ca3af]">
-								{t("settings.defaultTaxRatePercent")}
-							</span>
+						<label className="mb-4! block">
+							<span className="mb-1 text-[#9ca3af] text-md">{t("settings.defaultTaxRatePercent")}</span>
 							<input
 								aria-label={t("settings.defaultTaxRatePercent")}
 								type="number"
@@ -3973,13 +3571,13 @@ function AppGlobalModals() {
 									}))
 								}
 								placeholder={t("settings.defaultTaxRatePercent")}
-								className="w-full rounded-md border mt-1 text-md! border-[#2a2a35] bg-[#0f0f10] px-3 py-2"
+								className="mt-1 w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-md!"
 							/>
 						</label>
 						<button
 							type="button"
 							onClick={completeSetupWizard}
-							className="rounded-md text-md! mt-4 bg-[#6366f1] px-3 py-2 text-white"
+							className="mt-4 rounded-md bg-main px-3 py-2 text-md! text-white"
 						>
 							{t("settings.finishSetup")}
 						</button>

@@ -39,7 +39,10 @@ const run = async () => {
 			data: {
 				name: `Cancel Part ${suffix} ${token}`,
 				sku: `CAN-${suffix}-${token}`,
+				category: "Regression",
+				type: "BOTH",
 				quantity: 9,
+				minQuantity: 0,
 				costPrice: 100,
 				sellPrice: 150,
 			},
@@ -153,30 +156,22 @@ const run = async () => {
 		console.log("Repair cancellation accounting test passed.");
 	} finally {
 		for (const invoiceId of ids.invoices) {
-			await prisma.$executeRawUnsafe(
-				`DELETE FROM "DebtPayment" WHERE debt_id IN (
+			await prisma
+				.$executeRawUnsafe(
+					`DELETE FROM "DebtPayment" WHERE debt_id IN (
 				   SELECT id FROM "Debt" WHERE notes LIKE ?
 				 )`,
-				`%AUTO_DEBT|invoiceId=${invoiceId}%`,
-			).catch(() => {});
-			await prisma.$executeRawUnsafe(
-				`DELETE FROM "Debt" WHERE notes LIKE ?`,
-				`%AUTO_DEBT|invoiceId=${invoiceId}%`,
-			).catch(() => {});
-			await prisma.$executeRawUnsafe(
-				`DELETE FROM "RepairPartReturn" WHERE "invoiceId" = ?`,
-				invoiceId,
-			).catch(() => {});
-			await prisma.$executeRawUnsafe(
-				`DELETE FROM "RepairReturn" WHERE "invoiceId" = ?`,
-				invoiceId,
-			).catch(() => {});
+					`%AUTO_DEBT|invoiceId=${invoiceId}%`,
+				)
+				.catch(() => {});
+			await prisma
+				.$executeRawUnsafe(`DELETE FROM "Debt" WHERE notes LIKE ?`, `%AUTO_DEBT|invoiceId=${invoiceId}%`)
+				.catch(() => {});
+			await prisma.$executeRawUnsafe(`DELETE FROM "RepairPartReturn" WHERE "invoiceId" = ?`, invoiceId).catch(() => {});
+			await prisma.$executeRawUnsafe(`DELETE FROM "RepairReturn" WHERE "invoiceId" = ?`, invoiceId).catch(() => {});
 		}
 		for (const invoiceId of ids.invoices) {
-			await prisma.$executeRawUnsafe(
-				`DELETE FROM "RefundRecord" WHERE "invoiceId" = ?`,
-				invoiceId,
-			).catch(() => {});
+			await prisma.$executeRawUnsafe(`DELETE FROM "RefundRecord" WHERE "invoiceId" = ?`, invoiceId).catch(() => {});
 		}
 		await prisma.invoice.deleteMany({ where: { id: { in: ids.invoices } } }).catch(() => {});
 		await prisma.repairJobPart.deleteMany({ where: { id: { in: ids.parts } } }).catch(() => {});

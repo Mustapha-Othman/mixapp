@@ -1,8 +1,8 @@
 import { Save, UserPlus, UserX } from "lucide-react";
-import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { cn } from "../../lib/utils";
-import type { RepairPriority } from "../../types/database";
+import type { RepairJobInput, RepairPriority } from "../../types/database";
 import { useLang } from "../hooks/useLang";
 import { useAppActionsStore } from "../stores/appActionsStore";
 import { useCustomerStore } from "../stores/customerStore";
@@ -40,13 +40,6 @@ const INITIAL_REPAIR_FORM = {
 };
 const DEVICE_REGEX =
 	/(iphone|ايفون|samsung|سامسونج|galaxy|شاومي|xiaomi|redmi|ريدمي|poco|بوكو|pixel)\s*(note|s|a|x)?\s*\d{1,3}\s*(pro|max|plus|ultra)?/i;
-const XIAOMI_REGEX =
-	/(xiaomi|شاومي|redmi|ريدمي|poco|بوكو)\s*(note|mix|c|f|x)?\s*\d{1,3}\s*(pro|plus|ultra|lite|max)?/i;
-
-const SAMSUNG_REGEX =
-	/(samsung|سامسونج)\s*(galaxy)?\s*[asmfz]?\s*\d{1,3}\s*(ultra|plus|fe)?/i;
-
-const IPHONE_REGEX = /(iphone|ايفون)\s*(\d{1,2}|se)\s*(pro|max|plus)?/i;
 export function detectDeviceName(input: string): string[] {
 	if (!input) return KNOWN_DEVICE_NAMES;
 
@@ -54,9 +47,7 @@ export function detectDeviceName(input: string): string[] {
 
 	const regexMatch = DEVICE_REGEX.test(normalized);
 
-	const results = KNOWN_DEVICE_NAMES.filter((device) =>
-		device.toLowerCase().includes(normalized),
-	);
+	const results = KNOWN_DEVICE_NAMES.filter((device) => device.toLowerCase().includes(normalized));
 
 	// fallback regex suggestion
 	if (results.length === 0 && regexMatch) {
@@ -748,7 +739,7 @@ function AppRepairModal() {
 }
 
 function AppRepairModalContent() {
-	const { t, uiLanguage } = useLang();
+	const { t } = useLang();
 	const setIsRepairModalOpen = useUiStore((state) => state.setIsRepairModalOpen);
 
 	const {
@@ -758,9 +749,7 @@ function AppRepairModalContent() {
 		setRepairErrors,
 		repairCredentialMode,
 		setRepairCredentialMode,
-		isRepairCustomerMenuOpen,
 		setIsRepairCustomerMenuOpen,
-		repairCustomerSearch,
 		setRepairCustomerSearch,
 		isQuickCustomerOpen,
 		setIsQuickCustomerOpen,
@@ -778,9 +767,7 @@ function AppRepairModalContent() {
 			setRepairErrors: state.setRepairErrors,
 			repairCredentialMode: state.repairCredentialMode,
 			setRepairCredentialMode: state.setRepairCredentialMode,
-			isRepairCustomerMenuOpen: state.isRepairCustomerMenuOpen,
 			setIsRepairCustomerMenuOpen: state.setIsRepairCustomerMenuOpen,
-			repairCustomerSearch: state.repairCustomerSearch,
 			setRepairCustomerSearch: state.setRepairCustomerSearch,
 			isQuickCustomerOpen: state.isQuickCustomerOpen,
 			setIsQuickCustomerOpen: state.setIsQuickCustomerOpen,
@@ -793,14 +780,13 @@ function AppRepairModalContent() {
 		})),
 	);
 
-	const { customers, setSelectedCustomerId, setSelectedCustomer } =
-		useCustomerStore(
-			useShallow((state) => ({
-				customers: state.customers,
-				setSelectedCustomerId: state.setSelectedCustomerId,
-				setSelectedCustomer: state.setSelectedCustomer,
-			})),
-		);
+	const { customers, setSelectedCustomerId, setSelectedCustomer } = useCustomerStore(
+		useShallow((state) => ({
+			customers: state.customers,
+			setSelectedCustomerId: state.setSelectedCustomerId,
+			setSelectedCustomer: state.setSelectedCustomer,
+		})),
+	);
 
 	const { technicians, bootstrap } = useOperationsStore(
 		useShallow((state) => ({
@@ -816,25 +802,18 @@ function AppRepairModalContent() {
 		})),
 	);
 
-	const {
-		runTask,
-		api,
-		loadCustomers,
-		loadRepairs,
-		loadRepairDetail,
-		loadInvoices,
-		refreshBootstrap,
-	} = useAppActionsStore(
-		useShallow((state) => ({
-			runTask: state.actions.runTask,
-			api: state.actions.api,
-			loadCustomers: state.actions.loadCustomers,
-			loadRepairs: state.actions.loadRepairs,
-			loadRepairDetail: state.actions.loadRepairDetail,
-			loadInvoices: state.actions.loadInvoices,
-			refreshBootstrap: state.actions.refreshBootstrap,
-		})),
-	);
+	const { runTask, api, loadCustomers, loadRepairs, loadRepairDetail, loadInvoices, refreshBootstrap } =
+		useAppActionsStore(
+			useShallow((state) => ({
+				runTask: state.actions.runTask,
+				api: state.actions.api,
+				loadCustomers: state.actions.loadCustomers,
+				loadRepairs: state.actions.loadRepairs,
+				loadRepairDetail: state.actions.loadRepairDetail,
+				loadInvoices: state.actions.loadInvoices,
+				refreshBootstrap: state.actions.refreshBootstrap,
+			})),
+		);
 
 	const closeRepairModal = useCallback(() => {
 		setIsRepairModalOpen(false);
@@ -861,10 +840,7 @@ function AppRepairModalContent() {
 	]);
 
 	const selectedRepairCustomer = useMemo(
-		() =>
-			customers.rows.find(
-				(customer) => `${customer.id}` === repairForm.customerId,
-			) || null,
+		() => customers.rows.find((customer) => `${customer.id}` === repairForm.customerId) || null,
 		[customers.rows, repairForm.customerId],
 	);
 
@@ -952,47 +928,33 @@ function AppRepairModalContent() {
 
 		void runTask(
 			async () => {
-				const payload: Record<string, unknown> = {
+				const payload: RepairJobInput = {
 					...repairForm,
 					customerId: Number(repairForm.customerId),
 					deposit: Number(repairForm.deposit),
 					estimatedCost: Number(repairForm.estimatedCost),
-					assignedTechnicianId: repairForm.assignedTechnicianId
-						? Number(repairForm.assignedTechnicianId)
-						: null,
+					assignedTechnicianId: repairForm.assignedTechnicianId ? Number(repairForm.assignedTechnicianId) : null,
 					estimatedCompletionDate: repairForm.estimatedCompletionDate || null,
+					...(repairForm.passwordPin.trim() ? { passwordPin: repairForm.passwordPin } : {}),
 				};
-
-				if (!repairForm.passwordPin.trim()) {
-					delete payload.passwordPin;
-				}
 
 				if (editingRepairId) {
 					await api.repairs.update(editingRepairId, payload);
 					await Promise.all([
 						loadRepairs(),
-						selectedRepairId === editingRepairId
-							? loadRepairDetail(editingRepairId)
-							: Promise.resolve(),
+						selectedRepairId === editingRepairId ? loadRepairDetail(editingRepairId) : Promise.resolve(),
 						loadInvoices(),
 						refreshBootstrap(),
 					]);
 				} else {
 					const created = await api.repairs.create(payload);
 					setSelectedRepairId(created.id);
-					await Promise.all([
-						loadRepairs(),
-						loadRepairDetail(created.id),
-						loadInvoices(),
-						refreshBootstrap(),
-					]);
+					await Promise.all([loadRepairs(), loadRepairDetail(created.id), loadInvoices(), refreshBootstrap()]);
 				}
 
 				closeRepairModal();
 			},
-			editingRepairId
-				? t("repairModal.repairUpdated")
-				: t("repairModal.repairTicketCreated"),
+			editingRepairId ? t("repairModal.repairUpdated") : t("repairModal.repairTicketCreated"),
 		);
 	}, [
 		repairForm,
@@ -1026,35 +988,26 @@ function AppRepairModalContent() {
 		},
 		[t],
 	);
-	const deviceOptions = useMemo(
-		() => detectDeviceName(repairForm.deviceModel),
-		[repairForm.deviceModel],
-	);
+	const deviceOptions = useMemo(() => detectDeviceName(repairForm.deviceModel), [repairForm.deviceModel]);
 	return (
 		<Modal
-			title={
-				editingRepairId
-					? t("repairModal.editRepair")
-					: t("repairModal.newRepair")
-			}
+			title={editingRepairId ? t("repairModal.editRepair") : t("repairModal.newRepair")}
 			open={true}
 			onClose={closeRepairModal}
 			footer={
 				<button
 					type="button"
 					onClick={submitRepairForm}
-					className="md:col-span-2 w-full rounded-md bg-[#6366f1] px-3 py-2 text-sm font-medium text-white"
+					className="w-full rounded-md bg-main px-3 py-2 font-medium text-sm text-white md:col-span-2"
 				>
-					{editingRepairId
-						? t("repairModal.updateRepair")
-						: t("repairModal.createRepair")}
+					{editingRepairId ? t("repairModal.updateRepair") : t("repairModal.createRepair")}
 				</button>
 			}
 		>
 			<div className="grid grid-cols-1 gap-2 md:grid-cols-2">
-				<div className="md:col-span-2 space-y-2 rounded-lg border border-[#2a2a35] p-2">
+				<div className="space-y-2 rounded-lg border border-[#2a2a35] p-2 md:col-span-2">
 					<div className="flex flex-col gap-2 sm:flex-row sm:items-start">
-						<div className="relative flex-1 flex flex-col gap-y-2">
+						<div className="relative flex flex-1 flex-col gap-y-2">
 							<ComboBox
 								label={t("repairModal.selectCustomer")}
 								value={repairForm.customerId}
@@ -1071,14 +1024,11 @@ function AppRepairModalContent() {
 								error={repairErrors.customerId}
 							/>
 							{selectedRepairCustomer ? (
-								<p className="text-xs text-[#22c55e]">
-									{t("repairModal.selectedCustomer")}{" "}
-									{selectedRepairCustomer.name} ({selectedRepairCustomer.phone})
+								<p className="text-[#22c55e] text-xs">
+									{t("repairModal.selectedCustomer")} {selectedRepairCustomer.name} ({selectedRepairCustomer.phone})
 								</p>
 							) : (
-								<p className="text-xs text-[#6b7280]">
-									{t("repairModal.selectCustomerOrAddNew")}
-								</p>
+								<p className="text-[#6b7280] text-xs">{t("repairModal.selectCustomerOrAddNew")}</p>
 							)}
 						</div>
 
@@ -1096,10 +1046,8 @@ function AppRepairModalContent() {
 									setQuickCustomerErrors({});
 								}}
 								className={cn(
-									"rounded-md border text-white  px-3 py-2 text-md! sm:w-[170px] flex flex-col justify-center items-center",
-									isQuickCustomerOpen
-										? "bg-red-600 border-red-900"
-										: "bg-green-600 border-green-900",
+									"flex flex-col items-center justify-center rounded-md border px-3 py-2 text-md! text-white sm:w-42.5",
+									isQuickCustomerOpen ? "border-red-900 bg-red-600" : "border-green-900 bg-green-600",
 								)}
 							>
 								{isQuickCustomerOpen ? (
@@ -1117,8 +1065,8 @@ function AppRepairModalContent() {
 					</div>
 
 					{isQuickCustomerOpen ? (
-						<div className="grid grid-cols-1 gap-2 md:grid-cols-2 rounded-md border border-[#2a2a35] bg-gray-100 dark:bg-black p-2">
-							<label className="flex flex-col gap-1 text-md! text-[#9ca3af]">
+						<div className="grid grid-cols-1 gap-2 rounded-md border border-[#2a2a35] bg-gray-100 p-2 md:grid-cols-2 dark:bg-black">
+							<label className="flex flex-col gap-1 text-[#9ca3af] text-md!">
 								<span>{t("repairModal.customerName")}</span>
 								<input
 									aria-label={t("repairModal.customerName")}
@@ -1130,15 +1078,11 @@ function AppRepairModalContent() {
 										}))
 									}
 									placeholder={t("repairModal.customerName")}
-									className="rounded-md border border-gray-00 dark:border-gray-600 bg-white dark:bg-main-black px-3 py-2 text-sm"
+									className="rounded-md border border-gray-00 bg-white px-3 py-2 text-sm dark:border-gray-600 dark:bg-main-black"
 								/>
-								{quickCustomerErrors.name ? (
-									<p className="text-lg text-[#ef4444]">
-										{quickCustomerErrors.name}
-									</p>
-								) : null}
+								{quickCustomerErrors.name ? <p className="text-[#ef4444] text-lg">{quickCustomerErrors.name}</p> : null}
 							</label>
-							<label className="flex flex-col gap-1 text-md! text-[#9ca3af]">
+							<label className="flex flex-col gap-1 text-[#9ca3af] text-md!">
 								<span>{t("common.phone")}</span>
 								<input
 									aria-label={t("common.phone")}
@@ -1150,16 +1094,14 @@ function AppRepairModalContent() {
 										}))
 									}
 									placeholder={t("common.phone")}
-									className="rounded-md border border-gray-00 dark:border-gray-600 bg-white dark:bg-main-black px-3 py-2 text-sm"
+									className="rounded-md border border-gray-00 bg-white px-3 py-2 text-sm dark:border-gray-600 dark:bg-main-black"
 								/>
 								{quickCustomerErrors.phone ? (
-									<p className="text-lg text-[#ef4444]">
-										{quickCustomerErrors.phone}
-									</p>
+									<p className="text-[#ef4444] text-lg">{quickCustomerErrors.phone}</p>
 								) : null}
 							</label>
 
-							<label className="flex flex-col gap-1 text-md! text-[#9ca3af]">
+							<label className="flex flex-col gap-1 text-[#9ca3af] text-md!">
 								<span>{t("repairModal.emailOptional")}</span>
 								<input
 									aria-label={t("repairModal.emailOptional")}
@@ -1171,10 +1113,10 @@ function AppRepairModalContent() {
 										}))
 									}
 									placeholder={t("repairModal.emailOptional")}
-									className="rounded-md border border-gray-00 dark:border-gray-600 bg-white dark:bg-main-black px-3 py-2 text-sm"
+									className="rounded-md border border-gray-00 bg-white px-3 py-2 text-sm dark:border-gray-600 dark:bg-main-black"
 								/>
 							</label>
-							<label className="flex flex-col gap-1 text-md! text-[#9ca3af]">
+							<label className="flex flex-col gap-1 text-[#9ca3af] text-md!">
 								<span>{t("repairModal.addressOptional")}</span>
 								<textarea
 									aria-label={t("repairModal.addressOptional")}
@@ -1186,13 +1128,13 @@ function AppRepairModalContent() {
 										}))
 									}
 									placeholder={t("repairModal.addressOptional")}
-									className="h-10 rounded-md border border-gray-00 dark:border-gray-600 bg-white dark:bg-main-black px-3 py-2 text-sm"
+									className="h-10 rounded-md border border-gray-00 bg-white px-3 py-2 text-sm dark:border-gray-600 dark:bg-main-black"
 								/>
 							</label>
 							<button
 								type="button"
 								onClick={submitQuickCustomerFromRepair}
-								className="md:col-span-2 mt-5 rounded-md bg-[#22c55e] px-3 py-2 text-xl! font-medium text-white flex flex-row justify-center items-center gap-2"
+								className="mt-5 flex flex-row items-center justify-center gap-2 rounded-md bg-[#22c55e] px-3 py-2 font-medium text-white text-xl! md:col-span-2"
 							>
 								<Save />
 								{t("repairModal.saveAndUseThisCustomer")}
@@ -1242,7 +1184,7 @@ function AppRepairModalContent() {
 					ariaLabel={t("repairModal.deviceColor")}
 					error={repairErrors.deviceColor}
 				/>
-				<label className="flex flex-col gap-1 text-md! text-black dark:text-white">
+				<label className="flex flex-col gap-1 text-black text-md! dark:text-white">
 					<span>{t("repairModal.serialNumber")}</span>
 					<input
 						aria-label={t("repairModal.serialNumber")}
@@ -1257,7 +1199,7 @@ function AppRepairModalContent() {
 						className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
 					/>
 				</label>
-				<label className="md:col-span-2 flex flex-col gap-1 text-md! text-black dark:text-white">
+				<label className="flex flex-col gap-1 text-black text-md! md:col-span-2 dark:text-white">
 					<span>{t("repairModal.issueDescription")}</span>
 					<textarea
 						aria-label={t("repairModal.issueDescription")}
@@ -1272,24 +1214,20 @@ function AppRepairModalContent() {
 						className="h-24 rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
 					/>
 					{repairErrors.issueDescription ? (
-						<p className="text-lg text-[#ef4444]">
-							{repairErrors.issueDescription}
-						</p>
+						<p className="text-[#ef4444] text-lg">{repairErrors.issueDescription}</p>
 					) : null}
 				</label>
-				<div className="md:col-span-2 space-y-2 rounded-lg border border-[#2a2a35] p-2">
+				<div className="space-y-2 rounded-lg border border-[#2a2a35] p-2 md:col-span-2">
 					<div className="flex items-center justify-between gap-2">
-						<p className="text-md! text-black dark:text-white">
-							{t("repairModal.unlockType")}
-						</p>
+						<p className="text-black text-md! dark:text-white">{t("repairModal.unlockType")}</p>
 						<div className="flex items-center gap-0 overflow-hidden rounded-lg border border-gray-200 dark:border-gray-900">
 							<button
 								type="button"
 								onClick={() => setRepairCredentialMode("text")}
-								className={`rounded-none px-5 py-1 min-w-20 text-[11px] ${
+								className={`min-w-20 rounded-none px-5 py-1 text-[11px] ${
 									repairCredentialMode === "text"
-										? "bg-[#6366f1] text-white"
-										: "dark:text-white text-black bg-gray-100 dark:bg-black"
+										? "bg-main text-white"
+										: "bg-gray-100 text-black dark:bg-black dark:text-white"
 								}`}
 							>
 								{t("repairModal.text")}
@@ -1297,10 +1235,10 @@ function AppRepairModalContent() {
 							<button
 								type="button"
 								onClick={() => setRepairCredentialMode("pattern")}
-								className={`rounded-none px-5 py-1 min-w-20 text-[11px] ${
+								className={`min-w-20 rounded-none px-5 py-1 text-[11px] ${
 									repairCredentialMode === "pattern"
-										? "bg-[#6366f1] text-white z"
-										: "text-black dark:text-white bg-gray-100 dark:bg-black"
+										? "z bg-main text-white"
+										: "bg-gray-100 text-black dark:bg-black dark:text-white"
 								}`}
 							>
 								{t("repairModal.pattern")}
@@ -1334,7 +1272,7 @@ function AppRepairModalContent() {
 						)}
 					</div>
 				</div>
-				<label className="flex flex-col gap-1 text-md! text-black dark:text-white">
+				<label className="flex flex-col gap-1 text-black text-md! dark:text-white">
 					<span>{t("r.priority")}</span>
 					<select
 						aria-label={t("r.priority")}
@@ -1354,7 +1292,7 @@ function AppRepairModalContent() {
 						))}
 					</select>
 				</label>
-				<label className="flex flex-col gap-1 text-md! text-black dark:text-white">
+				<label className="flex flex-col gap-1 text-black text-md! dark:text-white">
 					<span>{t("repairModal.depositPaidNowOptional")}</span>
 					<input
 						aria-label={t("repairModal.depositPaidNowOptional")}
@@ -1371,7 +1309,7 @@ function AppRepairModalContent() {
 						className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
 					/>
 				</label>
-				<label className="flex flex-col gap-1 text-md! text-black dark:text-white">
+				<label className="flex flex-col gap-1 text-black text-md! dark:text-white">
 					<span>{t("repairModal.estimatedTotalRepairCost")}</span>
 					<input
 						aria-label={t("repairModal.estimatedTotalRepairCost")}
@@ -1388,7 +1326,7 @@ function AppRepairModalContent() {
 						className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
 					/>
 				</label>
-				<label className="flex flex-col gap-1 text-md! text-black dark:text-white">
+				<label className="flex flex-col gap-1 text-black text-md! dark:text-white">
 					<span>{t("r.est.completion")}</span>
 					<input
 						aria-label={t("r.est.completion")}
@@ -1403,7 +1341,7 @@ function AppRepairModalContent() {
 						className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
 					/>
 				</label>
-				<label className="flex flex-col gap-1 text-md! text-black dark:text-white">
+				<label className="flex flex-col gap-1 text-black text-md! dark:text-white">
 					<span>{t("repairModal.assignTechnician")}</span>
 					<select
 						aria-label={t("repairModal.assignTechnician")}
@@ -1425,7 +1363,7 @@ function AppRepairModalContent() {
 					</select>
 				</label>
 
-				<label className="md:col-span-2 flex flex-col gap-1 text-md! text-black dark:text-white">
+				<label className="flex flex-col gap-1 text-black text-md! md:col-span-2 dark:text-white">
 					<span>{t("internal.notes")}</span>
 					<textarea
 						aria-label={t("internal.notes")}

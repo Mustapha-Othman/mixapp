@@ -13,7 +13,7 @@ export type CustomerQueryState = {
 	sortOrder: SortOrder;
 };
 
-const emptyResult = <T,>(): ApiListResult<T> => ({
+const emptyResult = <T>(): ApiListResult<T> => ({
 	rows: [],
 	total: 0,
 	page: 1,
@@ -48,19 +48,13 @@ export const useCustomerStore = create<CustomerStoreState>((set) => ({
 	selectedCustomer: null,
 	setCustomerQuery: (nextValue) =>
 		set((state) => ({
-			customerQuery:
-				typeof nextValue === "function"
-					? nextValue(state.customerQuery)
-					: nextValue,
+			customerQuery: typeof nextValue === "function" ? nextValue(state.customerQuery) : nextValue,
 		})),
 	setCustomers: (nextValue) => set({ customers: nextValue }),
 	setSelectedCustomerId: (nextValue) => set({ selectedCustomerId: nextValue }),
 	setSelectedCustomer: (nextValue) =>
 		set((state) => ({
-			selectedCustomer:
-				typeof nextValue === "function"
-					? nextValue(state.selectedCustomer)
-					: nextValue,
+			selectedCustomer: typeof nextValue === "function" ? nextValue(state.selectedCustomer) : nextValue,
 		})),
 	resetCustomerStore: () =>
 		set({

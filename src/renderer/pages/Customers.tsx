@@ -17,8 +17,8 @@ import {
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useShallow } from "zustand/react/shallow";
-import type { Customer } from "../../types/database";
 import { cn } from "../../lib/utils";
+import type { Customer, RepairJob, Sale, WhatsAppBroadcastResult } from "../../types/database";
 import Modal from "../components/Modal";
 import Pager from "../components/Pager";
 import { useLang } from "../hooks/useLang";
@@ -41,14 +41,7 @@ type SortField =
 const text = (isArabic: boolean, ar: string, en: string) => (isArabic ? ar : en);
 
 const searchableTextForCustomer = (customer: Customer) =>
-	[
-		customer.id,
-		customer.name,
-		customer.phone,
-		customer.whatsappNumber,
-		customer.email,
-		customer.address,
-	]
+	[customer.id, customer.name, customer.phone, customer.whatsappNumber, customer.email, customer.address]
 		.filter(Boolean)
 		.join(" ")
 		.toLowerCase();
@@ -110,15 +103,14 @@ function CustomersPage() {
 			isAdmin: state.actions.isAdmin,
 		})),
 	);
-	const { bootstrap, setSelectedInvoiceId, setSelectedInvoice, setInvoiceQuery } =
-		useOperationsStore(
-			useShallow((state) => ({
-				bootstrap: state.bootstrap,
-				setSelectedInvoiceId: state.setSelectedInvoiceId,
-				setSelectedInvoice: state.setSelectedInvoice,
-				setInvoiceQuery: state.setInvoiceQuery,
-			})),
-		);
+	const { bootstrap, setSelectedInvoiceId, setSelectedInvoice, setInvoiceQuery } = useOperationsStore(
+		useShallow((state) => ({
+			bootstrap: state.bootstrap,
+			setSelectedInvoiceId: state.setSelectedInvoiceId,
+			setSelectedInvoice: state.setSelectedInvoice,
+			setInvoiceQuery: state.setInvoiceQuery,
+		})),
+	);
 	const whatsAppEnabled = Boolean(bootstrap?.settings?.whatsappEnabled);
 
 	const [localSearch, setLocalSearch] = useState(customerQuery.search || "");
@@ -148,9 +140,7 @@ function CustomersPage() {
 		if (!search) {
 			return rows;
 		}
-		return rows.filter((customer) =>
-			searchableTextForCustomer(customer).includes(search),
-		);
+		return rows.filter((customer) => searchableTextForCustomer(customer).includes(search));
 	}, [localSearch, rows]);
 
 	const selectedRow = useMemo(
@@ -158,15 +148,10 @@ function CustomersPage() {
 		[rows, selectedCustomerId],
 	);
 	const detailCustomer = selectedCustomer || selectedRow;
-	const customerOutstandingDebit = Math.max(
-		0,
-		Number(detailCustomer?.outstandingDebit || 0),
-	);
+	const customerOutstandingDebit = Math.max(0, Number(detailCustomer?.outstandingDebit || 0));
 	const totalPaid = Math.max(0, Number(detailCustomer?.totalSpent || 0));
 	const statusLabel =
-		customerOutstandingDebit > 0
-			? text(isArabic, "عليه متبقي", "Has balance")
-			: text(isArabic, "منتظم", "Clear");
+		customerOutstandingDebit > 0 ? text(isArabic, "عليه متبقي", "Has balance") : text(isArabic, "منتظم", "Clear");
 
 	const sortIconLabel = (field: SortField) => {
 		if (customerQuery.sortBy !== field) {
@@ -254,11 +239,7 @@ function CustomersPage() {
 
 	const handleDeleteCustomer = useCallback(
 		(customer: Customer) => {
-			if (
-				!window.confirm(
-					`${t("customers.deleteCustomerConfirm")} "${customer.name}"?`,
-				)
-			) {
+			if (!window.confirm(`${t("customers.deleteCustomerConfirm")} "${customer.name}"?`)) {
 				return;
 			}
 			void runTask(async () => {
@@ -267,12 +248,7 @@ function CustomersPage() {
 					setSelectedCustomerId(null);
 					setSelectedCustomer(null);
 				}
-				await Promise.all([
-					loadCustomers(),
-					loadRepairs(),
-					loadInvoices(),
-					refreshBootstrap(),
-				]);
+				await Promise.all([loadCustomers(), loadRepairs(), loadInvoices(), refreshBootstrap()]);
 			}, t("customers.customerDeleted"));
 		},
 		[
@@ -290,9 +266,7 @@ function CustomersPage() {
 	);
 
 	const handleOpenBroadcastModal = () => {
-		setBroadcastMessageDraft(
-			"Dear customer, this is a service update from our repair center.",
-		);
+		setBroadcastMessageDraft("Dear customer, this is a service update from our repair center.");
 		setBroadcastOnlyOptedIn(true);
 		setIsBroadcastModalOpen(true);
 	};
@@ -312,18 +286,12 @@ function CustomersPage() {
 			}
 			if (result.sent < 1) {
 				const firstFailure = result.results.find(
-					(row: any) => row.status === "failed" && row.reason,
+					(row: WhatsAppBroadcastResult["results"][number]) => row.status === "failed" && row.reason,
 				);
-				throw new Error(
-					firstFailure?.reason ||
-						`Broadcast failed for all ${result.total} customers.`,
-				);
+				throw new Error(firstFailure?.reason || `Broadcast failed for all ${result.total} customers.`);
 			}
 			if (result.failed > 0) {
-				addToast(
-					"error",
-					`Broadcast partial: ${result.sent} sent, ${result.failed} failed.`,
-				);
+				addToast("error", `Broadcast partial: ${result.sent} sent, ${result.failed} failed.`);
 			} else {
 				addToast("success", `Broadcast sent to ${result.sent} customers.`);
 			}
@@ -331,9 +299,7 @@ function CustomersPage() {
 	};
 
 	const handleOpenWhatsAppModal = () => {
-		setWhatsAppMessageDraft(
-			`Hello ${detailCustomer?.name || "customer"}, this is an update from our repair center.`,
-		);
+		setWhatsAppMessageDraft(`Hello ${detailCustomer?.name || "customer"}, this is an update from our repair center.`);
 		setIsWhatsAppModalOpen(true);
 	};
 
@@ -367,24 +333,17 @@ function CustomersPage() {
 		},
 		{
 			label: text(isArabic, "متبقي الصفحة", "Page balance"),
-			value: money(
-				rows.reduce(
-					(sum, customer) => sum + Number(customer.outstandingDebit || 0),
-					0,
-				),
-			),
+			value: money(rows.reduce((sum, customer) => sum + Number(customer.outstandingDebit || 0), 0)),
 		},
 	];
 
 	return (
-		<div className="customers-workspace flex h-[calc(100vh-132px)] min-h-[620px] flex-col gap-3 text-[var(--text)]">
-			<header className="rounded-lg border border-[var(--border)] bg-[var(--surface)] shadow-sm">
-				<div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] px-3 py-2">
+		<div className="customers-workspace flex h-[calc(100vh-132px)] min-h-155 flex-col gap-3 text-(--text)">
+			<header className="rounded-lg border border-(--border) bg-(--surface) shadow-sm">
+				<div className="flex flex-wrap items-center justify-between gap-3 border-(--border) border-b px-3 py-2">
 					<div className="min-w-0">
-						<h1 className="text-lg font-black text-[var(--text)]">
-							{t("nav.customers")}
-						</h1>
-						<p className="text-xs text-[var(--muted)]">
+						<h1 className="font-black text-(--text) text-lg">{t("nav.customers")}</h1>
+						<p className="text-(--muted) text-xs">
 							{text(
 								isArabic,
 								"بحث وإدارة العملاء والربط مع الفواتير والصيانة والديون",
@@ -397,16 +356,16 @@ function CustomersPage() {
 							<button
 								type="button"
 								onClick={handleOpenBroadcastModal}
-								className="inline-flex h-9 items-center gap-2 rounded-md border border-[var(--border)] px-3 text-xs! font-semibold text-[var(--text)] hover:bg-[var(--bg)]"
+								className="inline-flex h-9 items-center gap-2 rounded-md border border-(--border) px-3 font-semibold text-(--text) text-xs! hover:bg-(--bg)"
 							>
-								<MessageCircle className="size-4 text-[var(--success)]" />
+								<MessageCircle className="size-4 text-(--success)" />
 								Broadcast
 							</button>
 						) : null}
 						<button
 							type="button"
 							onClick={() => void loadCustomers()}
-							className="inline-flex h-9 items-center gap-2 rounded-md border border-[var(--border)] px-3 text-xs! font-semibold text-[var(--text)] hover:bg-[var(--bg)]"
+							className="inline-flex h-9 items-center gap-2 rounded-md border border-(--border) px-3 font-semibold text-(--text) text-xs! hover:bg-(--bg)"
 						>
 							<RefreshCw className="size-4" />
 							{text(isArabic, "تحديث", "Refresh")}
@@ -414,7 +373,7 @@ function CustomersPage() {
 						<button
 							type="button"
 							onClick={openCreateCustomerModal}
-							className="inline-flex h-9 items-center gap-2 rounded-md bg-[var(--primary)] px-3 text-xs! font-bold text-white shadow-sm"
+							className="inline-flex h-9 items-center gap-2 rounded-md bg-(--primary) px-3 font-bold text-white text-xs! shadow-sm"
 						>
 							<UserPlus2 className="size-4" />
 							{t("new.customer")}
@@ -423,7 +382,7 @@ function CustomersPage() {
 				</div>
 				<div className="grid gap-2 px-3 py-2 lg:grid-cols-[minmax(320px,1fr)_auto]">
 					<label className="relative block">
-						<Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-[var(--muted)]" />
+						<Search className="pointer-events-none absolute inset-s-3 top-1/2 size-4 -translate-y-1/2 text-(--muted)" />
 						<input
 							value={localSearch}
 							onChange={(event) => setLocalSearch(event.target.value)}
@@ -437,21 +396,14 @@ function CustomersPage() {
 								"بحث بالاسم، الهاتف، رقم العميل، البريد أو العنوان",
 								"Search name, phone, customer ID, email, or address",
 							)}
-							className="h-10 w-full rounded-md border border-[var(--border)] bg-[var(--bg)] px-10 text-sm! font-semibold text-[var(--text)] outline-none placeholder:text-[var(--muted)] focus:border-[var(--primary)] focus:ring-2 focus:ring-[color-mix(in_srgb,var(--primary)_20%,transparent)]"
+							className="h-10 w-full rounded-md border border-(--border) bg-(--bg) px-10 font-semibold text-(--text) text-sm! outline-none placeholder:text-(--muted) focus:border-(--primary) focus:ring-2 focus:ring-[color-mix(in_srgb,var(--primary)_20%,transparent)]"
 						/>
 					</label>
 					<div className="grid grid-cols-2 gap-2 md:grid-cols-4">
 						{summaryItems.map((item) => (
-							<div
-								key={item.label}
-								className="min-w-32 rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-2"
-							>
-								<p className="truncate text-[11px] font-bold text-[var(--muted)]">
-									{item.label}
-								</p>
-								<p className="mt-0.5 truncate text-sm font-black text-[var(--text)]">
-									{item.value}
-								</p>
+							<div key={item.label} className="min-w-32 rounded-md border border-(--border) bg-(--bg) px-3 py-2">
+								<p className="truncate font-bold text-(--muted) text-[11px]">{item.label}</p>
+								<p className="mt-0.5 truncate font-black text-(--text) text-sm">{item.value}</p>
 							</div>
 						))}
 					</div>
@@ -459,25 +411,23 @@ function CustomersPage() {
 			</header>
 
 			<div className="grid min-h-0 flex-1 grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1fr)_360px] 2xl:grid-cols-[minmax(0,1fr)_420px]">
-				<section className="flex min-h-0 flex-col overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface)] shadow-sm">
-					<div className="flex items-center justify-between gap-2 border-b border-[var(--border)] px-3 py-2">
+				<section className="flex min-h-0 flex-col overflow-hidden rounded-lg border border-(--border) bg-(--surface) shadow-sm">
+					<div className="flex items-center justify-between gap-2 border-(--border) border-b px-3 py-2">
 						<div>
-							<h2 className="text-sm font-black text-[var(--text)]">
-								{text(isArabic, "جدول العملاء", "Customer table")}
-							</h2>
-							<p className="text-xs text-[var(--muted)]">
+							<h2 className="font-black text-(--text) text-sm">{text(isArabic, "جدول العملاء", "Customer table")}</h2>
+							<p className="text-(--muted) text-xs">
 								{text(isArabic, "اختر صفاً لعرض التفاصيل", "Select a row to view details")}
 							</p>
 						</div>
-						<span className="rounded-md border border-[var(--border)] px-2 py-1 text-xs font-bold text-[var(--muted)]">
+						<span className="rounded-md border border-(--border) px-2 py-1 font-bold text-(--muted) text-xs">
 							{customers.page} / {customers.totalPages}
 						</span>
 					</div>
 					<div className="min-h-0 flex-1 overflow-auto">
-						<table className="w-full min-w-[980px] table-fixed">
-							<thead className="sticky top-0 z-10 border-b border-[var(--border)] bg-[color-mix(in_srgb,var(--surface)_86%,var(--bg))] text-xs text-[var(--muted)]">
+						<table className="w-full min-w-245 table-fixed">
+							<thead className="sticky top-0 z-10 border-(--border) border-b bg-[color-mix(in_srgb,var(--surface)_86%,var(--bg))] text-(--muted) text-xs">
 								<tr className={cn(isArabic ? "text-right" : "text-left")}>
-									<th className="w-[220px] px-3 py-2">
+									<th className="w-55 px-3 py-2">
 										<button
 											type="button"
 											onClick={() => sortBy("name")}
@@ -488,8 +438,8 @@ function CustomersPage() {
 											{sortIconLabel("name")}
 										</button>
 									</th>
-									<th className="w-[145px] px-3 py-2">{t("common.phone")}</th>
-									<th className="w-[135px] px-3 py-2">
+									<th className="w-36.25 px-3 py-2">{t("common.phone")}</th>
+									<th className="w-33.75 px-3 py-2">
 										<button
 											type="button"
 											onClick={() => sortBy("lastVisit")}
@@ -500,7 +450,7 @@ function CustomersPage() {
 											{sortIconLabel("lastVisit")}
 										</button>
 									</th>
-									<th className="w-[145px] px-3 py-2">
+									<th className="w-36.25 px-3 py-2">
 										<button
 											type="button"
 											onClick={() => sortBy("totalSpent")}
@@ -511,7 +461,7 @@ function CustomersPage() {
 											{sortIconLabel("totalSpent")}
 										</button>
 									</th>
-									<th className="w-[130px] px-3 py-2">
+									<th className="w-32.5 px-3 py-2">
 										<button
 											type="button"
 											onClick={() => sortBy("outstandingDebit")}
@@ -522,13 +472,13 @@ function CustomersPage() {
 											{sortIconLabel("outstandingDebit")}
 										</button>
 									</th>
-									<th className="w-[95px] px-3 py-2">{t("customers.totalInvoices")}</th>
-									<th className="w-[95px] px-3 py-2">{t("customers.totalRepairs")}</th>
-									<th className="w-[105px] px-3 py-2">{text(isArabic, "الحالة", "Status")}</th>
-									<th className="w-[132px] px-3 py-2">{t("common.actions")}</th>
+									<th className="w-23.75 px-3 py-2">{t("customers.totalInvoices")}</th>
+									<th className="w-23.75 px-3 py-2">{t("customers.totalRepairs")}</th>
+									<th className="w-26.25 px-3 py-2">{text(isArabic, "الحالة", "Status")}</th>
+									<th className="w-33 px-3 py-2">{t("common.actions")}</th>
 								</tr>
 							</thead>
-							<tbody className={cn("divide-y divide-[var(--border)] text-sm", isArabic ? "text-right" : "text-left")}>
+							<tbody className={cn("divide-y divide-(--border) text-sm", isArabic ? "text-right" : "text-left")}>
 								{filteredRows.map((customer) => {
 									const hasDebt = Number(customer.outstandingDebit || 0) > 0;
 									return (
@@ -542,7 +492,7 @@ function CustomersPage() {
 												}
 											}}
 											className={cn(
-												"cursor-pointer bg-[var(--surface)] outline-none transition hover:bg-[color-mix(in_srgb,var(--primary)_8%,var(--surface))] focus:bg-[color-mix(in_srgb,var(--primary)_10%,var(--surface))]",
+												"cursor-pointer bg-(--surface) outline-none transition hover:bg-[color-mix(in_srgb,var(--primary)_8%,var(--surface))] focus:bg-[color-mix(in_srgb,var(--primary)_10%,var(--surface))]",
 												selectedCustomerId === customer.id
 													? "bg-[color-mix(in_srgb,var(--primary)_14%,var(--surface))]"
 													: "",
@@ -550,46 +500,34 @@ function CustomersPage() {
 										>
 											<td className="px-3 py-2">
 												<div className="min-w-0">
-													<p className="truncate font-black text-[var(--text)]">
-														{customer.name}
-													</p>
-													<p className="truncate text-[11px] text-[var(--muted)]">
+													<p className="truncate font-black text-(--text)">{customer.name}</p>
+													<p className="truncate text-(--muted) text-[11px]">
 														#{customer.id} {customer.email ? `- ${customer.email}` : ""}
 													</p>
 												</div>
 											</td>
 											<td className="px-3 py-2">
-												<span dir="ltr" className="block truncate font-bold text-[var(--text)]">
+												<span dir="ltr" className="block truncate font-bold text-(--text)">
 													{customer.phone || "-"}
 												</span>
 											</td>
-											<td className="px-3 py-2 text-xs text-[var(--subtle)]">
-												{safeDateLabel(customer.lastVisit)}
-											</td>
-											<td className="px-3 py-2 font-black text-[var(--success)]">
-												{money(customer.totalSpent || 0)}
-											</td>
-											<td className={cn("px-3 py-2 font-black", hasDebt ? "text-[var(--danger)]" : "text-[var(--subtle)]")}>
+											<td className="px-3 py-2 text-(--subtle) text-xs">{safeDateLabel(customer.lastVisit)}</td>
+											<td className="px-3 py-2 font-black text-(--success)">{money(customer.totalSpent || 0)}</td>
+											<td className={cn("px-3 py-2 font-black", hasDebt ? "text-(--danger)" : "text-(--subtle)")}>
 												{money(customer.outstandingDebit || 0)}
 											</td>
-											<td className="px-3 py-2 text-center font-bold text-[var(--text)]">
-												{customer.totalInvoices || 0}
-											</td>
-											<td className="px-3 py-2 text-center font-bold text-[var(--text)]">
-												{customer.totalRepairs || 0}
-											</td>
+											<td className="px-3 py-2 text-center font-bold text-(--text)">{customer.totalInvoices || 0}</td>
+											<td className="px-3 py-2 text-center font-bold text-(--text)">{customer.totalRepairs || 0}</td>
 											<td className="px-3 py-2">
 												<span
 													className={cn(
-														"inline-flex rounded-full px-2 py-1 text-[11px] font-black",
+														"inline-flex rounded-full px-2 py-1 font-black text-[11px]",
 														hasDebt
-															? "bg-[color-mix(in_srgb,var(--danger)_14%,transparent)] text-[var(--danger)]"
-															: "bg-[color-mix(in_srgb,var(--success)_14%,transparent)] text-[var(--success)]",
+															? "bg-[color-mix(in_srgb,var(--danger)_14%,transparent)] text-(--danger)"
+															: "bg-[color-mix(in_srgb,var(--success)_14%,transparent)] text-(--success)",
 													)}
 												>
-													{hasDebt
-														? text(isArabic, "مديون", "Due")
-														: text(isArabic, "منتظم", "Clear")}
+													{hasDebt ? text(isArabic, "مديون", "Due") : text(isArabic, "منتظم", "Clear")}
 												</span>
 											</td>
 											<td className="px-3 py-2">
@@ -601,7 +539,7 @@ function CustomersPage() {
 															event.stopPropagation();
 															openEditCustomerModal(customer);
 														}}
-														className="inline-flex size-8 items-center justify-center rounded-md border border-[var(--border)] text-[var(--text)] hover:bg-[var(--bg)]"
+														className="inline-flex size-8 items-center justify-center rounded-md border border-(--border) text-(--text) hover:bg-(--bg)"
 													>
 														<UserPen className="size-4" />
 													</button>
@@ -613,7 +551,7 @@ function CustomersPage() {
 															setSelectedCustomerId(customer.id);
 															void navigator.clipboard?.writeText(customer.phone || "");
 														}}
-														className="inline-flex size-8 items-center justify-center rounded-md border border-[var(--border)] text-[var(--text)] hover:bg-[var(--bg)]"
+														className="inline-flex size-8 items-center justify-center rounded-md border border-(--border) text-(--text) hover:bg-(--bg)"
 													>
 														<Copy className="size-4" />
 													</button>
@@ -624,7 +562,7 @@ function CustomersPage() {
 															event.stopPropagation();
 															handleDeleteCustomer(customer);
 														}}
-														className="inline-flex size-8 items-center justify-center rounded-md border border-[color-mix(in_srgb,var(--danger)_45%,var(--border))] text-[var(--danger)] hover:bg-[color-mix(in_srgb,var(--danger)_10%,var(--surface))]"
+														className="inline-flex size-8 items-center justify-center rounded-md border border-[color-mix(in_srgb,var(--danger)_45%,var(--border))] text-(--danger) hover:bg-[color-mix(in_srgb,var(--danger)_10%,var(--surface))]"
 													>
 														<Trash2 className="size-4" />
 													</button>
@@ -636,9 +574,9 @@ function CustomersPage() {
 							</tbody>
 						</table>
 						{filteredRows.length < 1 ? (
-							<div className="flex min-h-72 flex-col items-center justify-center gap-2 p-8 text-center text-[var(--muted)]">
+							<div className="flex min-h-72 flex-col items-center justify-center gap-2 p-8 text-center text-(--muted)">
 								<User className="size-10" />
-								<p className="text-sm font-black text-[var(--text)]">
+								<p className="font-black text-(--text) text-sm">
 									{localSearch.trim()
 										? text(isArabic, "لا توجد نتائج مطابقة", "No matching customers")
 										: text(isArabic, "لا يوجد عملاء حتى الآن", "No customers yet")}
@@ -656,36 +594,30 @@ function CustomersPage() {
 					<Pager
 						page={customers.page}
 						totalPages={customers.totalPages}
-						onPageChange={(nextPage) =>
-							setCustomerQuery((prev: any) => ({ ...prev, page: nextPage }))
-						}
+						onPageChange={(nextPage) => setCustomerQuery((prev) => ({ ...prev, page: nextPage }))}
 					/>
 				</section>
 
-				<aside className="flex min-h-0 flex-col overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface)] shadow-sm">
-					<div className="border-b border-[var(--border)] px-3 py-2">
-						<h2 className="text-sm font-black text-[var(--text)]">
-							{t("customers.customerProfile")}
-						</h2>
-						<p className="text-xs text-[var(--muted)]">
+				<aside className="flex min-h-0 flex-col overflow-hidden rounded-lg border border-(--border) bg-(--surface) shadow-sm">
+					<div className="border-(--border) border-b px-3 py-2">
+						<h2 className="font-black text-(--text) text-sm">{t("customers.customerProfile")}</h2>
+						<p className="text-(--muted) text-xs">
 							{text(isArabic, "البيانات المالية والتعاملات", "Financial and activity details")}
 						</p>
 					</div>
 					{detailCustomer ? (
 						<div className="min-h-0 flex-1 overflow-auto p-3">
-							<div className="rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3">
+							<div className="rounded-lg border border-(--border) bg-(--bg) p-3">
 								<div className="flex items-start gap-3">
-									<span className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-[color-mix(in_srgb,var(--primary)_16%,transparent)] text-[var(--primary)]">
+									<span className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-[color-mix(in_srgb,var(--primary)_16%,transparent)] text-(--primary)">
 										<User className="size-6" />
 									</span>
 									<div className="min-w-0 flex-1">
-										<p className="truncate text-lg font-black text-[var(--text)]">
-											{detailCustomer.name}
-										</p>
-										<p dir="ltr" className="truncate text-sm font-bold text-[var(--text)]">
+										<p className="truncate font-black text-(--text) text-lg">{detailCustomer.name}</p>
+										<p dir="ltr" className="truncate font-bold text-(--text) text-sm">
 											{detailCustomer.phone || "-"}
 										</p>
-										<p className="mt-1 text-xs text-[var(--muted)]">
+										<p className="mt-1 text-(--muted) text-xs">
 											#{detailCustomer.id} - {statusLabel}
 										</p>
 									</div>
@@ -694,7 +626,7 @@ function CustomersPage() {
 									<button
 										type="button"
 										onClick={() => openEditCustomerModal(detailCustomer)}
-										className="inline-flex items-center justify-center gap-2 rounded-md border border-[var(--border)] px-2 py-2 text-xs! font-bold text-[var(--text)] hover:bg-[var(--surface)]"
+										className="inline-flex items-center justify-center gap-2 rounded-md border border-(--border) px-2 py-2 font-bold text-(--text) text-xs! hover:bg-(--surface)"
 									>
 										<UserPen className="size-4" />
 										{t("common.edit")}
@@ -702,7 +634,7 @@ function CustomersPage() {
 									<button
 										type="button"
 										onClick={copyPhone}
-										className="inline-flex items-center justify-center gap-2 rounded-md border border-[var(--border)] px-2 py-2 text-xs! font-bold text-[var(--text)] hover:bg-[var(--surface)]"
+										className="inline-flex items-center justify-center gap-2 rounded-md border border-(--border) px-2 py-2 font-bold text-(--text) text-xs! hover:bg-(--surface)"
 									>
 										<Copy className="size-4" />
 										{text(isArabic, "نسخ الهاتف", "Copy phone")}
@@ -711,16 +643,16 @@ function CustomersPage() {
 										<button
 											type="button"
 											onClick={handleOpenWhatsAppModal}
-											className="inline-flex items-center justify-center gap-2 rounded-md border border-[var(--border)] px-2 py-2 text-xs! font-bold text-[var(--text)] hover:bg-[var(--surface)]"
+											className="inline-flex items-center justify-center gap-2 rounded-md border border-(--border) px-2 py-2 font-bold text-(--text) text-xs! hover:bg-(--surface)"
 										>
-											<MessageCircle className="size-4 text-[var(--success)]" />
+											<MessageCircle className="size-4 text-(--success)" />
 											WhatsApp
 										</button>
 									) : null}
 									<button
 										type="button"
 										onClick={() => handleDeleteCustomer(detailCustomer)}
-										className="inline-flex items-center justify-center gap-2 rounded-md border border-[color-mix(in_srgb,var(--danger)_45%,var(--border))] px-2 py-2 text-xs! font-bold text-[var(--danger)] hover:bg-[color-mix(in_srgb,var(--danger)_10%,var(--surface))]"
+										className="inline-flex items-center justify-center gap-2 rounded-md border border-[color-mix(in_srgb,var(--danger)_45%,var(--border))] px-2 py-2 font-bold text-(--danger) text-xs! hover:bg-[color-mix(in_srgb,var(--danger)_10%,var(--surface))]"
 									>
 										<Trash2 className="size-4" />
 										{t("common.delete")}
@@ -734,72 +666,61 @@ function CustomersPage() {
 										label: text(isArabic, "إجمالي المشتريات", "Total purchases"),
 										value: money(detailCustomer.totalSpent || 0),
 										icon: BadgeDollarSign,
-										tone: "text-[var(--success)]",
+										tone: "text-(--success)",
 									},
 									{
 										label: text(isArabic, "إجمالي المدفوع", "Total paid"),
 										value: money(totalPaid),
 										icon: CreditCard,
-										tone: "text-[var(--primary)]",
+										tone: "text-(--primary)",
 									},
 									{
 										label: text(isArabic, "المتبقي عليه", "Outstanding"),
 										value: money(customerOutstandingDebit),
 										icon: CreditCard,
-										tone: customerOutstandingDebit > 0 ? "text-[var(--danger)]" : "text-[var(--subtle)]",
+										tone: customerOutstandingDebit > 0 ? "text-(--danger)" : "text-(--subtle)",
 									},
 									{
 										label: text(isArabic, "آخر تعامل", "Last activity"),
 										value: safeDateLabel(detailCustomer.lastVisit),
 										icon: FileText,
-										tone: "text-[var(--subtle)]",
+										tone: "text-(--subtle)",
 									},
 								].map((item) => {
 									const Icon = item.icon;
 									return (
-										<div
-											key={item.label}
-											className="rounded-md border border-[var(--border)] bg-[var(--bg)] p-2"
-										>
+										<div key={item.label} className="rounded-md border border-(--border) bg-(--bg) p-2">
 											<div className="flex items-center gap-2">
 												<Icon className={cn("size-4 shrink-0", item.tone)} />
-												<p className="truncate text-[11px] font-bold text-[var(--muted)]">
-													{item.label}
-												</p>
+												<p className="truncate font-bold text-(--muted) text-[11px]">{item.label}</p>
 											</div>
-											<p className="mt-1 truncate text-sm font-black text-[var(--text)]">
-												{item.value}
-											</p>
+											<p className="mt-1 truncate font-black text-(--text) text-sm">{item.value}</p>
 										</div>
 									);
 								})}
 							</div>
 
-							<div className="mt-3 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3">
+							<div className="mt-3 rounded-lg border border-(--border) bg-(--bg) p-3">
 								<div className="grid gap-2 text-xs">
 									<div className="grid grid-cols-[120px_1fr] gap-2">
-										<span className="text-[var(--muted)]">{t("common.email")}</span>
-										<span className="min-w-0 truncate text-[var(--text)]">
-											{detailCustomer.email || "-"}
-										</span>
+										<span className="text-(--muted)">{t("common.email")}</span>
+										<span className="min-w-0 truncate text-(--text)">{detailCustomer.email || "-"}</span>
 									</div>
 									<div className="grid grid-cols-[120px_1fr] gap-2">
-										<span className="text-[var(--muted)]">{t("customers.address")}</span>
-										<span className="min-w-0 text-[var(--text)]">
-											{detailCustomer.address || "-"}
-										</span>
+										<span className="text-(--muted)">{t("customers.address")}</span>
+										<span className="min-w-0 text-(--text)">{detailCustomer.address || "-"}</span>
 									</div>
 									{whatsAppEnabled ? (
 										<>
 											<div className="grid grid-cols-[120px_1fr] gap-2">
-												<span className="text-[var(--muted)]">WhatsApp</span>
-												<span dir="ltr" className="min-w-0 truncate text-[var(--text)]">
+												<span className="text-(--muted)">WhatsApp</span>
+												<span dir="ltr" className="min-w-0 truncate text-(--text)">
 													{detailCustomer.whatsappNumber || detailCustomer.phone || "-"}
 												</span>
 											</div>
 											<div className="grid grid-cols-[120px_1fr] gap-2">
-												<span className="text-[var(--muted)]">{text(isArabic, "تنبيهات واتساب", "WhatsApp opt-in")}</span>
-												<span className="min-w-0 truncate text-[var(--text)]">
+												<span className="text-(--muted)">{text(isArabic, "تنبيهات واتساب", "WhatsApp opt-in")}</span>
+												<span className="min-w-0 truncate text-(--text)">
 													{detailCustomer.whatsappOptIn
 														? text(isArabic, "مفعل", "Opted in")
 														: text(isArabic, "غير مفعل", "Opted out")}
@@ -814,57 +735,46 @@ function CustomersPage() {
 								<button
 									type="button"
 									onClick={viewCustomerInvoices}
-									className="rounded-md border border-[var(--border)] bg-[var(--bg)] p-2 text-center text-xs! font-bold text-[var(--text)] hover:border-[var(--primary)]"
+									className="rounded-md border border-(--border) bg-(--bg) p-2 text-center font-bold text-(--text) text-xs! hover:border-(--primary)"
 								>
-									<FileText className="mx-auto mb-1 size-4 text-[var(--primary)]" />
+									<FileText className="mx-auto mb-1 size-4 text-(--primary)" />
 									{detailCustomer.totalInvoices || 0}
-									<span className="block text-[10px] text-[var(--muted)]">
-										{text(isArabic, "فواتير", "Invoices")}
-									</span>
+									<span className="block text-(--muted) text-[10px]">{text(isArabic, "فواتير", "Invoices")}</span>
 								</button>
 								<button
 									type="button"
 									onClick={viewCustomerRepairs}
-									className="rounded-md border border-[var(--border)] bg-[var(--bg)] p-2 text-center text-xs! font-bold text-[var(--text)] hover:border-[var(--primary)]"
+									className="rounded-md border border-(--border) bg-(--bg) p-2 text-center font-bold text-(--text) text-xs! hover:border-(--primary)"
 								>
-									<Wrench className="mx-auto mb-1 size-4 text-[var(--warning)]" />
+									<Wrench className="mx-auto mb-1 size-4 text-(--warning)" />
 									{detailCustomer.totalRepairs || detailCustomer.repairs?.length || 0}
-									<span className="block text-[10px] text-[var(--muted)]">
-										{text(isArabic, "صيانات", "Repairs")}
-									</span>
+									<span className="block text-(--muted) text-[10px]">{text(isArabic, "صيانات", "Repairs")}</span>
 								</button>
 								<button
 									type="button"
 									onClick={viewCustomerDebts}
-									className="rounded-md border border-[var(--border)] bg-[var(--bg)] p-2 text-center text-xs! font-bold text-[var(--text)] hover:border-[var(--primary)]"
+									className="rounded-md border border-(--border) bg-(--bg) p-2 text-center font-bold text-(--text) text-xs! hover:border-(--primary)"
 								>
-									<CreditCard className="mx-auto mb-1 size-4 text-[var(--danger)]" />
+									<CreditCard className="mx-auto mb-1 size-4 text-(--danger)" />
 									{money(customerOutstandingDebit)}
-									<span className="block text-[10px] text-[var(--muted)]">
-										{text(isArabic, "ديون", "Debts")}
-									</span>
+									<span className="block text-(--muted) text-[10px]">{text(isArabic, "ديون", "Debts")}</span>
 								</button>
 							</div>
 
 							<div className="mt-3">
-								<p className="mb-2 text-xs font-black text-[var(--muted)]">
-									{t("customers.repairHistory")}
-								</p>
+								<p className="mb-2 font-black text-(--muted) text-xs">{t("customers.repairHistory")}</p>
 								<div className="max-h-36 space-y-1 overflow-auto">
 									{detailCustomer.repairs?.length ? (
-										detailCustomer.repairs.map((repair: any) => (
-											<div
-												key={repair.id}
-												className="rounded-md border border-[var(--border)] bg-[var(--bg)] p-2"
-											>
+										detailCustomer.repairs.map((repair: RepairJob) => (
+											<div key={repair.id} className="rounded-md border border-(--border) bg-(--bg) p-2">
 												<div className="flex items-center justify-between gap-2">
-													<p className="min-w-0 truncate text-xs font-bold text-[var(--text)]">
+													<p className="min-w-0 truncate font-bold text-(--text) text-xs">
 														{repair.ticketNumber} - {repair.status}
 													</p>
 													<button
 														type="button"
 														onClick={() => openRepairDetail(repair.id)}
-														className="shrink-0 rounded border border-[var(--border)] px-2 py-1 text-[10px]! font-bold text-[var(--text)]"
+														className="shrink-0 rounded border border-(--border) px-2 py-1 font-bold text-(--text) text-[10px]!"
 													>
 														{t("customers.openRepairJob")}
 													</button>
@@ -872,8 +782,12 @@ function CustomersPage() {
 												{repair.invoice?.id ? (
 													<button
 														type="button"
-														onClick={() => openInvoiceDetail(repair.invoice.id)}
-														className="mt-1 text-[10px]! font-bold text-[var(--primary)]"
+														onClick={() => {
+															if (repair.invoice?.id) {
+																openInvoiceDetail(repair.invoice.id);
+															}
+														}}
+														className="mt-1 font-bold text-(--primary) text-[10px]!"
 													>
 														{repair.invoice.invoiceNumber || t("customers.openInvoice")}
 													</button>
@@ -881,7 +795,7 @@ function CustomersPage() {
 											</div>
 										))
 									) : (
-										<p className="rounded-md border border-dashed border-[var(--border)] p-3 text-center text-xs text-[var(--muted)]">
+										<p className="rounded-md border border-(--border) border-dashed p-3 text-center text-(--muted) text-xs">
 											{text(isArabic, "لا توجد طلبات صيانة مرتبطة", "No linked repair jobs")}
 										</p>
 									)}
@@ -889,25 +803,24 @@ function CustomersPage() {
 							</div>
 
 							<div className="mt-3">
-								<p className="mb-2 text-xs font-black text-[var(--muted)]">
-									{t("customers.purchaseHistory")}
-								</p>
+								<p className="mb-2 font-black text-(--muted) text-xs">{t("customers.purchaseHistory")}</p>
 								<div className="max-h-36 space-y-1 overflow-auto">
 									{detailCustomer.sales?.length ? (
-										detailCustomer.sales.map((sale: any) => (
-											<div
-												key={sale.id}
-												className="rounded-md border border-[var(--border)] bg-[var(--bg)] p-2"
-											>
+										detailCustomer.sales.map((sale: Sale) => (
+											<div key={sale.id} className="rounded-md border border-(--border) bg-(--bg) p-2">
 												<div className="flex items-center justify-between gap-2">
-													<p className="min-w-0 truncate text-xs font-bold text-[var(--text)]">
+													<p className="min-w-0 truncate font-bold text-(--text) text-xs">
 														{sale.saleNumber} - {money(sale.finalAmount)}
 													</p>
 													{sale.invoice?.id ? (
 														<button
 															type="button"
-															onClick={() => openInvoiceDetail(sale.invoice.id)}
-															className="shrink-0 rounded border border-[var(--border)] px-2 py-1 text-[10px]! font-bold text-[var(--text)]"
+															onClick={() => {
+																if (sale.invoice?.id) {
+																	openInvoiceDetail(sale.invoice.id);
+																}
+															}}
+															className="shrink-0 rounded border border-(--border) px-2 py-1 font-bold text-(--text) text-[10px]!"
 														>
 															{t("customers.openInvoice")}
 														</button>
@@ -916,20 +829,17 @@ function CustomersPage() {
 											</div>
 										))
 									) : (
-										<p className="rounded-md border border-dashed border-[var(--border)] p-3 text-center text-xs text-[var(--muted)]">
+										<p className="rounded-md border border-(--border) border-dashed p-3 text-center text-(--muted) text-xs">
 											{text(isArabic, "لا توجد مشتريات مرتبطة", "No linked purchases")}
 										</p>
 									)}
 								</div>
 							</div>
-
 						</div>
 					) : (
-						<div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 p-8 text-center text-[var(--muted)]">
+						<div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 p-8 text-center text-(--muted)">
 							<Phone className="size-10" />
-							<p className="text-sm font-black text-[var(--text)]">
-								{t("customers.selectCustomerRow")}
-							</p>
+							<p className="font-black text-(--text) text-sm">{t("customers.selectCustomerRow")}</p>
 							<p className="text-xs">
 								{text(
 									isArabic,
@@ -949,11 +859,11 @@ function CustomersPage() {
 			>
 				<div className="space-y-3">
 					<label className="space-y-1">
-						<span className="text-[11px] text-[var(--muted)]">Message</span>
+						<span className="text-(--muted) text-[11px]">Message</span>
 						<textarea
 							value={broadcastMessageDraft}
 							onChange={(event) => setBroadcastMessageDraft(event.target.value)}
-							className="h-32 w-full rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
+							className="h-32 w-full rounded-md border border-(--border) bg-(--bg) px-3 py-2 text-sm"
 							placeholder="Enter broadcast message"
 						/>
 					</label>
@@ -961,20 +871,16 @@ function CustomersPage() {
 						<input
 							type="checkbox"
 							checked={broadcastOnlyOptedIn}
-							onChange={(event) =>
-								setBroadcastOnlyOptedIn(event.target.checked)
-							}
-							className="rounded border-[var(--border)] bg-[var(--bg)]"
+							onChange={(event) => setBroadcastOnlyOptedIn(event.target.checked)}
+							className="rounded border-(--border) bg-(--bg)"
 						/>
-						<span className="text-sm text-[var(--muted)]">
-							Send only to opted-in customers
-						</span>
+						<span className="text-(--muted) text-sm">Send only to opted-in customers</span>
 					</label>
 					<div className="flex justify-end gap-2">
 						<button
 							type="button"
 							onClick={() => setIsBroadcastModalOpen(false)}
-							className="rounded-md border border-[var(--border)] px-3 py-1.5 text-xs"
+							className="rounded-md border border-(--border) px-3 py-1.5 text-xs"
 						>
 							{t("common.cancel")}
 						</button>
@@ -982,7 +888,7 @@ function CustomersPage() {
 							type="button"
 							onClick={handleSendBroadcast}
 							disabled={!broadcastMessageDraft.trim()}
-							className="rounded-md bg-[var(--primary)] px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50"
+							className="rounded-md bg-(--primary) px-3 py-1.5 font-medium text-white text-xs disabled:opacity-50"
 						>
 							Send
 						</button>
@@ -990,18 +896,14 @@ function CustomersPage() {
 				</div>
 			</Modal>
 
-			<Modal
-				title="WhatsApp message"
-				open={isWhatsAppModalOpen}
-				onClose={() => setIsWhatsAppModalOpen(false)}
-			>
+			<Modal title="WhatsApp message" open={isWhatsAppModalOpen} onClose={() => setIsWhatsAppModalOpen(false)}>
 				<div className="space-y-3">
 					<label className="space-y-1">
-						<span className="text-[11px] text-[var(--muted)]">Message</span>
+						<span className="text-(--muted) text-[11px]">Message</span>
 						<textarea
 							value={whatsAppMessageDraft}
 							onChange={(event) => setWhatsAppMessageDraft(event.target.value)}
-							className="h-32 w-full rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
+							className="h-32 w-full rounded-md border border-(--border) bg-(--bg) px-3 py-2 text-sm"
 							placeholder="Enter WhatsApp message"
 						/>
 					</label>
@@ -1009,7 +911,7 @@ function CustomersPage() {
 						<button
 							type="button"
 							onClick={() => setIsWhatsAppModalOpen(false)}
-							className="rounded-md border border-[var(--border)] px-3 py-1.5 text-xs"
+							className="rounded-md border border-(--border) px-3 py-1.5 text-xs"
 						>
 							{t("common.cancel")}
 						</button>
@@ -1017,7 +919,7 @@ function CustomersPage() {
 							type="button"
 							onClick={handleSendWhatsApp}
 							disabled={!whatsAppMessageDraft.trim()}
-							className="rounded-md bg-[var(--success)] px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50"
+							className="rounded-md bg-(--success) px-3 py-1.5 font-medium text-white text-xs disabled:opacity-50"
 						>
 							Send
 						</button>

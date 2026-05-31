@@ -3,10 +3,8 @@ import { resolveInitialLanguage, type UiLanguage } from "../../lib/lang";
 
 type StateUpdater<T> = T | ((previous: T) => T);
 
-const withUpdater = <T,>(nextValue: StateUpdater<T>, previous: T): T =>
-	typeof nextValue === "function"
-		? (nextValue as (value: T) => T)(previous)
-		: nextValue;
+const withUpdater = <T>(nextValue: StateUpdater<T>, previous: T): T =>
+	typeof nextValue === "function" ? (nextValue as (value: T) => T)(previous) : nextValue;
 
 export type PageKey =
 	| "dashboard"
@@ -93,6 +91,7 @@ export type UiStoreState = {
 	isRepairModalOpen: boolean;
 	isInventoryModalOpen: boolean;
 	isExpenseModalOpen: boolean;
+	isDebtModalOpen: boolean;
 	isSetupWizardOpen: boolean;
 	isSupplierModalOpen: boolean;
 	isTechnicianModalOpen: boolean;
@@ -105,15 +104,14 @@ export type UiStoreState = {
 	setTopSearch: (nextValue: StateUpdater<string>) => void;
 	resetTopSearches: () => void;
 	setIsLowStockOpen: (nextValue: StateUpdater<boolean>) => void;
-	setInventoryWorkspaceTab: (
-		nextValue: StateUpdater<InventoryWorkspaceTab>,
-	) => void;
+	setInventoryWorkspaceTab: (nextValue: StateUpdater<InventoryWorkspaceTab>) => void;
 	setUiTheme: (nextValue: StateUpdater<UiTheme>) => void;
 	setUiLanguage: (nextValue: StateUpdater<UiLanguage>) => void;
 	setIsCustomerModalOpen: (nextValue: StateUpdater<boolean>) => void;
 	setIsRepairModalOpen: (nextValue: StateUpdater<boolean>) => void;
 	setIsInventoryModalOpen: (nextValue: StateUpdater<boolean>) => void;
 	setIsExpenseModalOpen: (nextValue: StateUpdater<boolean>) => void;
+	setIsDebtModalOpen: (nextValue: StateUpdater<boolean>) => void;
 	setIsSetupWizardOpen: (nextValue: StateUpdater<boolean>) => void;
 	setIsSupplierModalOpen: (nextValue: StateUpdater<boolean>) => void;
 	setIsTechnicianModalOpen: (nextValue: StateUpdater<boolean>) => void;
@@ -137,6 +135,7 @@ export const useUiStore = create<UiStoreState>((set) => ({
 	isRepairModalOpen: false,
 	isInventoryModalOpen: false,
 	isExpenseModalOpen: false,
+	isDebtModalOpen: false,
 	isSetupWizardOpen: false,
 	isSupplierModalOpen: false,
 	isTechnicianModalOpen: false,
@@ -153,20 +152,14 @@ export const useUiStore = create<UiStoreState>((set) => ({
 				topSearch: state.topSearchByPage[nextPage] || "",
 			};
 		}),
-	setIsLoading: (nextValue) =>
-		set((state) => ({ isLoading: withUpdater(nextValue, state.isLoading) })),
-	setIsBootLoading: (nextValue) =>
-		set((state) => ({ isBootLoading: withUpdater(nextValue, state.isBootLoading) })),
-	setToasts: (nextValue) =>
-		set((state) => ({ toasts: withUpdater(nextValue, state.toasts) })),
+	setIsLoading: (nextValue) => set((state) => ({ isLoading: withUpdater(nextValue, state.isLoading) })),
+	setIsBootLoading: (nextValue) => set((state) => ({ isBootLoading: withUpdater(nextValue, state.isBootLoading) })),
+	setToasts: (nextValue) => set((state) => ({ toasts: withUpdater(nextValue, state.toasts) })),
 	setTopSearch: (nextValue) =>
 		set((state) => {
 			const nextTopSearch = withUpdater(nextValue, state.topSearch);
 			const currentPageTopSearch = state.topSearchByPage[state.page] || "";
-			if (
-				nextTopSearch === state.topSearch &&
-				nextTopSearch === currentPageTopSearch
-			) {
+			if (nextTopSearch === state.topSearch && nextTopSearch === currentPageTopSearch) {
 				return state;
 			}
 			return {
@@ -190,10 +183,8 @@ export const useUiStore = create<UiStoreState>((set) => ({
 		set((state) => ({
 			inventoryWorkspaceTab: withUpdater(nextValue, state.inventoryWorkspaceTab),
 		})),
-	setUiTheme: (nextValue) =>
-		set((state) => ({ uiTheme: withUpdater(nextValue, state.uiTheme) })),
-	setUiLanguage: (nextValue) =>
-		set((state) => ({ uiLanguage: withUpdater(nextValue, state.uiLanguage) })),
+	setUiTheme: (nextValue) => set((state) => ({ uiTheme: withUpdater(nextValue, state.uiTheme) })),
+	setUiLanguage: (nextValue) => set((state) => ({ uiLanguage: withUpdater(nextValue, state.uiLanguage) })),
 	setIsCustomerModalOpen: (nextValue) =>
 		set((state) => ({
 			isCustomerModalOpen: withUpdater(nextValue, state.isCustomerModalOpen),
@@ -209,6 +200,10 @@ export const useUiStore = create<UiStoreState>((set) => ({
 	setIsExpenseModalOpen: (nextValue) =>
 		set((state) => ({
 			isExpenseModalOpen: withUpdater(nextValue, state.isExpenseModalOpen),
+		})),
+	setIsDebtModalOpen: (nextValue) =>
+		set((state) => ({
+			isDebtModalOpen: withUpdater(nextValue, state.isDebtModalOpen),
 		})),
 	setIsSetupWizardOpen: (nextValue) =>
 		set((state) => ({
@@ -236,17 +231,18 @@ export const useUiStore = create<UiStoreState>((set) => ({
 	resetUiStore: () =>
 		set((state) => ({
 			page: "dashboard",
-				isLoading: false,
-				isBootLoading: true,
-				toasts: [],
-				topSearch: "",
-				topSearchByPage: createEmptyTopSearchByPage(),
-				isLowStockOpen: false,
+			isLoading: false,
+			isBootLoading: true,
+			toasts: [],
+			topSearch: "",
+			topSearchByPage: createEmptyTopSearchByPage(),
+			isLowStockOpen: false,
 			inventoryWorkspaceTab: "stock",
 			isCustomerModalOpen: false,
 			isRepairModalOpen: false,
 			isInventoryModalOpen: false,
 			isExpenseModalOpen: false,
+			isDebtModalOpen: false,
 			isSetupWizardOpen: false,
 			isSupplierModalOpen: false,
 			isTechnicianModalOpen: false,

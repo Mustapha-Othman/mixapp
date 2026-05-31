@@ -1,16 +1,9 @@
-import {
-	BarChart3,
-	CalendarRange,
-	Eye,
-	Pencil,
-	PlusCircle,
-	RotateCcw,
-	Search,
-	Trash2,
-} from "lucide-react";
+import type { TooltipItem } from "chart.js";
+import { BarChart3, CalendarRange, Eye, Pencil, PlusCircle, RotateCcw, Trash2 } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { Doughnut } from "react-chartjs-2";
 import { useShallow } from "zustand/react/shallow";
+import { cn } from "../../lib/utils";
 import type { Expense, ExpenseCategory } from "../../types/database";
 import ExpenseCategoryPicker from "../components/ExpenseCategoryPicker";
 import Modal from "../components/Modal";
@@ -22,7 +15,6 @@ import { useOperationsStore } from "../stores/operationsStore";
 import { useUiStore } from "../stores/uiStore";
 import { translateExpenseCategory } from "../utils/expenseCategoryLabel";
 import { toFileImageSrc } from "../utils/fileImageSrc";
-import { cn } from "../../lib/utils";
 
 type ExpenseEditForm = {
 	description: string;
@@ -33,16 +25,7 @@ type ExpenseEditForm = {
 	receiptPath: string;
 };
 
-const chartColors = [
-	"#2563eb",
-	"#16a34a",
-	"#f59e0b",
-	"#dc2626",
-	"#0891b2",
-	"#7c3aed",
-	"#db2777",
-	"#475569",
-];
+const chartColors = ["#2563eb", "#16a34a", "#f59e0b", "#dc2626", "#0891b2", "#7c3aed", "#db2777", "#475569"];
 
 const inputClass =
 	"h-9 w-full rounded-md border border-slate-200 bg-white px-2 text-sm font-semibold text-slate-900 outline-none focus:border-blue-500 dark:border-[#2a2a35] dark:bg-[#0f0f10] dark:text-white";
@@ -57,31 +40,29 @@ const formatDateTimeLocal = (value: string | null | undefined) => {
 
 function ExpensesPage() {
 	const { t } = useLang();
-	const { expenseQuery, setExpenseQuery, bootstrap, expenses } =
-		useOperationsStore(
-			useShallow((state) => ({
-				expenseQuery: state.expenseQuery,
-				setExpenseQuery: state.setExpenseQuery,
-				bootstrap: state.bootstrap,
-				expenses: state.expenses,
-			})),
-		);
+	const { expenseQuery, setExpenseQuery, bootstrap, expenses } = useOperationsStore(
+		useShallow((state) => ({
+			expenseQuery: state.expenseQuery,
+			setExpenseQuery: state.setExpenseQuery,
+			bootstrap: state.bootstrap,
+			expenses: state.expenses,
+		})),
+	);
 	const { setIsExpenseModalOpen } = useUiStore(
 		useShallow((state) => ({
 			setIsExpenseModalOpen: state.setIsExpenseModalOpen,
 		})),
 	);
 
-	const { safeDateLabel, money, runTask, api, loadExpenses } =
-		useAppActionsStore(
-			useShallow((state) => ({
-				safeDateLabel: state.actions.safeDateLabel,
-				money: state.actions.money,
-				runTask: state.actions.runTask,
-				api: state.actions.api,
-				loadExpenses: state.actions.loadExpenses,
-			})),
-		);
+	const { safeDateLabel, money, runTask, api, loadExpenses } = useAppActionsStore(
+		useShallow((state) => ({
+			safeDateLabel: state.actions.safeDateLabel,
+			money: state.actions.money,
+			runTask: state.actions.runTask,
+			api: state.actions.api,
+			loadExpenses: state.actions.loadExpenses,
+		})),
+	);
 
 	const [viewingExpense, setViewingExpense] = useState<Expense | null>(null);
 	const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
@@ -100,10 +81,7 @@ function ExpensesPage() {
 	const summary = expenses.summary;
 	const categorySummary = useMemo(() => summary?.categories || [], [summary]);
 	const hasActiveFilters = Boolean(
-		expenseQuery.search ||
-			expenseQuery.category ||
-			expenseQuery.from ||
-			expenseQuery.to,
+		expenseQuery.search || expenseQuery.category || expenseQuery.from || expenseQuery.to,
 	);
 	const totalAmount = summary?.totalAmount || 0;
 	const totalCount = summary?.totalCount ?? expenses.total ?? 0;
@@ -112,15 +90,11 @@ function ExpensesPage() {
 
 	const chartData = useMemo(
 		() => ({
-			labels: categorySummary.map((item) =>
-				translateExpenseCategory(item.category, t),
-			),
+			labels: categorySummary.map((item) => translateExpenseCategory(item.category, t)),
 			datasets: [
 				{
 					data: categorySummary.map((item) => item.total),
-					backgroundColor: categorySummary.map(
-						(_, index) => chartColors[index % chartColors.length],
-					),
+					backgroundColor: categorySummary.map((_, index) => chartColors[index % chartColors.length]),
 					borderWidth: 0,
 				},
 			],
@@ -128,17 +102,16 @@ function ExpensesPage() {
 		[categorySummary, t],
 	);
 
-	const receiptImageSrc = useMemo(
-		() => toFileImageSrc(viewingExpense?.receiptPath),
-		[viewingExpense?.receiptPath],
-	);
+	const receiptImageSrc = useMemo(() => toFileImageSrc(viewingExpense?.receiptPath), [viewingExpense?.receiptPath]);
 
 	useEffect(() => {
+		void viewingExpense?.id;
+		void viewingExpense?.receiptPath;
 		setReceiptLoadFailed(false);
 	}, [viewingExpense?.id, viewingExpense?.receiptPath]);
 
 	const resetFilters = useCallback(() => {
-		setExpenseQuery((prev: any) => ({
+		setExpenseQuery((prev) => ({
 			...prev,
 			page: 1,
 			search: "",
@@ -164,8 +137,7 @@ function ExpensesPage() {
 	const saveEdit = useCallback(() => {
 		const errors: Record<string, string> = {};
 		const amount = Number(editForm.amount);
-		if (!editForm.category)
-			errors.category = t("expenses.validationCategoryRequired");
+		if (!editForm.category) errors.category = t("expenses.validationCategoryRequired");
 		if (!Number.isFinite(amount) || amount <= 0) {
 			errors.amount = t("expenses.validationValidAmount");
 		}
@@ -198,25 +170,20 @@ function ExpensesPage() {
 			<section className="rounded-lg border border-slate-200 bg-white p-3 shadow-sm dark:border-[#2a2a35] dark:bg-[#15161a]">
 				<div className="flex flex-wrap items-center justify-between gap-3">
 					<div>
-						<h2 className="text-xl font-black text-slate-950 dark:text-white">
-							{t("nav.expenses")}
-						</h2>
-						<p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+						<h2 className="font-black text-slate-950 text-xl dark:text-white">{t("nav.expenses")}</h2>
+						<p className="font-semibold text-slate-500 text-xs dark:text-slate-400">
 							{t("expenses.filteredTotal")}: {money(totalAmount)}
 						</p>
 					</div>
 					<button
 						type="button"
 						onClick={() => setIsExpenseModalOpen(true)}
-						className="flex h-9 items-center gap-2 rounded-md bg-emerald-600 px-3 text-sm font-black text-white hover:bg-emerald-700"
+						className="flex h-9 items-center gap-2 rounded-md bg-emerald-600 px-3 font-black text-sm text-white hover:bg-emerald-700"
 					>
 						<PlusCircle className="size-4" />
 						{t("expenses.addExpense")}
-						<kbd className="rounded bg-white/20 px-1.5 py-0.5 text-[10px] font-black">
-							{formatShortcut(
-								QUICK_ACTION_BY_CHANNEL["quick-action:new-expense"]
-									.accelerator,
-							)}
+						<kbd className="rounded bg-white/20 px-1.5 py-0.5 font-black text-[10px]">
+							{formatShortcut(QUICK_ACTION_BY_CHANNEL["quick-action:new-expense"].accelerator)}
 						</kbd>
 					</button>
 				</div>
@@ -228,11 +195,7 @@ function ExpensesPage() {
 					[t("expenses.totalOperations"), String(totalCount)],
 					[
 						t("expenses.topCategory"),
-						topCategory
-							? `${translateExpenseCategory(topCategory.category, t)} (${money(
-									topCategory.total,
-								)})`
-							: "-",
+						topCategory ? `${translateExpenseCategory(topCategory.category, t)} (${money(topCategory.total)})` : "-",
 					],
 					[t("expenses.averageExpense"), money(averageAmount)],
 				].map(([label, value]) => (
@@ -240,12 +203,8 @@ function ExpensesPage() {
 						key={label}
 						className="rounded-lg border border-slate-200 bg-white px-3 py-2 shadow-sm dark:border-[#2a2a35] dark:bg-[#15161a]"
 					>
-						<div className="text-[11px] font-black uppercase text-slate-500 dark:text-slate-400">
-							{label}
-						</div>
-						<div className="mt-1 truncate text-lg font-black text-slate-950 dark:text-white">
-							{value}
-						</div>
+						<div className="font-black text-[11px] text-slate-500 uppercase dark:text-slate-400">{label}</div>
+						<div className="mt-1 truncate font-black text-lg text-slate-950 dark:text-white">{value}</div>
 					</div>
 				))}
 			</section>
@@ -253,15 +212,13 @@ function ExpensesPage() {
 			<section className="rounded-lg border border-slate-200 bg-white p-3 shadow-sm dark:border-[#2a2a35] dark:bg-[#15161a]">
 				<div className="grid gap-2 lg:grid-cols-[0.8fr_0.2fr_0.2fr_0.2fr_auto]">
 					<div></div>
-					<label className="space-y-1 flex flex-col items-start justify-center">
-						<span className="text-[11px] font-black text-slate-500 dark:text-slate-400">
-							{t("common.category")}
-						</span>
+					<label className="flex flex-col items-start justify-center space-y-1">
+						<span className="font-black text-[11px] text-slate-500 dark:text-slate-400">{t("common.category")}</span>
 						<select
 							aria-label={t("common.category")}
 							value={expenseQuery.category}
 							onChange={(event) =>
-								setExpenseQuery((prev: any) => ({
+								setExpenseQuery((prev) => ({
 									...prev,
 									page: 1,
 									category: event.target.value,
@@ -277,8 +234,8 @@ function ExpensesPage() {
 							))}
 						</select>
 					</label>
-					<label className="space-y-1 flex flex-col items-start justify-center">
-						<span className="flex items-center gap-1 text-[11px] font-black text-slate-500 dark:text-slate-400">
+					<label className="flex flex-col items-start justify-center space-y-1">
+						<span className="flex items-center gap-1 font-black text-[11px] text-slate-500 dark:text-slate-400">
 							<CalendarRange className="size-3" />
 							{t("reports.fromDate")}
 						</span>
@@ -287,7 +244,7 @@ function ExpensesPage() {
 							type="date"
 							value={expenseQuery.from}
 							onChange={(event) =>
-								setExpenseQuery((prev: any) => ({
+								setExpenseQuery((prev) => ({
 									...prev,
 									page: 1,
 									from: event.target.value,
@@ -296,16 +253,14 @@ function ExpensesPage() {
 							className={inputClass}
 						/>
 					</label>
-					<label className="space-y-1 flex flex-col items-start justify-center">
-						<span className="text-[11px] font-black text-slate-500 dark:text-slate-400">
-							{t("reports.toDate")}
-						</span>
+					<label className="flex flex-col items-start justify-center space-y-1">
+						<span className="font-black text-[11px] text-slate-500 dark:text-slate-400">{t("reports.toDate")}</span>
 						<input
 							aria-label={t("reports.toDate")}
 							type="date"
 							value={expenseQuery.to}
 							onChange={(event) =>
-								setExpenseQuery((prev: any) => ({
+								setExpenseQuery((prev) => ({
 									...prev,
 									page: 1,
 									to: event.target.value,
@@ -318,7 +273,7 @@ function ExpensesPage() {
 						type="button"
 						onClick={resetFilters}
 						disabled={!hasActiveFilters}
-						className="mt-5 flex h-9 items-center justify-center gap-2 rounded-md border border-slate-200 px-3 text-sm font-black text-slate-600 hover:bg-slate-50 disabled:opacity-40 dark:border-[#2a2a35] dark:text-slate-300 dark:hover:bg-[#20222a]"
+						className="mt-5 flex h-9 items-center justify-center gap-2 rounded-md border border-slate-200 px-3 font-black text-slate-600 text-sm hover:bg-slate-50 disabled:opacity-40 dark:border-[#2a2a35] dark:text-slate-300 dark:hover:bg-[#20222a]"
 					>
 						<RotateCcw className="size-4" />
 						{t("expenses.clearFilters")}
@@ -330,16 +285,14 @@ function ExpensesPage() {
 				<section className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm dark:border-[#2a2a35] dark:bg-[#15161a]">
 					<div className="max-h-[58vh] overflow-auto">
 						<table className="w-full text-right text-sm">
-							<thead className="sticky top-0 z-10 bg-slate-100 text-[11px] font-black uppercase text-slate-500 dark:bg-[#0f0f10] dark:text-slate-400 ">
+							<thead className="sticky top-0 z-10 bg-slate-100 font-black text-[11px] text-slate-500 uppercase dark:bg-[#0f0f10] dark:text-slate-400">
 								<tr>
 									<th className="px-3 py-2">{t("common.category")}</th>
 									<th className="px-3 py-2">{t("common.description")}</th>
 									<th className="px-3 py-2 text-right">{t("common.amount")}</th>
 									<th className="px-3 py-2">{t("common.date")}</th>
 									<th className="px-3 py-2">{t("common.notes")}</th>
-									<th className="px-3 py-2 text-center">
-										{t("common.actions")}
-									</th>
+									<th className="px-3 py-2 text-center">{t("common.actions")}</th>
 								</tr>
 							</thead>
 							<tbody>
@@ -347,7 +300,7 @@ function ExpensesPage() {
 									<tr>
 										<td
 											colSpan={6}
-											className="px-3 py-10 text-center text-sm font-semibold text-slate-500 dark:text-slate-400"
+											className="px-3 py-10 text-center font-semibold text-slate-500 text-sm dark:text-slate-400"
 										>
 											{t("expenses.noExpenses")}
 										</td>
@@ -356,14 +309,14 @@ function ExpensesPage() {
 									expenses.rows.map((expense: Expense) => (
 										<tr
 											key={expense.id}
-											className="border-t border-slate-100 hover:bg-slate-50 dark:border-[#242630] dark:hover:bg-[#1f212b]"
+											className="border-slate-100 border-t hover:bg-slate-50 dark:border-[#242630] dark:hover:bg-[#1f212b]"
 										>
 											<td className="px-3 py-2">
-												<span className="rounded-md bg-slate-100 px-2 py-1 text-xs font-black text-slate-700 dark:bg-[#242630] dark:text-slate-200">
+												<span className="rounded-md bg-slate-100 px-2 py-1 font-black text-slate-700 text-xs dark:bg-[#242630] dark:text-slate-200">
 													{translateExpenseCategory(expense.category, t)}
 												</span>
 											</td>
-											<td className="max-w-[280px] truncate px-3 py-2 font-bold text-slate-950 dark:text-white">
+											<td className="max-w-70 truncate px-3 py-2 font-bold text-slate-950 dark:text-white">
 												{expense.description}
 											</td>
 											<td className="whitespace-nowrap px-3 py-2 text-right font-black text-rose-600 dark:text-rose-300">
@@ -396,11 +349,7 @@ function ExpensesPage() {
 													<button
 														type="button"
 														onClick={() => {
-															if (
-																!window.confirm(
-																	t("expenses.deleteExpenseConfirm"),
-																)
-															) {
+															if (!window.confirm(t("expenses.deleteExpenseConfirm"))) {
 																return;
 															}
 															void runTask(async () => {
@@ -424,26 +373,22 @@ function ExpensesPage() {
 					<Pager
 						page={expenses.page}
 						totalPages={expenses.totalPages}
-						onPageChange={(nextPage) =>
-							setExpenseQuery((prev: any) => ({ ...prev, page: nextPage }))
-						}
+						onPageChange={(nextPage) => setExpenseQuery((prev) => ({ ...prev, page: nextPage }))}
 					/>
 				</section>
 
 				<section className="rounded-lg border border-slate-200 bg-white p-3 shadow-sm dark:border-[#2a2a35] dark:bg-[#15161a]">
-					<div className="mb-3 flex items-center gap-2 text-sm font-black text-slate-700 dark:text-slate-200">
+					<div className="mb-3 flex items-center gap-2 font-black text-slate-700 text-sm dark:text-slate-200">
 						<BarChart3 className="size-4 text-blue-600" />
 						{t("expenses.distributionByCategory")}
 					</div>
 					{categorySummary.length < 1 ? (
-						<div className="flex min-h-[260px] items-center justify-center rounded-lg border border-dashed border-slate-300 p-4 text-center text-sm font-semibold text-slate-500 dark:border-[#2a2a35] dark:text-slate-400">
-							{hasActiveFilters
-								? t("expenses.noExpenseDataFilter")
-								: t("expenses.noExpenseDataCurrentMonth")}
+						<div className="flex min-h-65 items-center justify-center rounded-lg border border-slate-300 border-dashed p-4 text-center font-semibold text-slate-500 text-sm dark:border-[#2a2a35] dark:text-slate-400">
+							{hasActiveFilters ? t("expenses.noExpenseDataFilter") : t("expenses.noExpenseDataCurrentMonth")}
 						</div>
 					) : (
 						<div className="space-y-3">
-							<div className="mx-auto max-w-[260px]">
+							<div className="mx-auto max-w-65">
 								<Doughnut
 									data={chartData}
 									options={{
@@ -452,7 +397,7 @@ function ExpensesPage() {
 											legend: { display: false },
 											tooltip: {
 												callbacks: {
-													label: (context: any) => {
+													label: (context: TooltipItem<"doughnut">) => {
 														const item = categorySummary[context.dataIndex];
 														return `${context.label}: ${money(item.total)} (${item.percent}%)`;
 													},
@@ -470,13 +415,10 @@ function ExpensesPage() {
 												<span
 													className="h-2.5 w-2.5 rounded-full"
 													style={{
-														backgroundColor:
-															chartColors[index % chartColors.length],
+														backgroundColor: chartColors[index % chartColors.length],
 													}}
 												/>
-												<span className="truncate">
-													{translateExpenseCategory(item.category, t)}
-												</span>
+												<span className="truncate">{translateExpenseCategory(item.category, t)}</span>
 											</div>
 											<div className="whitespace-nowrap font-black text-slate-950 dark:text-white">
 												{money(item.total)} - {item.percent}%
@@ -487,8 +429,7 @@ function ExpensesPage() {
 												className="h-full rounded-full"
 												style={{
 													width: `${Math.min(item.percent, 100)}%`,
-													backgroundColor:
-														chartColors[index % chartColors.length],
+													backgroundColor: chartColors[index % chartColors.length],
 												}}
 											/>
 										</div>
@@ -507,13 +448,10 @@ function ExpensesPage() {
 					onClose={() => setViewingExpense(null)}
 					size="max-w-xl"
 				>
-					<div className="grid gap-2 text-sm text-slate-700 dark:text-slate-200">
+					<div className="grid gap-2 text-slate-700 text-sm dark:text-slate-200">
 						{[
 							[t("common.date"), safeDateLabel(viewingExpense.paidAt)],
-							[
-								t("common.category"),
-								translateExpenseCategory(viewingExpense.category, t),
-							],
+							[t("common.category"), translateExpenseCategory(viewingExpense.category, t)],
 							[t("common.description"), viewingExpense.description],
 							[t("common.amount"), money(viewingExpense.amount)],
 							[t("common.notes"), viewingExpense.notes || "-"],
@@ -522,17 +460,15 @@ function ExpensesPage() {
 								key={label}
 								className="grid grid-cols-[130px_1fr] gap-3 rounded-md bg-slate-50 px-3 py-2 dark:bg-[#0f0f10]"
 							>
-								<div className="font-black text-slate-500 dark:text-slate-400">
-									{label}
-								</div>
-								<div className="min-w-0 break-words font-semibold">{value}</div>
+								<div className="font-black text-slate-500 dark:text-slate-400">{label}</div>
+								<div className="wrap-break-word min-w-0 font-semibold">{value}</div>
 							</div>
 						))}
 						<div className="grid grid-cols-[130px_1fr] gap-3 rounded-md bg-slate-50 px-3 py-2 dark:bg-[#0f0f10]">
 							<div className="font-black text-slate-500 dark:text-slate-400">
 								{t("expenses.receiptImagePathOptional")}
 							</div>
-							<div className="min-w-0 break-words font-semibold">
+							<div className="wrap-break-word min-w-0 font-semibold">
 								{receiptImageSrc && !receiptLoadFailed ? (
 									<img
 										src={receiptImageSrc}
@@ -558,7 +494,7 @@ function ExpensesPage() {
 				>
 					<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
 						<label className="space-y-1 sm:col-span-2">
-							<span className="text-[11px] font-black text-slate-500 dark:text-slate-400">
+							<span className="font-black text-[11px] text-slate-500 dark:text-slate-400">
 								{t("common.description")}
 							</span>
 							<input
@@ -572,15 +508,11 @@ function ExpensesPage() {
 								className={inputClass}
 							/>
 							{editErrors.description ? (
-								<p className="text-xs font-semibold text-rose-600">
-									{editErrors.description}
-								</p>
+								<p className="font-semibold text-rose-600 text-xs">{editErrors.description}</p>
 							) : null}
 						</label>
 						<label className="space-y-1">
-							<span className="text-[11px] font-black text-slate-500 dark:text-slate-400">
-								{t("common.amount")}
-							</span>
+							<span className="font-black text-[11px] text-slate-500 dark:text-slate-400">{t("common.amount")}</span>
 							<input
 								type="number"
 								step="0.01"
@@ -593,11 +525,7 @@ function ExpensesPage() {
 								}
 								className={inputClass}
 							/>
-							{editErrors.amount ? (
-								<p className="text-xs font-semibold text-rose-600">
-									{editErrors.amount}
-								</p>
-							) : null}
+							{editErrors.amount ? <p className="font-semibold text-rose-600 text-xs">{editErrors.amount}</p> : null}
 						</label>
 						<ExpenseCategoryPicker
 							value={editForm.category}
@@ -612,9 +540,7 @@ function ExpensesPage() {
 							inputClassName={inputClass}
 						/>
 						<label className="space-y-1 sm:col-span-2">
-							<span className="text-[11px] font-black text-slate-500 dark:text-slate-400">
-								{t("common.date")}
-							</span>
+							<span className="font-black text-[11px] text-slate-500 dark:text-slate-400">{t("common.date")}</span>
 							<input
 								type="datetime-local"
 								value={editForm.paidAt}
@@ -626,16 +552,10 @@ function ExpensesPage() {
 								}
 								className={inputClass}
 							/>
-							{editErrors.paidAt ? (
-								<p className="text-xs font-semibold text-rose-600">
-									{editErrors.paidAt}
-								</p>
-							) : null}
+							{editErrors.paidAt ? <p className="font-semibold text-rose-600 text-xs">{editErrors.paidAt}</p> : null}
 						</label>
 						<label className="space-y-1 sm:col-span-2">
-							<span className="text-[11px] font-black text-slate-500 dark:text-slate-400">
-								{t("common.notes")}
-							</span>
+							<span className="font-black text-[11px] text-slate-500 dark:text-slate-400">{t("common.notes")}</span>
 							<textarea
 								value={editForm.notes}
 								onChange={(event) =>
@@ -644,11 +564,11 @@ function ExpensesPage() {
 										notes: event.target.value,
 									}))
 								}
-								className="min-h-20 w-full rounded-md border border-slate-200 bg-white px-2 py-2 text-sm font-semibold text-slate-900 outline-none focus:border-blue-500 dark:border-[#2a2a35] dark:bg-[#0f0f10] dark:text-white"
+								className="min-h-20 w-full rounded-md border border-slate-200 bg-white px-2 py-2 font-semibold text-slate-900 text-sm outline-none focus:border-blue-500 dark:border-[#2a2a35] dark:bg-[#0f0f10] dark:text-white"
 							/>
 						</label>
 						<label className="space-y-1 sm:col-span-2">
-							<span className="text-[11px] font-black text-slate-500 dark:text-slate-400">
+							<span className="font-black text-[11px] text-slate-500 dark:text-slate-400">
 								{t("expenses.receiptImagePathOptional")}
 							</span>
 							<input
@@ -666,14 +586,14 @@ function ExpensesPage() {
 							<button
 								type="button"
 								onClick={() => setEditingExpense(null)}
-								className="h-9 rounded-md border border-slate-200 px-3 text-sm font-black text-slate-600 dark:border-[#2a2a35] dark:text-slate-300"
+								className="h-9 rounded-md border border-slate-200 px-3 font-black text-slate-600 text-sm dark:border-[#2a2a35] dark:text-slate-300"
 							>
 								{t("common.cancel")}
 							</button>
 							<button
 								type="button"
 								onClick={saveEdit}
-								className="h-9 rounded-md bg-blue-600 px-4 text-sm font-black text-white hover:bg-blue-700"
+								className="h-9 rounded-md bg-blue-600 px-4 font-black text-sm text-white hover:bg-blue-700"
 							>
 								{t("common.save")}
 							</button>

@@ -37,11 +37,7 @@ const ensureWritable = async (filePath) => {
 };
 
 await fs.mkdir(outDir, { recursive: true });
-await Promise.all([
-	ensureWritable(privateKeyPath),
-	ensureWritable(publicKeyPath),
-	ensureWritable(publicBase64Path),
-]);
+await Promise.all([ensureWritable(privateKeyPath), ensureWritable(publicKeyPath), ensureWritable(publicBase64Path)]);
 
 const { privateKey, publicKey } = crypto.generateKeyPairSync("ed25519");
 const privatePem = privateKey.export({ type: "pkcs8", format: "pem" });

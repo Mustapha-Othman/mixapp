@@ -11,18 +11,6 @@ import {
 	subDays,
 } from "date-fns";
 import {
-	Bar,
-	BarChart,
-	CartesianGrid,
-	Legend,
-	Line,
-	LineChart,
-	ResponsiveContainer,
-	Tooltip,
-	XAxis,
-	YAxis,
-} from "recharts";
-import {
 	Activity,
 	ArrowDownLeft,
 	ArrowUpRight,
@@ -53,19 +41,24 @@ import {
 	Warehouse,
 	Wrench,
 } from "lucide-react";
+import { Fragment, memo, useCallback, useEffect, useMemo, useState } from "react";
 import {
-	Fragment,
-	memo,
-	useCallback,
-	useEffect,
-	useMemo,
-	useState,
-} from "react";
+	Bar,
+	BarChart,
+	CartesianGrid,
+	Legend,
+	Line,
+	LineChart,
+	ResponsiveContainer,
+	Tooltip,
+	XAxis,
+	YAxis,
+} from "recharts";
 import { useShallow } from "zustand/react/shallow";
 import { formatHumanDateTime } from "../../lib/dateTime";
 import { localizeErrorMessage } from "../../lib/lang";
 import { cn } from "../../lib/utils";
-import type { DataChangeEvent } from "../../types/database";
+import type { DataChangeEvent, JsonRecord, JsonValue } from "../../types/database";
 import { useLang } from "../hooks/useLang";
 import { useAppActionsStore } from "../stores/appActionsStore";
 
@@ -73,17 +66,12 @@ type DatePreset = "today" | "yesterday" | "week" | "month" | "year" | "custom";
 type ViewMode = "simple" | "details";
 type ReportDataViewMode = "table" | "cards";
 type MetricTone = "green" | "red" | "amber" | "blue" | "neutral";
-type DetailGroupKey =
-	| "profit"
-	| "cash"
-	| "inventory"
-	| "suppliers"
-	| "activity";
+type DetailGroupKey = "profit" | "cash" | "inventory" | "suppliers" | "activity";
 
 type OperationalReport = {
 	period?: { startDate?: string; endDate?: string };
 	summary?: Record<string, number>;
-	details?: Record<string, Array<Record<string, unknown>>>;
+	details?: Record<string, Array<JsonRecord>>;
 	notes?: Record<string, string>;
 };
 
@@ -116,7 +104,7 @@ type MetricCard = {
 	key: string;
 	title: string;
 	help: string;
-	value: unknown;
+	value: JsonValue;
 	tone: MetricTone;
 	icon: typeof ShoppingBag;
 };
@@ -125,19 +113,19 @@ type ChartSection = {
 	key: string;
 	xKey: string;
 	valueKeys: string[];
-	rows: Array<Record<string, unknown>>;
+	rows: Array<JsonRecord>;
 	isTimeSeries: boolean;
 };
 
 type ReportTableGroup = {
 	key: string;
 	label: string;
-	rows: Array<{ row: Record<string, unknown>; index: number }>;
+	rows: Array<{ row: JsonRecord; index: number }>;
 };
 
 const toIsoDate = (date: Date) => format(date, "yyyy-MM-dd");
 
-const toNumber = (value: unknown, fallback = 0) => {
+const toNumber = (value: JsonValue, fallback = 0) => {
 	const parsed = Number.parseFloat(`${value ?? ""}`);
 	return Number.isFinite(parsed) ? parsed : fallback;
 };
@@ -176,36 +164,23 @@ const toneClasses: Record<MetricTone, string> = {
 	amber:
 		"border-[color-mix(in_srgb,var(--warning)_36%,var(--border))] bg-[color-mix(in_srgb,var(--warning)_12%,var(--surface))]",
 	blue: "border-[color-mix(in_srgb,var(--primary)_34%,var(--border))] bg-[color-mix(in_srgb,var(--primary)_10%,var(--surface))]",
-	neutral:
-		"border-[var(--border)] bg-[color-mix(in_srgb,var(--surface)_88%,var(--bg))]",
+	neutral: "border-(--border) bg-[color-mix(in_srgb,var(--surface)_88%,var(--bg))]",
 };
 
 const iconClasses: Record<MetricTone, string> = {
-	green:
-		"bg-[color-mix(in_srgb,var(--success)_16%,transparent)] text-[var(--success)]",
-	red: "bg-[color-mix(in_srgb,var(--danger)_14%,transparent)] text-[var(--danger)]",
-	amber:
-		"bg-[color-mix(in_srgb,var(--warning)_16%,transparent)] text-[var(--warning)]",
-	blue: "bg-[color-mix(in_srgb,var(--primary)_14%,transparent)] text-[var(--primary)]",
-	neutral:
-		"bg-[color-mix(in_srgb,var(--muted)_18%,transparent)] text-[var(--subtle)]",
+	green: "bg-[color-mix(in_srgb,var(--success)_16%,transparent)] text-(--success)",
+	red: "bg-[color-mix(in_srgb,var(--danger)_14%,transparent)] text-(--danger)",
+	amber: "bg-[color-mix(in_srgb,var(--warning)_16%,transparent)] text-(--warning)",
+	blue: "bg-[color-mix(in_srgb,var(--primary)_14%,transparent)] text-(--primary)",
+	neutral: "bg-[color-mix(in_srgb,var(--muted)_18%,transparent)] text-(--subtle)",
 };
 
-const PAGE_SHELL =
-	"reports-erp space-y-4 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3 text-[var(--text)]";
-const PANEL =
-	"rounded-md border border-[var(--border)] bg-[var(--surface)] shadow-sm";
-const PANEL_MUTED =
-	"rounded-md border border-[var(--border)] bg-[color-mix(in_srgb,var(--surface)_82%,var(--bg))]";
+const PAGE_SHELL = "reports-erp space-y-4 rounded-lg border border-(--border) bg-(--bg) p-3 text-(--text)";
+const PANEL = "rounded-md border border-(--border) bg-(--surface) shadow-sm";
+const PANEL_MUTED = "rounded-md border border-(--border) bg-[color-mix(in_srgb,var(--surface)_82%,var(--bg))]";
 const CONTROL =
-	"h-10 rounded-md border border-[var(--border)] bg-[var(--surface)] px-3 text-[var(--text)] outline-none transition focus:border-[var(--primary)] focus:ring-2 focus:ring-[color-mix(in_srgb,var(--primary)_22%,transparent)]";
-const CHART_COLORS = [
-	"var(--primary)",
-	"var(--success)",
-	"var(--warning)",
-	"var(--danger)",
-	"var(--subtle)",
-];
+	"h-10 rounded-md border border-(--border) bg-(--surface) px-3 text-(--text) outline-none transition focus:border-(--primary) focus:ring-2 focus:ring-[color-mix(in_srgb,var(--primary)_22%,transparent)]";
+const CHART_COLORS = ["var(--primary)", "var(--success)", "var(--warning)", "var(--danger)", "var(--subtle)"];
 const PRIMARY_KEY_PATTERNS = [
 	/date|time|timestamp|createdAt|created_at|paid_at|invoiceDate/i,
 	/invoice|saleNumber|po_number|ticket|reference|number/i,
@@ -217,7 +192,7 @@ const PRIMARY_KEY_PATTERNS = [
 ];
 const DETAIL_STORAGE_PREFIX = "unoliteSystem.reports.detailView.";
 
-const valueLabel = (value: unknown, fallback = "-") => {
+const valueLabel = (value: JsonValue, fallback = "-") => {
 	if (value === null || value === undefined || value === "") {
 		return fallback;
 	}
@@ -236,14 +211,9 @@ const isMoneyKey = (key: string) =>
 		key,
 	);
 
-const isDateKey = (key: string) =>
-	/(date|time|at|timestamp|dueDate)/i.test(key);
+const isDateKey = (key: string) => /(date|time|at|timestamp|dueDate)/i.test(key);
 
-const flattenScalars = (
-	value: unknown,
-	prefix = "",
-	output: Array<{ key: string; value: unknown }> = [],
-) => {
+const flattenScalars = (value: JsonValue, prefix = "", output: Array<{ key: string; value: JsonValue }> = []) => {
 	if (value === null || value === undefined) {
 		return output;
 	}
@@ -251,9 +221,7 @@ const flattenScalars = (
 		return output;
 	}
 	if (typeof value === "object") {
-		for (const [key, nested] of Object.entries(
-			value as Record<string, unknown>,
-		)) {
+		for (const [key, nested] of Object.entries(value as JsonRecord)) {
 			flattenScalars(nested, prefix ? `${prefix}.${key}` : key, output);
 		}
 		return output;
@@ -263,14 +231,13 @@ const flattenScalars = (
 };
 
 const collectTables = (
-	value: unknown,
+	value: JsonValue,
 	prefix = "",
-	output: Array<{ key: string; rows: Array<Record<string, unknown>> }> = [],
+	output: Array<{ key: string; rows: Array<JsonRecord> }> = [],
 ) => {
 	if (Array.isArray(value)) {
 		const rows = value.filter(
-			(row): row is Record<string, unknown> =>
-				Boolean(row) && typeof row === "object" && !Array.isArray(row),
+			(row): row is JsonRecord => Boolean(row) && typeof row === "object" && !Array.isArray(row),
 		);
 		if (rows.length > 0) {
 			output.push({ key: prefix || "rows", rows });
@@ -280,9 +247,7 @@ const collectTables = (
 	if (!value || typeof value !== "object") {
 		return output;
 	}
-	for (const [key, nested] of Object.entries(
-		value as Record<string, unknown>,
-	)) {
+	for (const [key, nested] of Object.entries(value as JsonRecord)) {
 		collectTables(nested, prefix ? `${prefix}.${key}` : key, output);
 	}
 	return output;
@@ -315,7 +280,7 @@ const humanizeKeyFromTokens = (key: string, t: (key: string) => string) => {
 		.join(" ");
 };
 
-const translateReportValue = (value: unknown, t: (key: string) => string) => {
+const translateReportValue = (value: JsonValue, t: (key: string) => string) => {
 	if (typeof value !== "string") {
 		return valueLabel(value);
 	}
@@ -324,17 +289,12 @@ const translateReportValue = (value: unknown, t: (key: string) => string) => {
 	return translated === `reportValues.${normalized}` ? value : translated;
 };
 
-const buildChartSection = (
-	key: string,
-	rows: Array<Record<string, unknown>>,
-): ChartSection | null => {
+const buildChartSection = (key: string, rows: Array<JsonRecord>): ChartSection | null => {
 	if (rows.length < 2) {
 		return null;
 	}
 	const columns = Array.from(new Set(rows.flatMap((row) => Object.keys(row))));
-	const numericKeys = columns.filter((column) =>
-		rows.some((row) => Number.isFinite(Number(row[column]))),
-	);
+	const numericKeys = columns.filter((column) => rows.some((row) => Number.isFinite(Number(row[column]))));
 	if (numericKeys.length < 1) {
 		return null;
 	}
@@ -355,11 +315,9 @@ const buildChartSection = (
 	};
 };
 
-const isPrimaryReportKey = (key: string) =>
-	PRIMARY_KEY_PATTERNS.some((pattern) => pattern.test(key));
+const isPrimaryReportKey = (key: string) => PRIMARY_KEY_PATTERNS.some((pattern) => pattern.test(key));
 
-const makeColumnSignature = (columns: DetailColumn[]) =>
-	columns.map((column) => column.key).join("|");
+const makeColumnSignature = (columns: DetailColumn[]) => columns.map((column) => column.key).join("|");
 
 const safeReadDetailPrefs = (
 	storageKey: string,
@@ -375,22 +333,17 @@ const safeReadDetailPrefs = (
 		}
 		const parsed = JSON.parse(raw) as {
 			columns?: string;
-			visibleKeys?: unknown;
-			viewMode?: unknown;
+			visibleKeys?: JsonValue;
+			viewMode?: JsonValue;
 		};
 		if (parsed.columns !== columnSignature) {
 			return {};
 		}
 		return {
 			visibleKeys: Array.isArray(parsed.visibleKeys)
-				? parsed.visibleKeys.filter(
-						(value): value is string => typeof value === "string",
-					)
+				? parsed.visibleKeys.filter((value): value is string => typeof value === "string")
 				: undefined,
-			viewMode:
-				parsed.viewMode === "cards" || parsed.viewMode === "table"
-					? parsed.viewMode
-					: undefined,
+			viewMode: parsed.viewMode === "cards" || parsed.viewMode === "table" ? parsed.viewMode : undefined,
 		};
 	} catch {
 		return {};
@@ -407,19 +360,16 @@ const safeWriteDetailPrefs = (
 		return;
 	}
 	try {
-		window.localStorage.setItem(
-			storageKey,
-			JSON.stringify({ columns: columnSignature, visibleKeys, viewMode }),
-		);
+		window.localStorage.setItem(storageKey, JSON.stringify({ columns: columnSignature, visibleKeys, viewMode }));
 	} catch {
 		// localStorage can be unavailable in restricted runtime contexts.
 	}
 };
 
 const groupRowsForReportTable = (
-	rows: Array<{ row: Record<string, unknown>; index: number }>,
+	rows: Array<{ row: JsonRecord; index: number }>,
 	columns: DetailColumn[],
-	formatCell: (key: string, value: unknown, column?: DetailColumn) => string,
+	formatCell: (key: string, value: JsonValue, column?: DetailColumn) => string,
 ): ReportTableGroup[] => {
 	if (rows.length < 30) {
 		return [{ key: "all", label: "", rows }];
@@ -433,11 +383,7 @@ const groupRowsForReportTable = (
 	}
 	const groups = new Map<string, ReportTableGroup>();
 	rows.forEach((entry) => {
-		const rawLabel = formatCell(
-			groupColumn.key,
-			entry.row[groupColumn.key],
-			groupColumn,
-		);
+		const rawLabel = formatCell(groupColumn.key, entry.row[groupColumn.key], groupColumn);
 		const label = rawLabel || "-";
 		const key = `${groupColumn.key}:${label}`;
 		const group = groups.get(key) || { key, label, rows: [] };
@@ -457,35 +403,24 @@ function ReportDataView({
 	rp,
 }: {
 	reportKey: string;
-	rows: Array<Record<string, unknown>>;
+	rows: Array<JsonRecord>;
 	columns?: DetailColumn[];
 	isRtl: boolean;
-	formatCell: (key: string, value: unknown, column?: DetailColumn) => string;
+	formatCell: (key: string, value: JsonValue, column?: DetailColumn) => string;
 	t: (key: string) => string;
 	rp: (key: string) => string;
 }) {
-	const visibleRows = useMemo(
-		() => rows.slice(0, 250).map((row, index) => ({ row, index })),
-		[rows],
-	);
+	const visibleRows = useMemo(() => rows.slice(0, 250).map((row, index) => ({ row, index })), [rows]);
 	const resolvedColumns = useMemo<DetailColumn[]>(() => {
 		if (columns?.length) {
 			return columns.map((column) => ({
 				...column,
-				primary:
-					column.primary ??
-					(column.hiddenByDefault ? false : isPrimaryReportKey(column.key)),
-				hiddenByDefault:
-					column.hiddenByDefault ??
-					(!column.primary && !isPrimaryReportKey(column.key)),
+				primary: column.primary ?? (column.hiddenByDefault ? false : isPrimaryReportKey(column.key)),
+				hiddenByDefault: column.hiddenByDefault ?? (!column.primary && !isPrimaryReportKey(column.key)),
 			}));
 		}
 		const inferred = Array.from(
-			new Set(
-				visibleRows
-					.slice(0, 20)
-					.flatMap((entry) => Object.keys(entry.row || {}).slice(0, 14)),
-			),
+			new Set(visibleRows.slice(0, 20).flatMap((entry) => Object.keys(entry.row || {}).slice(0, 14))),
 		);
 		return inferred.map((key) => ({
 			key,
@@ -501,33 +436,17 @@ function ReportDataView({
 		return (preferred.length > 0 ? preferred : resolvedColumns).slice(0, 7);
 	}, [resolvedColumns]);
 	const defaultVisibleKeys = useMemo(() => {
-		const defaults = resolvedColumns
-			.filter((column) => !column.hiddenByDefault)
-			.map((column) => column.key);
-		return defaults.length > 0
-			? defaults.slice(0, 8)
-			: primaryColumns.map((column) => column.key);
+		const defaults = resolvedColumns.filter((column) => !column.hiddenByDefault).map((column) => column.key);
+		return defaults.length > 0 ? defaults.slice(0, 8) : primaryColumns.map((column) => column.key);
 	}, [primaryColumns, resolvedColumns]);
-	const columnSignature = useMemo(
-		() => makeColumnSignature(resolvedColumns),
-		[resolvedColumns],
-	);
+	const columnSignature = useMemo(() => makeColumnSignature(resolvedColumns), [resolvedColumns]);
 	const storageKey = `${DETAIL_STORAGE_PREFIX}${reportKey}`;
-	const initialPrefs = useMemo(
-		() => safeReadDetailPrefs(storageKey, columnSignature),
-		[columnSignature, storageKey],
-	);
-	const [visibleKeys, setVisibleKeys] = useState<string[]>(
-		() => initialPrefs.visibleKeys || defaultVisibleKeys,
-	);
-	const [dataViewMode, setDataViewMode] = useState<ReportDataViewMode>(
-		() => initialPrefs.viewMode || "table",
-	);
+	const initialPrefs = useMemo(() => safeReadDetailPrefs(storageKey, columnSignature), [columnSignature, storageKey]);
+	const [visibleKeys, setVisibleKeys] = useState<string[]>(() => initialPrefs.visibleKeys || defaultVisibleKeys);
+	const [dataViewMode, setDataViewMode] = useState<ReportDataViewMode>(() => initialPrefs.viewMode || "table");
 	const [isColumnPanelOpen, setIsColumnPanelOpen] = useState(false);
 	const [expandedRows, setExpandedRows] = useState<Set<number>>(() => new Set());
-	const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(
-		() => new Set(),
-	);
+	const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set());
 
 	useEffect(() => {
 		setVisibleKeys((current) => {
@@ -538,12 +457,7 @@ function ReportDataView({
 	}, [defaultVisibleKeys, resolvedColumns]);
 
 	useEffect(() => {
-		safeWriteDetailPrefs(
-			storageKey,
-			columnSignature,
-			visibleKeys,
-			dataViewMode,
-		);
+		safeWriteDetailPrefs(storageKey, columnSignature, visibleKeys, dataViewMode);
 	}, [columnSignature, dataViewMode, storageKey, visibleKeys]);
 
 	const displayColumns = useMemo(() => {
@@ -560,18 +474,15 @@ function ReportDataView({
 		[formatCell, resolvedColumns, visibleRows],
 	);
 
-	const toggleColumn = useCallback(
-		(key: string) => {
-			setVisibleKeys((current) => {
-				if (current.includes(key)) {
-					const next = current.filter((item) => item !== key);
-					return next.length > 0 ? next : current;
-				}
-				return [...current, key];
-			});
-		},
-		[setVisibleKeys],
-	);
+	const toggleColumn = useCallback((key: string) => {
+		setVisibleKeys((current) => {
+			if (current.includes(key)) {
+				const next = current.filter((item) => item !== key);
+				return next.length > 0 ? next : current;
+			}
+			return [...current, key];
+		});
+	}, []);
 	const toggleRow = useCallback((index: number) => {
 		setExpandedRows((current) => {
 			const next = new Set(current);
@@ -596,33 +507,19 @@ function ReportDataView({
 	}, []);
 
 	if (visibleRows.length < 1) {
-		return (
-			<div
-				className={cn(
-					PANEL_MUTED,
-					"p-8 text-center text-sm text-[var(--muted)]",
-				)}
-			>
-				{rp("states.noRecords")}
-			</div>
-		);
+		return <div className={cn(PANEL_MUTED, "p-8 text-center text-(--muted) text-sm")}>{rp("states.noRecords")}</div>;
 	}
 
-	const renderDetails = (row: Record<string, unknown>) => {
+	const renderDetails = (row: JsonRecord) => {
 		if (detailColumns.length < 1) {
 			return null;
 		}
 		return (
 			<div className="grid gap-2 md:grid-cols-2 xl:grid-cols-4">
 				{detailColumns.map((column) => (
-					<div
-						key={column.key}
-						className="rounded-md border border-[var(--border)] bg-[var(--bg)] p-2"
-					>
-						<p className="text-xs font-semibold text-[var(--muted)]">
-							{column.label}
-						</p>
-						<p className="mt-1 break-words text-sm font-semibold text-[var(--text)]">
+					<div key={column.key} className="rounded-md border border-(--border) bg-(--bg) p-2">
+						<p className="font-semibold text-(--muted) text-xs">{column.label}</p>
+						<p className="wrap-break-word mt-1 font-semibold text-(--text) text-sm">
 							{formatCell(column.key, row[column.key], column)}
 						</p>
 					</div>
@@ -633,19 +530,19 @@ function ReportDataView({
 
 	const renderToolbar = () => (
 		<div className="flex flex-wrap items-center justify-between gap-2">
-			<div className="text-xs font-semibold text-[var(--muted)]">
+			<div className="font-semibold text-(--muted) text-xs">
 				{visibleRows.length} {rp("dataView.records")}
 			</div>
 			<div className="flex flex-wrap items-center gap-2">
-				<div className="flex rounded-md border border-[var(--border)] bg-[var(--bg)] p-1">
+				<div className="flex rounded-md border border-(--border) bg-(--bg) p-1">
 					<button
 						type="button"
 						onClick={() => setDataViewMode("table")}
 						className={cn(
-							"inline-flex h-8 items-center gap-1 rounded px-2 text-xs font-semibold",
+							"inline-flex h-8 items-center gap-1 rounded px-2 font-semibold text-xs",
 							dataViewMode === "table"
-								? "bg-[var(--primary)] text-white"
-								: "text-[var(--subtle)] hover:bg-[color-mix(in_srgb,var(--primary)_8%,var(--surface))]",
+								? "bg-(--primary) text-white"
+								: "text-(--subtle) hover:bg-[color-mix(in_srgb,var(--primary)_8%,var(--surface))]",
 						)}
 						aria-label={rp("dataView.tableView")}
 					>
@@ -656,10 +553,10 @@ function ReportDataView({
 						type="button"
 						onClick={() => setDataViewMode("cards")}
 						className={cn(
-							"inline-flex h-8 items-center gap-1 rounded px-2 text-xs font-semibold",
+							"inline-flex h-8 items-center gap-1 rounded px-2 font-semibold text-xs",
 							dataViewMode === "cards"
-								? "bg-[var(--primary)] text-white"
-								: "text-[var(--subtle)] hover:bg-[color-mix(in_srgb,var(--primary)_8%,var(--surface))]",
+								? "bg-(--primary) text-white"
+								: "text-(--subtle) hover:bg-[color-mix(in_srgb,var(--primary)_8%,var(--surface))]",
 						)}
 						aria-label={rp("dataView.cardView")}
 					>
@@ -671,7 +568,7 @@ function ReportDataView({
 					<button
 						type="button"
 						onClick={() => setIsColumnPanelOpen((current) => !current)}
-						className="inline-flex h-10 items-center gap-2 rounded-md border border-[var(--border)] bg-[var(--surface)] px-3 text-xs font-semibold text-[var(--text)] hover:bg-[color-mix(in_srgb,var(--primary)_8%,var(--surface))]"
+						className="inline-flex h-10 items-center gap-2 rounded-md border border-(--border) bg-(--surface) px-3 font-semibold text-(--text) text-xs hover:bg-[color-mix(in_srgb,var(--primary)_8%,var(--surface))]"
 						aria-label={rp("dataView.customizeColumns")}
 					>
 						<Columns3 size={15} />
@@ -681,18 +578,16 @@ function ReportDataView({
 					{isColumnPanelOpen ? (
 						<div
 							className={cn(
-								"absolute top-11 z-30 w-72 rounded-md border border-[var(--border)] bg-[var(--surface)] p-2 shadow-xl",
+								"absolute top-11 z-30 w-72 rounded-md border border-(--border) bg-(--surface) p-2 shadow-xl",
 								isRtl ? "left-0" : "right-0",
 							)}
 						>
-							<div className="mb-2 flex items-center justify-between gap-2 border-b border-[var(--border)] pb-2">
-								<p className="text-sm font-semibold text-[var(--text)]">
-									{rp("dataView.visibleColumns")}
-								</p>
+							<div className="mb-2 flex items-center justify-between gap-2 border-(--border) border-b pb-2">
+								<p className="font-semibold text-(--text) text-sm">{rp("dataView.visibleColumns")}</p>
 								<button
 									type="button"
 									onClick={() => setVisibleKeys(defaultVisibleKeys)}
-									className="rounded border border-[var(--border)] px-2 py-1 text-xs text-[var(--muted)] hover:text-[var(--text)]"
+									className="rounded border border-(--border) px-2 py-1 text-(--muted) text-xs hover:text-(--text)"
 								>
 									{rp("dataView.resetColumns")}
 								</button>
@@ -705,15 +600,15 @@ function ReportDataView({
 											key={column.key}
 											type="button"
 											onClick={() => toggleColumn(column.key)}
-											className="flex items-center justify-between gap-3 rounded px-2 py-1.5 text-start text-sm text-[var(--text)] hover:bg-[var(--bg)]"
+											className="flex items-center justify-between gap-3 rounded px-2 py-1.5 text-start text-(--text) text-sm hover:bg-(--bg)"
 										>
 											<span>{column.label}</span>
 											<span
 												className={cn(
 													"flex size-5 items-center justify-center rounded border",
 													checked
-														? "border-[var(--primary)] bg-[var(--primary)] text-white"
-														: "border-[var(--border)] text-transparent",
+														? "border-(--primary) bg-(--primary) text-white"
+														: "border-(--border) text-transparent",
 												)}
 											>
 												<Check size={13} />
@@ -737,17 +632,9 @@ function ReportDataView({
 					<div key={index} className={cn(PANEL_MUTED, "p-3")}>
 						<div className="grid gap-2 md:grid-cols-2">
 							{displayColumns.map((column, columnIndex) => (
-								<div
-									key={column.key}
-									className={cn(
-										"min-w-0",
-										columnIndex === 0 ? "md:col-span-2" : "",
-									)}
-								>
-									<p className="text-xs font-semibold text-[var(--muted)]">
-										{column.label}
-									</p>
-									<p className="mt-0.5 break-words text-sm font-bold text-[var(--text)]">
+								<div key={column.key} className={cn("min-w-0", columnIndex === 0 ? "md:col-span-2" : "")}>
+									<p className="font-semibold text-(--muted) text-xs">{column.label}</p>
+									<p className="wrap-break-word mt-0.5 font-bold text-(--text) text-sm">
 										{formatCell(column.key, row[column.key], column)}
 									</p>
 								</div>
@@ -758,20 +645,12 @@ function ReportDataView({
 								<button
 									type="button"
 									onClick={() => toggleRow(index)}
-									className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] px-2 py-1 text-xs font-semibold text-[var(--subtle)] hover:text-[var(--text)]"
+									className="inline-flex items-center gap-1 rounded-md border border-(--border) px-2 py-1 font-semibold text-(--subtle) text-xs hover:text-(--text)"
 								>
-									{isExpanded
-										? rp("dataView.hideDetails")
-										: rp("dataView.showDetails")}
-									{isExpanded ? (
-										<ChevronUp size={14} />
-									) : (
-										<ChevronDown size={14} />
-									)}
+									{isExpanded ? rp("dataView.hideDetails") : rp("dataView.showDetails")}
+									{isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
 								</button>
-								{isExpanded ? (
-									<div className="mt-3">{renderDetails(row)}</div>
-								) : null}
+								{isExpanded ? <div className="mt-3">{renderDetails(row)}</div> : null}
 							</div>
 						) : null}
 					</div>
@@ -785,39 +664,30 @@ function ReportDataView({
 			{groupedRows.map((group) => {
 				const collapsed = collapsedGroups.has(group.key);
 				return (
-					<div key={group.key} className="overflow-hidden rounded-md border border-[var(--border)] bg-[var(--surface)]">
+					<div key={group.key} className="overflow-hidden rounded-md border border-(--border) bg-(--surface)">
 						{group.label ? (
 							<button
 								type="button"
 								onClick={() => toggleGroup(group.key)}
-								className="flex w-full items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-start text-sm font-semibold text-[var(--text)]"
+								className="flex w-full items-center justify-between gap-2 border-(--border) border-b bg-(--bg) px-3 py-2 text-start font-semibold text-(--text) text-sm"
 							>
 								<span>{group.label}</span>
-								<span className="inline-flex items-center gap-2 text-xs text-[var(--muted)]">
+								<span className="inline-flex items-center gap-2 text-(--muted) text-xs">
 									{group.rows.length} {rp("dataView.records")}
-									{collapsed ? (
-										<ChevronDown size={15} />
-									) : (
-										<ChevronUp size={15} />
-									)}
+									{collapsed ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
 								</span>
 							</button>
 						) : null}
 						{collapsed ? null : (
 							<table className="w-full table-fixed border-collapse text-sm">
 								<thead>
-									<tr className="border-b border-[var(--border)] bg-[color-mix(in_srgb,var(--surface)_82%,var(--bg))] text-[var(--subtle)]">
+									<tr className="border-(--border) border-b bg-[color-mix(in_srgb,var(--surface)_82%,var(--bg))] text-(--subtle)">
 										{displayColumns.map((column) => (
-											<th
-												key={column.key}
-												className="px-3 py-2 text-start text-xs font-semibold"
-											>
+											<th key={column.key} className="px-3 py-2 text-start font-semibold text-xs">
 												{column.label}
 											</th>
 										))}
-										<th className="w-32 px-3 py-2 text-end text-xs font-semibold">
-											{t("reports.details")}
-										</th>
+										<th className="w-32 px-3 py-2 text-end font-semibold text-xs">{t("reports.details")}</th>
 									</tr>
 								</thead>
 								<tbody>
@@ -827,19 +697,12 @@ function ReportDataView({
 											<Fragment key={`entry-${index}`}>
 												<tr
 													key={`row-${index}`}
-													className="border-b border-[var(--border)] text-[var(--text)] transition hover:bg-[color-mix(in_srgb,var(--primary)_8%,var(--surface))]"
+													className="border-(--border) border-b text-(--text) transition hover:bg-[color-mix(in_srgb,var(--primary)_8%,var(--surface))]"
 												>
 													{displayColumns.map((column) => (
-														<td
-															key={column.key}
-															className="min-w-0 px-3 py-2 align-top"
-														>
+														<td key={column.key} className="min-w-0 px-3 py-2 align-top">
 															<div className="truncate font-semibold">
-																{formatCell(
-																	column.key,
-																	row[column.key],
-																	column,
-																)}
+																{formatCell(column.key, row[column.key], column)}
 															</div>
 														</td>
 													))}
@@ -847,16 +710,10 @@ function ReportDataView({
 														<button
 															type="button"
 															onClick={() => toggleRow(index)}
-															className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] px-2 py-1 text-xs font-semibold text-[var(--subtle)] hover:text-[var(--text)]"
+															className="inline-flex items-center gap-1 rounded-md border border-(--border) px-2 py-1 font-semibold text-(--subtle) text-xs hover:text-(--text)"
 														>
-															{isExpanded
-																? rp("dataView.hideDetails")
-																: rp("dataView.showDetails")}
-															{isExpanded ? (
-																<ChevronUp size={14} />
-															) : (
-																<ChevronDown size={14} />
-															)}
+															{isExpanded ? rp("dataView.hideDetails") : rp("dataView.showDetails")}
+															{isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
 														</button>
 													</td>
 												</tr>
@@ -864,7 +721,7 @@ function ReportDataView({
 													<tr key={`details-${index}`}>
 														<td
 															colSpan={displayColumns.length + 1}
-															className="border-b border-[var(--border)] bg-[var(--bg)] p-3"
+															className="border-(--border) border-b bg-(--bg) p-3"
 														>
 															{renderDetails(row)}
 														</td>
@@ -887,7 +744,7 @@ function ReportDataView({
 			{renderToolbar()}
 			{dataViewMode === "cards" ? renderCards() : renderTable()}
 			{rows.length > visibleRows.length ? (
-				<div className="rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-xs text-[var(--muted)]">
+				<div className="rounded-md border border-(--border) bg-(--bg) px-3 py-2 text-(--muted) text-xs">
 					{rp("dataView.showingFirst")} {visibleRows.length}
 				</div>
 			) : null}
@@ -914,26 +771,14 @@ function ReportsPage() {
 	const [isLoading, setIsLoading] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const [detailGroup, setDetailGroup] = useState<DetailGroupKey>("profit");
-	const [selectedReportKey, setSelectedReportKey] =
-		useState("income-statement");
-	const [detailPayload, setDetailPayload] = useState<Record<
-		string,
-		unknown
-	> | null>(null);
+	const [selectedReportKey, setSelectedReportKey] = useState("income-statement");
+	const [detailPayload, setDetailPayload] = useState<JsonRecord | null>(null);
 	const [detailLoading, setDetailLoading] = useState(false);
 	const [detailError, setDetailError] = useState<string | null>(null);
 
-	const formatMoney = useCallback(
-		(value: unknown) => money(toNumber(value, 0)),
-		[money],
-	);
+	const formatMoney = useCallback((value: JsonValue) => money(toNumber(value, 0)), [money]);
 	const formatDate = useCallback(
-		(value: unknown) =>
-			formatHumanDateTime(
-				typeof value === "string" ? value : valueLabel(value, ""),
-				uiLanguage,
-				"-",
-			),
+		(value: JsonValue) => formatHumanDateTime(typeof value === "string" ? value : valueLabel(value, ""), uiLanguage, "-"),
 		[uiLanguage],
 	);
 
@@ -953,9 +798,7 @@ function ReportsPage() {
 			setReport(nextReport || {});
 		} catch (err) {
 			const message =
-				err instanceof Error
-					? localizeErrorMessage(uiLanguage, err.message)
-					: rp("errors.loadReportsFailed");
+				err instanceof Error ? localizeErrorMessage(uiLanguage, err.message) : rp("errors.loadReportsFailed");
 			setError(message);
 			addToast?.("error", message);
 		} finally {
@@ -1457,11 +1300,8 @@ function ReportsPage() {
 		[operationalColumns, rp, t],
 	);
 
-	const activeGroup =
-		detailGroups.find((group) => group.key === detailGroup) || detailGroups[0];
-	const selectedReport =
-		activeGroup.reports.find((item) => item.key === selectedReportKey) ||
-		activeGroup.reports[0];
+	const activeGroup = detailGroups.find((group) => group.key === detailGroup) || detailGroups[0];
+	const selectedReport = activeGroup.reports.find((item) => item.key === selectedReportKey) || activeGroup.reports[0];
 
 	useEffect(() => {
 		if (!activeGroup.reports.some((item) => item.key === selectedReportKey)) {
@@ -1502,20 +1342,17 @@ function ReportsPage() {
 					page: 1,
 					pageSize: 200,
 				});
-				setDetailPayload(result as Record<string, unknown>);
+				setDetailPayload(result as JsonRecord);
 				return;
 			}
 			if (selectedReport.kind === "cashier-activity") {
 				const result = await api.audit.getCashierActivity();
-				setDetailPayload(result as Record<string, unknown>);
+				setDetailPayload(result as JsonRecord);
 				return;
 			}
 
 			const reportsApi = api.reports || {};
-			const reportLoaders: Record<
-				string,
-				() => Promise<Record<string, unknown>>
-			> = {
+			const reportLoaders: Record<string, () => Promise<JsonRecord>> = {
 				"income-statement": () => reportsApi.getIncomeStatement(payload),
 				"cash-flow": () => reportsApi.getCashFlow(payload),
 				"product-performance": () => reportsApi.getProductPerformance(payload),
@@ -1525,10 +1362,8 @@ function ReportsPage() {
 				"supplier-debits": () => reportsApi.getSupplierDebits(payload),
 				"customer-revenue": () => reportsApi.getCustomerRevenue(payload),
 				"cashier-shift": () => reportsApi.getCashierShift(payload),
-				"repair-jobs-financial": () =>
-					reportsApi.getRepairJobsFinancial(payload),
-				"electronic-services": () =>
-					reportsApi.getElectronicServices(payload),
+				"repair-jobs-financial": () => reportsApi.getRepairJobsFinancial(payload),
+				"electronic-services": () => reportsApi.getElectronicServices(payload),
 			};
 			const loader = reportLoaders[selectedReport.key];
 			if (!loader) {
@@ -1537,9 +1372,7 @@ function ReportsPage() {
 			setDetailPayload(await loader());
 		} catch (err) {
 			const message =
-				err instanceof Error
-					? localizeErrorMessage(uiLanguage, err.message)
-					: rp("errors.loadReportFailed");
+				err instanceof Error ? localizeErrorMessage(uiLanguage, err.message) : rp("errors.loadReportFailed");
 			setDetailError(message);
 		} finally {
 			setDetailLoading(false);
@@ -1813,33 +1646,21 @@ function ReportsPage() {
 		{ key: "custom", label: rp("filters.customRange") },
 	];
 
-	const renderMetricSection = (
-		title: string,
-		description: string,
-		metrics: MetricCard[],
-	) => (
+	const renderMetricSection = (title: string, description: string, metrics: MetricCard[]) => (
 		<section className="space-y-3">
 			<div>
-				<h2 className="text-xl font-semibold text-[var(--text)]">{title}</h2>
-				<p className="mt-1 text-sm text-[var(--muted)]">{description}</p>
+				<h2 className="font-semibold text-(--text) text-xl">{title}</h2>
+				<p className="mt-1 text-(--muted) text-sm">{description}</p>
 			</div>
 			<div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
 				{metrics.map((metric) => {
 					const Icon = metric.icon;
 					return (
-						<div
-							key={metric.key}
-							className={cn("rounded-md border p-4", toneClasses[metric.tone])}
-							title={metric.help}
-						>
+						<div key={metric.key} className={cn("rounded-md border p-4", toneClasses[metric.tone])} title={metric.help}>
 							<div className="flex items-start justify-between gap-3">
 								<div className="min-w-0">
-									<p className="text-md font-bold text-[var(--text)]">
-										{metric.title}
-									</p>
-									<p className="mt-2 text-2xl font-semibold text-[var(--text)]">
-										{formatMoney(metric.value)}
-									</p>
+									<p className="font-bold text-(--text) text-md">{metric.title}</p>
+									<p className="mt-2 font-semibold text-2xl text-(--text)">{formatMoney(metric.value)}</p>
 								</div>
 								<span
 									className={cn(
@@ -1850,9 +1671,7 @@ function ReportsPage() {
 									<Icon size={19} />
 								</span>
 							</div>
-							<p className="mt-3 text-xs leading-5 text-[var(--muted)]">
-								{metric.help}
-							</p>
+							<p className="mt-3 text-(--muted) text-xs leading-5">{metric.help}</p>
 						</div>
 					);
 				})}
@@ -1860,7 +1679,7 @@ function ReportsPage() {
 		</section>
 	);
 
-	const formatCell = (key: string, value: unknown, column?: DetailColumn) => {
+	const formatCell = (key: string, value: JsonValue, column?: DetailColumn) => {
 		if (column?.money || isMoneyKey(key)) {
 			return formatMoney(value);
 		}
@@ -1871,7 +1690,7 @@ function ReportsPage() {
 	};
 
 	const renderRowsTable = (
-		rows: Array<Record<string, unknown>>,
+		rows: Array<JsonRecord>,
 		columns?: DetailColumn[],
 		tableKey = selectedReport?.key || "report",
 	) => {
@@ -1895,24 +1714,16 @@ function ReportsPage() {
 		}
 		const chartRows = chart.rows.map((row) => ({
 			...row,
-			[chart.xKey]: isDateKey(chart.xKey)
-				? formatDate(row[chart.xKey])
-				: translateReportValue(row[chart.xKey], t),
-			...Object.fromEntries(
-				chart.valueKeys.map((key) => [key, toNumber(row[key], 0)]),
-			),
+			[chart.xKey]: isDateKey(chart.xKey) ? formatDate(row[chart.xKey]) : translateReportValue(row[chart.xKey], t),
+			...Object.fromEntries(chart.valueKeys.map((key) => [key, toNumber(row[key], 0)])),
 		}));
 		const ChartComponent = chart.isTimeSeries ? LineChart : BarChart;
 
 		return (
 			<div className={cn(PANEL_MUTED, "p-3")}>
 				<div className="mb-2 flex items-center justify-between gap-3">
-					<h3 className="text-sm font-semibold text-[var(--text)]">
-						{rp("charts.preview")}
-					</h3>
-					<span className="text-xs text-[var(--muted)]">
-						{humanizeKeyFromTokens(chart.xKey, t)}
-					</span>
+					<h3 className="font-semibold text-(--text) text-sm">{rp("charts.preview")}</h3>
+					<span className="text-(--muted) text-xs">{humanizeKeyFromTokens(chart.xKey, t)}</span>
 				</div>
 				<div className="h-64">
 					<ResponsiveContainer width="100%" height="100%">
@@ -1933,9 +1744,7 @@ function ReportsPage() {
 							/>
 							<Tooltip
 								formatter={(value, name) => [
-									isMoneyKey(`${name}`)
-										? formatMoney(value)
-										: valueLabel(value),
+									isMoneyKey(`${name}`) ? formatMoney(value ?? null) : valueLabel(value ?? null),
 									humanizeKeyFromTokens(`${name}`, t),
 								]}
 								contentStyle={{
@@ -1947,11 +1756,7 @@ function ReportsPage() {
 								labelStyle={{ color: "var(--text)" }}
 							/>
 							<Legend
-								formatter={(value) => (
-									<span className="text-[var(--muted)]">
-										{humanizeKeyFromTokens(`${value}`, t)}
-									</span>
-								)}
+								formatter={(value) => <span className="text-(--muted)">{humanizeKeyFromTokens(`${value}`, t)}</span>}
 							/>
 							{chart.valueKeys.map((key, index) =>
 								chart.isTimeSeries ? (
@@ -1964,12 +1769,7 @@ function ReportsPage() {
 										dot={{ r: 2 }}
 									/>
 								) : (
-									<Bar
-										key={key}
-										dataKey={key}
-										fill={CHART_COLORS[index % CHART_COLORS.length]}
-										radius={[4, 4, 0, 0]}
-									/>
+									<Bar key={key} dataKey={key} fill={CHART_COLORS[index % CHART_COLORS.length]} radius={[4, 4, 0, 0]} />
 								),
 							)}
 						</ChartComponent>
@@ -1982,19 +1782,12 @@ function ReportsPage() {
 	const renderGenericReport = () => {
 		if (detailLoading) {
 			return (
-				<div
-					className={cn(
-						PANEL_MUTED,
-						"p-8 text-center text-sm text-[var(--muted)]",
-					)}
-				>
-					{rp("states.loadingReport")}
-				</div>
+				<div className={cn(PANEL_MUTED, "p-8 text-center text-(--muted) text-sm")}>{rp("states.loadingReport")}</div>
 			);
 		}
 		if (detailError) {
 			return (
-				<div className="rounded-md border border-[color-mix(in_srgb,var(--danger)_35%,var(--border))] bg-[color-mix(in_srgb,var(--danger)_12%,var(--surface))] p-4 text-sm text-[var(--danger)]">
+				<div className="rounded-md border border-[color-mix(in_srgb,var(--danger)_35%,var(--border))] bg-[color-mix(in_srgb,var(--danger)_12%,var(--surface))] p-4 text-(--danger) text-sm">
 					{detailError}
 				</div>
 			);
@@ -2004,9 +1797,7 @@ function ReportsPage() {
 		}
 
 		const operationalRows =
-			selectedReport.kind === "operational"
-				? ((detailPayload.rows || []) as Array<Record<string, unknown>>)
-				: null;
+			selectedReport.kind === "operational" ? ((detailPayload.rows || []) as Array<JsonRecord>) : null;
 		if (operationalRows) {
 			return (
 				<div className="space-y-4">
@@ -2016,9 +1807,7 @@ function ReportsPage() {
 			);
 		}
 		if (selectedReport.key === "repair-jobs-financial") {
-			const rows = Array.isArray(detailPayload.rows)
-				? (detailPayload.rows as Array<Record<string, unknown>>)
-				: [];
+			const rows = Array.isArray(detailPayload.rows) ? (detailPayload.rows as Array<JsonRecord>) : [];
 			return (
 				<div className="space-y-4">
 					{renderChart(buildChartSection(selectedReport.key, rows))}
@@ -2035,10 +1824,8 @@ function ReportsPage() {
 					<div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
 						{summaryItems.map((item) => (
 							<div key={item.key} className={cn(PANEL_MUTED, "p-3")}>
-								<p className="truncate text-xs text-[var(--muted)]">
-									{humanizeKeyFromTokens(item.key, t)}
-								</p>
-								<p className="mt-2 truncate text-base font-semibold text-[var(--text)]">
+								<p className="truncate text-(--muted) text-xs">{humanizeKeyFromTokens(item.key, t)}</p>
+								<p className="mt-2 truncate font-semibold text-(--text) text-base">
 									{isMoneyKey(item.key)
 										? formatMoney(item.value)
 										: isDateKey(item.key)
@@ -2052,22 +1839,13 @@ function ReportsPage() {
 				{tables.length > 0 ? (
 					tables.map((table) => (
 						<div key={table.key} className="space-y-2">
-							<h3 className="text-sm font-semibold text-[var(--text)]">
-								{humanizeKeyFromTokens(table.key, t)}
-							</h3>
+							<h3 className="font-semibold text-(--text) text-sm">{humanizeKeyFromTokens(table.key, t)}</h3>
 							{renderChart(buildChartSection(table.key, table.rows))}
 							{renderRowsTable(table.rows, undefined, `${selectedReport.key}.${table.key}`)}
 						</div>
 					))
 				) : (
-					<div
-						className={cn(
-							PANEL_MUTED,
-							"p-8 text-center text-sm text-[var(--muted)]",
-						)}
-					>
-						{rp("states.noRecords")}
-					</div>
+					<div className={cn(PANEL_MUTED, "p-8 text-center text-(--muted) text-sm")}>{rp("states.noRecords")}</div>
 				)}
 			</div>
 		);
@@ -2077,15 +1855,9 @@ function ReportsPage() {
 		<div className={PAGE_SHELL} dir={isRtl ? "rtl" : "ltr"}>
 			<div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
 				<div>
-					<p className="text-sm font-semibold text-[var(--muted)]">
-						{t("nav.reports")}
-					</p>
-					<h1 className="text-2xl font-semibold text-[var(--text)]">
-						{rp("title")}
-					</h1>
-					<p className="mt-1 max-w-3xl text-sm text-[var(--muted)]">
-						{rp("subtitle")}
-					</p>
+					<p className="font-semibold text-(--muted) text-sm">{t("nav.reports")}</p>
+					<h1 className="font-semibold text-2xl text-(--text)">{rp("title")}</h1>
+					<p className="mt-1 max-w-3xl text-(--muted) text-sm">{rp("subtitle")}</p>
 				</div>
 				<button
 					type="button"
@@ -2093,12 +1865,9 @@ function ReportsPage() {
 						void loadOperationalReport();
 						void loadDetailReport();
 					}}
-					className="inline-flex h-10 items-center justify-center gap-2 rounded-md border border-[var(--primary)] bg-[var(--primary)] px-4 text-sm font-semibold text-white hover:opacity-90"
+					className="inline-flex h-10 items-center justify-center gap-2 rounded-md border border-(--primary) bg-(--primary) px-4 font-semibold text-sm text-white hover:opacity-90"
 				>
-					<RefreshCw
-						size={16}
-						className={isLoading || detailLoading ? "animate-spin" : ""}
-					/>
+					<RefreshCw size={16} className={isLoading || detailLoading ? "animate-spin" : ""} />
 					{rp("actions.refresh")}
 				</button>
 			</div>
@@ -2116,10 +1885,10 @@ function ReportsPage() {
 								}
 							}}
 							className={cn(
-								"rounded-md border px-3 py-1 text-lg! font-semibold transition",
+								"rounded-md border px-3 py-1 font-semibold text-lg! transition",
 								preset === item.key
-									? "border-[var(--primary)] bg-[var(--primary)] text-white"
-									: "border-[var(--border)] bg-[var(--bg)] text-[var(--text)] hover:bg-[color-mix(in_srgb,var(--primary)_8%,var(--surface))]",
+									? "border-(--primary) bg-(--primary) text-white"
+									: "border-(--border) bg-(--bg) text-(--text) hover:bg-[color-mix(in_srgb,var(--primary)_8%,var(--surface))]",
 							)}
 						>
 							{item.label}
@@ -2127,8 +1896,8 @@ function ReportsPage() {
 					))}
 				</div>
 				<div className="grid gap-3 md:grid-cols-[1fr_1fr_auto]">
-					<label className="flex grow items-center gap-2 text-sm text-[var(--subtle)]">
-						<div className="mb-1 flex-1 flex flex-col text-nowrap items-center gap-2">
+					<label className="flex grow items-center gap-2 text-(--subtle) text-sm">
+						<div className="mb-1 flex flex-1 flex-col items-center gap-2 text-nowrap">
 							<CalendarDays size={15} />
 							<span className="text-nowrap">{t("reports.fromDate")}</span>
 						</div>
@@ -2145,8 +1914,8 @@ function ReportsPage() {
 							className={CONTROL}
 						/>
 					</label>
-					<label className="flex grow items-center gap-2 text-sm text-[var(--subtle)]">
-						<div className="mb-1 flex-1 flex flex-col text-nowrap items-center gap-2">
+					<label className="flex grow items-center gap-2 text-(--subtle) text-sm">
+						<div className="mb-1 flex flex-1 flex-col items-center gap-2 text-nowrap">
 							<CalendarDays size={15} />
 							{t("reports.toDate")}
 						</div>
@@ -2160,15 +1929,15 @@ function ReportsPage() {
 							className={CONTROL}
 						/>
 					</label>
-					<div className="flex items-end rounded-md border border-[var(--border)] bg-[var(--bg)] p-1">
+					<div className="flex items-end rounded-md border border-(--border) bg-(--bg) p-1">
 						<button
 							type="button"
 							onClick={() => setViewMode("simple")}
 							className={cn(
-								"h-9 rounded px-4 text-sm font-semibold",
+								"h-9 rounded px-4 font-semibold text-sm",
 								viewMode === "simple"
-									? "bg-[var(--primary)] text-white"
-									: "text-[var(--subtle)] hover:bg-[color-mix(in_srgb,var(--primary)_8%,var(--surface))]",
+									? "bg-(--primary) text-white"
+									: "text-(--subtle) hover:bg-[color-mix(in_srgb,var(--primary)_8%,var(--surface))]",
 							)}
 						>
 							{rp("viewModes.simple")}
@@ -2177,10 +1946,10 @@ function ReportsPage() {
 							type="button"
 							onClick={() => setViewMode("details")}
 							className={cn(
-								"h-9 rounded px-4 text-sm font-semibold",
+								"h-9 rounded px-4 font-semibold text-sm",
 								viewMode === "details"
-									? "bg-[var(--primary)] text-white"
-									: "text-[var(--subtle)] hover:bg-[color-mix(in_srgb,var(--primary)_8%,var(--surface))]",
+									? "bg-(--primary) text-white"
+									: "text-(--subtle) hover:bg-[color-mix(in_srgb,var(--primary)_8%,var(--surface))]",
 							)}
 						>
 							{rp("viewModes.details")}
@@ -2190,7 +1959,7 @@ function ReportsPage() {
 			</div>
 
 			{error ? (
-				<div className="rounded-md border border-[color-mix(in_srgb,var(--danger)_35%,var(--border))] bg-[color-mix(in_srgb,var(--danger)_12%,var(--surface))] p-4 text-sm text-[var(--danger)]">
+				<div className="rounded-md border border-[color-mix(in_srgb,var(--danger)_35%,var(--border))] bg-[color-mix(in_srgb,var(--danger)_12%,var(--surface))] p-4 text-(--danger) text-sm">
 					{error}
 				</div>
 			) : null}
@@ -2207,52 +1976,34 @@ function ReportsPage() {
 						rp("sections.repairAccounting.description"),
 						repairMetrics,
 					)}
-					{renderMetricSection(
-						rp("sections.cashDebts.title"),
-						rp("sections.cashDebts.description"),
-						cashDebtMetrics,
-					)}
+					{renderMetricSection(rp("sections.cashDebts.title"), rp("sections.cashDebts.description"), cashDebtMetrics)}
 					{renderMetricSection(
 						rp("sections.inventoryBalance.title"),
 						rp("sections.inventoryBalance.description"),
 						inventoryMetrics,
 					)}
-					<div className="rounded-md border border-[color-mix(in_srgb,var(--warning)_35%,var(--border))] bg-[color-mix(in_srgb,var(--warning)_12%,var(--surface))] p-4 text-sm leading-6 text-[var(--text)]">
+					<div className="rounded-md border border-[color-mix(in_srgb,var(--warning)_35%,var(--border))] bg-[color-mix(in_srgb,var(--warning)_12%,var(--surface))] p-4 text-(--text) text-sm leading-6">
 						{rp("notes.expectedStock")}
 					</div>
 					<div className="grid gap-4 lg:grid-cols-3">
 						<div className={cn(PANEL, "p-4")}>
-							<h2 className="text-base font-semibold text-[var(--text)]">
-								{rp("formulas.revenue.title")}
-							</h2>
-							<p className="mt-3 text-sm text-[var(--muted)]">
-								{rp("formulas.revenue.body")}
-							</p>
+							<h2 className="font-semibold text-(--text) text-base">{rp("formulas.revenue.title")}</h2>
+							<p className="mt-3 text-(--muted) text-sm">{rp("formulas.revenue.body")}</p>
 						</div>
 						<div className={cn(PANEL, "p-4")}>
-							<h2 className="text-base font-semibold text-[var(--text)]">
-								{rp("formulas.grossProfit.title")}
-							</h2>
-							<p className="mt-3 text-sm text-[var(--muted)]">
-								{rp("formulas.grossProfit.body")}
-							</p>
+							<h2 className="font-semibold text-(--text) text-base">{rp("formulas.grossProfit.title")}</h2>
+							<p className="mt-3 text-(--muted) text-sm">{rp("formulas.grossProfit.body")}</p>
 						</div>
 						<div className={cn(PANEL, "p-4")}>
-							<h2 className="text-base font-semibold text-[var(--text)]">
-								{rp("formulas.netProfit.title")}
-							</h2>
-							<p className="mt-3 text-sm text-[var(--muted)]">
-								{rp("formulas.netProfit.body")}
-							</p>
+							<h2 className="font-semibold text-(--text) text-base">{rp("formulas.netProfit.title")}</h2>
+							<p className="mt-3 text-(--muted) text-sm">{rp("formulas.netProfit.body")}</p>
 						</div>
 					</div>
 				</div>
 			) : (
 				<div className="space-y-4">
 					<div className={cn(PANEL, "p-3")}>
-						<p className="mb-2 text-lg text-[var(--text)]">
-							{rp("details.chooseGroup")}
-						</p>
+						<p className="mb-2 text-(--text) text-lg">{rp("details.chooseGroup")}</p>
 						<div className="grid gap-2 md:grid-cols-2 xl:grid-cols-5">
 							{detailGroups.map((group) => (
 								<button
@@ -2265,19 +2016,12 @@ function ReportsPage() {
 									className={cn(
 										"rounded-md border p-3 text-start transition",
 										detailGroup === group.key
-											? "border-[var(--primary)] bg-[var(--primary)] text-white"
-											: "border-[var(--border)] bg-[var(--bg)] text-[var(--text)] hover:bg-[color-mix(in_srgb,var(--primary)_8%,var(--surface))]",
+											? "border-(--primary) bg-(--primary) text-white"
+											: "border-(--border) bg-(--bg) text-(--text) hover:bg-[color-mix(in_srgb,var(--primary)_8%,var(--surface))]",
 									)}
 								>
 									<p className="font-semibold">{group.label}</p>
-									<p
-										className={cn(
-											"mt-1 text-xs",
-											detailGroup === group.key
-												? "text-white/85"
-												: "text-[var(--muted)]",
-										)}
-									>
+									<p className={cn("mt-1 text-xs", detailGroup === group.key ? "text-white/85" : "text-(--muted)")}>
 										{group.description}
 									</p>
 								</button>
@@ -2286,9 +2030,7 @@ function ReportsPage() {
 					</div>
 
 					<div className={cn(PANEL, "p-3")}>
-						<p className="mb-2 text-lg text-[var(--text)]">
-							{rp("details.groupReports")}
-						</p>
+						<p className="mb-2 text-(--text) text-lg">{rp("details.groupReports")}</p>
 						<div className="flex flex-wrap gap-2">
 							{activeGroup.reports.map((item) => (
 								<button
@@ -2296,10 +2038,10 @@ function ReportsPage() {
 									type="button"
 									onClick={() => setSelectedReportKey(item.key)}
 									className={cn(
-										"h-9 rounded-md border px-3 text-sm font-semibold transition",
+										"h-9 rounded-md border px-3 font-semibold text-sm transition",
 										selectedReport.key === item.key
-											? "border-[var(--primary)] bg-[var(--primary)] text-white"
-											: "border-[var(--border)] bg-[var(--bg)] text-[var(--subtle)] hover:bg-[color-mix(in_srgb,var(--primary)_8%,var(--surface))]",
+											? "border-(--primary) bg-(--primary) text-white"
+											: "border-(--border) bg-(--bg) text-(--subtle) hover:bg-[color-mix(in_srgb,var(--primary)_8%,var(--surface))]",
 									)}
 								>
 									{item.label}
@@ -2310,7 +2052,7 @@ function ReportsPage() {
 
 					<div className={cn(PANEL, "p-3")}>
 						<div className="mb-4 flex items-start gap-3">
-							<span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-[color-mix(in_srgb,var(--primary)_14%,transparent)] text-[var(--primary)]">
+							<span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-[color-mix(in_srgb,var(--primary)_14%,transparent)] text-(--primary)">
 								{selectedReport.kind === "audit" ? (
 									<Activity size={18} />
 								) : selectedReport.kind === "cashier-activity" ? (
@@ -2328,23 +2070,23 @@ function ReportsPage() {
 								)}
 							</span>
 							<div>
-								<h2 className="text-lg font-semibold text-[var(--text)]">
-									{selectedReport.label}
-								</h2>
-								<p className="mt-1 text-sm leading-6 text-[var(--muted)]">
-									{selectedReport.description}
-								</p>
+								<h2 className="font-semibold text-(--text) text-lg">{selectedReport.label}</h2>
+								<p className="mt-1 text-(--muted) text-sm leading-6">{selectedReport.description}</p>
 							</div>
 						</div>
-						{selectedReport.key === "cash-flow" ||
-						selectedReport.key === "cashMovements" ? (
-							<div className="mb-4 rounded-md border border-[color-mix(in_srgb,var(--warning)_35%,var(--border))] bg-[color-mix(in_srgb,var(--warning)_12%,var(--surface))] p-3 text-sm text-[var(--text)]">
+						{selectedReport.key === "cash-flow" || selectedReport.key === "cashMovements" ? (
+							<div className="mb-4 rounded-md border border-[color-mix(in_srgb,var(--warning)_35%,var(--border))] bg-[color-mix(in_srgb,var(--warning)_12%,var(--surface))] p-3 text-(--text) text-sm">
 								{rp("notes.cashFlow")}
 							</div>
 						) : null}
 						{selectedReport.key === "repair-jobs-financial" ? (
-							<div className="mb-4 rounded-md border border-[color-mix(in_srgb,var(--primary)_35%,var(--border))] bg-[color-mix(in_srgb,var(--primary)_10%,var(--surface))] p-3 text-sm text-[var(--text)]">
+							<div className="mb-4 rounded-md border border-[color-mix(in_srgb,var(--primary)_35%,var(--border))] bg-[color-mix(in_srgb,var(--primary)_10%,var(--surface))] p-3 text-(--text) text-sm">
 								{rp("notes.repairRevenue")}
+							</div>
+						) : null}
+						{selectedReport.key === "electronic-services" ? (
+							<div className="mb-4 rounded-md border border-[color-mix(in_srgb,var(--primary)_35%,var(--border))] bg-[color-mix(in_srgb,var(--primary)_10%,var(--surface))] p-3 text-(--text) text-sm">
+								{rp("notes.electronicServicesProfit")}
 							</div>
 						) : null}
 						{renderGenericReport()}
@@ -2353,7 +2095,7 @@ function ReportsPage() {
 			)}
 
 			{isLoading ? (
-				<div className="fixed bottom-4 end-4 rounded-md border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-sm text-[var(--text)] shadow-lg">
+				<div className="bsottom-4 fixed inset-e-4 rounded-md border border-(--border) bg-(--surface) px-4 py-2 text-(--text) text-sm shadow-lg">
 					{rp("states.refreshing")}
 				</div>
 			) : null}

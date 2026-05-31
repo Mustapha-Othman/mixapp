@@ -50,8 +50,46 @@ jobs:
           corepack enable
           yarn install --immutable
 
+      - name: Get version from package.json
+        id: package_version
+        shell: bash
+        run: echo "version=$(node -p 'require(\"./package.json\").version')" >> "$GITHUB_OUTPUT"
+
       - name: Build Windows installer
         run: yarn make --platform=win32
+
+      - name: Prepare Vercel update manifest
+        id: update_manifest
+        shell: bash
+        run: |
+          version=$(node -p "require('./package.json').version")
+          installer=$(find out -type f -name '*-Setup.exe' | head -n 1)
+          if [ -z "$installer" ]; then
+            echo "Setup.exe was not generated."
+            exit 1
+          fi
+          mkdir -p update-release
+          release_name="Uno-Lite-System-Setup-${version}.exe"
+          cp "$installer" "update-release/${release_name}"
+          sha256=$(sha256sum "update-release/${release_name}" | awk '{print $1}')
+          VERSION="$version" RELEASE_NAME="$release_name" SHA256="$sha256" node - <<'NODE'
+          const fs = require('fs');
+          const version = process.env.VERSION;
+          const releaseName = process.env.RELEASE_NAME;
+          const sha256 = process.env.SHA256;
+          const baseUrl = 'https://devmustapha.vercel.app/unolitesystem/stable';
+          fs.writeFileSync(
+            'update-release/latest.json',
+            `${JSON.stringify({
+              version,
+              url: `${baseUrl}/${releaseName}`,
+              releaseNotes: `Uno Lite System ${version}`,
+              sha256,
+            }, null, 2)}\n`,
+          );
+          NODE
+          echo "installer=update-release/${release_name}" >> "$GITHUB_OUTPUT"
+          echo "sha256=${sha256}" >> "$GITHUB_OUTPUT"
 
       - name: Upload installer artifact
         uses: actions/upload-artifact@v4
@@ -60,10 +98,12 @@ jobs:
           path: out/**/*-Setup.exe
           retention-days: 1
 
-      - name: Get version from package.json
-        id: package_version
-        shell: bash
-        run: echo "version=$(node -p "require('./package.json').version")" >> $GITHUB_OUTPUT
+      - name: Upload Vercel update files artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: vercel-update-files
+          path: update-release/*
+          retention-days: 7
 
       - name: Create or Update GitHub Release
         uses: softprops/action-gh-release@v2
@@ -75,4 +115,3 @@ jobs:
           generate_release_notes: true
           make_latest: ${{ github.ref_type == 'tag' }}
           token: ${{ secrets.GITHUB_TOKEN }}
-

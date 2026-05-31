@@ -66,9 +66,7 @@ function RefundsPage() {
 				}
 				addToast(
 					"error",
-					error instanceof Error
-						? localizeErrorMessage(uiLanguage, error.message)
-						: t("validation.operationFailed"),
+					error instanceof Error ? localizeErrorMessage(uiLanguage, error.message) : t("validation.operationFailed"),
 				);
 				setRefunds(EMPTY_REFUND_LIST);
 			})
@@ -81,36 +79,30 @@ function RefundsPage() {
 		return () => {
 			active = false;
 		};
-	}, [api, addToast, filters, t, topSearch]);
+	}, [api, addToast, filters, t, topSearch, uiLanguage]);
 
 	return (
-		<div className="space-y-4 animate-page">
+		<div className="animate-page space-y-4">
 			<div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-				<div className="rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-3">
-					<p className="text-xs text-[#6b7280]">{t("refunds.totalRefunds")}</p>
-					<p className="mt-1 text-lg font-semibold text-[#f1f1f3]">
-						{money(refunds.summary.totalAmount)}
-					</p>
-					<p className="text-[11px] text-[#9ca3af]">
+				<div className="rounded-xl border border-[#2a2a35] bg-main-black p-3">
+					<p className="text-[#6b7280] text-xs">{t("refunds.totalRefunds")}</p>
+					<p className="mt-1 font-semibold text-[#f1f1f3] text-lg">{money(refunds.summary.totalAmount)}</p>
+					<p className="text-[#9ca3af] text-[11px]">
 						{refunds.summary.totalCount} {t("refunds.records")}
 					</p>
 				</div>
-				<div className="rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-3">
-					<p className="text-xs text-[#6b7280]">{t("refunds.saleRefunds")}</p>
-					<p className="mt-1 text-lg font-semibold text-[#f59e0b]">
-						{money(refunds.summary.saleAmount)}
-					</p>
+				<div className="rounded-xl border border-[#2a2a35] bg-main-black p-3">
+					<p className="text-[#6b7280] text-xs">{t("refunds.saleRefunds")}</p>
+					<p className="mt-1 font-semibold text-[#f59e0b] text-lg">{money(refunds.summary.saleAmount)}</p>
 				</div>
-				<div className="rounded-xl border border-[#2a2a35] bg-[#1a1a1f] p-3">
-					<p className="text-xs text-[#6b7280]">{t("refunds.repairRefunds")}</p>
-					<p className="mt-1 text-lg font-semibold text-[#22c55e]">
-						{money(refunds.summary.repairAmount)}
-					</p>
+				<div className="rounded-xl border border-[#2a2a35] bg-main-black p-3">
+					<p className="text-[#6b7280] text-xs">{t("refunds.repairRefunds")}</p>
+					<p className="mt-1 font-semibold text-[#22c55e] text-lg">{money(refunds.summary.repairAmount)}</p>
 				</div>
 			</div>
 
 			<div className="flex flex-wrap items-end gap-2">
-				<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+				<label className="flex flex-col gap-1 text-[#9ca3af] text-[11px]">
 					<span>{t("refunds.sourceType")}</span>
 					<select
 						aria-label={t("refunds.sourceType")}
@@ -122,14 +114,14 @@ function RefundsPage() {
 								sourceType: event.target.value,
 							}))
 						}
-						className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-xs"
+						className="rounded-md border border-[#2a2a35] bg-main-black px-2 py-1 text-xs"
 					>
 						<option value="">{t("refunds.allSources")}</option>
 						<option value="SALE">{t("invoices.saleType")}</option>
 						<option value="REPAIR">{t("invoices.repairType")}</option>
 					</select>
 				</label>
-				<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+				<label className="flex flex-col gap-1 text-[#9ca3af] text-[11px]">
 					<span>{`${t("common.date")} (From)`}</span>
 					<input
 						aria-label={`${t("common.date")} (From)`}
@@ -142,10 +134,10 @@ function RefundsPage() {
 								from: event.target.value,
 							}))
 						}
-						className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-xs"
+						className="rounded-md border border-[#2a2a35] bg-main-black px-2 py-1 text-xs"
 					/>
 				</label>
-				<label className="flex flex-col gap-1 text-[11px] text-[#9ca3af]">
+				<label className="flex flex-col gap-1 text-[#9ca3af] text-[11px]">
 					<span>{`${t("common.date")} (To)`}</span>
 					<input
 						aria-label={`${t("common.date")} (To)`}
@@ -158,12 +150,12 @@ function RefundsPage() {
 								to: event.target.value,
 							}))
 						}
-						className="rounded-md border border-[#2a2a35] bg-[#1a1a1f] px-2 py-1 text-xs"
+						className="rounded-md border border-[#2a2a35] bg-main-black px-2 py-1 text-xs"
 					/>
 				</label>
 			</div>
 
-			<div className="overflow-hidden rounded-xl border border-[#2a2a35] bg-[#1a1a1f]">
+			<div className="overflow-hidden rounded-xl border border-[#2a2a35] bg-main-black">
 				<div className="max-h-[68vh] overflow-auto">
 					<table className="w-full text-left text-xs">
 						<thead className="bg-[#0f0f10] text-[#9ca3af]">
@@ -183,53 +175,29 @@ function RefundsPage() {
 						<tbody>
 							{refunds.rows.length < 1 && !isLoading ? (
 								<tr>
-									<td
-										className="px-3 py-4 text-center text-[#6b7280]"
-										colSpan={10}
-									>
+									<td className="px-3 py-4 text-center text-[#6b7280]" colSpan={10}>
 										{t("refunds.noRefundsFound")}
 									</td>
 								</tr>
 							) : null}
 							{refunds.rows.map((row) => (
-								<tr key={row.id} className="border-t border-[#2a2a35]">
+								<tr key={row.id} className="border-[#2a2a35] border-t">
 									<td className="px-3 py-2 text-[#f1f1f3]">{row.refundNumber}</td>
+									<td className="px-3 py-2 text-[#9ca3af]">{safeDateLabel(row.createdAt)}</td>
 									<td className="px-3 py-2 text-[#9ca3af]">
-										{safeDateLabel(row.createdAt)}
+										{row.sourceType === "REPAIR" ? t("invoices.repairType") : t("invoices.saleType")}
 									</td>
-									<td className="px-3 py-2 text-[#9ca3af]">
-										{row.sourceType === "REPAIR"
-											? t("invoices.repairType")
-											: t("invoices.saleType")}
-									</td>
-									<td className="px-3 py-2 text-[#f59e0b]">
-										{money(row.amount)}
-									</td>
-									<td className="px-3 py-2 text-[#9ca3af]">
-										{row.invoiceNumber || "-"}
-									</td>
-									<td className="px-3 py-2 text-[#9ca3af]">
-										{row.ticketNumber || row.saleNumber || "-"}
-									</td>
-									<td className="px-3 py-2 text-[#9ca3af]">
-										{row.customerName || "-"}
-									</td>
-									<td className="px-3 py-2 text-[#9ca3af]">
-										{row.refundedByName || "-"}
-									</td>
-									<td className="max-w-[220px] truncate px-3 py-2 text-[#9ca3af]">
-										{row.reason || "-"}
-									</td>
+									<td className="px-3 py-2 text-[#f59e0b]">{money(row.amount)}</td>
+									<td className="px-3 py-2 text-[#9ca3af]">{row.invoiceNumber || "-"}</td>
+									<td className="px-3 py-2 text-[#9ca3af]">{row.ticketNumber || row.saleNumber || "-"}</td>
+									<td className="px-3 py-2 text-[#9ca3af]">{row.customerName || "-"}</td>
+									<td className="px-3 py-2 text-[#9ca3af]">{row.refundedByName || "-"}</td>
+									<td className="max-w-55 truncate px-3 py-2 text-[#9ca3af]">{row.reason || "-"}</td>
 									<td className="px-3 py-2">
 										<div className="flex gap-1">
 											<button
 												type="button"
-												onClick={() =>
-													void runTask(
-														() => api.refunds.print(row.id),
-														t("refunds.refundReceiptPrinted"),
-													)
-												}
+												onClick={() => void runTask(() => api.refunds.print(row.id), t("refunds.refundReceiptPrinted"))}
 												className="rounded border border-[#2a2a35] px-2 py-1 text-[10px]"
 											>
 												{t("refunds.printReceipt")}
@@ -237,10 +205,7 @@ function RefundsPage() {
 											<button
 												type="button"
 												onClick={() =>
-													void runTask(
-														() => api.refunds.generatePdf(row.id),
-														t("refunds.refundReceiptPdfGenerated"),
-													)
+													void runTask(() => api.refunds.generatePdf(row.id), t("refunds.refundReceiptPdfGenerated"))
 												}
 												className="rounded border border-[#2a2a35] px-2 py-1 text-[10px]"
 											>
@@ -256,9 +221,7 @@ function RefundsPage() {
 				<Pager
 					page={refunds.page}
 					totalPages={refunds.totalPages}
-					onPageChange={(nextPage) =>
-						setFilters((prev) => ({ ...prev, page: nextPage }))
-					}
+					onPageChange={(nextPage) => setFilters((prev) => ({ ...prev, page: nextPage }))}
 				/>
 			</div>
 		</div>

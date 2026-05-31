@@ -6,39 +6,20 @@ import { fileURLToPath } from "node:url";
 import { app } from "electron";
 
 export const UPLOADS_DIRECTORY = "uploads";
-export const LEGACY_MEDIA_DIRECTORIES = [
-	"inventory-images",
-	"repair-photos",
-	"settings",
-];
-export const MEDIA_BACKUP_DIRECTORIES = [
-	UPLOADS_DIRECTORY,
-	...LEGACY_MEDIA_DIRECTORIES,
-];
+export const LEGACY_MEDIA_DIRECTORIES = ["inventory-images", "repair-photos", "settings"];
+export const MEDIA_BACKUP_DIRECTORIES = [UPLOADS_DIRECTORY, ...LEGACY_MEDIA_DIRECTORIES];
 
-const IMAGE_EXTENSIONS = new Set([
-	".jpg",
-	".jpeg",
-	".png",
-	".webp",
-	".gif",
-	".bmp",
-	".heic",
-	".heif",
-]);
+const IMAGE_EXTENSIONS = new Set([".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".heic", ".heif"]);
 
 const normalizeText = (value) => `${value ?? ""}`.trim();
 
 const toForwardSlashes = (value) => normalizeText(value).replace(/\\/g, "/");
 
-const isWindowsAbsolutePath = (value) =>
-	/^[A-Za-z]:[\\/]/.test(value) || /^\\\\[^\\]+\\[^\\]+/.test(value);
+const isWindowsAbsolutePath = (value) => /^[A-Za-z]:[\\/]/.test(value) || /^\\\\[^\\]+\\[^\\]+/.test(value);
 
-const isAbsoluteLikePath = (value) =>
-	path.isAbsolute(value) || isWindowsAbsolutePath(value);
+const isAbsoluteLikePath = (value) => path.isAbsolute(value) || isWindowsAbsolutePath(value);
 
-const stripUploadsPrefix = (value) =>
-	toForwardSlashes(value).replace(/^uploads\/+/i, "");
+const stripUploadsPrefix = (value) => toForwardSlashes(value).replace(/^uploads\/+/i, "");
 
 const sanitizeRelativeMediaPath = (value) => {
 	const normalizedValue = stripUploadsPrefix(value);
@@ -46,26 +27,18 @@ const sanitizeRelativeMediaPath = (value) => {
 		return null;
 	}
 	const normalizedPath = path.posix.normalize(normalizedValue);
-	if (
-		!normalizedPath ||
-		normalizedPath === "." ||
-		normalizedPath.startsWith("../") ||
-		normalizedPath === ".."
-	) {
+	if (!normalizedPath || normalizedPath === "." || normalizedPath.startsWith("../") || normalizedPath === "..") {
 		return null;
 	}
 	return normalizedPath;
 };
 
-export const getUploadsRootPath = () =>
-	path.join(app.getPath("userData"), UPLOADS_DIRECTORY);
+export const getUploadsRootPath = () => path.join(app.getPath("userData"), UPLOADS_DIRECTORY);
 
 export const ensureUploadsDirs = async () => {
 	const uploadsRoot = getUploadsRootPath();
 	await Promise.all(
-		["products", "repairs", "receipts"].map((dir) =>
-			fs.mkdir(path.join(uploadsRoot, dir), { recursive: true }),
-		),
+		["products", "repairs", "receipts"].map((dir) => fs.mkdir(path.join(uploadsRoot, dir), { recursive: true })),
 	);
 	return uploadsRoot;
 };
@@ -111,9 +84,7 @@ export const resolveExistingFilePath = (value) => {
 			continue;
 		}
 
-		const absoluteCandidate = path.isAbsolute(candidate)
-			? candidate
-			: path.resolve(process.cwd(), candidate);
+		const absoluteCandidate = path.isAbsolute(candidate) ? candidate : path.resolve(process.cwd(), candidate);
 
 		if (!fssync.existsSync(absoluteCandidate)) {
 			continue;
@@ -130,10 +101,7 @@ export const resolveExistingFilePath = (value) => {
 
 export const isPathInsideDirectory = (targetPath, directoryPath) => {
 	const relativePath = path.relative(directoryPath, targetPath);
-	return (
-		relativePath === "" ||
-		(!relativePath.startsWith("..") && !path.isAbsolute(relativePath))
-	);
+	return relativePath === "" || (!relativePath.startsWith("..") && !path.isAbsolute(relativePath));
 };
 
 const findByBasename = (fileName) => {
@@ -143,9 +111,7 @@ const findByBasename = (fileName) => {
 	}
 	const roots = [
 		getUploadsRootPath(),
-		...LEGACY_MEDIA_DIRECTORIES.map((dir) =>
-			path.join(app.getPath("userData"), dir),
-		),
+		...LEGACY_MEDIA_DIRECTORIES.map((dir) => path.join(app.getPath("userData"), dir)),
 	];
 	const stack = roots.filter((dir) => fssync.existsSync(dir));
 	while (stack.length > 0) {
@@ -189,9 +155,7 @@ export const resolveImagePath = (value) => {
 		for (const legacyDir of LEGACY_MEDIA_DIRECTORIES) {
 			const legacyPrefix = `${legacyDir}/`;
 			if (toForwardSlashes(normalizedValue).startsWith(legacyPrefix)) {
-				const legacyPath = path.normalize(
-					path.join(app.getPath("userData"), relativePath),
-				);
+				const legacyPath = path.normalize(path.join(app.getPath("userData"), relativePath));
 				if (fssync.existsSync(legacyPath)) {
 					return legacyPath;
 				}
@@ -292,10 +256,7 @@ export const saveImageToUploads = async (
 
 	const sourceExtension = path.extname(sourcePath).toLowerCase();
 	const extension = IMAGE_EXTENSIONS.has(sourceExtension) ? sourceExtension : ".jpg";
-	const destinationPath = path.join(
-		destinationDirectory,
-		uniqueFileName(filenamePrefix, extension),
-	);
+	const destinationPath = path.join(destinationDirectory, uniqueFileName(filenamePrefix, extension));
 	await fs.copyFile(sourcePath, destinationPath);
 	return path.posix.join(safeSubdir, path.basename(destinationPath));
 };
@@ -307,9 +268,7 @@ export const deleteManagedImage = async (value) => {
 	}
 	const allowedRoots = [
 		getUploadsRootPath(),
-		...LEGACY_MEDIA_DIRECTORIES.map((dir) =>
-			path.join(app.getPath("userData"), dir),
-		),
+		...LEGACY_MEDIA_DIRECTORIES.map((dir) => path.join(app.getPath("userData"), dir)),
 	];
 	if (!allowedRoots.some((root) => isPathInsideDirectory(resolvedPath, root))) {
 		return;

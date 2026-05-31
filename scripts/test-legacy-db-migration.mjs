@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import fs from "node:fs/promises";
 import fssync from "node:fs";
+import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -93,12 +93,14 @@ try {
 	};
 
 	if (saleRows?.[0]) {
-		await runWithAuditContext(auditContext, () => createReturn({
-			saleId: saleRows[0].id,
-			items: [{ saleItemId: saleRows[0].saleItemId, quantity: 1 }],
-			reason: "Migration smoke test",
-			pin: "1234",
-		}));
+		await runWithAuditContext(auditContext, () =>
+			createReturn({
+				saleId: saleRows[0].id,
+				items: [{ saleItemId: saleRows[0].saleItemId, quantity: 1 }],
+				reason: "Migration smoke test",
+				pin: "1234",
+			}),
+		);
 	}
 	console.log("legacy-migration: sale-return-ok");
 
@@ -111,11 +113,13 @@ try {
 		 LIMIT 1;`,
 	);
 	if (repairRows?.[0]) {
-		await runWithAuditContext(auditContext, () => refundRepairPayment(repairRows[0].id, {
-			amount: 1,
-			reason: "Migration smoke test",
-			pin: "1234",
-		}));
+		await runWithAuditContext(auditContext, () =>
+			refundRepairPayment(repairRows[0].id, {
+				amount: 1,
+				reason: "Migration smoke test",
+				pin: "1234",
+			}),
+		);
 	}
 	console.log("legacy-migration: repair-refund-ok");
 

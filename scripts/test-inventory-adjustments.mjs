@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import fs from "node:fs/promises";
 import fssync from "node:fs";
+import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -110,8 +110,7 @@ try {
 		addColumnIfMissing("StockAdjustmentLog", columnName, definition);
 	}
 
-	const uniqueSku = (name) =>
-		`TEST-${name}-${Date.now()}-${Math.floor(Math.random() * 100000)}`;
+	const uniqueSku = (name) => `TEST-${name}-${Date.now()}-${Math.floor(Math.random() * 100000)}`;
 	const insertTestItem = (name, quantity, costPrice) => {
 		const sku = uniqueSku(name);
 		db.prepare(
@@ -140,17 +139,7 @@ try {
 			  "quantityBefore", "quantityAfter", "unitCost", "totalCost",
 			  "referenceType", "referenceId", "userId", "userName", "createdAt")
 			 VALUES (?, ?, ?, NULL, NULL, NULL, ?, ?, ?, ?, ?, ?, 1, 'Admin', CURRENT_TIMESTAMP);`,
-		).run(
-			itemId,
-			delta,
-			reason,
-			quantityBefore,
-			quantityAfter,
-			unitCost,
-			totalCost,
-			referenceType,
-			referenceId,
-		);
+		).run(itemId, delta, reason, quantityBefore, quantityAfter, unitCost, totalCost, referenceType, referenceId);
 	};
 
 	const createDamaged = db.transaction((itemId, quantity, reason) => {
@@ -160,15 +149,14 @@ try {
 		}
 		const afterQuantity = item.quantity - quantity;
 		const totalLoss = quantity * Number(item.costPrice);
-		const info = db.prepare(
-			`INSERT INTO "DamagedStock"
+		const info = db
+			.prepare(
+				`INSERT INTO "DamagedStock"
 			 ("inventoryItemId", "quantity", "unitCost", "totalLoss", "reason", "userId", "userName")
 			 VALUES (?, ?, ?, ?, ?, 1, 'Admin');`,
-		).run(itemId, quantity, Number(item.costPrice), totalLoss, reason);
-		db.prepare(`UPDATE "InventoryItem" SET quantity = ? WHERE id = ?;`).run(
-			afterQuantity,
-			itemId,
-		);
+			)
+			.run(itemId, quantity, Number(item.costPrice), totalLoss, reason);
+		db.prepare(`UPDATE "InventoryItem" SET quantity = ? WHERE id = ?;`).run(afterQuantity, itemId);
 		createStockMovement({
 			itemId,
 			delta: -quantity,
@@ -189,32 +177,28 @@ try {
 			throw new Error("No adjustment was created.");
 		}
 		const totalCostImpact = Math.abs(difference) * Number(item.costPrice);
-		const info = db.prepare(
-			`INSERT INTO "InventoryAdjustment"
+		const info = db
+			.prepare(
+				`INSERT INTO "InventoryAdjustment"
 			 ("inventoryItemId", "adjustmentType", "systemQuantityBefore", "actualQuantity",
 			  "differenceQuantity", "unitCost", "totalCostImpact", "reason", "userId", "userName")
 			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 'Admin');`,
-		).run(
-			itemId,
-			difference > 0 ? "increase" : "decrease",
-			item.quantity,
-			actualQuantity,
-			difference,
-			Number(item.costPrice),
-			totalCostImpact,
-			reason,
-		);
-		db.prepare(`UPDATE "InventoryItem" SET quantity = ? WHERE id = ?;`).run(
-			actualQuantity,
-			itemId,
-		);
+			)
+			.run(
+				itemId,
+				difference > 0 ? "increase" : "decrease",
+				item.quantity,
+				actualQuantity,
+				difference,
+				Number(item.costPrice),
+				totalCostImpact,
+				reason,
+			);
+		db.prepare(`UPDATE "InventoryItem" SET quantity = ? WHERE id = ?;`).run(actualQuantity, itemId);
 		createStockMovement({
 			itemId,
 			delta: difference,
-			reason:
-				difference > 0
-					? "INVENTORY_ADJUSTMENT_IN"
-					: "INVENTORY_ADJUSTMENT_OUT",
+			reason: difference > 0 ? "INVENTORY_ADJUSTMENT_IN" : "INVENTORY_ADJUSTMENT_OUT",
 			quantityBefore: item.quantity,
 			quantityAfter: actualQuantity,
 			unitCost: Number(item.costPrice),

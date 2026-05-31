@@ -41,13 +41,7 @@ const run = async () => {
 		return customer;
 	};
 
-	const createRepairCase = async ({
-		suffix,
-		laborCost,
-		finalCost,
-		parts = [],
-		amountPaid = 0,
-	}) => {
+	const createRepairCase = async ({ suffix, laborCost, finalCost, parts = [], amountPaid = 0 }) => {
 		const customer = await createCustomer(suffix);
 		const repair = await createRepair({
 			customerId: customer.id,
@@ -67,7 +61,10 @@ const run = async () => {
 				data: {
 					name: `Accounting Part ${suffix}-${index}-${token}`,
 					sku: `ACC-${suffix}-${index}-${token}`,
+					category: "Regression",
+					type: "BOTH",
 					quantity: 10,
+					minQuantity: 0,
 					costPrice: part.cost,
 					sellPrice: part.sale,
 				},
@@ -151,7 +148,7 @@ const run = async () => {
 			where: { id: deliveredUnpaid.invoice.id },
 		});
 		assertOrThrow(
-			deliveredInvoice.status === "SENT" && deliveredInvoice.amountPaid === 0,
+			deliveredInvoice.status === "SENT" && money(deliveredInvoice.amountPaid) === 0,
 			"Delivery changed unpaid invoice payment state.",
 		);
 		const debt = await prisma.debt.findFirst({
@@ -159,7 +156,7 @@ const run = async () => {
 				notes: { contains: `AUTO_DEBT|invoiceId=${deliveredUnpaid.invoice.id}` },
 			},
 		});
-		assertOrThrow(debt && money(debt.remaining_amount) === 500, "Delivery debt missing.");
+		assertOrThrow(debt && money(debt.remainingAmount) === 500, "Delivery debt missing.");
 
 		await addDebtPayment(debt.id, {
 			paymentAmount: 200,
@@ -183,39 +180,50 @@ const run = async () => {
 	} finally {
 		if (created.invoiceIds.length) {
 			for (const invoiceId of created.invoiceIds) {
-				await prisma.$executeRawUnsafe(
-					`DELETE FROM "DebtPayment"
+				await prisma
+					.$executeRawUnsafe(
+						`DELETE FROM "DebtPayment"
 					 WHERE debt_id IN (SELECT id FROM "Debt" WHERE notes LIKE ?)`,
-					`%AUTO_DEBT|invoiceId=${invoiceId}%`,
-				).catch(() => {});
-				await prisma.$executeRawUnsafe(
-					`DELETE FROM "Debt" WHERE notes LIKE ?`,
-					`%AUTO_DEBT|invoiceId=${invoiceId}%`,
-				).catch(() => {});
+						`%AUTO_DEBT|invoiceId=${invoiceId}%`,
+					)
+					.catch(() => {});
+				await prisma
+					.$executeRawUnsafe(`DELETE FROM "Debt" WHERE notes LIKE ?`, `%AUTO_DEBT|invoiceId=${invoiceId}%`)
+					.catch(() => {});
 			}
-			await prisma.invoice.deleteMany({
-				where: { id: { in: created.invoiceIds } },
-			}).catch(() => {});
+			await prisma.invoice
+				.deleteMany({
+					where: { id: { in: created.invoiceIds } },
+				})
+				.catch(() => {});
 		}
 		if (created.partIds.length) {
-			await prisma.repairJobPart.deleteMany({
-				where: { id: { in: created.partIds } },
-			}).catch(() => {});
+			await prisma.repairJobPart
+				.deleteMany({
+					where: { id: { in: created.partIds } },
+				})
+				.catch(() => {});
 		}
 		if (created.repairIds.length) {
-			await prisma.repairJob.deleteMany({
-				where: { id: { in: created.repairIds } },
-			}).catch(() => {});
+			await prisma.repairJob
+				.deleteMany({
+					where: { id: { in: created.repairIds } },
+				})
+				.catch(() => {});
 		}
 		if (created.inventoryIds.length) {
-			await prisma.inventoryItem.deleteMany({
-				where: { id: { in: created.inventoryIds } },
-			}).catch(() => {});
+			await prisma.inventoryItem
+				.deleteMany({
+					where: { id: { in: created.inventoryIds } },
+				})
+				.catch(() => {});
 		}
 		if (created.customerIds.length) {
-			await prisma.customer.deleteMany({
-				where: { id: { in: created.customerIds } },
-			}).catch(() => {});
+			await prisma.customer
+				.deleteMany({
+					where: { id: { in: created.customerIds } },
+				})
+				.catch(() => {});
 		}
 		await closeDatabase();
 		app.quit();

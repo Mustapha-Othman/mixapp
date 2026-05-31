@@ -5,8 +5,7 @@ type StatusBadgeProps = {
 	textsize?: string;
 };
 
-const cx = (...classes: Array<string | false | null | undefined>) =>
-	classes.filter(Boolean).join(" ");
+const cx = (...classes: Array<string | false | null | undefined>) => classes.filter(Boolean).join(" ");
 
 const STATUS_LABEL_KEYS: Record<string, string> = {
 	OK: "status.stockOk",
@@ -49,11 +48,7 @@ export default function StatusBadge({ value, textsize }: StatusBadgeProps) {
 	const label = labelKey ? t(labelKey) : value;
 	return (
 		<span
-			className={cx(
-				"rounded px-2 py-1 text-sm! font-extrbold whitespace-nowrap",
-				colors(value) as string,
-				textsize,
-			)}
+			className={cx("whitespace-nowrap rounded px-2 py-1 font-extrbold text-sm!", colors(value) as string, textsize)}
 		>
 			{label}
 		</span>

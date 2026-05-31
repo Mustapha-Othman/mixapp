@@ -17,13 +17,7 @@ type ExpenseCategoryPickerProps = {
 
 const normalizeCategoryName = (value: string) => value.trim().toLowerCase();
 
-function ExpenseCategoryPicker({
-	value,
-	onChange,
-	categories,
-	error,
-	inputClassName,
-}: ExpenseCategoryPickerProps) {
+function ExpenseCategoryPicker({ value, onChange, categories, error, inputClassName }: ExpenseCategoryPickerProps) {
 	const { t } = useLang();
 	const { api, refreshBootstrap } = useAppActionsStore(
 		useShallow((state) => ({
@@ -109,17 +103,13 @@ function ExpenseCategoryPicker({
 						setIsAdding((previous) => !previous);
 						setDraftError("");
 					}}
-					className="mb-0 flex h-11 shrink-0 items-center gap-1 rounded-md border border-green-600 drop-shadow-sm drop-shadow-black/30 bg-green-600 px-2 text-xs font-black text-white hover:border-green-400 hover:bg-green-500"
+					className="mb-0 flex h-11 shrink-0 items-center gap-1 rounded-md border border-green-600 bg-green-600 px-2 font-black text-white text-xs drop-shadow-black/30 drop-shadow-sm hover:border-green-400 hover:bg-green-500"
 				>
 					{isAdding ? <X className="size-4" /> : <Plus className="size-4" />}
-					<span className="hidden sm:inline">
-						{t("expenses.addNewCategory")}
-					</span>
+					<span className="hidden sm:inline">{t("expenses.addNewCategory")}</span>
 				</button>
 			</div>
-			{error ? (
-				<p className="text-xs font-semibold text-rose-600">{error}</p>
-			) : null}
+			{error ? <p className="font-semibold text-rose-600 text-xs">{error}</p> : null}
 			{isAdding ? (
 				<div className="rounded-md border border-slate-200 bg-slate-50 p-2 dark:border-[#2a2a35] dark:bg-[#0f0f10]">
 					<div className="flex gap-2">
@@ -136,22 +126,18 @@ function ExpenseCategoryPicker({
 								}
 							}}
 							placeholder={t("expenses.newCategoryName")}
-							className="h-9 min-w-0 flex-1 rounded-md border border-slate-200 bg-white px-2 text-sm font-semibold text-slate-900 outline-none focus:border-blue-500 dark:border-[#2a2a35] dark:bg-[#15161a] dark:text-white"
+							className="h-9 min-w-0 flex-1 rounded-md border border-slate-200 bg-white px-2 font-semibold text-slate-900 text-sm outline-none focus:border-blue-500 dark:border-[#2a2a35] dark:bg-[#15161a] dark:text-white"
 						/>
 						<button
 							type="button"
 							onClick={() => void saveCategory()}
 							disabled={isSaving}
-							className="h-9 rounded-md bg-blue-600 px-3 text-sm font-black text-white hover:bg-blue-700 disabled:opacity-60"
+							className="h-9 rounded-md bg-blue-600 px-3 font-black text-sm text-white hover:bg-blue-700 disabled:opacity-60"
 						>
 							{t("common.save")}
 						</button>
 					</div>
-					{draftError ? (
-						<p className="mt-1 text-xs font-semibold text-rose-600">
-							{draftError}
-						</p>
-					) : null}
+					{draftError ? <p className="mt-1 font-semibold text-rose-600 text-xs">{draftError}</p> : null}
 				</div>
 			) : null}
 		</div>

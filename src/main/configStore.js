@@ -70,8 +70,7 @@ const asNumber = (value, fallback) => {
 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
-const toEnum = (value, allowed, fallback) =>
-	allowed.includes(value) ? value : fallback;
+const toEnum = (value, allowed, fallback) => (allowed.includes(value) ? value : fallback);
 
 export const getAppConfig = () => ({
 	...DEFAULT_APP_CONFIG,
@@ -81,34 +80,22 @@ export const getAppConfig = () => ({
 export const updateAppConfig = (payload = {}) => {
 	const current = getAppConfig();
 	const nextExpenseRatioWatchPercent = clamp(
-		asNumber(
-			payload.reportThresholdExpenseRatioWatchPercent,
-			current.reportThresholdExpenseRatioWatchPercent,
-		),
+		asNumber(payload.reportThresholdExpenseRatioWatchPercent, current.reportThresholdExpenseRatioWatchPercent),
 		0,
 		100,
 	);
 	const nextExpenseRatioRiskPercent = clamp(
-		asNumber(
-			payload.reportThresholdExpenseRatioRiskPercent,
-			current.reportThresholdExpenseRatioRiskPercent,
-		),
+		asNumber(payload.reportThresholdExpenseRatioRiskPercent, current.reportThresholdExpenseRatioRiskPercent),
 		nextExpenseRatioWatchPercent,
 		100,
 	);
 	const nextDataQualityWatchScore = clamp(
-		asNumber(
-			payload.reportThresholdDataQualityWatchScore,
-			current.reportThresholdDataQualityWatchScore,
-		),
+		asNumber(payload.reportThresholdDataQualityWatchScore, current.reportThresholdDataQualityWatchScore),
 		0,
 		100,
 	);
 	const nextDataQualityRiskScore = clamp(
-		asNumber(
-			payload.reportThresholdDataQualityRiskScore,
-			current.reportThresholdDataQualityRiskScore,
-		),
+		asNumber(payload.reportThresholdDataQualityRiskScore, current.reportThresholdDataQualityRiskScore),
 		0,
 		nextDataQualityWatchScore,
 	);
@@ -122,56 +109,32 @@ export const updateAppConfig = (payload = {}) => {
 	);
 	const nextDashboardOutstandingRepairCriticalAmount = Math.max(
 		0,
-		asNumber(
-			payload.dashboardOutstandingRepairCriticalAmount,
-			current.dashboardOutstandingRepairCriticalAmount,
-		),
+		asNumber(payload.dashboardOutstandingRepairCriticalAmount, current.dashboardOutstandingRepairCriticalAmount),
 	);
 	const nextDashboardOutstandingRepairWarningAmount = clamp(
-		asNumber(
-			payload.dashboardOutstandingRepairWarningAmount,
-			current.dashboardOutstandingRepairWarningAmount,
-		),
+		asNumber(payload.dashboardOutstandingRepairWarningAmount, current.dashboardOutstandingRepairWarningAmount),
 		0,
 		nextDashboardOutstandingRepairCriticalAmount,
 	);
 	const nextDashboardLowStockCountCritical = Math.max(
 		0,
-		Math.round(
-			asNumber(
-				payload.dashboardLowStockCountCritical,
-				current.dashboardLowStockCountCritical,
-			),
-		),
+		Math.round(asNumber(payload.dashboardLowStockCountCritical, current.dashboardLowStockCountCritical)),
 	);
 	const nextDashboardLowStockCountWarning = clamp(
-		Math.round(
-			asNumber(
-				payload.dashboardLowStockCountWarning,
-				current.dashboardLowStockCountWarning,
-			),
-		),
+		Math.round(asNumber(payload.dashboardLowStockCountWarning, current.dashboardLowStockCountWarning)),
 		0,
 		nextDashboardLowStockCountCritical,
 	);
 	const nextDashboardLowStockValueCriticalAmount = Math.max(
 		0,
-		asNumber(
-			payload.dashboardLowStockValueCriticalAmount,
-			current.dashboardLowStockValueCriticalAmount,
-		),
+		asNumber(payload.dashboardLowStockValueCriticalAmount, current.dashboardLowStockValueCriticalAmount),
 	);
 	const nextDashboardLowStockValueWarningAmount = clamp(
-		asNumber(
-			payload.dashboardLowStockValueWarningAmount,
-			current.dashboardLowStockValueWarningAmount,
-		),
+		asNumber(payload.dashboardLowStockValueWarningAmount, current.dashboardLowStockValueWarningAmount),
 		0,
 		nextDashboardLowStockValueCriticalAmount,
 	);
-	const nextCurrencyCode = (
-		asTrimmed(payload.currencyCode || current.currencyCode).toUpperCase() || "EGP"
-	);
+	const nextCurrencyCode = asTrimmed(payload.currencyCode || current.currencyCode).toUpperCase() || "EGP";
 	const nextCurrencySymbol =
 		asTrimmed(payload.currencySymbol || current.currencySymbol) ||
 		(nextCurrencyCode === "EGP" ? "E£" : nextCurrencyCode);
@@ -179,35 +142,18 @@ export const updateAppConfig = (payload = {}) => {
 		currencyCode: nextCurrencyCode,
 		currencySymbol: nextCurrencySymbol,
 		scannerMode: toEnum(payload.scannerMode, ["HID", "WEBCAM"], current.scannerMode),
-		printerMode: toEnum(
-			payload.printerMode,
-			["STANDARD", "THERMAL"],
-			current.printerMode,
-		),
+		printerMode: toEnum(payload.printerMode, ["STANDARD", "THERMAL"], current.printerMode),
 		preferredPrinterName:
 			payload.preferredPrinterName === undefined
 				? current.preferredPrinterName
 				: asTrimmed(payload.preferredPrinterName),
-		thermalPaperSize: toEnum(
-			payload.thermalPaperSize,
-			["58mm", "80mm"],
-			current.thermalPaperSize,
-		),
-		taxEnabled:
-			payload.taxEnabled === undefined
-				? current.taxEnabled
-				: Boolean(payload.taxEnabled),
+		thermalPaperSize: toEnum(payload.thermalPaperSize, ["58mm", "80mm"], current.thermalPaperSize),
+		taxEnabled: payload.taxEnabled === undefined ? current.taxEnabled : Boolean(payload.taxEnabled),
 		taxName: asTrimmed(payload.taxName || current.taxName) || "Sales Tax",
 		taxRate: Math.max(0, asNumber(payload.taxRate, current.taxRate)),
 		discountAlertThresholdPercent: Math.max(
 			0,
-			Math.min(
-				100,
-				asNumber(
-					payload.discountAlertThresholdPercent,
-					current.discountAlertThresholdPercent,
-				),
-			),
+			Math.min(100, asNumber(payload.discountAlertThresholdPercent, current.discountAlertThresholdPercent)),
 		),
 		lowStockDefaultThreshold: Math.max(
 			1,
@@ -217,36 +163,25 @@ export const updateAppConfig = (payload = {}) => {
 			payload.sessionAutoLockEnabled === undefined
 				? current.sessionAutoLockEnabled
 				: Boolean(payload.sessionAutoLockEnabled),
-		sessionLockMinutes: Math.max(
-			1,
-			Math.round(asNumber(payload.sessionLockMinutes, current.sessionLockMinutes)),
-		),
+		sessionLockMinutes: Math.max(1, Math.round(asNumber(payload.sessionLockMinutes, current.sessionLockMinutes))),
 		receiptHeader: asTrimmed(payload.receiptHeader || current.receiptHeader),
 		receiptFooter: asTrimmed(payload.receiptFooter || current.receiptFooter),
 		receiptShowCashier:
-			payload.receiptShowCashier === undefined
-				? current.receiptShowCashier
-				: Boolean(payload.receiptShowCashier),
+			payload.receiptShowCashier === undefined ? current.receiptShowCashier : Boolean(payload.receiptShowCashier),
 		receiptShowCustomer:
-			payload.receiptShowCustomer === undefined
-				? current.receiptShowCustomer
-				: Boolean(payload.receiptShowCustomer),
+			payload.receiptShowCustomer === undefined ? current.receiptShowCustomer : Boolean(payload.receiptShowCustomer),
 		reportSchedulerEnabled:
 			payload.reportSchedulerEnabled === undefined
 				? current.reportSchedulerEnabled
 				: Boolean(payload.reportSchedulerEnabled),
 		reportSchedulerDaily:
-			payload.reportSchedulerDaily === undefined
-				? current.reportSchedulerDaily
-				: Boolean(payload.reportSchedulerDaily),
+			payload.reportSchedulerDaily === undefined ? current.reportSchedulerDaily : Boolean(payload.reportSchedulerDaily),
 		reportSchedulerMonthly:
 			payload.reportSchedulerMonthly === undefined
 				? current.reportSchedulerMonthly
 				: Boolean(payload.reportSchedulerMonthly),
 		reportSchedulerPath:
-			payload.reportSchedulerPath === undefined
-				? current.reportSchedulerPath
-				: asTrimmed(payload.reportSchedulerPath),
+			payload.reportSchedulerPath === undefined ? current.reportSchedulerPath : asTrimmed(payload.reportSchedulerPath),
 		databaseBackupFolderPath:
 			payload.databaseBackupFolderPath === undefined
 				? current.databaseBackupFolderPath
@@ -261,40 +196,21 @@ export const updateAppConfig = (payload = {}) => {
 				: Boolean(payload.databaseBackupReminderEnabled),
 		databaseBackupReminderDays: Math.max(
 			1,
-			Math.round(
-				asNumber(
-					payload.databaseBackupReminderDays,
-					current.databaseBackupReminderDays,
-				),
-			),
+			Math.round(asNumber(payload.databaseBackupReminderDays, current.databaseBackupReminderDays)),
 		),
 		databaseBackupRetentionDays:
-			payload.databaseBackupRetentionDays === "KEEP_FOREVER" ||
-			payload.databaseBackupRetentionDays === 0
+			payload.databaseBackupRetentionDays === "KEEP_FOREVER" || payload.databaseBackupRetentionDays === 0
 				? 0
 				: [7, 14, 30].includes(
-							Math.round(
-								asNumber(
-									payload.databaseBackupRetentionDays,
-									current.databaseBackupRetentionDays,
-								),
-							),
+							Math.round(asNumber(payload.databaseBackupRetentionDays, current.databaseBackupRetentionDays)),
 						)
-					? Math.round(
-							asNumber(
-								payload.databaseBackupRetentionDays,
-								current.databaseBackupRetentionDays,
-							),
-						)
+					? Math.round(asNumber(payload.databaseBackupRetentionDays, current.databaseBackupRetentionDays))
 					: current.databaseBackupRetentionDays,
 		databaseLastBackupAt:
 			payload.databaseLastBackupAt === undefined
 				? current.databaseLastBackupAt
 				: asTrimmed(payload.databaseLastBackupAt),
-		purchasingMonthlyBudget: Math.max(
-			0,
-			asNumber(payload.purchasingMonthlyBudget, current.purchasingMonthlyBudget),
-		),
+		purchasingMonthlyBudget: Math.max(0, asNumber(payload.purchasingMonthlyBudget, current.purchasingMonthlyBudget)),
 		cashierOwnInvoicesOnly:
 			payload.cashierOwnInvoicesOnly === undefined
 				? current.cashierOwnInvoicesOnly
@@ -310,30 +226,17 @@ export const updateAppConfig = (payload = {}) => {
 		),
 		reportThresholdCashDifferenceRiskAmount: Math.max(
 			0,
-			asNumber(
-				payload.reportThresholdCashDifferenceRiskAmount,
-				current.reportThresholdCashDifferenceRiskAmount,
-			),
+			asNumber(payload.reportThresholdCashDifferenceRiskAmount, current.reportThresholdCashDifferenceRiskAmount),
 		),
 		reportThresholdExpenseRatioWatchPercent: nextExpenseRatioWatchPercent,
 		reportThresholdExpenseRatioRiskPercent: nextExpenseRatioRiskPercent,
 		reportThresholdLowStockRiskCount: Math.max(
 			0,
-			Math.round(
-				asNumber(
-					payload.reportThresholdLowStockRiskCount,
-					current.reportThresholdLowStockRiskCount,
-				),
-			),
+			Math.round(asNumber(payload.reportThresholdLowStockRiskCount, current.reportThresholdLowStockRiskCount)),
 		),
 		reportThresholdDeadStockRiskCount: Math.max(
 			0,
-			Math.round(
-				asNumber(
-					payload.reportThresholdDeadStockRiskCount,
-					current.reportThresholdDeadStockRiskCount,
-				),
-			),
+			Math.round(asNumber(payload.reportThresholdDeadStockRiskCount, current.reportThresholdDeadStockRiskCount)),
 		),
 		reportThresholdRepairBacklogInProgressCount: Math.max(
 			0,
@@ -347,10 +250,7 @@ export const updateAppConfig = (payload = {}) => {
 		reportThresholdDataQualityWatchScore: nextDataQualityWatchScore,
 		reportThresholdDataQualityRiskScore: nextDataQualityRiskScore,
 		reportTargetRepairCompletionRatePercent: clamp(
-			asNumber(
-				payload.reportTargetRepairCompletionRatePercent,
-				current.reportTargetRepairCompletionRatePercent,
-			),
+			asNumber(payload.reportTargetRepairCompletionRatePercent, current.reportTargetRepairCompletionRatePercent),
 			0,
 			100,
 		),
@@ -364,23 +264,13 @@ export const updateAppConfig = (payload = {}) => {
 		),
 		reportTargetTransactionsCount: Math.max(
 			0,
-			Math.round(
-				asNumber(
-					payload.reportTargetTransactionsCount,
-					current.reportTargetTransactionsCount,
-				),
-			),
+			Math.round(asNumber(payload.reportTargetTransactionsCount, current.reportTargetTransactionsCount)),
 		),
-		reportTargetNetProfitAmount: asNumber(
-			payload.reportTargetNetProfitAmount,
-			current.reportTargetNetProfitAmount,
-		),
+		reportTargetNetProfitAmount: asNumber(payload.reportTargetNetProfitAmount, current.reportTargetNetProfitAmount),
 		dashboardCashCriticalAmount: nextDashboardCashCriticalAmount,
 		dashboardCashWarningAmount: nextDashboardCashWarningAmount,
-		dashboardOutstandingRepairCriticalAmount:
-			nextDashboardOutstandingRepairCriticalAmount,
-		dashboardOutstandingRepairWarningAmount:
-			nextDashboardOutstandingRepairWarningAmount,
+		dashboardOutstandingRepairCriticalAmount: nextDashboardOutstandingRepairCriticalAmount,
+		dashboardOutstandingRepairWarningAmount: nextDashboardOutstandingRepairWarningAmount,
 		dashboardLowStockCountCritical: nextDashboardLowStockCountCritical,
 		dashboardLowStockCountWarning: nextDashboardLowStockCountWarning,
 		dashboardLowStockValueCriticalAmount: nextDashboardLowStockValueCriticalAmount,

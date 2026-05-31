@@ -11,8 +11,7 @@ const DATE_TIME_OPTIONS: Intl.DateTimeFormatOptions = {
 	hour12: true,
 };
 
-const toLocale = (language: DateUiLanguage) =>
-	language === "ar" ? "ar-EG" : "en-EG";
+const toLocale = (language: DateUiLanguage) => (language === "ar" ? "ar-EG" : "en-EG");
 
 export const toValidDate = (value: DateInput): Date | null => {
 	if (value === null || value === undefined || value === "") {
@@ -38,16 +37,10 @@ export const toValidDate = (value: DateInput): Date | null => {
 	return Number.isNaN(fallbackParsed.getTime()) ? null : fallbackParsed;
 };
 
-export const formatHumanDateTime = (
-	value: DateInput,
-	language: DateUiLanguage = "en",
-	fallback = "-",
-) => {
+export const formatHumanDateTime = (value: DateInput, language: DateUiLanguage = "en", fallback = "-") => {
 	const date = toValidDate(value);
 	if (!date) {
 		return fallback;
 	}
-	return new Intl.DateTimeFormat(toLocale(language), DATE_TIME_OPTIONS).format(
-		date,
-	);
+	return new Intl.DateTimeFormat(toLocale(language), DATE_TIME_OPTIONS).format(date);
 };

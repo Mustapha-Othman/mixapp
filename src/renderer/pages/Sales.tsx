@@ -1,7 +1,4 @@
-import {
-	BrowserMultiFormatReader,
-	type IScannerControls,
-} from "@zxing/browser";
+import { BrowserMultiFormatReader, type IScannerControls } from "@zxing/browser";
 import { BarcodeFormat, DecodeHintType } from "@zxing/library";
 import JsBarcode from "jsbarcode";
 import {
@@ -18,7 +15,6 @@ import {
 	PackageOpen,
 	PlayCircle,
 	PlusCircle,
-	Printer,
 	Receipt,
 	RefreshCcw,
 	ScanLine,
@@ -32,23 +28,23 @@ import {
 } from "lucide-react";
 import {
 	memo,
+	type KeyboardEvent as ReactKeyboardEvent,
 	useCallback,
 	useEffect,
 	useMemo,
 	useRef,
 	useState,
-	type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { cn } from "../../lib/utils";
-import type { ApiListResult, InventoryType } from "../../types/database";
+import type { ApiListResult, Customer, InventoryItem, InventoryType, Sale } from "../../types/database";
 import Modal from "../components/Modal";
 import Pager from "../components/Pager";
 import { useLang } from "../hooks/useLang";
 import { useAppActionsStore } from "../stores/appActionsStore";
 import { useCustomerStore } from "../stores/customerStore";
 import { useOperationsStore } from "../stores/operationsStore";
-import { usePosStore } from "../stores/posStore";
+import { type CartItem, usePosStore } from "../stores/posStore";
 import { toFileImageSrc } from "../utils/fileImageSrc";
 
 const SCANNER_FORMATS = [
@@ -64,11 +60,7 @@ const SCANNER_FORMATS = [
 	BarcodeFormat.QR_CODE,
 ];
 
-const SCANNER_IGNORED_ERRORS = new Set([
-	"NotFoundException",
-	"ChecksumException",
-	"FormatException",
-]);
+const SCANNER_IGNORED_ERRORS = new Set(["NotFoundException", "ChecksumException", "FormatException"]);
 
 const SCANNER_CONSTRAINTS: MediaStreamConstraints = {
 	audio: false,
@@ -86,7 +78,7 @@ const POS_PRODUCT_VIEW_MODE_KEY = "unoliteSystem.pos.productViewMode";
 const POS_PRODUCTS_PAGE_SIZE = 32;
 const POS_SHOW_ALL_PAGE_SIZE = 100;
 
-const isWalkInCustomer = (customer: any) =>
+const isWalkInCustomer = (customer: Customer | null | undefined) =>
 	`${customer?.phone || ""}`.trim().toUpperCase() === "WALK-IN" ||
 	`${customer?.name || ""}`.trim().toLowerCase() === "walk-in customer";
 
@@ -116,15 +108,7 @@ const normalizeDigits = (str: string): string =>
 		.replace(/[\u0660-\u0669]/g, (c) => String(c.charCodeAt(0) - 0x0660))
 		.replace(/[\u06f0-\u06f9]/g, (c) => String(c.charCodeAt(0) - 0x06f0));
 
-const stockBadgeClass = (quantity: number) => {
-	if (quantity <= 0) {
-		return "bg-[#ef4444]/20 text-[#ef4444]";
-	}
-	if (quantity <= 5) {
-		return "bg-[#f59e0b]/20 text-[#f59e0b]";
-	}
-	return "bg-[#22c55e]/20 text-[#22c55e]";
-};
+const PRODUCT_SKELETON_KEYS = Array.from({ length: 8 }, (_, index) => `product-skeleton-${index + 1}`);
 
 const useDebouncedValue = <T,>(value: T, delayMs: number) => {
 	const [debouncedValue, setDebouncedValue] = useState(value);
@@ -143,7 +127,7 @@ const useDebouncedValue = <T,>(value: T, delayMs: number) => {
 };
 
 const Kbd = ({ children }: { children: React.ReactNode }) => (
-	<kbd className="inline-flex min-w-7 items-center justify-center rounded border border-[var(--border)] bg-[var(--bg)] px-1.5 py-0.5 text-[11px] font-bold leading-none text-[var(--text)] shadow-sm">
+	<kbd className="inline-flex min-w-7 items-center justify-center rounded border border-(--border) bg-(--bg) px-1.5 py-0.5 font-bold text-(--text) text-[11px] leading-none shadow-sm">
 		{children}
 	</kbd>
 );
@@ -152,24 +136,20 @@ function SalesPage() {
 	const { t, uiLanguage } = useLang();
 	const barcodeCanvasRef = useRef<HTMLCanvasElement | null>(null);
 	const debitPaidAmountInputRef = useRef<HTMLInputElement | null>(null);
-	const [labelItem, setLabelItem] = useState<any>(null);
-	const [posProductViewMode, setPosProductViewMode] = useState<"grid" | "list">(
-		() => {
-			if (typeof window === "undefined") {
-				return "grid";
-			}
-			return window.localStorage.getItem(POS_PRODUCT_VIEW_MODE_KEY) === "list"
-				? "list"
-				: "grid";
-		},
-	);
+	const [labelItem, setLabelItem] = useState<InventoryItem | null>(null);
+	const [posProductViewMode, setPosProductViewMode] = useState<"grid" | "list">(() => {
+		if (typeof window === "undefined") {
+			return "grid";
+		}
+		return window.localStorage.getItem(POS_PRODUCT_VIEW_MODE_KEY) === "list" ? "list" : "grid";
+	});
 	const [isPosCustomerMenuOpen, setIsPosCustomerMenuOpen] = useState(false);
 	const [posCustomerSearch, setPosCustomerSearch] = useState("");
 	const [posProductsPage, setPosProductsPage] = useState(1);
 	const [showAllPosProducts, setShowAllPosProducts] = useState(false);
 	const [isPosProductsLoading, setIsPosProductsLoading] = useState(false);
 	const [focusedProductIndex, setFocusedProductIndex] = useState(0);
-	const [posProducts, setPosProducts] = useState<ApiListResult<any>>({
+	const [posProducts, setPosProducts] = useState<ApiListResult<InventoryItem>>({
 		rows: [],
 		total: 0,
 		page: 1,
@@ -231,11 +211,11 @@ function SalesPage() {
 		setPosDebitDueDate,
 		cart,
 		posProductsRefreshKey,
-			isPosScannerModalOpen,
-			setIsPosScannerModalOpen,
-			setIsPosQuickFinalizeConfirmOpen,
-			setPosQuickFinalizePrint,
-		} = usePosStore(
+		isPosScannerModalOpen,
+		setIsPosScannerModalOpen,
+		setIsPosQuickFinalizeConfirmOpen,
+		setPosQuickFinalizePrint,
+	} = usePosStore(
 		useShallow((state) => ({
 			posProductSearch: state.posProductSearch,
 			posBarcodeInput: state.posBarcodeInput,
@@ -272,30 +252,21 @@ function SalesPage() {
 			setPosDebitDueDate: state.setPosDebitDueDate,
 			cart: state.cart,
 			posProductsRefreshKey: state.posProductsRefreshKey,
-				isPosScannerModalOpen: state.isPosScannerModalOpen,
-				setIsPosScannerModalOpen: state.setIsPosScannerModalOpen,
-				setIsPosQuickFinalizeConfirmOpen:
-					state.setIsPosQuickFinalizeConfirmOpen,
-				setPosQuickFinalizePrint: state.setPosQuickFinalizePrint,
-			})),
-		);
-	const debouncedPosProductSearch = useDebouncedValue(
-		posProductSearch.trim().toLowerCase(),
-		180,
+			isPosScannerModalOpen: state.isPosScannerModalOpen,
+			setIsPosScannerModalOpen: state.setIsPosScannerModalOpen,
+			setIsPosQuickFinalizeConfirmOpen: state.setIsPosQuickFinalizeConfirmOpen,
+			setPosQuickFinalizePrint: state.setPosQuickFinalizePrint,
+		})),
 	);
-	const cartInventoryItemIds = useMemo(
-		() => new Set(cart.map((item: any) => item.inventoryItemId)),
-		[cart],
-	);
+	const debouncedPosProductSearch = useDebouncedValue(posProductSearch.trim().toLowerCase(), 180);
+	const cartInventoryItemIds = useMemo(() => new Set(cart.map((item: CartItem) => item.inventoryItemId)), [cart]);
 	const categoryTabs = useMemo(
 		() => [
 			{ label: t("sales.all"), value: "" },
-			...(bootstrap?.enums?.inventoryCategory || []).map(
-				(category: string) => ({
-					label: category,
-					value: category,
-				}),
-			),
+			...(bootstrap?.enums?.inventoryCategory || []).map((category: string) => ({
+				label: category,
+				value: category,
+			})),
 		],
 		[bootstrap?.enums?.inventoryCategory, t],
 	);
@@ -323,20 +294,12 @@ function SalesPage() {
 			return;
 		}
 		setPosCategoryFilter("");
-	}, [
-		bootstrap?.enums?.inventoryCategory,
-		posCategoryFilter,
-		setPosCategoryFilter,
-	]);
+	}, [bootstrap?.enums?.inventoryCategory, posCategoryFilter, setPosCategoryFilter]);
 
-	const posProductsTotalPages = showAllPosProducts
-		? 1
-		: Math.max(1, Number(posProducts.totalPages || 1));
+	const posProductsTotalPages = showAllPosProducts ? 1 : Math.max(1, Number(posProducts.totalPages || 1));
 	const visiblePosProducts = posProducts.rows;
 	const posProductsTotal = Math.max(0, Number(posProducts.total || 0));
-	const posProductsCurrentPage = showAllPosProducts
-		? 1
-		: Math.max(1, Number(posProducts.page || posProductsPage || 1));
+	const posProductsCurrentPage = showAllPosProducts ? 1 : Math.max(1, Number(posProducts.page || posProductsPage || 1));
 	const posProductsCurrentPageSize = showAllPosProducts
 		? POS_SHOW_ALL_PAGE_SIZE
 		: Math.max(1, Number(posProducts.pageSize || POS_PRODUCTS_PAGE_SIZE));
@@ -345,23 +308,13 @@ function SalesPage() {
 			? (posProductsCurrentPage - 1) * posProductsCurrentPageSize + 1
 			: 0;
 	const posVisibleEndIndex =
-		posVisibleStartIndex > 0
-			? Math.min(
-					posProductsTotal,
-					posVisibleStartIndex + visiblePosProducts.length - 1,
-				)
-			: 0;
+		posVisibleStartIndex > 0 ? Math.min(posProductsTotal, posVisibleStartIndex + visiblePosProducts.length - 1) : 0;
 	const walkInCustomer = useMemo(
-		() => customers.rows.find((customer: any) => isWalkInCustomer(customer)) || null,
+		() => customers.rows.find((customer: Customer) => isWalkInCustomer(customer)) || null,
 		[customers.rows],
 	);
 	const selectedPosCustomer = useMemo(
-		() =>
-			customers.rows.find(
-				(customer: any) => `${customer.id}` === posCustomerId,
-			) ||
-			walkInCustomer ||
-			null,
+		() => customers.rows.find((customer: Customer) => `${customer.id}` === posCustomerId) || walkInCustomer || null,
 		[customers.rows, posCustomerId, walkInCustomer],
 	);
 	useEffect(() => {
@@ -372,7 +325,7 @@ function SalesPage() {
 	const filteredPosCustomers = useMemo(() => {
 		const searchTerm = posCustomerSearch.trim().toLowerCase();
 		return customers.rows
-			.filter((customer: any) => {
+			.filter((customer: Customer) => {
 				if (isWalkInCustomer(customer)) {
 					return false;
 				}
@@ -396,10 +349,10 @@ function SalesPage() {
 		updateCartItemDiscount,
 		cartSubtotal,
 		cartProfit,
-			computedDiscount,
-			computedTax,
-			cartFinal,
-			clearCart,
+		computedDiscount,
+		computedTax,
+		cartFinal,
+		clearCart,
 		holdSale,
 		openParkedSales,
 		openCreateCustomerModal,
@@ -417,10 +370,10 @@ function SalesPage() {
 			updateCartItemDiscount: state.actions.updateCartItemDiscount,
 			cartSubtotal: state.actions.cartSubtotal,
 			cartProfit: state.actions.cartProfit,
-				computedDiscount: state.actions.computedDiscount,
-				computedTax: state.actions.computedTax,
-				cartFinal: state.actions.cartFinal,
-				clearCart: state.actions.clearCart,
+			computedDiscount: state.actions.computedDiscount,
+			computedTax: state.actions.computedTax,
+			cartFinal: state.actions.cartFinal,
+			clearCart: state.actions.clearCart,
 			holdSale: state.actions.holdSale,
 			openParkedSales: state.actions.openParkedSales,
 			openCreateCustomerModal: state.actions.openCreateCustomerModal,
@@ -430,13 +383,12 @@ function SalesPage() {
 	);
 
 	useEffect(() => {
+		void posProductsRefreshKey;
 		let active = true;
 		const requestId = posProductsRequestRef.current + 1;
 		posProductsRequestRef.current = requestId;
 		const requestPage = showAllPosProducts ? 1 : posProductsPage;
-		const requestPageSize = showAllPosProducts
-			? POS_SHOW_ALL_PAGE_SIZE
-			: POS_PRODUCTS_PAGE_SIZE;
+		const requestPageSize = showAllPosProducts ? POS_SHOW_ALL_PAGE_SIZE : POS_PRODUCTS_PAGE_SIZE;
 
 		setIsPosProductsLoading(true);
 		void api.inventory
@@ -447,7 +399,7 @@ function SalesPage() {
 				category: posCategoryFilter,
 				type: posTypeFilter,
 			})
-			.then((result: ApiListResult<any>) => {
+			.then((result: ApiListResult<InventoryItem>) => {
 				if (!active || requestId !== posProductsRequestRef.current) {
 					return;
 				}
@@ -509,10 +461,14 @@ function SalesPage() {
 	}, [labelItem]);
 
 	useEffect(() => {
+		void debouncedPosProductSearch;
+		void posCategoryFilter;
+		void posTypeFilter;
 		setPosProductsPage(1);
 	}, [debouncedPosProductSearch, posCategoryFilter, posTypeFilter]);
 
 	useEffect(() => {
+		void visiblePosProducts;
 		setFocusedProductIndex(0);
 	}, [visiblePosProducts]);
 
@@ -543,45 +499,41 @@ function SalesPage() {
 			delayBetweenScanSuccess: 120,
 		});
 		void reader
-			.decodeFromConstraints(
-				SCANNER_CONSTRAINTS,
-				videoElement,
-				(result, error) => {
-					if (!active) {
+			.decodeFromConstraints(SCANNER_CONSTRAINTS, videoElement, (result, error) => {
+				if (!active) {
+					return;
+				}
+				if (result) {
+					const scannedCode = `${result.getText() || ""}`.trim();
+					if (!scannedCode) {
 						return;
 					}
-					if (result) {
-						const scannedCode = `${result.getText() || ""}`.trim();
-						if (!scannedCode) {
-							return;
-						}
-						if (scannedCode === scannerLastCodeRef.current) {
-							scannerStableHitsRef.current += 1;
-						} else {
-							scannerLastCodeRef.current = scannedCode;
-							scannerStableHitsRef.current = 1;
-						}
-						if (scannerStableHitsRef.current < 2) {
-							return;
-						}
-						addProductByBarcode(scannedCode);
-						scannerControlsRef.current?.stop();
-						scannerControlsRef.current = null;
-						scannerLastCodeRef.current = "";
-						scannerStableHitsRef.current = 0;
-						setIsPosScannerModalOpen(false);
-						addToast("success", t("sales.barcodeScanned"));
+					if (scannedCode === scannerLastCodeRef.current) {
+						scannerStableHitsRef.current += 1;
+					} else {
+						scannerLastCodeRef.current = scannedCode;
+						scannerStableHitsRef.current = 1;
+					}
+					if (scannerStableHitsRef.current < 2) {
 						return;
 					}
-					if (error && !SCANNER_IGNORED_ERRORS.has(error.name)) {
-						const now = Date.now();
-						if (now - scannerLastErrorToastAtRef.current > 2500) {
-							scannerLastErrorToastAtRef.current = now;
-							addToast("error", t("sales.cameraScanFailed"));
-						}
+					addProductByBarcode(scannedCode);
+					scannerControlsRef.current?.stop();
+					scannerControlsRef.current = null;
+					scannerLastCodeRef.current = "";
+					scannerStableHitsRef.current = 0;
+					setIsPosScannerModalOpen(false);
+					addToast("success", t("sales.barcodeScanned"));
+					return;
+				}
+				if (error && !SCANNER_IGNORED_ERRORS.has(error.name)) {
+					const now = Date.now();
+					if (now - scannerLastErrorToastAtRef.current > 2500) {
+						scannerLastErrorToastAtRef.current = now;
+						addToast("error", t("sales.cameraScanFailed"));
 					}
-				},
-			)
+				}
+			})
 			.then((controls) => {
 				if (!active) {
 					controls.stop();
@@ -603,32 +555,20 @@ function SalesPage() {
 			scannerLastCodeRef.current = "";
 			scannerStableHitsRef.current = 0;
 		};
-	}, [
-		isPosScannerModalOpen,
-		addProductByBarcode,
-		setIsPosScannerModalOpen,
-		addToast,
-	]);
+	}, [isPosScannerModalOpen, addProductByBarcode, setIsPosScannerModalOpen, addToast, t]);
 
 	useEffect(() => {
 		const onWindowKeyDown = (event: KeyboardEvent) => {
 			if (event.defaultPrevented) {
 				return;
 			}
-			if (
-				isPosScannerModalOpen ||
-				event.ctrlKey ||
-				event.metaKey ||
-				event.altKey
-			) {
+			if (isPosScannerModalOpen || event.ctrlKey || event.metaKey || event.altKey) {
 				return;
 			}
 
 			const target = event.target as HTMLElement | null;
 			const isEditableTarget =
-				target instanceof HTMLInputElement ||
-				target instanceof HTMLTextAreaElement ||
-				target?.isContentEditable;
+				target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target?.isContentEditable;
 			if (isEditableTarget) {
 				return;
 			}
@@ -657,9 +597,7 @@ function SalesPage() {
 			// Normalize each character before buffering so Arabic digits become ASCII
 			hidScannerBufferRef.current += normalizeDigits(event.key);
 			if (hidScannerBufferRef.current.length > HID_SCANNER_MAX_LENGTH) {
-				hidScannerBufferRef.current = hidScannerBufferRef.current.slice(
-					-HID_SCANNER_MAX_LENGTH,
-				);
+				hidScannerBufferRef.current = hidScannerBufferRef.current.slice(-HID_SCANNER_MAX_LENGTH);
 			}
 		};
 
@@ -671,18 +609,10 @@ function SalesPage() {
 	}, [addProductByBarcode, isPosScannerModalOpen]);
 
 	const splitTotal = useMemo(
-		() =>
-			splitPayments.reduce(
-				(sum, payment) =>
-					sum + (Number.isFinite(payment.amount) ? payment.amount : 0),
-				0,
-			),
+		() => splitPayments.reduce((sum, payment) => sum + (Number.isFinite(payment.amount) ? payment.amount : 0), 0),
 		[splitPayments],
 	);
-	const cashChange = useMemo(
-		() => Math.max(0, Number(cashTendered || 0) - cartFinal),
-		[cashTendered, cartFinal],
-	);
+	const cashChange = useMemo(() => Math.max(0, Number(cashTendered || 0) - cartFinal), [cashTendered, cartFinal]);
 	const canViewProfit = currentUser?.role === "ADMIN";
 	const paidNow = useMemo(() => {
 		if (posPaymentMethod === "OTHER") {
@@ -695,36 +625,17 @@ function SalesPage() {
 			return Math.min(Number(cashTendered || 0), cartFinal);
 		}
 		return cartFinal;
-	}, [
-		cartFinal,
-		cashTendered,
-		posDebitEnabled,
-		posDebitPaidAmount,
-		posPaymentMethod,
-		splitTotal,
-	]);
-	const amountRemaining = useMemo(
-		() => Math.max(0, cartFinal - Math.min(paidNow, cartFinal)),
-		[cartFinal, paidNow],
-	);
+	}, [cartFinal, cashTendered, posDebitEnabled, posDebitPaidAmount, posPaymentMethod, splitTotal]);
+	const amountRemaining = useMemo(() => Math.max(0, cartFinal - Math.min(paidNow, cartFinal)), [cartFinal, paidNow]);
 	const selectedCustomerDebt = useMemo(() => {
-		const sales = Array.isArray(selectedPosCustomer?.sales)
-			? selectedPosCustomer.sales
-			: [];
-		return sales.reduce(
-			(sum: number, sale: any) =>
-				sum + Math.max(0, Number(sale?.invoice?.amountDue || 0)),
-			0,
-		);
+		const sales = Array.isArray(selectedPosCustomer?.sales) ? selectedPosCustomer.sales : [];
+		return sales.reduce((sum: number, sale: Sale) => sum + Math.max(0, Number(sale?.invoice?.amountDue || 0)), 0);
 	}, [selectedPosCustomer]);
 	const canUseDebitForSelectedCustomer = useMemo(() => {
 		const phone = `${selectedPosCustomer?.phone || ""}`.trim();
 		return Boolean(posCustomerId && phone && phone.toUpperCase() !== "WALK-IN");
 	}, [posCustomerId, selectedPosCustomer]);
-	const text = useCallback(
-		(en: string, ar: string) => (uiLanguage === "ar" ? ar : en),
-		[uiLanguage],
-	);
+	const text = useCallback((en: string, ar: string) => (uiLanguage === "ar" ? ar : en), [uiLanguage]);
 	const paymentOptions = useMemo(
 		() => [
 			{
@@ -768,13 +679,7 @@ function SalesPage() {
 			autoCashTenderedRef.current = true;
 			setCashTendered(`${cartFinal}`);
 		}
-	}, [
-		cart.length,
-		cartFinal,
-		cashTendered,
-		posPaymentMethod,
-		setCashTendered,
-	]);
+	}, [cart.length, cartFinal, cashTendered, posPaymentMethod, setCashTendered]);
 	useEffect(() => {
 		const onWindowShortcut = (event: KeyboardEvent) => {
 			if (event.key !== "F6") {
@@ -789,7 +694,7 @@ function SalesPage() {
 		};
 	}, []);
 	const addProductToInvoice = useCallback(
-		(item: any) => {
+		(item: InventoryItem) => {
 			addProductToCart(item);
 			focusSearchInput();
 		},
@@ -811,9 +716,7 @@ function SalesPage() {
 			}
 			if (event.key === "ArrowDown") {
 				event.preventDefault();
-				setFocusedProductIndex((prev) =>
-					Math.min(prev + 1, visiblePosProducts.length - 1),
-				);
+				setFocusedProductIndex((prev) => Math.min(prev + 1, visiblePosProducts.length - 1));
 				return;
 			}
 			if (event.key === "ArrowUp") {
@@ -865,37 +768,40 @@ function SalesPage() {
 		},
 		[setIsPosQuickFinalizeConfirmOpen, setPosQuickFinalizePrint],
 	);
-	const updateDebitEnabled = useCallback((enabled: boolean) => {
-		if (enabled && !canUseDebitForSelectedCustomer) {
-			addToast(
-				"error",
-				text(
-					"Credit sale requires a saved customer with a phone number.",
-					"البيع الآجل يتطلب اختيار عميل مسجل برقم هاتف.",
-				),
-			);
-			setIsPosCustomerMenuOpen(true);
-			return;
-		}
-		setPosDebitEnabled(enabled);
-		if (enabled) {
-			setPosDebitPaidAmount("0");
-		}
-		if (enabled && !posDebitDueDate) {
-			setPosDebitDueDate(getDefaultDebitDueDate());
-		}
-		if (enabled) {
-			requestAnimationFrame(() => debitPaidAmountInputRef.current?.focus());
-		}
-	}, [
-		addToast,
-		canUseDebitForSelectedCustomer,
-		posDebitDueDate,
-		setPosDebitDueDate,
-		setPosDebitEnabled,
-		setPosDebitPaidAmount,
-		text,
-	]);
+	const updateDebitEnabled = useCallback(
+		(enabled: boolean) => {
+			if (enabled && !canUseDebitForSelectedCustomer) {
+				addToast(
+					"error",
+					text(
+						"Credit sale requires a saved customer with a phone number.",
+						"البيع الآجل يتطلب اختيار عميل مسجل برقم هاتف.",
+					),
+				);
+				setIsPosCustomerMenuOpen(true);
+				return;
+			}
+			setPosDebitEnabled(enabled);
+			if (enabled) {
+				setPosDebitPaidAmount("0");
+			}
+			if (enabled && !posDebitDueDate) {
+				setPosDebitDueDate(getDefaultDebitDueDate());
+			}
+			if (enabled) {
+				requestAnimationFrame(() => debitPaidAmountInputRef.current?.focus());
+			}
+		},
+		[
+			addToast,
+			canUseDebitForSelectedCustomer,
+			posDebitDueDate,
+			setPosDebitDueDate,
+			setPosDebitEnabled,
+			setPosDebitPaidAmount,
+			text,
+		],
+	);
 	useEffect(() => {
 		const onWindowDebitShortcut = (event: KeyboardEvent) => {
 			if (event.key !== "F8") {
@@ -912,90 +818,82 @@ function SalesPage() {
 
 	return (
 		<div
-			className="min-h-[calc(100vh-7rem)] space-y-3 rounded-xl py-0 text-(--text) shadow-inner animate-page"
+			className="min-h-[calc(100vh-7rem)] animate-page space-y-3 rounded-xl py-0 text-(--text) shadow-inner"
 			dir={uiLanguage === "ar" ? "rtl" : "ltr"}
 		>
 			<section className="rounded-lg border border-(--border) bg-(--surface) px-3 py-2 shadow-sm">
 				<div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
 					<div className="min-w-0">
-						<div className="flex flex-wrap items-center gap-2 text-sm text-[var(--subtle)]">
-							<span className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] px-2 py-1">
+						<div className="flex flex-wrap items-center gap-2 text-(--subtle) text-sm">
+							<span className="inline-flex items-center gap-1 rounded-md border border-(--border) px-2 py-1">
 								<FileText className="size-4" />
 								{text("Draft sale", "بيع جديد")}
 							</span>
-							<span className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] px-2 py-1">
+							<span className="inline-flex items-center gap-1 rounded-md border border-(--border) px-2 py-1">
 								<CalendarDays className="size-4" />
-								{new Date().toLocaleDateString(
-									uiLanguage === "ar" ? "ar-EG" : undefined,
-								)}
+								{new Date().toLocaleDateString(uiLanguage === "ar" ? "ar-EG" : undefined)}
 							</span>
-							<span className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] px-2 py-1">
-								<Wifi className="size-4 text-[var(--success)]" />
+							<span className="inline-flex items-center gap-1 rounded-md border border-(--border) px-2 py-1">
+								<Wifi className="size-4 text-(--success)" />
 								{text("Local database", "قاعدة بيانات محلية")}
 							</span>
 						</div>
-						<h2 className="mt-1 truncate text-xl font-bold">
-							{text("POS Terminal", "واجهة الكاشير")}
-						</h2>
-							<p className="text-xs text-[var(--muted)]">
-								{text(
-									"Search, add items, review payment, then finalize with the existing accounting flow.",
-									"ابحث، أضف المنتجات، راجع الدفع، ثم أتم البيع بنفس منطق الحسابات الحالي.",
-								)}
-							</p>
-							<div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-[var(--muted)]">
-								<span>{text("Shortcuts", "الاختصارات")}:</span>
-								<span className="inline-flex items-center gap-1">
-									<Kbd>F2</Kbd>
-									{text("Search", "بحث")}
-								</span>
-								<span className="inline-flex items-center gap-1">
-									<Kbd>F3</Kbd>
-									{text("Scanner", "ماسح")}
-								</span>
-								<span className="inline-flex items-center gap-1">
-									<Kbd>F4</Kbd>
-									{text("Sell", "بيع")}
-								</span>
-								<span className="inline-flex items-center gap-1">
-									<Kbd>F5</Kbd>
-									{text("Resume", "استئناف")}
-								</span>
-								<span className="inline-flex items-center gap-1">
-									<Kbd>F6</Kbd>
-									{text("Customer", "عميل")}
-								</span>
-								<span className="inline-flex items-center gap-1">
-									<Kbd>F8</Kbd>
-									{text("Debit", "آجل")}
-								</span>
-								<span className="inline-flex items-center gap-1">
-									<Kbd>Ctrl</Kbd>
-									<Kbd>Enter</Kbd>
-									{text("Sell & print", "بيع وطباعة")}
-								</span>
-							</div>
+						<h2 className="mt-1 truncate font-bold text-xl">{text("POS Terminal", "واجهة الكاشير")}</h2>
+						<p className="text-(--muted) text-xs">
+							{text(
+								"Search, add items, review payment, then finalize with the existing accounting flow.",
+								"ابحث، أضف المنتجات، راجع الدفع، ثم أتم البيع بنفس منطق الحسابات الحالي.",
+							)}
+						</p>
+						<div className="mt-2 flex flex-wrap items-center gap-1.5 text-(--muted) text-xs">
+							<span>{text("Shortcuts", "الاختصارات")}:</span>
+							<span className="inline-flex items-center gap-1">
+								<Kbd>F2</Kbd>
+								{text("Search", "بحث")}
+							</span>
+							<span className="inline-flex items-center gap-1">
+								<Kbd>F3</Kbd>
+								{text("Scanner", "ماسح")}
+							</span>
+							<span className="inline-flex items-center gap-1">
+								<Kbd>F4</Kbd>
+								{text("Sell", "بيع")}
+							</span>
+							<span className="inline-flex items-center gap-1">
+								<Kbd>F5</Kbd>
+								{text("Resume", "استئناف")}
+							</span>
+							<span className="inline-flex items-center gap-1">
+								<Kbd>F6</Kbd>
+								{text("Customer", "عميل")}
+							</span>
+							<span className="inline-flex items-center gap-1">
+								<Kbd>F8</Kbd>
+								{text("Debit", "آجل")}
+							</span>
+							<span className="inline-flex items-center gap-1">
+								<Kbd>Ctrl</Kbd>
+								<Kbd>Enter</Kbd>
+								{text("Sell & print", "بيع وطباعة")}
+							</span>
 						</div>
-						<div className="flex flex-wrap items-center gap-2">
-						<div className="rounded-md border border-[var(--border)] px-2.5 py-1.5">
-							<p className="text-xs text-[var(--muted)]">
-								{text("Cashier", "الكاشير")}
-							</p>
-							<p className="max-w-44 truncate text-sm font-semibold">
-								{currentUser?.displayName ||
-									currentUser?.username ||
-									text("Active user", "المستخدم الحالي")}
+					</div>
+					<div className="flex flex-wrap items-center gap-2">
+						<div className="rounded-md border border-(--border) px-2.5 py-1.5">
+							<p className="text-(--muted) text-xs">{text("Cashier", "الكاشير")}</p>
+							<p className="max-w-44 truncate font-semibold text-sm">
+								{currentUser?.displayName || currentUser?.username || text("Active user", "المستخدم الحالي")}
 							</p>
 						</div>
 						<button
 							type="button"
 							onClick={focusSearchInput}
-							className="inline-flex items-center gap-2 rounded-md bg-[var(--primary)] px-3 py-1.5 text-sm font-semibold text-white"
-							>
-								<ScanLine className="size-4" />
-								{text("Focus search", "بحث سريع")}
-								<Kbd>F2</Kbd>
-							</button>
+							className="inline-flex items-center gap-2 rounded-md bg-(--primary) px-3 py-1.5 font-semibold text-sm text-white"
+						>
+							<ScanLine className="size-4" />
+							{text("Focus search", "بحث سريع")}
+							<Kbd>F2</Kbd>
+						</button>
 						<button
 							type="button"
 							onClick={() => {
@@ -1003,7 +901,7 @@ function SalesPage() {
 								focusSearchInput();
 							}}
 							disabled={cart.length < 1}
-							className="inline-flex items-center gap-2 rounded-md border border-[var(--border)] px-3 py-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-45"
+							className="inline-flex items-center gap-2 rounded-md border border-(--border) px-3 py-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-45"
 						>
 							<RefreshCcw className="size-4" />
 							{text("New invoice", "فاتورة جديدة")}
@@ -1016,13 +914,11 @@ function SalesPage() {
 				<main className="flex min-w-0 flex-1 flex-col gap-3">
 					<section className="order-1 grid gap-3 lg:grid-cols-[minmax(0,1.2fr)_minmax(280px,0.8fr)]">
 						<div className="rounded-lg border border-(--border) bg-(--surface) p-3">
-							<div className="flex flex-col gap-2 mb-5">
+							<div className="mb-5 flex flex-col gap-2">
 								<div className="flex flex-wrap items-center justify-between gap-2">
 									<div className="min-w-0">
-										<p className="text-sm font-semibold">
-											{text("Product filters", "فلاتر المنتجات")}
-										</p>
-										<p className="truncate text-xs text-(--muted)">
+										<p className="font-semibold text-sm">{text("Product filters", "فلاتر المنتجات")}</p>
+										<p className="truncate text-(--muted) text-xs">
 											{text(
 												"Use the top search bar for name, barcode, IMEI or serial. Press Enter to add the highlighted product.",
 												"استخدم بحث الشريط العلوي للاسم أو الباركود أو IMEI أو السيريال. اضغط Enter لإضافة المنتج المحدد.",
@@ -1052,7 +948,7 @@ function SalesPage() {
 								/>
 							) : null} */}
 
-							<div className="flex flex-wrap gap-2 mb-3">
+							<div className="mb-3 flex flex-wrap gap-2">
 								{typeTabs.map((tab) => (
 									<button
 										key={tab.value || "sales.all"}
@@ -1091,14 +987,9 @@ function SalesPage() {
 						<div className="rounded-lg border border-(--border) bg-(--surface) p-4">
 							<div className="mb-3 flex items-center justify-between gap-2">
 								<div>
-									<p className="text-sm font-semibold">
-										{text("Customer", "العميل")}
-									</p>
-									<p className="text-xs text-(--muted)">
-										{text(
-											"Walk-in is used when no customer is selected.",
-											"يتم استخدام عميل مباشر عند عدم الاختيار.",
-										)}
+									<p className="font-semibold text-sm">{text("Customer", "العميل")}</p>
+									<p className="text-(--muted) text-xs">
+										{text("Walk-in is used when no customer is selected.", "يتم استخدام عميل مباشر عند عدم الاختيار.")}
 									</p>
 								</div>
 								<button
@@ -1128,43 +1019,38 @@ function SalesPage() {
 										<input
 											aria-label={t("sales.searchCustomerByNameOrPhone")}
 											value={posCustomerSearch}
-											onChange={(event) =>
-												setPosCustomerSearch(event.target.value)
-											}
+											onChange={(event) => setPosCustomerSearch(event.target.value)}
 											placeholder={t("sales.searchCustomerByNameOrPhone")}
 											className="mb-2 w-full rounded-md border border-(--border) bg-(--bg) px-3 py-2 text-sm outline-none focus:border-(--primary)"
 										/>
 										<div className="max-h-52 overflow-auto">
-												<button
-													type="button"
-													onClick={() => {
-														if (posDebitEnabled) {
-															addToast(
-																"error",
-																text(
-																	"Credit sale requires a saved customer with a phone number.",
-																	"البيع الآجل يتطلب اختيار عميل مسجل برقم هاتف.",
-																),
-															);
-															return;
-														}
-															setPosCustomerId(
-																walkInCustomer?.id ? `${walkInCustomer.id}` : "",
-															);
-														setPosCustomerSearch("");
-														setIsPosCustomerMenuOpen(false);
+											<button
+												type="button"
+												onClick={() => {
+													if (posDebitEnabled) {
+														addToast(
+															"error",
+															text(
+																"Credit sale requires a saved customer with a phone number.",
+																"البيع الآجل يتطلب اختيار عميل مسجل برقم هاتف.",
+															),
+														);
+														return;
+													}
+													setPosCustomerId(walkInCustomer?.id ? `${walkInCustomer.id}` : "");
+													setPosCustomerSearch("");
+													setIsPosCustomerMenuOpen(false);
 												}}
 												className={cn(
 													"block w-full rounded-md px-2 py-2 text-start text-sm",
-														selectedPosCustomer &&
-														isWalkInCustomer(selectedPosCustomer)
-															? "bg-(--primary) text-white"
-															: "text-(--subtle) hover:bg-(--bg)",
+													selectedPosCustomer && isWalkInCustomer(selectedPosCustomer)
+														? "bg-(--primary) text-white"
+														: "text-(--subtle) hover:bg-(--bg)",
 												)}
 											>
 												{t("sales.walkInCustomer")}
 											</button>
-											{filteredPosCustomers.map((customer: any) => (
+											{filteredPosCustomers.map((customer: Customer) => (
 												<button
 													key={customer.id}
 													type="button"
@@ -1184,9 +1070,7 @@ function SalesPage() {
 												</button>
 											))}
 											{filteredPosCustomers.length < 1 ? (
-												<p className="px-2 py-3 text-sm text-(--muted)">
-													{t("sales.noCustomerMatches")}
-												</p>
+												<p className="px-2 py-3 text-(--muted) text-sm">{t("sales.noCustomerMatches")}</p>
 											) : null}
 										</div>
 									</div>
@@ -1194,39 +1078,29 @@ function SalesPage() {
 							</div>
 							<div className="mt-3 grid grid-cols-2 gap-2 text-sm">
 								<div className="rounded-md border border-(--border) bg-(--bg) p-2">
-									<p className="text-xs text-(--muted)">
-										{text("Status", "الحالة")}
-									</p>
+									<p className="text-(--muted) text-xs">{text("Status", "الحالة")}</p>
 									<p className="font-semibold">
-										{selectedPosCustomer
-											? text("Saved customer", "عميل مسجل")
-											: t("sales.walkInCustomer")}
+										{selectedPosCustomer ? text("Saved customer", "عميل مسجل") : t("sales.walkInCustomer")}
 									</p>
 								</div>
 								<div className="rounded-md border border-(--border) bg-(--bg) p-2">
-									<p className="text-xs text-(--muted)">
-										{text("Open debt", "مديونية مفتوحة")}
-									</p>
-									<p className="font-semibold">
-										{selectedPosCustomer ? money(selectedCustomerDebt) : "-"}
-									</p>
+									<p className="text-(--muted) text-xs">{text("Open debt", "مديونية مفتوحة")}</p>
+									<p className="font-semibold">{selectedPosCustomer ? money(selectedCustomerDebt) : "-"}</p>
 								</div>
 							</div>
 						</div>
 					</section>
 
 					<section className="order-2 rounded-lg border border-(--border) bg-(--surface)">
-						<div className="flex flex-wrap items-center justify-between gap-2 border-b border-(--border) px-4 py-3">
+						<div className="flex flex-wrap items-center justify-between gap-2 border-(--border) border-b px-4 py-3">
 							<div>
-								<h3 className="flex items-center gap-2 text-lg font-bold">
+								<h3 className="flex items-center gap-2 font-bold text-lg">
 									<PackageOpen className="size-5 text-(--primary)" />
 									{text("Products", "المنتجات")}
 								</h3>
-								<p className="text-sm text-(--muted)">
-									{posVisibleStartIndex > 0
-										? `${posVisibleStartIndex}-${posVisibleEndIndex}`
-										: "0"}{" "}
-									/ {posProductsTotal} {t("sales.items")}
+								<p className="text-(--muted) text-sm">
+									{posVisibleStartIndex > 0 ? `${posVisibleStartIndex}-${posVisibleEndIndex}` : "0"} /{" "}
+									{posProductsTotal} {t("sales.items")}
 								</p>
 							</div>
 							<div className="flex flex-wrap items-center gap-2">
@@ -1246,7 +1120,7 @@ function SalesPage() {
 											focusSearchInput();
 										}}
 										placeholder={t("sales.scanBarcodeThenPressEnter")}
-										className=" rounded-lg border border-(--border) bg-(--bg) px-3 py-2 text-sm outline-none focus:border-(--primary)"
+										className="rounded-lg border border-(--border) bg-(--bg) px-3 py-2 text-sm outline-none focus:border-(--primary)"
 									/>
 								) : null}
 								<button
@@ -1254,8 +1128,7 @@ function SalesPage() {
 									onClick={() => {
 										setIsPosBarcodeMode((prev: boolean) => !prev);
 										window.setTimeout(() => {
-											const input =
-												document.getElementById("pos-barcode-input");
+											const input = document.getElementById("pos-barcode-input");
 											if (input instanceof HTMLInputElement) {
 												input.focus();
 											}
@@ -1288,9 +1161,7 @@ function SalesPage() {
 									}}
 									className="rounded-md border border-(--border) px-3 py-2 text-sm"
 								>
-									{showAllPosProducts
-										? t("sales.showPagedProducts")
-										: t("sales.showAllProducts")}
+									{showAllPosProducts ? t("sales.showPagedProducts") : t("sales.showAllProducts")}
 								</button>
 								<div className="flex overflow-hidden rounded-md border border-(--border)">
 									<button
@@ -1298,9 +1169,7 @@ function SalesPage() {
 										onClick={() => setPosProductViewMode("grid")}
 										className={cn(
 											"px-3 py-2",
-											posProductViewMode === "grid"
-												? "bg-(--primary) text-white"
-												: "text-(--muted)",
+											posProductViewMode === "grid" ? "bg-(--primary) text-white" : "text-(--muted)",
 										)}
 										title={t("sales.gridView")}
 									>
@@ -1310,10 +1179,8 @@ function SalesPage() {
 										type="button"
 										onClick={() => setPosProductViewMode("list")}
 										className={cn(
-											"border-s border-(--border) px-3 py-2",
-											posProductViewMode === "list"
-												? "bg-(--primary) text-white"
-												: "text-(--muted)",
+											"border-(--border) border-s px-3 py-2",
+											posProductViewMode === "list" ? "bg-(--primary) text-white" : "text-(--muted)",
 										)}
 										title={t("sales.listView")}
 									>
@@ -1324,19 +1191,14 @@ function SalesPage() {
 						</div>
 						{isPosProductsLoading ? (
 							<div className="grid gap-3 p-4 md:grid-cols-2 xl:grid-cols-4">
-								{Array.from({ length: 8 }).map((_, index) => (
-									<div
-										key={`product-skeleton-${index}`}
-										className="h-36 animate-pulse rounded-lg border border-(--border) bg-(--bg)"
-									/>
+								{PRODUCT_SKELETON_KEYS.map((skeletonKey) => (
+									<div key={skeletonKey} className="h-36 animate-pulse rounded-lg border border-(--border) bg-(--bg)" />
 								))}
 							</div>
 						) : visiblePosProducts.length < 1 ? (
 							<div className="flex min-h-64 flex-col items-center justify-center gap-2 p-8 text-center text-(--muted)">
 								<PackageOpen className="size-12" />
-								<p className="font-semibold">
-									{text("No products found", "لا توجد منتجات مطابقة")}
-								</p>
+								<p className="font-semibold">{text("No products found", "لا توجد منتجات مطابقة")}</p>
 								<p className="max-w-md text-sm">
 									{text(
 										"Try another name, SKU, barcode, IMEI or serial.",
@@ -1348,12 +1210,10 @@ function SalesPage() {
 							<div
 								className={cn(
 									"max-h-[80vh] overflow-auto p-3",
-									posProductViewMode === "grid"
-										? "grid gap-3 sm:grid-cols-2 xl:grid-cols-5"
-										: "grid gap-2 grid-cols-2",
+									posProductViewMode === "grid" ? "grid gap-3 sm:grid-cols-2 xl:grid-cols-5" : "grid grid-cols-2 gap-2",
 								)}
 							>
-								{visiblePosProducts.map((item: any, index: number) => {
+								{visiblePosProducts.map((item: InventoryItem, index: number) => {
 									const isOutOfStock = item.quantity <= 0;
 									const isInCart = cartInventoryItemIds.has(item.id);
 									const isFocused = index === focusedProductIndex;
@@ -1366,20 +1226,14 @@ function SalesPage() {
 											onMouseEnter={() => setFocusedProductIndex(index)}
 											className={cn(
 												"group w-full rounded-lg border bg-(--bg) text-start transition disabled:cursor-not-allowed disabled:opacity-50",
-												isFocused
-													? "border-(--primary) shadow-sm"
-													: "border-(--border) hover:border-(--primary)",
-												posProductViewMode === "list"
-													? "flex items-center gap-2 p-2"
-													: "p-2",
+												isFocused ? "border-(--primary) shadow-sm" : "border-(--border) hover:border-(--primary)",
+												posProductViewMode === "list" ? "flex items-center gap-2 p-2" : "p-2",
 											)}
 										>
 											<div
 												className={cn(
 													"relative overflow-hidden rounded-md border border-(--border) bg-(--surface)",
-													posProductViewMode === "list"
-														? "h-12 w-12 shrink-0"
-														: "mb-2 aspect-4/3",
+													posProductViewMode === "list" ? "h-12 w-12 shrink-0" : "mb-2 aspect-4/3",
 												)}
 											>
 												{item.imagePath ? (
@@ -1402,19 +1256,13 @@ function SalesPage() {
 												) : null}
 											</div>
 											<div className="min-w-0 flex-1">
-												<p className="line-clamp-2 text-xs font-bold">
-													{item.name}
-												</p>
-												<p className="mt-1 truncate text-xs text-(--muted)">
-													{item.brand || item.sku}
-												</p>
+												<p className="line-clamp-2 font-bold text-xs">{item.name}</p>
+												<p className="mt-1 truncate text-(--muted) text-xs">{item.brand || item.sku}</p>
 												<div className="mt-1.5 flex items-center justify-between gap-2 text-sm">
-													<span className="font-bold text-(--success)">
-														{money(item.sellPrice)}
-													</span>
+													<span className="font-bold text-(--success)">{money(item.sellPrice)}</span>
 													<span
 														className={cn(
-															"rounded-full px-2 py-0.5 text-xs font-semibold",
+															"rounded-full px-2 py-0.5 font-semibold text-xs",
 															isOutOfStock
 																? "bg-[color-mix(in_srgb,var(--danger)_16%,transparent)] text-(--danger)"
 																: item.quantity <= 5
@@ -1432,24 +1280,20 @@ function SalesPage() {
 							</div>
 						)}
 						{!showAllPosProducts && posProductsTotalPages > 1 ? (
-							<div className="border-t border-(--border) px-4 py-3">
-								<Pager
-									page={posProductsPage}
-									totalPages={posProductsTotalPages}
-									onPageChange={setPosProductsPage}
-								/>
+							<div className="border-(--border) border-t px-4 py-3">
+								<Pager page={posProductsPage} totalPages={posProductsTotalPages} onPageChange={setPosProductsPage} />
 							</div>
 						) : null}
 					</section>
 
 					<section className="hidden">
-						<div className="flex items-center justify-between gap-2 border-b border-(--border) px-3 py-2">
+						<div className="flex items-center justify-between gap-2 border-(--border) border-b px-3 py-2">
 							<div>
-								<h3 className="flex items-center gap-2 text-base font-bold">
+								<h3 className="flex items-center gap-2 font-bold text-base">
 									<ShoppingCart className="size-4 text-(--primary)" />
 									{text("Invoice items", "بنود الفاتورة")}
 								</h3>
-								<p className="text-xs text-(--muted)">
+								<p className="text-(--muted) text-xs">
 									{cart.length} {t("sales.items")}
 								</p>
 							</div>
@@ -1467,77 +1311,53 @@ function SalesPage() {
 								<Receipt className="size-10" />
 								<p className="font-semibold">{t("sales.cartEmpty")}</p>
 								<p className="max-w-md text-sm">
-									{text(
-										"Use search or scanner to add the first product.",
-										"استخدم البحث أو الماسح لإضافة أول منتج.",
-									)}
+									{text("Use search or scanner to add the first product.", "استخدم البحث أو الماسح لإضافة أول منتج.")}
 								</p>
 							</div>
 						) : (
 							<div className="max-h-[32vh] overflow-auto">
 								<table className="w-full min-w-190 text-xs">
-									<thead className="bg-(--bg) text-xs text-(--muted)">
+									<thead className="bg-(--bg) text-(--muted) text-xs">
 										<tr>
-											<th className="px-3 py-2 text-start">
-												{text("Product", "المنتج")}
-											</th>
-											<th className="px-2 py-2 text-center">
-												{t("inventory.quantity")}
-											</th>
+											<th className="px-3 py-2 text-start">{text("Product", "المنتج")}</th>
+											<th className="px-2 py-2 text-center">{t("inventory.quantity")}</th>
 											<th className="px-2 py-2 text-end">{t("common.sell")}</th>
-											<th className="px-2 py-2 text-center">
-												{t("sales.discount")}
-											</th>
-											<th className="px-2 py-2 text-end">
-												{t("common.total")}
-											</th>
-											<th className="px-2 py-2 text-center">
-												{t("common.delete")}
-											</th>
+											<th className="px-2 py-2 text-center">{t("sales.discount")}</th>
+											<th className="px-2 py-2 text-end">{t("common.total")}</th>
+											<th className="px-2 py-2 text-center">{t("common.delete")}</th>
 										</tr>
 									</thead>
 									<tbody className="divide-y divide-(--border)">
-										{cart.map((item: any) => {
+										{cart.map((item: CartItem) => {
 											const availableQuantity = Number(item.available);
-											const maxAvailableQuantity = Number.isFinite(
-												availableQuantity,
-											)
+											const maxAvailableQuantity = Number.isFinite(availableQuantity)
 												? Math.max(1, availableQuantity)
 												: Number.MAX_SAFE_INTEGER;
 											const canDecreaseQuantity = item.quantity > 1;
-											const canIncreaseQuantity =
-												item.quantity < maxAvailableQuantity;
-											const isLowOrExceeded =
-												Number.isFinite(availableQuantity) &&
-												item.quantity >= availableQuantity;
+											const canIncreaseQuantity = item.quantity < maxAvailableQuantity;
+											const isLowOrExceeded = Number.isFinite(availableQuantity) && item.quantity >= availableQuantity;
 											return (
 												<tr key={item.inventoryItemId}>
 													<td className="px-3 py-1.5">
 														<div className="flex min-w-0 items-center gap-2">
 															{item.imagePath ? (
 																<img
-																	src={
-																		toFileImageSrc(item.imagePath) || undefined
-																	}
+																	src={toFileImageSrc(item.imagePath) || undefined}
 																	alt={item.name}
 																	loading="lazy"
 																	decoding="async"
 																	className="size-8 rounded border border-(--border) object-cover"
 																/>
 															) : (
-																<div className="flex size-8 items-center justify-center rounded border border-dashed border-(--border) text-(--muted)">
+																<div className="flex size-8 items-center justify-center rounded border border-(--border) border-dashed text-(--muted)">
 																	<PackageOpen className="size-4" />
 																</div>
 															)}
 															<div className="min-w-0">
-																<p className="truncate font-semibold">
-																	{item.name}
-																</p>
-																<p className="truncate text-xs text-(--muted)">
-																	{item.sku}
-																</p>
+																<p className="truncate font-semibold">{item.name}</p>
+																<p className="truncate text-(--muted) text-xs">{item.sku}</p>
 																{isLowOrExceeded ? (
-																	<p className="mt-0.5 inline-flex items-center gap-1 rounded-full bg-[color-mix(in_srgb,var(--warning)_18%,transparent)] px-1.5 py-0.5 text-[10px] text-(--warning)">
+																	<p className="mt-0.5 inline-flex items-center gap-1 rounded-full bg-[color-mix(in_srgb,var(--warning)_18%,transparent)] px-1.5 py-0.5 text-(--warning) text-[10px]">
 																		<AlertTriangle className="size-3" />
 																		{text("Stock limit", "حد المخزون")}
 																	</p>
@@ -1550,12 +1370,7 @@ function SalesPage() {
 															<button
 																type="button"
 																aria-label={`${item.name} ${t("sales.decreaseQuantity")}`}
-																onClick={() =>
-																	updateCartQuantity(
-																		item.inventoryItemId,
-																		item.quantity - 1,
-																	)
-																}
+																onClick={() => updateCartQuantity(item.inventoryItemId, item.quantity - 1)}
 																disabled={!canDecreaseQuantity}
 																className="bg-(--bg) disabled:opacity-35"
 															>
@@ -1565,29 +1380,17 @@ function SalesPage() {
 																aria-label={`${item.name} ${t("inventory.quantity")}`}
 																type="number"
 																min={1}
-																max={
-																	Number.isFinite(availableQuantity)
-																		? maxAvailableQuantity
-																		: undefined
-																}
+																max={Number.isFinite(availableQuantity) ? maxAvailableQuantity : undefined}
 																value={item.quantity}
 																onChange={(event) =>
-																	updateCartQuantity(
-																		item.inventoryItemId,
-																		Number(event.target.value),
-																	)
+																	updateCartQuantity(item.inventoryItemId, Number(event.target.value))
 																}
-																className="min-w-0 border-x border-(--border) bg-(--surface) px-1 py-1 text-center outline-none"
+																className="min-w-0 border-(--border) border-x bg-(--surface) px-1 py-1 text-center outline-none"
 															/>
 															<button
 																type="button"
 																aria-label={`${item.name} ${t("sales.increaseQuantity")}`}
-																onClick={() =>
-																	updateCartQuantity(
-																		item.inventoryItemId,
-																		item.quantity + 1,
-																	)
-																}
+																onClick={() => updateCartQuantity(item.inventoryItemId, item.quantity + 1)}
 																disabled={!canIncreaseQuantity}
 																className="bg-(--bg) disabled:opacity-35"
 															>
@@ -1603,10 +1406,7 @@ function SalesPage() {
 															step="0.01"
 															value={item.unitPrice}
 															onChange={(event) =>
-																updateCartUnitPrice(
-																	item.inventoryItemId,
-																	Number(event.target.value),
-																)
+																updateCartUnitPrice(item.inventoryItemId, Number(event.target.value))
 															}
 															className="w-24 rounded-md border border-(--border) bg-(--bg) px-2 py-1 text-end outline-none focus:border-(--primary)"
 														/>
@@ -1623,7 +1423,7 @@ function SalesPage() {
 																		item.discountValue,
 																	)
 																}
-																className="border-e border-(--border) bg-(--bg) px-1 outline-none"
+																className="border-(--border) border-e bg-(--bg) px-1 outline-none"
 															>
 																<option value="percent">%</option>
 																<option value="fixed">$</option>
@@ -1650,9 +1450,7 @@ function SalesPage() {
 													<td className="px-2 py-1.5 text-center">
 														<button
 															type="button"
-															onClick={() =>
-																removeFromCart(item.inventoryItemId)
-															}
+															onClick={() => removeFromCart(item.inventoryItemId)}
 															className="rounded-md border border-(--border) p-1.5 text-(--danger)"
 															title={t("common.delete")}
 														>
@@ -1669,49 +1467,40 @@ function SalesPage() {
 					</section>
 				</main>
 
-				<aside className="space-y-3 xl:min-w-130! xl:sticky xl:top-20 xl:w-107.5 xl:max-h-[calc(100vh-6rem)] xl:self-start xl:overflow-auto xl:pb-2">
+				<aside className="space-y-3 xl:sticky xl:top-20 xl:max-h-[calc(100vh-6rem)] xl:w-107.5 xl:min-w-130! xl:self-start xl:overflow-auto xl:pb-2">
 					<section className="rounded-lg border border-(--border) bg-(--surface) shadow-sm">
-						<div className="flex items-center justify-between gap-2 border-b border-(--border) px-3 py-2">
-							<h3 className="flex items-center gap-2 text-base font-bold">
+						<div className="flex items-center justify-between gap-2 border-(--border) border-b px-3 py-2">
+							<h3 className="flex items-center gap-2 font-bold text-base">
 								<ShoppingCart className="size-4 text-(--primary)" />
 								{text("Shop cart", "سلة البيع")}
 							</h3>
-							<span className="rounded-full bg-(--primary) px-2 py-0.5 text-xs font-bold text-white">
+							<span className="rounded-full bg-(--primary) px-2 py-0.5 font-bold text-white text-xs">
 								{cart.length}
 							</span>
 						</div>
 						{cart.length < 1 ? (
 							<div className="flex min-h-40 flex-col items-center justify-center gap-2 p-4 text-center text-(--muted)">
 								<Receipt className="size-9" />
-								<p className="text-sm font-semibold">{t("sales.cartEmpty")}</p>
+								<p className="font-semibold text-sm">{t("sales.cartEmpty")}</p>
 								<p className="text-xs">
-									{text(
-										"Search from the top bar, then press Enter.",
-										"ابحث من الشريط العلوي ثم اضغط Enter.",
-									)}
+									{text("Search from the top bar, then press Enter.", "ابحث من الشريط العلوي ثم اضغط Enter.")}
 								</p>
 							</div>
 						) : (
 							<div className="max-h-[42vh] overflow-auto">
-								{cart.map((item: any) => {
+								{cart.map((item: CartItem) => {
 									const availableQuantity = Number(item.available);
-									const maxAvailableQuantity = Number.isFinite(
-										availableQuantity,
-									)
+									const maxAvailableQuantity = Number.isFinite(availableQuantity)
 										? Math.max(1, availableQuantity)
 										: Number.MAX_SAFE_INTEGER;
 									return (
 										<div
 											key={item.inventoryItemId}
-											className="flex gap-2 border-b border-(--border) px-3 py-2 last:border-b-0"
+											className="flex gap-2 border-(--border) border-b px-3 py-2 last:border-b-0"
 										>
 											<div className="min-w-0 flex-1">
-												<p className="truncate text-sm font-semibold">
-													{item.name}
-												</p>
-												<p className="truncate text-[11px] text-(--muted)">
-													{item.sku}
-												</p>
+												<p className="truncate font-semibold text-sm">{item.name}</p>
+												<p className="truncate text-(--muted) text-[11px]">{item.sku}</p>
 												<div className="mt-1 flex gap-1">
 													<input
 														aria-label={`${item.name} ${t("common.sell")}`}
@@ -1719,12 +1508,7 @@ function SalesPage() {
 														min={0}
 														step="1.0"
 														value={item.unitPrice}
-														onChange={(event) =>
-															updateCartUnitPrice(
-																item.inventoryItemId,
-																Number(event.target.value),
-															)
-														}
+														onChange={(event) => updateCartUnitPrice(item.inventoryItemId, Number(event.target.value))}
 														className="max-w-20 rounded border border-(--border) bg-(--bg) px-1 py-0 text-sm! outline-none"
 													/>
 													<div className="grid grid-cols-[44px_1fr] overflow-hidden rounded border border-(--border)">
@@ -1738,7 +1522,7 @@ function SalesPage() {
 																	item.discountValue,
 																)
 															}
-															className="border-e max-w-10 border-(--border) bg-(--bg) px-1 text-sm! outline-none"
+															className="max-w-10 border-(--border) border-e bg-(--bg) px-1 text-sm! outline-none"
 														>
 															<option value="percent">%</option>
 															<option value="fixed">$</option>
@@ -1761,14 +1545,9 @@ function SalesPage() {
 													<div className="grid grid-cols-[24px_1fr_24px] overflow-hidden rounded border border-(--border) text-xs">
 														<button
 															type="button"
-															onClick={() =>
-																updateCartQuantity(
-																	item.inventoryItemId,
-																	item.quantity - 1,
-																)
-															}
+															onClick={() => updateCartQuantity(item.inventoryItemId, item.quantity - 1)}
 															disabled={item.quantity <= 1}
-															className="bg-(--danger) disabled:opacity-35 text-sm! text-white"
+															className="bg-(--danger) text-sm! text-white disabled:opacity-35"
 														>
 															-
 														</button>
@@ -1776,30 +1555,16 @@ function SalesPage() {
 															aria-label={`${item.name} ${t("inventory.quantity")}`}
 															// type="number"
 															min={1}
-															max={
-																Number.isFinite(availableQuantity)
-																	? maxAvailableQuantity
-																	: undefined
-															}
+															max={Number.isFinite(availableQuantity) ? maxAvailableQuantity : undefined}
 															value={item.quantity}
-															onChange={(event) =>
-																updateCartQuantity(
-																	item.inventoryItemId,
-																	Number(event.target.value),
-																)
-															}
-															className="min-w-0 max-w-12 border-x border-(--border) bg-(--surface) px-1 py-1 text-center outline-none text-sm!"
+															onChange={(event) => updateCartQuantity(item.inventoryItemId, Number(event.target.value))}
+															className="min-w-0 max-w-12 border-(--border) border-x bg-(--surface) px-1 py-1 text-center text-sm! outline-none"
 														/>
 														<button
 															type="button"
-															onClick={() =>
-																updateCartQuantity(
-																	item.inventoryItemId,
-																	item.quantity + 1,
-																)
-															}
+															onClick={() => updateCartQuantity(item.inventoryItemId, item.quantity + 1)}
 															disabled={item.quantity >= maxAvailableQuantity}
-															className="bg-(--success) disabled:opacity-35 text-sm! text-white"
+															className="bg-(--success) text-sm! text-white disabled:opacity-35"
 														>
 															+
 														</button>
@@ -1812,14 +1577,14 @@ function SalesPage() {
 													{t("inventory.quantity")}
 												</p>
 											</div> */}
-											<p className="flex items-center justify-center text-end text-md font-bold text-(--success)">
+											<p className="flex items-center justify-center text-end font-bold text-(--success) text-md">
 												{money(item.quantity * item.unitPrice)}
 											</p>
 											<div className="flex items-center justify-center">
 												<button
 													type="button"
 													onClick={() => removeFromCart(item.inventoryItemId)}
-													className="rounded border border-rose-900 p-1 hover:bg-rose-600 bg-rose-500 text-white flex items-center"
+													className="flex items-center rounded border border-rose-900 bg-rose-500 p-1 text-white hover:bg-rose-600"
 													title={t("common.delete")}
 												>
 													<X className="size-6 stroke-3" />
@@ -1832,7 +1597,7 @@ function SalesPage() {
 						)}
 					</section>
 					<section className="rounded-lg border border-(--border) bg-(--surface) p-3 shadow-sm">
-						<h3 className="mb-2 flex items-center gap-2 text-base font-bold">
+						<h3 className="mb-2 flex items-center gap-2 font-bold text-base">
 							<Receipt className="size-4 text-(--primary)" />
 							{text("Invoice summary", "ملخص الفاتورة")}
 						</h3>
@@ -1843,9 +1608,7 @@ function SalesPage() {
 							</div>
 							<div className="flex justify-between gap-3">
 								<span className="text-(--danger)">{t("sales.discount")}</span>
-								<strong className="text-(--danger)">
-									{money(computedDiscount)}
-								</strong>
+								<strong className="text-(--danger)">{money(computedDiscount)}</strong>
 							</div>
 							<div className="flex justify-between gap-3">
 								<span className="text-(--muted)">{t("sales.tax")}</span>
@@ -1853,40 +1616,26 @@ function SalesPage() {
 							</div>
 							{canViewProfit ? (
 								<div className="flex justify-between gap-3">
-									<span className="text-(--success)">
-										{t("reportFields.total_profit")}
-									</span>
-									<strong className="text-(--success)">
-										{money(cartProfit)}
-									</strong>
+									<span className="text-(--success)">{t("reportFields.total_profit")}</span>
+									<strong className="text-(--success)">{money(cartProfit)}</strong>
 								</div>
 							) : null}
-							<div className="my-2 border-t border-(--border)" />
+							<div className="my-2 border-(--border) border-t" />
 							<div className="flex items-end justify-between gap-3">
 								<span className="text-(--muted)">{t("sales.total")}</span>
-								<strong className="text-2xl text-(--primary)">
-									{money(cartFinal)}
-								</strong>
+								<strong className="text-(--primary) text-2xl">{money(cartFinal)}</strong>
 							</div>
 							<div className="grid grid-cols-3 gap-1.5 pt-1.5 text-center">
 								<div className="rounded-md border border-(--border) bg-(--bg) p-1.5">
-									<p className="text-xs text-(--muted)">
-										{text("Paid", "مدفوع")}
-									</p>
-									<p className="font-extrabold text-(--success)">
-										{money(paidNow)}
-									</p>
+									<p className="text-(--muted) text-xs">{text("Paid", "مدفوع")}</p>
+									<p className="font-extrabold text-(--success)">{money(paidNow)}</p>
 								</div>
 								<div className="rounded-md border border-(--border) bg-(--bg) p-1.5">
-									<p className="text-xs text-(--muted)">
-										{text("Due", "متبقي")}
-									</p>
-									<p className="font-extrabold text-(--danger)">
-										{money(amountRemaining)}
-									</p>
+									<p className="text-(--muted) text-xs">{text("Due", "متبقي")}</p>
+									<p className="font-extrabold text-(--danger)">{money(amountRemaining)}</p>
 								</div>
 								<div className="rounded-md border border-(--border) bg-(--bg) p-1.5">
-									<p className="text-xs text-(--muted)">{t("sales.change")}</p>
+									<p className="text-(--muted) text-xs">{t("sales.change")}</p>
 									<p className="font-semibold">{money(cashChange)}</p>
 								</div>
 							</div>
@@ -1894,9 +1643,7 @@ function SalesPage() {
 					</section>
 
 					<section className="rounded-lg border border-(--border) bg-(--surface) p-3">
-						<h3 className="mb-2 text-base font-bold">
-							{text("Payment", "الدفع")}
-						</h3>
+						<h3 className="mb-2 font-bold text-base">{text("Payment", "الدفع")}</h3>
 						<div className="grid grid-cols-2 gap-2">
 							{paymentOptions.map((option) => {
 								const Icon = option.icon;
@@ -1904,13 +1651,9 @@ function SalesPage() {
 									<button
 										key={option.method}
 										type="button"
-										onClick={() =>
-											setPosPaymentMethod(
-												option.method as "CASH" | "CARD" | "MOBILE" | "OTHER",
-											)
-										}
+										onClick={() => setPosPaymentMethod(option.method as "CASH" | "CARD" | "MOBILE" | "OTHER")}
 										className={cn(
-											"flex items-center justify-start gap-2 rounded-lg border px-2 py-2 text-sm font-semibold",
+											"flex items-center justify-start gap-2 rounded-lg border px-2 py-2 font-semibold text-sm",
 											posPaymentMethod === option.method
 												? "border-(--primary) bg-(--primary) text-white"
 												: "border-(--border) text-(--subtle)",
@@ -1923,26 +1666,26 @@ function SalesPage() {
 							})}
 						</div>
 
-							{posPaymentMethod === "CASH" ? (
-								<div className="mt-2 grid grid-cols-2 gap-2">
-									<input
-										aria-label={t("sales.amountTendered")}
-										type="number"
-										step="0.01"
-										value={cashTendered}
-										onChange={(event) => {
-											autoCashTenderedRef.current = false;
-											setCashTendered(event.target.value);
-										}}
-										onKeyDown={(event) => {
-											if (event.key === "Enter") {
-												event.preventDefault();
-												openQuickFinalizeConfirm(false);
-											}
-										}}
-										placeholder={t("sales.amountTendered")}
-										className="rounded-md border border-(--border) bg-(--bg) px-2 py-1.5 text-sm outline-none focus:border-(--primary)"
-									/>
+						{posPaymentMethod === "CASH" ? (
+							<div className="mt-2 grid grid-cols-2 gap-2">
+								<input
+									aria-label={t("sales.amountTendered")}
+									type="number"
+									step="0.01"
+									value={cashTendered}
+									onChange={(event) => {
+										autoCashTenderedRef.current = false;
+										setCashTendered(event.target.value);
+									}}
+									onKeyDown={(event) => {
+										if (event.key === "Enter") {
+											event.preventDefault();
+											openQuickFinalizeConfirm(false);
+										}
+									}}
+									placeholder={t("sales.amountTendered")}
+									className="rounded-md border border-(--border) bg-(--bg) px-2 py-1.5 text-sm outline-none focus:border-(--primary)"
+								/>
 								<div className="rounded-md border border-(--border) bg-(--bg) px-2 py-1.5 text-sm">
 									<span className="text-(--muted)">{t("sales.change")}: </span>
 									<strong>{money(cashChange)}</strong>
@@ -1957,7 +1700,7 @@ function SalesPage() {
 								aria-checked={posDebitEnabled}
 								onClick={() => updateDebitEnabled(!posDebitEnabled)}
 								disabled={!posDebitEnabled && !canUseDebitForSelectedCustomer}
-								className="flex w-full items-center justify-between gap-3 text-start text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50"
+								className="flex w-full items-center justify-between gap-3 text-start font-semibold text-sm disabled:cursor-not-allowed disabled:opacity-50"
 							>
 								<span className="inline-flex items-center gap-2">
 									{t("sales.debitSalePayNowPayLater")}
@@ -1966,22 +1709,20 @@ function SalesPage() {
 								<span
 									className={cn(
 										"relative h-6 w-11 rounded-full border transition-colors",
-										posDebitEnabled
-											? "border-(--primary) bg-(--primary)"
-											: "border-(--border)",
+										posDebitEnabled ? "border-(--primary) bg-(--primary)" : "border-(--border)",
 									)}
 									dir="ltr"
 								>
 									<span
 										className={cn(
-											"absolute left-1 top-1 h-4 w-4 rounded-full bg-white transition-transform",
+											"absolute top-1 left-1 h-4 w-4 rounded-full bg-white transition-transform",
 											posDebitEnabled ? "translate-x-5" : "translate-x-0",
 										)}
 									/>
 								</span>
 							</button>
 							{!canUseDebitForSelectedCustomer ? (
-								<p className="mt-2 rounded-md border border-(--warning) bg-(--warning)/10 px-2 py-1.5 text-xs text-(--warning)">
+								<p className="mt-2 rounded-md border border-(--warning) bg-(--warning)/10 px-2 py-1.5 text-(--warning) text-xs">
 									{text(
 										"Select a saved customer with a phone number before enabling credit sale.",
 										"اختر عميلًا مسجلًا برقم هاتف قبل تفعيل البيع الآجل.",
@@ -1996,9 +1737,7 @@ function SalesPage() {
 										step="0.01"
 										min={0}
 										value={posDebitPaidAmount}
-										onChange={(event) =>
-											setPosDebitPaidAmount(event.target.value)
-										}
+										onChange={(event) => setPosDebitPaidAmount(event.target.value)}
 										aria-label={t("sales.debitPaidNowPlaceholder")}
 										placeholder={t("sales.debitPaidNowPlaceholder")}
 										className="rounded-md border border-(--border) bg-(--surface) px-3 py-2 text-sm outline-none focus:border-(--primary)"
@@ -2021,7 +1760,7 @@ function SalesPage() {
 												key={`${fraction}`}
 												type="button"
 												onClick={() => setDebitPaidFraction(Number(fraction))}
-												className="rounded-md border border-(--border) px-2 py-1 text-xs text-(--subtle)"
+												className="rounded-md border border-(--border) px-2 py-1 text-(--subtle) text-xs"
 											>
 												{label}
 											</button>
@@ -2029,7 +1768,7 @@ function SalesPage() {
 										<button
 											type="button"
 											onClick={selectCustomDebitPaidAmount}
-											className="rounded-md border border-(--border) px-2 py-1 text-xs text-(--subtle)"
+											className="rounded-md border border-(--border) px-2 py-1 text-(--subtle) text-xs"
 										>
 											{t("sales.customAmount")}
 										</button>
@@ -2042,7 +1781,7 @@ function SalesPage() {
 							<div className="mt-3 space-y-2 rounded-lg border border-(--border) bg-(--bg) p-3">
 								{splitPayments.map((payment, index) => (
 									<div
-										key={`split-${index}`}
+										key={`${payment.method}-${payment.reference}-${payment.amount}`}
 										className="grid grid-cols-[1fr_1fr_1fr_36px] gap-1"
 									>
 										<select
@@ -2054,12 +1793,7 @@ function SalesPage() {
 														itemIndex === index
 															? {
 																	...item,
-																	method: event.target.value as
-																		| "CASH"
-																		| "CARD"
-																		| "TRANSFER"
-																		| "MOBILE"
-																		| "OTHER",
+																	method: event.target.value as "CASH" | "CARD" | "TRANSFER" | "MOBILE" | "OTHER",
 																}
 															: item,
 													),
@@ -2070,9 +1804,7 @@ function SalesPage() {
 											<option value="CASH">{t("sales.paymentCash")}</option>
 											<option value="CARD">{t("sales.paymentCard")}</option>
 											<option value="MOBILE">{t("sales.paymentMobile")}</option>
-											<option value="TRANSFER">
-												{t("sales.paymentTransfer")}
-											</option>
+											<option value="TRANSFER">{t("sales.paymentTransfer")}</option>
 										</select>
 										<input
 											aria-label={`${t("sales.payment")} ${index + 1} ${t("common.amount")}`}
@@ -2082,9 +1814,7 @@ function SalesPage() {
 											onChange={(event) =>
 												setSplitPayments((prev) =>
 													prev.map((item, itemIndex) =>
-														itemIndex === index
-															? { ...item, amount: Number(event.target.value) }
-															: item,
+														itemIndex === index ? { ...item, amount: Number(event.target.value) } : item,
 													),
 												)
 											}
@@ -2096,9 +1826,7 @@ function SalesPage() {
 											onChange={(event) =>
 												setSplitPayments((prev) =>
 													prev.map((item, itemIndex) =>
-														itemIndex === index
-															? { ...item, reference: event.target.value }
-															: item,
+														itemIndex === index ? { ...item, reference: event.target.value } : item,
 													),
 												)
 											}
@@ -2107,11 +1835,7 @@ function SalesPage() {
 										/>
 										<button
 											type="button"
-											onClick={() =>
-												setSplitPayments((prev) =>
-													prev.filter((_, itemIndex) => itemIndex !== index),
-												)
-											}
+											onClick={() => setSplitPayments((prev) => prev.filter((_, itemIndex) => itemIndex !== index))}
 											className="rounded-md border border-(--border) text-(--danger)"
 										>
 											×
@@ -2121,20 +1845,14 @@ function SalesPage() {
 								<div className="flex items-center justify-between gap-2">
 									<button
 										type="button"
-										onClick={() =>
-											setSplitPayments((prev) => [
-												...prev,
-												{ method: "CASH", amount: 0, reference: "" },
-											])
-										}
+										onClick={() => setSplitPayments((prev) => [...prev, { method: "CASH", amount: 0, reference: "" }])}
 										className="inline-flex items-center gap-1 rounded-md border border-(--border) px-2 py-1 text-sm"
 									>
 										<PlusCircle className="size-4" />
 										{text("Add", "إضافة")}
 									</button>
 									<p className="text-sm">
-										{t("sales.splitTotal")}:{" "}
-										<strong>{money(splitTotal)}</strong>
+										{t("sales.splitTotal")}: <strong>{money(splitTotal)}</strong>
 									</p>
 								</div>
 							</div>
@@ -2144,27 +1862,19 @@ function SalesPage() {
 					<section className="rounded-lg border border-(--border) bg-(--surface) p-3">
 						<div className="grid grid-cols-2 gap-2">
 							<label className="space-y-1">
-								<span className="text-xs text-(--muted)">
-									{`${t("sales.discount")} ${t("common.type")}`}
-								</span>
+								<span className="text-(--muted) text-xs">{`${t("sales.discount")} ${t("common.type")}`}</span>
 								<select
 									aria-label={`${t("sales.discount")} ${t("common.type")}`}
 									value={posDiscountMode}
-									onChange={(event) =>
-										setPosDiscountMode(
-											event.target.value as "fixed" | "percent",
-										)
-									}
-									className="w-full rounded-md text-xs! py-1 border border-(--border) bg-(--bg) px-2"
+									onChange={(event) => setPosDiscountMode(event.target.value as "fixed" | "percent")}
+									className="w-full rounded-md border border-(--border) bg-(--bg) px-2 py-1 text-xs!"
 								>
 									<option value="fixed">{t("sales.fixedDiscount")}</option>
 									<option value="percent">{t("sales.percentDiscount")}</option>
 								</select>
 							</label>
 							<label className="space-y-1">
-								<span className="text-xs text-(--muted)">
-									{`${t("sales.discount")} ${t("common.amount")}`}
-								</span>
+								<span className="text-(--muted) text-xs">{`${t("sales.discount")} ${t("common.amount")}`}</span>
 								<input
 									aria-label={`${t("sales.discount")} ${t("common.amount")}`}
 									type="number"
@@ -2205,49 +1915,49 @@ function SalesPage() {
 					</section>
 
 					<section className="sticky bottom-0 z-20 grid grid-cols-2 gap-2 rounded-lg border border-(--border) bg-(--surface) p-3 shadow-lg">
-							<button
-								type="button"
-								onClick={holdSale}
-								disabled={cart.length < 1}
-								className="rounded-lg border border-(--border) px-3 py-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-45"
-							>
-								<span className="inline-flex items-center justify-center gap-2">
-									{t("sales.hold")}
-									<Kbd>F7</Kbd>
-								</span>
-							</button>
-							<button
-								type="button"
-								onClick={openParkedSales}
-								title={text("F5", "F5")}
-								className="rounded-lg border border-(--border) px-3 py-2 text-sm font-semibold"
-							>
-								<span className="inline-flex items-center justify-center gap-2">
-									{t("sales.resume")}
-									<Kbd>F5</Kbd>
-								</span>
-							</button>
+						<button
+							type="button"
+							onClick={holdSale}
+							disabled={cart.length < 1}
+							className="rounded-lg border border-(--border) px-3 py-2 font-semibold text-sm disabled:cursor-not-allowed disabled:opacity-45"
+						>
+							<span className="inline-flex items-center justify-center gap-2">
+								{t("sales.hold")}
+								<Kbd>F7</Kbd>
+							</span>
+						</button>
+						<button
+							type="button"
+							onClick={openParkedSales}
+							title={text("F5", "F5")}
+							className="rounded-lg border border-(--border) px-3 py-2 font-semibold text-sm"
+						>
+							<span className="inline-flex items-center justify-center gap-2">
+								{t("sales.resume")}
+								<Kbd>F5</Kbd>
+							</span>
+						</button>
 						<button
 							type="button"
 							onClick={() => clearCart(true)}
 							disabled={cart.length < 1}
-							className="rounded-lg border border-(--border) px-3 py-2 text-sm font-semibold text-(--danger) disabled:cursor-not-allowed disabled:opacity-45"
+							className="rounded-lg border border-(--border) px-3 py-2 font-semibold text-(--danger) text-sm disabled:cursor-not-allowed disabled:opacity-45"
 						>
 							{text("Cancel", "إلغاء")}
 						</button>
-							<button
-								type="button"
-								onClick={() => openQuickFinalizeConfirm(false)}
-								disabled={cart.length < 1}
-								title={text("F4", "F4")}
-								className="rounded-lg bg-(--success) px-3 py-2 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-45"
-							>
-								{/* {t("sales.finalize")} */}
-								<span className="inline-flex items-center justify-center gap-2">
-									{text("Sales", "بيع")}
-									<Kbd>F4</Kbd>
-								</span>
-							</button>
+						<button
+							type="button"
+							onClick={() => openQuickFinalizeConfirm(false)}
+							disabled={cart.length < 1}
+							title={text("F4", "F4")}
+							className="rounded-lg bg-(--success) px-3 py-2 font-bold text-sm text-white disabled:cursor-not-allowed disabled:opacity-45"
+						>
+							{/* {t("sales.finalize")} */}
+							<span className="inline-flex items-center justify-center gap-2">
+								{text("Sales", "بيع")}
+								<Kbd>F4</Kbd>
+							</span>
+						</button>
 					</section>
 				</aside>
 			</div>
@@ -2262,12 +1972,10 @@ function SalesPage() {
 						{/** biome-ignore lint/a11y/useMediaCaption: video */}
 						<video ref={scannerVideoRef} className="h-72 w-full object-cover" />
 						<div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-							<div className="h-28 w-[80%] rounded-md border-2 border-(--success) shadow-[0_0_0_9999px_rgba(0,0,0,0.28)]" />
+							<div className="h-28 w-[80%] rounded-md border-(--success) border-2 shadow-[0_0_0_9999px_rgba(0,0,0,0.28)]" />
 						</div>
 					</div>
-					<p className="text-xs text-(--muted)">
-						{t("sales.placeBarcodeInFrame")}
-					</p>
+					<p className="text-(--muted) text-xs">{t("sales.placeBarcodeInFrame")}</p>
 					<button
 						type="button"
 						onClick={() => setIsPosScannerModalOpen(false)}
@@ -2279,11 +1987,7 @@ function SalesPage() {
 				</div>
 			</Modal>
 
-			<Modal
-				title={t("inventory.barcodeLabel")}
-				open={Boolean(labelItem)}
-				onClose={() => setLabelItem(null)}
-			>
+			<Modal title={t("inventory.barcodeLabel")} open={Boolean(labelItem)} onClose={() => setLabelItem(null)}>
 				<div className="space-y-3 text-xs">
 					<p className="text-md">
 						{labelItem?.name} ({labelItem?.sku})
@@ -2315,10 +2019,7 @@ function SalesPage() {
 
 									const code = labelItem?.barcode || labelItem?.sku;
 									if (code) {
-										const svgEl = document.createElementNS(
-											"http://www.w3.org/2000/svg",
-											"svg",
-										);
+										const svgEl = document.createElementNS("http://www.w3.org/2000/svg", "svg");
 										try {
 											JsBarcode(svgEl, code, {
 												format: code.length === 13 ? "EAN13" : "CODE128",

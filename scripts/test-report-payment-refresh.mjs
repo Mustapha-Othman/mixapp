@@ -13,8 +13,7 @@ import { ReportService } from "../src/main/reportService.js";
 const roundMoney = (value) => Math.round(Number.parseFloat(`${value ?? 0}`) * 100) / 100;
 const toNumber = (value) => Number.parseFloat(`${value ?? 0}`) || 0;
 
-const approxEqual = (left, right, tolerance = 0.06) =>
-	Math.abs(roundMoney(left) - roundMoney(right)) <= tolerance;
+const approxEqual = (left, right, tolerance = 0.06) => Math.abs(roundMoney(left) - roundMoney(right)) <= tolerance;
 
 const assertOrThrow = (condition, message) => {
 	if (!condition) {
@@ -92,10 +91,7 @@ const run = async () => {
 			return {
 				dashboardRevenue: roundMoney(dashboard?.topRow?.todayRevenue || 0),
 				dailyRevenue: roundMoney(
-					toNumber(
-						daily?.salesOverview?.totalRevenueIncludingRepairs,
-						daily?.salesOverview?.netRevenue,
-					),
+					toNumber(daily?.salesOverview?.totalRevenueIncludingRepairs, daily?.salesOverview?.netRevenue),
 				),
 				dailyTransactions: toNumber(
 					daily?.salesOverview?.totalTransactionsIncludingRepairs,
@@ -125,10 +121,7 @@ const run = async () => {
 		);
 		assertOrThrow(
 			approxEqual(toNumber(afterPartialInvoice.amountPaid, 0), partialPayment),
-			`Partial amountPaid mismatch. expected=${partialPayment}, actual=${toNumber(
-				afterPartialInvoice.amountPaid,
-				0,
-			)}`,
+			`Partial amountPaid mismatch. expected=${partialPayment}, actual=${toNumber(afterPartialInvoice.amountPaid, 0)}`,
 		);
 		assertOrThrow(
 			Boolean(afterPartialInvoice.paidAt),
@@ -136,15 +129,9 @@ const run = async () => {
 		);
 
 		const afterPartial = await getSnapshots();
-		const partialDashboardDelta = roundMoney(
-			afterPartial.dashboardRevenue - before.dashboardRevenue,
-		);
-		const partialDailyDelta = roundMoney(
-			afterPartial.dailyRevenue - before.dailyRevenue,
-		);
-		const partialTransactionsDelta = toNumber(
-			afterPartial.dailyTransactions - before.dailyTransactions,
-		);
+		const partialDashboardDelta = roundMoney(afterPartial.dashboardRevenue - before.dashboardRevenue);
+		const partialDailyDelta = roundMoney(afterPartial.dailyRevenue - before.dailyRevenue);
+		const partialTransactionsDelta = toNumber(afterPartial.dailyTransactions - before.dailyTransactions);
 
 		assertOrThrow(
 			approxEqual(partialDashboardDelta, partialPayment),
@@ -176,31 +163,19 @@ const run = async () => {
 		);
 		assertOrThrow(
 			approxEqual(toNumber(afterPaidInvoice.amountPaid, 0), invoiceTotal),
-			`Paid amountPaid mismatch. expected=${invoiceTotal}, actual=${toNumber(
-				afterPaidInvoice.amountPaid,
-				0,
-			)}`,
+			`Paid amountPaid mismatch. expected=${invoiceTotal}, actual=${toNumber(afterPaidInvoice.amountPaid, 0)}`,
 		);
 		assertOrThrow(
 			approxEqual(toNumber(afterPaidInvoice.amountDue, 0), 0),
-			`Paid amountDue mismatch. expected=0, actual=${toNumber(
-				afterPaidInvoice.amountDue,
-				0,
-			)}`,
+			`Paid amountDue mismatch. expected=0, actual=${toNumber(afterPaidInvoice.amountDue, 0)}`,
 		);
 		assertOrThrow(Boolean(afterPaidInvoice.paidAt), "PAID invoice should have paidAt.");
 
 		const afterPaid = await getSnapshots();
-		const paidDashboardDelta = roundMoney(
-			afterPaid.dashboardRevenue - before.dashboardRevenue,
-		);
+		const paidDashboardDelta = roundMoney(afterPaid.dashboardRevenue - before.dashboardRevenue);
 		const paidDailyDelta = roundMoney(afterPaid.dailyRevenue - before.dailyRevenue);
-		const paidTransactionsDelta = toNumber(
-			afterPaid.dailyTransactions - before.dailyTransactions,
-		);
-		const incrementalPaidRevenue = roundMoney(
-			afterPaid.dailyRevenue - afterPartial.dailyRevenue,
-		);
+		const paidTransactionsDelta = toNumber(afterPaid.dailyTransactions - before.dailyTransactions);
+		const incrementalPaidRevenue = roundMoney(afterPaid.dailyRevenue - afterPartial.dailyRevenue);
 
 		assertOrThrow(
 			approxEqual(paidDashboardDelta, invoiceTotal),
@@ -258,23 +233,14 @@ const run = async () => {
 		);
 		assertOrThrow(
 			approxEqual(toNumber(afterManualInvoice.amountDue, 0), 0),
-			`Manual invoice amountDue mismatch. expected=0, actual=${toNumber(
-				afterManualInvoice.amountDue,
-				0,
-			)}`,
+			`Manual invoice amountDue mismatch. expected=0, actual=${toNumber(afterManualInvoice.amountDue, 0)}`,
 		);
 		assertOrThrow(Boolean(afterManualInvoice.paidAt), "Manual PAID invoice should have paidAt.");
 
 		const afterManualPaid = await getSnapshots();
-		const manualDashboardDelta = roundMoney(
-			afterManualPaid.dashboardRevenue - beforeManualPaid.dashboardRevenue,
-		);
-		const manualDailyDelta = roundMoney(
-			afterManualPaid.dailyRevenue - beforeManualPaid.dailyRevenue,
-		);
-		const manualTransactionsDelta = toNumber(
-			afterManualPaid.dailyTransactions - beforeManualPaid.dailyTransactions,
-		);
+		const manualDashboardDelta = roundMoney(afterManualPaid.dashboardRevenue - beforeManualPaid.dashboardRevenue);
+		const manualDailyDelta = roundMoney(afterManualPaid.dailyRevenue - beforeManualPaid.dailyRevenue);
+		const manualTransactionsDelta = toNumber(afterManualPaid.dailyTransactions - beforeManualPaid.dailyTransactions);
 		assertOrThrow(
 			approxEqual(manualDashboardDelta, manualInvoiceTotal),
 			`Dashboard delta for manual invoice payment mismatch. expected=${manualInvoiceTotal}, actual=${manualDashboardDelta}`,
@@ -310,9 +276,7 @@ const run = async () => {
 		);
 	} finally {
 		if (invoiceIds.length > 0) {
-			await prisma.invoice
-				.deleteMany({ where: { id: { in: invoiceIds } } })
-				.catch(() => {});
+			await prisma.invoice.deleteMany({ where: { id: { in: invoiceIds } } }).catch(() => {});
 		}
 		if (repairId) {
 			await prisma.repairJob.deleteMany({ where: { id: repairId } }).catch(() => {});

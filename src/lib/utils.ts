@@ -1,8 +1,10 @@
 import { type ClassValue, clsx } from "clsx";
 import { twMerge } from "tailwind-merge";
 
-const RepairStatus = (itemststus: string, t: any) => {
-	switch (itemststus) {
+type Translator = (key: string) => string;
+
+const RepairStatus = (itemStatus: string, t: Translator) => {
+	switch (itemStatus) {
 		case "RECEIVED":
 			return t("repairStatus.received");
 		case "DIAGNOSING":
@@ -20,7 +22,7 @@ const RepairStatus = (itemststus: string, t: any) => {
 	}
 };
 
-const RepairPrio = (status: string, t: any) => {
+const RepairPrio = (status: string, t: Translator) => {
 	switch (status) {
 		case "NORMAL":
 			return t("repairPriority.normal");
@@ -31,7 +33,7 @@ const RepairPrio = (status: string, t: any) => {
 	}
 };
 
-const invoicestatus = (status: string, t: any) => {
+const invoicestatus = (status: string, t: Translator) => {
 	switch (status) {
 		case "PAID":
 			return t("reportValues.paid");

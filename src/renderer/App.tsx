@@ -32,60 +32,39 @@ import {
 	Users,
 	Wrench,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import toast, { Toaster } from "react-hot-toast";
 import { useLocation, useNavigate } from "react-router-dom";
 import { z } from "zod";
 import { useShallow } from "zustand/react/shallow";
 import { formatHumanDateTime } from "../lib/dateTime";
-import {
-	createTranslator,
-	localizeErrorMessage,
-	normalizeError,
-	UiLanguage,
-} from "../lib/lang";
+import { createTranslator, localizeErrorMessage, normalizeError } from "../lib/lang";
 import type {
 	ApiListResult,
 	AppConfig,
 	AuthUser,
+	Customer,
 	DataChangeEvent,
 	Filters,
 	InventoryItem,
 	LicenseStatus,
-	Numeric,
 	RepairJob,
 	UnoLiteSystemApi,
 	UserRole,
 } from "../types/database";
 import AppDataEffects from "./components/AppDataEffects";
-import AppGlobalModals from "./components/AppGlobalModals";
-import AppRepairModal from "./components/AppRepairModal";
 import BootLoading from "./components/BootLoading";
 import TopBar from "./components/TopBar";
 import WorkingIndicator from "./components/WorkingIndicator";
 import useModalActions from "./hooks/useModalActions";
-import AboutPage from "./pages/About";
-import CustomersPage from "./pages/Customers";
-import DashboardPage from "./pages/Dashboard";
-import ExpensesPage from "./pages/Expenses";
-import InventoryWorkspacePage from "./pages/InventoryWorkspace";
-import InvoicesPage from "./pages/Invoices";
-import RefundsPage from "./pages/Refunds";
-import RepairJobDetailPage from "./pages/RepairJobDetail";
-import RepairJobsPage from "./pages/RepairJobs";
-import ReportsPage from "./pages/Reports";
-import SalesPage from "./pages/Sales";
-import SettingsPage from "./pages/Settings";
-import DebtsPage from "./pages/Debts.tsx";
-import ElectronicServicesPage from "./pages/ElectronicServices";
 import {
-	QUICK_ACTIONS,
 	QUICK_ACTION_BY_CHANNEL,
+	QUICK_ACTIONS,
 	type QuickActionChannel,
 	type QuickActionDefinition,
 } from "./quickActions";
-import { useAppActionsStore } from "./stores/appActionsStore";
+import { type AppActionFunctions, useAppActionsStore } from "./stores/appActionsStore";
 import { useAuthStore } from "./stores/authStore";
 import { useCustomerStore } from "./stores/customerStore";
 import { useFormsStore } from "./stores/formsStore";
@@ -96,16 +75,24 @@ import { useRepairStore } from "./stores/repairStore";
 import { useUiStore } from "./stores/uiStore";
 import { translateExpenseCategory } from "./utils/expenseCategoryLabel";
 
-ChartJS.register(
-	CategoryScale,
-	LinearScale,
-	PointElement,
-	LineElement,
-	ArcElement,
-	BarElement,
-	Tooltip,
-	Legend,
-);
+const AppGlobalModals = lazy(() => import("./components/AppGlobalModals"));
+const AppRepairModal = lazy(() => import("./components/AppRepairModal"));
+const AboutPage = lazy(() => import("./pages/About"));
+const CustomersPage = lazy(() => import("./pages/Customers"));
+const DashboardPage = lazy(() => import("./pages/Dashboard"));
+const DebtsPage = lazy(() => import("./pages/Debts.tsx"));
+const ElectronicServicesPage = lazy(() => import("./pages/ElectronicServices"));
+const ExpensesPage = lazy(() => import("./pages/Expenses"));
+const InventoryWorkspacePage = lazy(() => import("./pages/InventoryWorkspace"));
+const InvoicesPage = lazy(() => import("./pages/Invoices"));
+const RefundsPage = lazy(() => import("./pages/Refunds"));
+const RepairJobDetailPage = lazy(() => import("./pages/RepairJobDetail"));
+const RepairJobsPage = lazy(() => import("./pages/RepairJobs"));
+const ReportsPage = lazy(() => import("./pages/Reports"));
+const SalesPage = lazy(() => import("./pages/Sales"));
+const SettingsPage = lazy(() => import("./pages/Settings"));
+
+ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, ArcElement, BarElement, Tooltip, Legend);
 
 type PageKey =
 	| "dashboard"
@@ -181,14 +168,8 @@ const EXTENDED_ARABIC_INDIC_DIGITS_REGEX = /[۰-۹]/g;
 
 const normalizeLocalizedDigits = (value: string | number | null | undefined) =>
 	`${value ?? ""}`
-		.replace(
-			ARABIC_INDIC_DIGITS_REGEX,
-			(digit) => `${digit.charCodeAt(0) - 0x0660}`,
-		)
-		.replace(
-			EXTENDED_ARABIC_INDIC_DIGITS_REGEX,
-			(digit) => `${digit.charCodeAt(0) - 0x06f0}`,
-		);
+		.replace(ARABIC_INDIC_DIGITS_REGEX, (digit) => `${digit.charCodeAt(0) - 0x0660}`)
+		.replace(EXTENDED_ARABIC_INDIC_DIGITS_REGEX, (digit) => `${digit.charCodeAt(0) - 0x06f0}`);
 
 const formatDateInputValue = (date: Date) => {
 	const year = date.getFullYear();
@@ -213,9 +194,7 @@ const normalizeRawErrorText = (message: string) =>
 		.split(/\r?\n/)[0]
 		.trim();
 
-const parseDuplicateCustomerConflict = (
-	message: string,
-): DuplicateCustomerConflict | null => {
+const parseDuplicateCustomerConflict = (message: string): DuplicateCustomerConflict | null => {
 	const normalizedMessage = normalizeRawErrorText(message);
 	const match = normalizedMessage.match(
 		/^Phone number "(.+?)" is already used by customer "(.+?)"(?: \(ID:\s*(\d+)\))?\.?$/i,
@@ -227,31 +206,18 @@ const parseDuplicateCustomerConflict = (
 	return {
 		phone: `${match[1] || ""}`.trim(),
 		customerName: `${match[2] || ""}`.trim(),
-		customerId:
-			Number.isInteger(parsedCustomerId) && parsedCustomerId > 0
-				? parsedCustomerId
-				: null,
+		customerId: Number.isInteger(parsedCustomerId) && parsedCustomerId > 0 ? parsedCustomerId : null,
 	};
 };
 
-const isEditableInputTarget = (
-	target: EventTarget | null,
-): target is HTMLInputElement | HTMLTextAreaElement => {
-	if (
-		!(
-			target instanceof HTMLInputElement ||
-			target instanceof HTMLTextAreaElement
-		)
-	) {
+const isEditableInputTarget = (target: EventTarget | null): target is HTMLInputElement | HTMLTextAreaElement => {
+	if (!(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) {
 		return false;
 	}
 	if (target.disabled || target.readOnly) {
 		return false;
 	}
-	if (
-		target instanceof HTMLInputElement &&
-		NON_TEXT_INPUT_TYPES.has(target.type)
-	) {
+	if (target instanceof HTMLInputElement && NON_TEXT_INPUT_TYPES.has(target.type)) {
 		return false;
 	}
 	return true;
@@ -263,10 +229,7 @@ const applyNormalizedInputValue = (
 	selectionStart: number | null,
 	selectionEnd: number | null,
 ) => {
-	const prototype =
-		target instanceof HTMLTextAreaElement
-			? HTMLTextAreaElement.prototype
-			: HTMLInputElement.prototype;
+	const prototype = target instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
 	const valueSetter = Object.getOwnPropertyDescriptor(prototype, "value")?.set;
 	if (valueSetter) {
 		valueSetter.call(target, nextValue);
@@ -313,9 +276,10 @@ const PAGE_PATHS: Record<PageKey, string> = {
 	about: "/about",
 };
 
-const PATH_PAGES = Object.fromEntries(
-	Object.entries(PAGE_PATHS).map(([page, path]) => [path, page]),
-) as Record<string, PageKey>;
+const PATH_PAGES = Object.fromEntries(Object.entries(PAGE_PATHS).map(([page, path]) => [path, page])) as Record<
+	string,
+	PageKey
+>;
 
 const NAV_ITEMS: Array<{
 	key: PageKey;
@@ -419,22 +383,11 @@ const ROLE_PAGE_ACCESS: Record<UserRole, PageKey[]> = {
 		"reports",
 		"about",
 	],
-	TECHNICIAN: [
-		"dashboard",
-		"repairs",
-		"repair-detail",
-		"customers",
-		"inventory",
-		"debts",
-		"reports",
-		"about",
-	],
+	TECHNICIAN: ["dashboard", "repairs", "repair-detail", "customers", "inventory", "debts", "reports", "about"],
 };
 
-const isRoleAllowed = (
-	role: UserRole | null | undefined,
-	allowed: UserRole[],
-) => Boolean(role && allowed.includes(role));
+const isRoleAllowed = (role: UserRole | null | undefined, allowed: UserRole[]) =>
+	Boolean(role && allowed.includes(role));
 
 const emptyResult = <T,>(): ApiListResult<T> => ({
 	rows: [],
@@ -444,8 +397,10 @@ const emptyResult = <T,>(): ApiListResult<T> => ({
 	totalPages: 1,
 });
 
-const toNumber = (value: Numeric, fallback = 0) => {
-	const parsed = Number.parseFloat(normalizeLocalizedDigits(value));
+const toNumber = (value: unknown, fallback = 0) => {
+	const parsed = Number.parseFloat(
+		normalizeLocalizedDigits(typeof value === "string" || typeof value === "number" ? value : null),
+	);
 	return Number.isFinite(parsed) ? parsed : fallback;
 };
 
@@ -472,19 +427,11 @@ const asValidDate = (value: string | null | undefined) => {
 	return Number.isNaN(parsed.getTime()) ? null : parsed;
 };
 
-const formatTranslatedUnitCount = (
-	value: number,
-	unit: "hour" | "day",
-	t: (key: string) => string,
-) => {
+const formatTranslatedUnitCount = (value: number, unit: "hour" | "day", t: (key: string) => string) => {
 	if (unit === "hour") {
-		return `${value} ${
-			value === 1 ? t("time.unit.hour.singular") : t("time.unit.hour.plural")
-		}`;
+		return `${value} ${value === 1 ? t("time.unit.hour.singular") : t("time.unit.hour.plural")}`;
 	}
-	return `${value} ${
-		value === 1 ? t("time.unit.day.singular") : t("time.unit.day.plural")
-	}`;
+	return `${value} ${value === 1 ? t("time.unit.day.singular") : t("time.unit.day.plural")}`;
 };
 
 const formatTranslatedDayCount = (value: number, t: (key: string) => string) =>
@@ -547,20 +494,14 @@ const formatRemainingDeliveryTime = (
 	}
 	const diffMs = estimatedDate.getTime() - Date.now();
 	const signedDays =
-		diffMs > 0
-			? Math.ceil(diffMs / DAY_IN_MS)
-			: diffMs < 0
-				? -Math.ceil(Math.abs(diffMs) / DAY_IN_MS)
-				: 0;
+		diffMs > 0 ? Math.ceil(diffMs / DAY_IN_MS) : diffMs < 0 ? -Math.ceil(Math.abs(diffMs) / DAY_IN_MS) : 0;
 	if (signedDays > 0) {
 		return `${formatTranslatedDayCount(signedDays, t)} ${t("time.left")}`;
 	}
 	if (signedDays === 0) {
 		return t("time.due.today");
 	}
-	return `${formatTranslatedDayCount(Math.abs(signedDays), t)} ${t(
-		"time.overdue",
-	)}`;
+	return `${formatTranslatedDayCount(Math.abs(signedDays), t)} ${t("time.overdue")}`;
 };
 
 const getRemainingDeliveryDays = (
@@ -575,11 +516,7 @@ const getRemainingDeliveryDays = (
 		return null;
 	}
 	const diffMs = estimatedDate.getTime() - Date.now();
-	return diffMs > 0
-		? Math.ceil(diffMs / DAY_IN_MS)
-		: diffMs < 0
-			? -Math.ceil(Math.abs(diffMs) / DAY_IN_MS)
-			: 0;
+	return diffMs > 0 ? Math.ceil(diffMs / DAY_IN_MS) : diffMs < 0 ? -Math.ceil(Math.abs(diffMs) / DAY_IN_MS) : 0;
 };
 
 const getElapsedRepairDays = (
@@ -618,21 +555,15 @@ export default function App() {
 	const pageRef = useRef<PageKey>("dashboard");
 	const sidebarHandlerRef = useRef<(p: PageKey) => void>(() => undefined);
 	const finalizeSaleRef = useRef<() => void>(() => undefined);
-	const clearCartRef = useRef<(requireConfirmation?: boolean) => void>(
-		() => undefined,
-	);
-	const actionFunctionRefs = useRef<Record<string, (...args: any[]) => any>>(
-		{},
-	);
+	const clearCartRef = useRef<(requireConfirmation?: boolean) => void>(() => undefined);
+	const actionFunctionRefs = useRef<AppActionFunctions>({} as AppActionFunctions);
 	const topSearchDebounceRef = useRef<number | null>(null);
 	const activeTasksRef = useRef(0);
 	const [sessionAutoLockEnabled, setSessionAutoLockEnabled] = useState(false);
 	const [sessionLockMinutes, setSessionLockMinutes] = useState(10);
 	const [isSessionLocked, setIsSessionLocked] = useState(false);
 	const [showInactivityWarning, setShowInactivityWarning] = useState(false);
-	const [licenseStatus, setLicenseStatus] = useState<LicenseStatus | null>(
-		null,
-	);
+	const [licenseStatus, setLicenseStatus] = useState<LicenseStatus | null>(null);
 	const [activationCode, setActivationCode] = useState("");
 	const [activationEndpoint, setActivationEndpoint] = useState("");
 	const [lastChallengeText, setLastChallengeText] = useState("");
@@ -658,9 +589,7 @@ export default function App() {
 	} = useForm<{ pin: string }>({
 		resolver: zodResolver(
 			z.object({
-				pin: z
-					.string()
-					.refine(isValidOptionalPin, "validation.pinOptionalDigits"),
+				pin: z.string().refine(isValidOptionalPin, "validation.pinOptionalDigits"),
 			}),
 		),
 		defaultValues: {
@@ -713,25 +642,22 @@ export default function App() {
 			requestVersionRef.current[key] += 1;
 		});
 	};
-	const { setSelectedRepairId, selectedRepair, setSelectedRepair } =
-		useRepairStore(
-			useShallow((state) => ({
-				setSelectedRepairId: state.setSelectedRepairId,
-				selectedRepair: state.selectedRepair,
-				setSelectedRepair: state.setSelectedRepair,
-			})),
-		);
+	const { setSelectedRepairId, selectedRepair, setSelectedRepair } = useRepairStore(
+		useShallow((state) => ({
+			setSelectedRepairId: state.setSelectedRepairId,
+			selectedRepair: state.selectedRepair,
+			setSelectedRepair: state.setSelectedRepair,
+		})),
+	);
 
-	const { bootstrap, dashboard, expenses, expenseQuery, lowStockCount } =
-		useOperationsStore(
-			useShallow((state) => ({
-				bootstrap: state.bootstrap,
-				dashboard: state.dashboard,
-				expenses: state.expenses,
-				expenseQuery: state.expenseQuery,
-				lowStockCount: state.lowStockItems.length,
-			})),
-		);
+	const { bootstrap, dashboard, expenses, lowStockCount } = useOperationsStore(
+		useShallow((state) => ({
+			bootstrap: state.bootstrap,
+			dashboard: state.dashboard,
+			expenses: state.expenses,
+			lowStockCount: state.lowStockItems.length,
+		})),
+	);
 	const {
 		authSession,
 		setAuthSession,
@@ -768,13 +694,18 @@ export default function App() {
 		setIsSetupWizardOpen,
 		setInventoryWorkspaceTab,
 		setIsExpenseModalOpen,
+		setIsDebtModalOpen,
 		setIsSupplierModalOpen,
 		isCustomerModalOpen,
 		isRepairModalOpen,
 		isInventoryModalOpen,
 		isExpenseModalOpen,
+		isDebtModalOpen,
+		isLowStockOpen,
 		isSupplierModalOpen,
+		isTechnicianModalOpen,
 		isInvoiceModalOpen,
+		isSetupWizardOpen,
 		requestQuickAction,
 	} = useUiStore(
 		useShallow((state) => ({
@@ -792,17 +723,22 @@ export default function App() {
 			setIsSetupWizardOpen: state.setIsSetupWizardOpen,
 			setInventoryWorkspaceTab: state.setInventoryWorkspaceTab,
 			setIsExpenseModalOpen: state.setIsExpenseModalOpen,
+			setIsDebtModalOpen: state.setIsDebtModalOpen,
 			setIsSupplierModalOpen: state.setIsSupplierModalOpen,
 			isCustomerModalOpen: state.isCustomerModalOpen,
 			isRepairModalOpen: state.isRepairModalOpen,
 			isInventoryModalOpen: state.isInventoryModalOpen,
 			isExpenseModalOpen: state.isExpenseModalOpen,
+			isDebtModalOpen: state.isDebtModalOpen,
+			isLowStockOpen: state.isLowStockOpen,
 			isSupplierModalOpen: state.isSupplierModalOpen,
+			isTechnicianModalOpen: state.isTechnicianModalOpen,
 			isInvoiceModalOpen: state.isInvoiceModalOpen,
+			isSetupWizardOpen: state.isSetupWizardOpen,
 			requestQuickAction: state.requestQuickAction,
 		})),
 	);
-	const money = (value: Numeric) =>
+	const money = (value: unknown) =>
 		uiLanguage === "ar"
 			? new Intl.NumberFormat("ar-EG", {
 					style: "currency",
@@ -827,9 +763,7 @@ export default function App() {
 					numberingSystem: "latn",
 				}).format(toNumber(value));
 
-	const [runtimeAppConfig, setRuntimeAppConfig] = useState<AppConfig | null>(
-		null,
-	);
+	const [runtimeAppConfig, setRuntimeAppConfig] = useState<AppConfig | null>(null);
 	const backupReminderShownForRef = useRef<string>("");
 	const {
 		settingsForm,
@@ -869,6 +803,11 @@ export default function App() {
 		setIsPosQuickFinalizeConfirmOpen,
 		setPosQuickFinalizePrint,
 		setIsPosHoldListModalOpen,
+		isPosScannerModalOpen,
+		isPosFinalizeModalOpen,
+		isPosQuickFinalizeConfirmOpen,
+		isPosPostSaleModalOpen,
+		isPosHoldListModalOpen,
 		setCashTendered,
 		setSplitPayments,
 		cart,
@@ -890,10 +829,14 @@ export default function App() {
 			setIsPosBarcodeMode: state.setIsPosBarcodeMode,
 			setIsPosScannerModalOpen: state.setIsPosScannerModalOpen,
 			setIsPosFinalizeModalOpen: state.setIsPosFinalizeModalOpen,
-			setIsPosQuickFinalizeConfirmOpen:
-				state.setIsPosQuickFinalizeConfirmOpen,
+			setIsPosQuickFinalizeConfirmOpen: state.setIsPosQuickFinalizeConfirmOpen,
 			setPosQuickFinalizePrint: state.setPosQuickFinalizePrint,
 			setIsPosHoldListModalOpen: state.setIsPosHoldListModalOpen,
+			isPosScannerModalOpen: state.isPosScannerModalOpen,
+			isPosFinalizeModalOpen: state.isPosFinalizeModalOpen,
+			isPosQuickFinalizeConfirmOpen: state.isPosQuickFinalizeConfirmOpen,
+			isPosPostSaleModalOpen: state.isPosPostSaleModalOpen,
+			isPosHoldListModalOpen: state.isPosHoldListModalOpen,
 			setCashTendered: state.setCashTendered,
 			setSplitPayments: state.setSplitPayments,
 			cart: state.cart,
@@ -919,8 +862,7 @@ export default function App() {
 	const isArabic = uiLanguage === "ar";
 	const t = useMemo(() => createTranslator(uiLanguage), [uiLanguage]);
 	const safeDateLabel = useCallback(
-		(value: string | null | undefined) =>
-			formatHumanDateTime(value, uiLanguage, "-"),
+		(value: string | null | undefined) => formatHumanDateTime(value, uiLanguage, "-"),
 		[uiLanguage],
 	);
 	const currentUser = authSession.user;
@@ -937,29 +879,19 @@ export default function App() {
 	);
 	const hasReportsFeature = hasLicensedFeature("reports");
 	const isAdmin = currentUserRole === "ADMIN";
-	const canViewRepairs = isRoleAllowed(currentUserRole, [
-		"ADMIN",
-		"TECHNICIAN",
-	]);
+	const canViewRepairs = isRoleAllowed(currentUserRole, ["ADMIN", "TECHNICIAN"]);
 	const canViewPos = isRoleAllowed(currentUserRole, ["ADMIN", "CASHIER"]);
 	const canViewExpenses = isRoleAllowed(currentUserRole, ["ADMIN"]);
-	const canViewReports =
-		isRoleAllowed(currentUserRole, ["ADMIN", "CASHIER", "TECHNICIAN"]) &&
-		hasReportsFeature;
+	const canViewReports = isRoleAllowed(currentUserRole, ["ADMIN", "CASHIER", "TECHNICIAN"]) && hasReportsFeature;
 	const allowedPages = useMemo(
 		() =>
 			currentUserRole
-				? (ROLE_PAGE_ACCESS[currentUserRole] || []).filter(
-						(pageKey) => pageKey !== "reports" || hasReportsFeature,
-					)
+				? (ROLE_PAGE_ACCESS[currentUserRole] || []).filter((pageKey) => pageKey !== "reports" || hasReportsFeature)
 				: [],
 		[currentUserRole, hasReportsFeature],
 	);
 	const visibleNavItems = useMemo(
-		() =>
-			NAV_ITEMS.filter(
-				(item) => allowedPages.includes(item.key) && item.key !== "about",
-			),
+		() => NAV_ITEMS.filter((item) => allowedPages.includes(item.key) && item.key !== "about"),
 		[allowedPages],
 	);
 
@@ -970,31 +902,18 @@ export default function App() {
 	useEffect(() => {
 		const normalizeInputDigits = (event: Event) => {
 			const target = event.target;
-			if (
-				!isEditableInputTarget(target) ||
-				!LOCALIZED_DIGITS_REGEX.test(target.value)
-			) {
+			if (!isEditableInputTarget(target) || !LOCALIZED_DIGITS_REGEX.test(target.value)) {
 				return;
 			}
 			const normalizedValue = normalizeLocalizedDigits(target.value);
 			if (normalizedValue === target.value) {
 				return;
 			}
-			applyNormalizedInputValue(
-				target,
-				normalizedValue,
-				target.selectionStart,
-				target.selectionEnd,
-			);
+			applyNormalizedInputValue(target, normalizedValue, target.selectionStart, target.selectionEnd);
 		};
 
 		const normalizeDigitKeyPress = (event: KeyboardEvent) => {
-			if (
-				event.ctrlKey ||
-				event.metaKey ||
-				event.altKey ||
-				event.key.length !== 1
-			) {
+			if (event.ctrlKey || event.metaKey || event.altKey || event.key.length !== 1) {
 				return;
 			}
 			if (!LOCALIZED_DIGITS_REGEX.test(event.key)) {
@@ -1014,20 +933,10 @@ export default function App() {
 			if (selectionStart !== null && selectionEnd !== null) {
 				const nextValue = `${target.value.slice(0, selectionStart)}${normalizedKey}${target.value.slice(selectionEnd)}`;
 				const nextCursorPosition = selectionStart + normalizedKey.length;
-				applyNormalizedInputValue(
-					target,
-					nextValue,
-					nextCursorPosition,
-					nextCursorPosition,
-				);
+				applyNormalizedInputValue(target, nextValue, nextCursorPosition, nextCursorPosition);
 				return;
 			}
-			applyNormalizedInputValue(
-				target,
-				`${target.value}${normalizedKey}`,
-				null,
-				null,
-			);
+			applyNormalizedInputValue(target, `${target.value}${normalizedKey}`, null, null);
 		};
 
 		window.addEventListener("keydown", normalizeDigitKeyPress, true);
@@ -1043,6 +952,7 @@ export default function App() {
 	}, [isSessionLocked]);
 
 	useEffect(() => {
+		void page;
 		if (topSearchDebounceRef.current !== null) {
 			window.clearTimeout(topSearchDebounceRef.current);
 			topSearchDebounceRef.current = null;
@@ -1111,24 +1021,19 @@ export default function App() {
 
 	const showDuplicateCustomerToast = useCallback(
 		(rawErrorMessage: string, conflict: DuplicateCustomerConflict) => {
-			const localizedMessage = localizeErrorMessage(
-				uiLanguage,
-				rawErrorMessage,
-			);
+			const localizedMessage = localizeErrorMessage(uiLanguage, rawErrorMessage);
 			const toastId = conflict.customerId
 				? `duplicate-customer-${conflict.customerId}`
 				: `duplicate-customer-${conflict.phone}`;
 			toast.custom(
 				(toastInstance) => (
-					<div className="w-[380px] rounded-lg border border-[#2a2a35] bg-[#1a1a1f] p-3 shadow-lg">
-						<p className="text-sm font-semibold text-[#f1f1f3]">
-							{localizedMessage}
-						</p>
+					<div className="w-95 rounded-lg border border-[#2a2a35] bg-main-black p-3 shadow-lg">
+						<p className="font-semibold text-[#f1f1f3] text-sm">{localizedMessage}</p>
 						<div className="mt-2 flex justify-end gap-2">
 							<button
 								type="button"
 								onClick={() => toast.dismiss(toastInstance.id)}
-								className="rounded border border-[#2a2a35] px-2 py-1 text-xs text-[#9ca3af]"
+								className="rounded border border-[#2a2a35] px-2 py-1 text-[#9ca3af] text-xs"
 							>
 								{t("common.close")}
 							</button>
@@ -1138,7 +1043,7 @@ export default function App() {
 									toast.dismiss(toastInstance.id);
 									navigateToDuplicateCustomer(conflict);
 								}}
-								className="rounded bg-[#6366f1] px-2 py-1 text-xs text-white"
+								className="rounded bg-main px-2 py-1 text-white text-xs"
 							>
 								{t("repairDetail.openCustomer")}
 							</button>
@@ -1168,27 +1073,12 @@ export default function App() {
 			setShowInactivityWarning(false);
 			setIsSessionLocked(true);
 			resetUnlockForm({ pin: "" });
-			addToast(
-				"info",
-				reason === "inactivity"
-					? t("auth.sessionLockedInactivity")
-					: t("auth.sessionLocked"),
-			);
+			addToast("info", reason === "inactivity" ? t("auth.sessionLockedInactivity") : t("auth.sessionLocked"));
 		},
-		[
-			addToast,
-			authSession.authenticated,
-			authSession.user,
-			closeAllModals,
-			resetUnlockForm,
-			t,
-		],
+		[addToast, authSession.authenticated, authSession.user, closeAllModals, resetUnlockForm, t],
 	);
 
-	const runTask = async <T,>(
-		task: () => Promise<T>,
-		successMessage?: string,
-	) => {
+	const runTask = async <T,>(task: () => Promise<T>, successMessage?: string) => {
 		try {
 			activeTasksRef.current += 1;
 			setIsLoading(true);
@@ -1207,9 +1097,7 @@ export default function App() {
 				if (error.message.startsWith("validation.license")) {
 					void refreshLicenseStatus();
 				}
-				const duplicateCustomerConflict = parseDuplicateCustomerConflict(
-					error.message,
-				);
+				const duplicateCustomerConflict = parseDuplicateCustomerConflict(error.message);
 				if (duplicateCustomerConflict) {
 					showDuplicateCustomerToast(error.message, duplicateCustomerConflict);
 					return undefined as T | undefined;
@@ -1227,28 +1115,26 @@ export default function App() {
 		(value: string) => {
 			const normalized = value.trim().toLowerCase();
 			if (normalized === "about") {
-				handleSidebarSelect("about");
+				const aboutPath = PAGE_PATHS.about;
+				if (location.pathname !== aboutPath) {
+					navigate(aboutPath);
+				}
+				setPage("about");
 				return;
 			}
 
 			switch (page) {
 				case "repairs":
-					useRepairStore
-						.getState()
-						.setRepairQuery((prev) => ({ ...prev, page: 1, search: value }));
+					useRepairStore.getState().setRepairQuery((prev) => ({ ...prev, page: 1, search: value }));
 					break;
 				case "customers":
-					useCustomerStore
-						.getState()
-						.setCustomerQuery((prev) => ({ ...prev, page: 1, search: value }));
+					useCustomerStore.getState().setCustomerQuery((prev) => ({ ...prev, page: 1, search: value }));
 					break;
 				case "inventory":
 					if (inventoryWorkspaceTab === "purchase-orders") {
 						break;
 					}
-					useInventoryStore
-						.getState()
-						.setInventoryQuery((prev) => ({ ...prev, page: 1, search: value }));
+					useInventoryStore.getState().setInventoryQuery((prev) => ({ ...prev, page: 1, search: value }));
 					break;
 				case "purchase-orders":
 					break;
@@ -1265,9 +1151,7 @@ export default function App() {
 					}));
 					break;
 				case "expenses":
-					useOperationsStore
-						.getState()
-						.setExpenseQuery((prev) => ({ ...prev, page: 1, search: value }));
+					useOperationsStore.getState().setExpenseQuery((prev) => ({ ...prev, page: 1, search: value }));
 					break;
 				case "refunds":
 					break;
@@ -1277,7 +1161,7 @@ export default function App() {
 					break;
 			}
 		},
-		[page, inventoryWorkspaceTab],
+		[page, inventoryWorkspaceTab, location.pathname, navigate, setPage],
 	);
 	const handleSidebarSelect = useCallback(
 		(nextPage: string) => {
@@ -1301,8 +1185,19 @@ export default function App() {
 		isRepairModalOpen ||
 		isInventoryModalOpen ||
 		isExpenseModalOpen ||
+		isDebtModalOpen ||
 		isSupplierModalOpen ||
 		isInvoiceModalOpen;
+	const shouldMountGlobalModals =
+		isAnyPrimaryModalOpen ||
+		isLowStockOpen ||
+		isSetupWizardOpen ||
+		isTechnicianModalOpen ||
+		isPosScannerModalOpen ||
+		isPosFinalizeModalOpen ||
+		isPosQuickFinalizeConfirmOpen ||
+		isPosPostSaleModalOpen ||
+		isPosHoldListModalOpen;
 
 	const confirmModalSwitch = useCallback(
 		(action: QuickActionDefinition) => {
@@ -1326,26 +1221,17 @@ export default function App() {
 	);
 
 	const executeQuickAction = useCallback(
-		(
-			action: QuickActionDefinition,
-			options: { source: "keyboard" | "menu"; target?: EventTarget | null },
-		) => {
+		(action: QuickActionDefinition, options: { source: "keyboard" | "menu"; target?: EventTarget | null }) => {
 			if (isSessionLockedRef.current) {
 				return;
 			}
-			if (
-				!action.globalWhileTyping &&
-				isEditableShortcutTarget(options.target || document.activeElement)
-			) {
+			if (!action.globalWhileTyping && isEditableShortcutTarget(options.target || document.activeElement)) {
 				return;
 			}
 
 			const goToPage = (targetPage: PageKey) => {
 				if (!allowedPages.includes(targetPage)) {
-					showQuickActionDenied(
-						"You do not have permission to open this section.",
-						"لا توجد صلاحية لفتح هذا القسم.",
-					);
+					showQuickActionDenied("You do not have permission to open this section.", "لا توجد صلاحية لفتح هذا القسم.");
 					return false;
 				}
 				handleSidebarSelect(targetPage);
@@ -1367,20 +1253,14 @@ export default function App() {
 					return;
 				case "new-sale":
 					if (!canViewPos) {
-						showQuickActionDenied(
-							"You do not have permission to create sales.",
-							"لا توجد صلاحية لإنشاء بيع جديد.",
-						);
+						showQuickActionDenied("You do not have permission to create sales.", "لا توجد صلاحية لإنشاء بيع جديد.");
 						return;
 					}
 					goToPage("pos");
 					return;
 				case "new-product":
 					if (!allowedPages.includes("inventory")) {
-						showQuickActionDenied(
-							"You do not have permission to create products.",
-							"لا توجد صلاحية لإضافة منتج.",
-						);
+						showQuickActionDenied("You do not have permission to create products.", "لا توجد صلاحية لإضافة منتج.");
 						return;
 					}
 					if (isInventoryModalOpen) return;
@@ -1389,10 +1269,7 @@ export default function App() {
 					return;
 				case "new-customer":
 					if (!allowedPages.includes("customers")) {
-						showQuickActionDenied(
-							"You do not have permission to create customers.",
-							"لا توجد صلاحية لإضافة عميل.",
-						);
+						showQuickActionDenied("You do not have permission to create customers.", "لا توجد صلاحية لإضافة عميل.");
 						return;
 					}
 					if (isCustomerModalOpen) return;
@@ -1401,10 +1278,7 @@ export default function App() {
 					return;
 				case "new-supplier":
 					if (!isAdmin) {
-						showQuickActionDenied(
-							"Only admins can create suppliers.",
-							"إضافة الموردين متاحة للمدير فقط.",
-						);
+						showQuickActionDenied("Only admins can create suppliers.", "إضافة الموردين متاحة للمدير فقط.");
 						return;
 					}
 					if (isSupplierModalOpen) return;
@@ -1421,10 +1295,7 @@ export default function App() {
 					return;
 				case "new-expense":
 					if (!canViewExpenses) {
-						showQuickActionDenied(
-							"Only admins can create expenses.",
-							"إضافة المصروفات متاحة للمدير فقط.",
-						);
+						showQuickActionDenied("Only admins can create expenses.", "إضافة المصروفات متاحة للمدير فقط.");
 						return;
 					}
 					if (isExpenseModalOpen) return;
@@ -1433,20 +1304,16 @@ export default function App() {
 					return;
 				case "new-debt":
 					if (!allowedPages.includes("debts")) {
-						showQuickActionDenied(
-							"You do not have permission to create debts.",
-							"لا توجد صلاحية لإضافة دين.",
-						);
+						showQuickActionDenied("You do not have permission to create debts.", "لا توجد صلاحية لإضافة دين.");
 						return;
 					}
-					if (goToPage("debts")) requestQuickAction(action.id);
+					if (isDebtModalOpen) return;
+					if (!confirmModalSwitch(action)) return;
+					setIsDebtModalOpen(true);
 					return;
 				case "new-purchase-order":
 					if (!isAdmin) {
-						showQuickActionDenied(
-							"Only admins can create purchase orders.",
-							"طلبات الشراء متاحة للمدير فقط.",
-						);
+						showQuickActionDenied("Only admins can create purchase orders.", "طلبات الشراء متاحة للمدير فقط.");
 						return;
 					}
 					setInventoryWorkspaceTab("purchase-orders");
@@ -1471,9 +1338,7 @@ export default function App() {
 				default:
 					addToast(
 						"info",
-						uiLanguage === "ar"
-							? "هذا الاختصار غير متاح حالياً."
-							: "This shortcut is not available right now.",
+						uiLanguage === "ar" ? "هذا الاختصار غير متاح حالياً." : "This shortcut is not available right now.",
 					);
 			}
 		},
@@ -1488,6 +1353,7 @@ export default function App() {
 			handleSidebarSelect,
 			isAdmin,
 			isCustomerModalOpen,
+			isDebtModalOpen,
 			isExpenseModalOpen,
 			isInventoryModalOpen,
 			isRepairModalOpen,
@@ -1498,6 +1364,7 @@ export default function App() {
 			requestQuickAction,
 			setEditingSupplierId,
 			setInventoryWorkspaceTab,
+			setIsDebtModalOpen,
 			setIsExpenseModalOpen,
 			setIsSupplierModalOpen,
 			setSupplierForm,
@@ -1508,10 +1375,7 @@ export default function App() {
 
 	const openBackupSettings = useCallback(() => {
 		const settingsPath = `${PAGE_PATHS.settings}?tab=system-data`;
-		if (
-			location.pathname !== PAGE_PATHS.settings ||
-			!location.search.includes("tab=system-data")
-		) {
+		if (location.pathname !== PAGE_PATHS.settings || !location.search.includes("tab=system-data")) {
 			navigate(settingsPath);
 		}
 		setPage("settings");
@@ -1524,20 +1388,12 @@ export default function App() {
 		if (!runtimeAppConfig.databaseBackupReminderEnabled) {
 			return;
 		}
-		const reminderDays = Math.max(
-			1,
-			toNumber(runtimeAppConfig.databaseBackupReminderDays, 7),
-		);
-		const lastBackupAtRaw =
-			`${runtimeAppConfig.databaseLastBackupAt || ""}`.trim();
-		const parsedLastBackupAt = lastBackupAtRaw
-			? new Date(lastBackupAtRaw)
-			: null;
-		const hasValidLastBackupAt =
-			Boolean(parsedLastBackupAt) &&
-			!Number.isNaN(parsedLastBackupAt!.getTime());
+		const reminderDays = Math.max(1, toNumber(runtimeAppConfig.databaseBackupReminderDays, 7));
+		const lastBackupAtRaw = `${runtimeAppConfig.databaseLastBackupAt || ""}`.trim();
+		const parsedLastBackupAt = lastBackupAtRaw ? new Date(lastBackupAtRaw) : null;
+		const hasValidLastBackupAt = parsedLastBackupAt !== null && !Number.isNaN(parsedLastBackupAt.getTime());
 		const daysSinceLastBackup = hasValidLastBackupAt
-			? (Date.now() - parsedLastBackupAt!.getTime()) / (1000 * 60 * 60 * 24)
+			? (Date.now() - parsedLastBackupAt.getTime()) / (1000 * 60 * 60 * 24)
 			: Number.POSITIVE_INFINITY;
 		if (daysSinceLastBackup < reminderDays) {
 			return;
@@ -1549,11 +1405,9 @@ export default function App() {
 		backupReminderShownForRef.current = reminderSignature;
 		toast.custom(
 			(toastInstance) => (
-				<div className="w-[360px] rounded-lg border border-[#2a2a35] bg-[#1a1a1f] p-3 shadow-lg">
-					<p className="font-semibold text-[#f1f1f3]">
-						{isArabic ? "تذكير النسخ الاحتياطي" : "Backup reminder"}
-					</p>
-					<p className="mt-1 text-sm text-[#9ca3af]">
+				<div className="w-90 rounded-lg border border-[#2a2a35] bg-main-black p-3 shadow-lg">
+					<p className="font-semibold text-[#f1f1f3]">{isArabic ? "تذكير النسخ الاحتياطي" : "Backup reminder"}</p>
+					<p className="mt-1 text-[#9ca3af] text-sm">
 						{isArabic
 							? "لا توجد نسخة احتياطية حديثة. افتح إعدادات النسخ الآن."
 							: "No recent backup found. Open backup settings now."}
@@ -1572,7 +1426,7 @@ export default function App() {
 								toast.dismiss(toastInstance.id);
 								openBackupSettings();
 							}}
-							className="rounded bg-[#6366f1] px-2 py-1 text-xs text-white"
+							className="rounded bg-main px-2 py-1 text-white text-xs"
 						>
 							{isArabic ? "فتح الإعدادات" : "Open settings"}
 						</button>
@@ -1584,14 +1438,7 @@ export default function App() {
 				duration: 14000,
 			},
 		);
-	}, [
-		authSession.authenticated,
-		isAdmin,
-		isArabic,
-		openBackupSettings,
-		runtimeAppConfig,
-		toNumber,
-	]);
+	}, [authSession.authenticated, isAdmin, isArabic, openBackupSettings, runtimeAppConfig]);
 
 	const handleTopSearchChange = useCallback(
 		(value: string) => {
@@ -1617,9 +1464,7 @@ export default function App() {
 			return;
 		}
 		useOperationsStore.getState().setBootstrap(payload);
-		useOperationsStore
-			.getState()
-			.setDashboard((dashboardPayload as any) || payload.dashboard);
+		useOperationsStore.getState().setDashboard(dashboardPayload || payload.dashboard);
 		setSettingsForm({
 			shopName: payload.settings.shopName || "",
 			address: payload.settings.address || "",
@@ -1630,33 +1475,21 @@ export default function App() {
 			invoicePrefix: payload.settings.invoicePrefix || "INV",
 			invoiceNotesTemplate: payload.settings.invoiceNotesTemplate || "",
 			whatsappEnabled: Boolean(payload.settings.whatsappEnabled),
-			whatsappAutoSendStatusUpdates: Boolean(
-				payload.settings.whatsappAutoSendStatusUpdates ?? true,
-			),
-			whatsappSendOnlyOptedIn: Boolean(
-				payload.settings.whatsappSendOnlyOptedIn ?? true,
-			),
-			whatsappDefaultCountryCode:
-				payload.settings.whatsappDefaultCountryCode || "1",
+			whatsappAutoSendStatusUpdates: Boolean(payload.settings.whatsappAutoSendStatusUpdates ?? true),
+			whatsappSendOnlyOptedIn: Boolean(payload.settings.whatsappSendOnlyOptedIn ?? true),
+			whatsappDefaultCountryCode: payload.settings.whatsappDefaultCountryCode || "1",
 			whatsappPhoneNumberId: payload.settings.whatsappPhoneNumberId || "",
 			whatsappAccessToken: payload.settings.whatsappAccessToken || "",
 			whatsappStatusTemplate: payload.settings.whatsappStatusTemplate || "",
 			firstLaunchCompleted: payload.settings.firstLaunchCompleted,
 		});
-		setSessionAutoLockEnabled(
-			appConfig ? Boolean(appConfig.sessionAutoLockEnabled) : false,
-		);
-		setSessionLockMinutes(
-			appConfig ? Math.max(1, toNumber(appConfig.sessionLockMinutes, 10)) : 10,
-		);
+		setSessionAutoLockEnabled(appConfig ? Boolean(appConfig.sessionAutoLockEnabled) : false);
+		setSessionLockMinutes(appConfig ? Math.max(1, toNumber(appConfig.sessionLockMinutes, 10)) : 10);
 		setPosTaxEnabled(appConfig ? Boolean(appConfig.taxEnabled) : true);
 		setPosTaxRate(
 			`${
 				appConfig
-					? toNumber(
-							appConfig.taxRate,
-							toNumber(payload.settings.defaultTaxRate, 0),
-						)
+					? toNumber(appConfig.taxRate, toNumber(payload.settings.defaultTaxRate, 0))
 					: toNumber(payload.settings.defaultTaxRate, 0)
 			}`,
 		);
@@ -1789,56 +1622,30 @@ export default function App() {
 											: reportTab === "tax-report"
 												? await api.reports.getTaxReport(reportPayload)
 												: reportTab === "inventory-valuation"
-													? await api.reports.getInventoryValuation(
-															reportPayload,
-														)
+													? await api.reports.getInventoryValuation(reportPayload)
 													: reportTab === "expense-report"
-														? await api.reports.getExpenseFinancial(
-																reportPayload,
-															)
+														? await api.reports.getExpenseFinancial(reportPayload)
 														: reportTab === "supplier-purchasing"
-															? await api.reports.getSupplierPurchasing(
-																	reportPayload,
-																)
+															? await api.reports.getSupplierPurchasing(reportPayload)
 															: reportTab === "supplier-debits"
-																? await api.reports.getSupplierDebits(
-																		reportPayload,
-																	)
+																? await api.reports.getSupplierDebits(reportPayload)
 																: reportTab === "customer-revenue"
-																	? await api.reports.getCustomerRevenue(
-																			reportPayload,
-																		)
+																	? await api.reports.getCustomerRevenue(reportPayload)
 																	: reportTab === "cashier-shift"
-																		? await api.reports.getCashierShift(
-																				reportPayload,
-																			)
+																		? await api.reports.getCashierShift(reportPayload)
 																		: reportTab === "yearly-summary"
-																			? await api.reports.getYearlySummary(
-																					reportPayload,
-																				)
+																			? await api.reports.getYearlySummary(reportPayload)
 																			: reportTab === "electronic-services"
-																				? await api.reports.getElectronicServices(
-																						reportPayload,
-																					)
+																				? await api.reports.getElectronicServices(reportPayload)
 																				: reportTab === "income"
-																				? await api.reports.getIncomeStatement(
-																						reportPayload,
-																					)
-																				: reportTab === "expenses"
-																					? await api.reports.getExpenseFinancial(
-																							reportPayload,
-																						)
-																					: reportTab === "profit-loss"
-																						? await api.reports.getMonthlyProfitLoss(
-																								reportPayload,
-																							)
-																						: reportTab === "inventory"
-																							? await api.reports.getInventoryValuation(
-																									reportPayload,
-																								)
-																							: await api.reports.getRepairJobsFinancial(
-																									reportPayload,
-																								);
+																					? await api.reports.getIncomeStatement(reportPayload)
+																					: reportTab === "expenses"
+																						? await api.reports.getExpenseFinancial(reportPayload)
+																						: reportTab === "profit-loss"
+																							? await api.reports.getMonthlyProfitLoss(reportPayload)
+																							: reportTab === "inventory"
+																								? await api.reports.getInventoryValuation(reportPayload)
+																								: await api.reports.getRepairJobsFinancial(reportPayload);
 		if (!isLatestRequest("reports", requestVersion)) {
 			return;
 		}
@@ -1901,12 +1708,7 @@ export default function App() {
 		} else if (role === "CASHIER") {
 			useOperationsStore.getState().setReportTab("daily-sales-summary");
 		}
-		const requests: Array<Promise<unknown>> = [
-			refreshLowStock(),
-			loadCustomers(),
-			loadInvoices(),
-			loadSettingsLists(),
-		];
+		const requests: Array<Promise<unknown>> = [refreshLowStock(), loadCustomers(), loadInvoices(), loadSettingsLists()];
 		if (isRoleAllowed(role, ["ADMIN", "TECHNICIAN"])) {
 			requests.push(loadRepairs());
 		} else {
@@ -1929,10 +1731,7 @@ export default function App() {
 
 	const submitLogin = handleLoginSubmit((values) => {
 		void runTask(async () => {
-			const session = await api.auth.loginPin(
-				values.username.trim(),
-				values.pin.trim(),
-			);
+			const session = await api.auth.loginPin(values.username.trim(), values.pin.trim());
 			if (!session.authenticated || !session.user) {
 				throw new Error("validation.loginFailed");
 			}
@@ -2014,13 +1813,40 @@ export default function App() {
 		useOperationsStore.getState().setSelectedInvoice(detail);
 	};
 
+	const dataRefreshRef = useRef({
+		loadCustomerDetail,
+		loadCustomers,
+		loadExpenses,
+		loadInventory,
+		loadInvoiceDetail,
+		loadInvoices,
+		loadRepairDetail,
+		loadRepairs,
+		loadReports,
+		loadSales,
+		loadSettingsLists,
+		refreshBootstrap,
+		refreshLowStock,
+	});
+	dataRefreshRef.current = {
+		loadCustomerDetail,
+		loadCustomers,
+		loadExpenses,
+		loadInventory,
+		loadInvoiceDetail,
+		loadInvoices,
+		loadRepairDetail,
+		loadRepairs,
+		loadReports,
+		loadSales,
+		loadSettingsLists,
+		refreshBootstrap,
+		refreshLowStock,
+	};
+
 	const handleDataChanged = useCallback(
 		(payload: DataChangeEvent) => {
-			if (
-				!authSession.authenticated ||
-				isSessionLocked ||
-				!payload?.domains?.length
-			) {
+			if (!authSession.authenticated || isSessionLocked || !payload?.domains?.length) {
 				return;
 			}
 			const domains = new Set(payload.domains);
@@ -2031,65 +1857,52 @@ export default function App() {
 			};
 
 			if (domains.has("customers") && activePage === "customers") {
-				addTask(loadCustomers());
-				const selectedCustomerId =
-					useCustomerStore.getState().selectedCustomerId;
+				addTask(dataRefreshRef.current.loadCustomers());
+				const selectedCustomerId = useCustomerStore.getState().selectedCustomerId;
 				if (selectedCustomerId) {
-					addTask(loadCustomerDetail(selectedCustomerId));
+					addTask(dataRefreshRef.current.loadCustomerDetail(selectedCustomerId));
 				}
 			}
-			if (
-				domains.has("repairs") &&
-				canViewRepairs &&
-				(activePage === "repairs" || activePage === "repair-detail")
-			) {
-				addTask(loadRepairs());
+			if (domains.has("repairs") && canViewRepairs && (activePage === "repairs" || activePage === "repair-detail")) {
+				addTask(dataRefreshRef.current.loadRepairs());
 				const selectedRepairId = useRepairStore.getState().selectedRepairId;
 				if (selectedRepairId) {
-					addTask(loadRepairDetail(selectedRepairId));
+					addTask(dataRefreshRef.current.loadRepairDetail(selectedRepairId));
 				}
 			}
 			if (domains.has("inventory")) {
-				addTask(loadInventory(activePage === "pos" ? 500 : undefined));
-				addTask(refreshLowStock());
+				addTask(dataRefreshRef.current.loadInventory(activePage === "pos" ? 500 : undefined));
+				addTask(dataRefreshRef.current.refreshLowStock());
 				usePosStore.getState().triggerPosProductsRefresh();
 			}
 			if (domains.has("sales") && canViewPos && activePage === "pos") {
-				addTask(loadSales());
+				addTask(dataRefreshRef.current.loadSales());
 			}
 			if (domains.has("invoices") && activePage === "invoices") {
-				addTask(loadInvoices());
-				const selectedInvoiceId =
-					useOperationsStore.getState().selectedInvoiceId;
+				addTask(dataRefreshRef.current.loadInvoices());
+				const selectedInvoiceId = useOperationsStore.getState().selectedInvoiceId;
 				if (selectedInvoiceId) {
-					addTask(loadInvoiceDetail(selectedInvoiceId));
+					addTask(dataRefreshRef.current.loadInvoiceDetail(selectedInvoiceId));
 				}
 			}
 			if (domains.has("expenses") && canViewExpenses && activePage === "expenses") {
-				addTask(loadExpenses());
+				addTask(dataRefreshRef.current.loadExpenses());
 			}
 			if (domains.has("suppliers") || domains.has("purchaseOrders")) {
-				addTask(loadSettingsLists());
+				addTask(dataRefreshRef.current.loadSettingsLists());
 			}
 			if (domains.has("dashboard") || domains.has("suppliers")) {
-				addTask(refreshBootstrap());
+				addTask(dataRefreshRef.current.refreshBootstrap());
 			}
 			if (domains.has("reports") && canViewReports) {
-				addTask(loadReports(true));
+				addTask(dataRefreshRef.current.loadReports(true));
 			}
 
 			if (tasks.length > 0) {
 				void Promise.all(tasks);
 			}
 		},
-		[
-			canViewExpenses,
-			canViewPos,
-			canViewRepairs,
-			canViewReports,
-			authSession.authenticated,
-			isSessionLocked,
-		],
+		[canViewExpenses, canViewPos, canViewRepairs, canViewReports, authSession.authenticated, isSessionLocked],
 	);
 
 	useEffect(() => {
@@ -2102,9 +1915,7 @@ export default function App() {
 	const refreshLicenseStatus = async () => {
 		const status = await api.license.getStatus();
 		setLicenseStatus(status);
-		setActivationEndpoint((previous) =>
-			previous.trim() ? previous : status.activationEndpoint || "",
-		);
+		setActivationEndpoint((previous) => (previous.trim() ? previous : status.activationEndpoint || ""));
 		return status;
 	};
 
@@ -2159,6 +1970,41 @@ export default function App() {
 		void api.system.setMenuLanguage(uiLanguage).catch(() => undefined);
 	}, [api, uiTheme, uiLanguage, isArabic]);
 
+	const lifecycleRef = useRef({
+		addToast,
+		cartLength: cart.length,
+		clearAuthenticatedData,
+		closeAllModals,
+		loadAuthenticatedData,
+		posPaymentMethod,
+		resetAuthStore,
+		setAuthSession,
+		setIsBootLoading,
+		setIsPosBarcodeMode,
+		setIsPosQuickFinalizeConfirmOpen,
+		setLicenseStatus,
+		setPosQuickFinalizePrint,
+		t,
+		uiLanguage,
+	});
+	lifecycleRef.current = {
+		addToast,
+		cartLength: cart.length,
+		clearAuthenticatedData,
+		closeAllModals,
+		loadAuthenticatedData,
+		posPaymentMethod,
+		resetAuthStore,
+		setAuthSession,
+		setIsBootLoading,
+		setIsPosBarcodeMode,
+		setIsPosQuickFinalizeConfirmOpen,
+		setLicenseStatus,
+		setPosQuickFinalizePrint,
+		t,
+		uiLanguage,
+	};
+
 	useEffect(() => {
 		let isMounted = true;
 		const boot = async () => {
@@ -2167,33 +2013,33 @@ export default function App() {
 				if (!isMounted) {
 					return;
 				}
-				setLicenseStatus(license);
+				lifecycleRef.current.setLicenseStatus(license);
 				setActivationEndpoint(license.activationEndpoint || "");
 				if (!license.appUsable) {
-					resetAuthStore();
-					clearAuthenticatedData();
+					lifecycleRef.current.resetAuthStore();
+					lifecycleRef.current.clearAuthenticatedData();
 					return;
 				}
 				const session = await api.auth.status();
 				if (!session.authenticated || !session.user) {
-					resetAuthStore();
-					clearAuthenticatedData();
+					lifecycleRef.current.resetAuthStore();
+					lifecycleRef.current.clearAuthenticatedData();
 					return;
 				}
-				setAuthSession(session);
-				await loadAuthenticatedData(session.user.role);
+				lifecycleRef.current.setAuthSession(session);
+				await lifecycleRef.current.loadAuthenticatedData(session.user.role);
 			} catch (error) {
 				if (isMounted) {
-					addToast(
+					lifecycleRef.current.addToast(
 						"error",
 						error instanceof Error
-							? localizeErrorMessage(uiLanguage, error.message)
-							: t("validation.failedToLoadApp"),
+							? localizeErrorMessage(lifecycleRef.current.uiLanguage, error.message)
+							: lifecycleRef.current.t("validation.failedToLoadApp"),
 					);
 				}
 			} finally {
 				if (isMounted) {
-					setIsBootLoading(false);
+					lifecycleRef.current.setIsBootLoading(false);
 				}
 			}
 		};
@@ -2201,8 +2047,7 @@ export default function App() {
 
 		const unsubscribe = api.onMenuAction((menuEvent, ...args) => {
 			if (menuEvent.startsWith("quick-action:")) {
-				const action =
-					QUICK_ACTION_BY_CHANNEL[menuEvent as QuickActionChannel];
+				const action = QUICK_ACTION_BY_CHANNEL[menuEvent as QuickActionChannel];
 				if (action) {
 					executeQuickAction(action, { source: "menu" });
 				}
@@ -2245,32 +2090,25 @@ export default function App() {
 				event.preventDefault();
 				searchInputRef.current?.focus();
 			}
-			if (
-				activePage === "pos" &&
-				(event.ctrlKey || event.metaKey) &&
-				event.key === "Enter"
-			) {
+			if (activePage === "pos" && (event.ctrlKey || event.metaKey) && event.key === "Enter") {
 				event.preventDefault();
-				if (cart.length < 1) {
-					addToast("error", t("sales.addAtLeastOneItemToCart"));
+				if (lifecycleRef.current.cartLength < 1) {
+					lifecycleRef.current.addToast("error", lifecycleRef.current.t("sales.addAtLeastOneItemToCart"));
 					return;
 				}
-				if (!posPaymentMethod) {
-					addToast("error", t("sales.selectPaymentMethod"));
+				if (!lifecycleRef.current.posPaymentMethod) {
+					lifecycleRef.current.addToast("error", lifecycleRef.current.t("sales.selectPaymentMethod"));
 					return;
 				}
-				setPosQuickFinalizePrint(true);
-				setIsPosQuickFinalizeConfirmOpen(true);
+				lifecycleRef.current.setPosQuickFinalizePrint(true);
+				lifecycleRef.current.setIsPosQuickFinalizeConfirmOpen(true);
 				return;
 			}
 			if (event.key === "Escape") {
-				closeAllModals();
+				lifecycleRef.current.closeAllModals();
 				useUiStore.getState().setIsLowStockOpen(false);
 			}
-			if (
-				activePage === "pos" &&
-				(event.key === "F1" || event.key === "F2")
-			) {
+			if (activePage === "pos" && (event.key === "F1" || event.key === "F2")) {
 				event.preventDefault();
 				const searchInput = document.getElementById("topbar-search");
 				if (searchInput instanceof HTMLInputElement) {
@@ -2279,7 +2117,7 @@ export default function App() {
 			}
 			if (activePage === "pos" && event.key === "F3") {
 				event.preventDefault();
-				setIsPosBarcodeMode(true);
+				lifecycleRef.current.setIsPosBarcodeMode(true);
 				const barcodeInput = document.getElementById("pos-barcode-input");
 				if (barcodeInput instanceof HTMLInputElement) {
 					barcodeInput.focus();
@@ -2288,16 +2126,16 @@ export default function App() {
 			}
 			if (activePage === "pos" && event.key === "F4") {
 				event.preventDefault();
-				if (cart.length < 1) {
-					addToast("error", t("sales.addAtLeastOneItemToCart"));
+				if (lifecycleRef.current.cartLength < 1) {
+					lifecycleRef.current.addToast("error", lifecycleRef.current.t("sales.addAtLeastOneItemToCart"));
 					return;
 				}
-				if (!posPaymentMethod) {
-					addToast("error", t("sales.selectPaymentMethod"));
+				if (!lifecycleRef.current.posPaymentMethod) {
+					lifecycleRef.current.addToast("error", lifecycleRef.current.t("sales.selectPaymentMethod"));
 					return;
 				}
-				setPosQuickFinalizePrint(false);
-				setIsPosQuickFinalizeConfirmOpen(true);
+				lifecycleRef.current.setPosQuickFinalizePrint(false);
+				lifecycleRef.current.setIsPosQuickFinalizeConfirmOpen(true);
 			}
 			if (activePage === "pos" && event.key === "F7") {
 				event.preventDefault();
@@ -2312,9 +2150,7 @@ export default function App() {
 				finalizeSaleRef.current();
 			}
 			if (activePage === "pos" && event.key === "Delete") {
-				const targetTag = (
-					event.target as HTMLElement | null
-				)?.tagName?.toLowerCase();
+				const targetTag = (event.target as HTMLElement | null)?.tagName?.toLowerCase();
 				if (targetTag === "input" || targetTag === "textarea") {
 					return;
 				}
@@ -2332,8 +2168,7 @@ export default function App() {
 	}, [api, executeQuickAction]);
 
 	useEffect(() => {
-		const nextPath =
-			location.pathname === "/" ? PAGE_PATHS.dashboard : location.pathname;
+		const nextPath = location.pathname === "/" ? PAGE_PATHS.dashboard : location.pathname;
 		const mappedPage = PATH_PAGES[nextPath];
 		if (!mappedPage) {
 			navigate(PAGE_PATHS.dashboard, { replace: true });
@@ -2353,14 +2188,7 @@ export default function App() {
 			setPage(fallbackPage);
 			navigate(PAGE_PATHS[fallbackPage], { replace: true });
 		}
-	}, [
-		authSession.authenticated,
-		currentUserRole,
-		allowedPages,
-		page,
-		setPage,
-		navigate,
-	]);
+	}, [authSession.authenticated, currentUserRole, allowedPages, page, setPage, navigate]);
 
 	useEffect(() => {
 		const clearInactivityTimers = () => {
@@ -2374,12 +2202,7 @@ export default function App() {
 			}
 		};
 
-		if (
-			!authSession.authenticated ||
-			!authSession.user ||
-			!sessionAutoLockEnabled ||
-			isSessionLocked
-		) {
+		if (!authSession.authenticated || !authSession.user || !sessionAutoLockEnabled || isSessionLocked) {
 			autoLockInProgressRef.current = false;
 			setShowInactivityWarning(false);
 			clearInactivityTimers();
@@ -2410,13 +2233,7 @@ export default function App() {
 		};
 		armInactivityTimerRef.current = armTimer;
 
-		const events = [
-			"mousemove",
-			"keydown",
-			"mousedown",
-			"touchstart",
-			"scroll",
-		];
+		const events = ["mousemove", "keydown", "mousedown", "touchstart", "scroll"];
 		for (const eventName of events) {
 			window.addEventListener(eventName, armTimer);
 		}
@@ -2440,13 +2257,9 @@ export default function App() {
 	const showBootLoading = isBootLoading;
 	const showLicenseGate = Boolean(licenseStatus && !licenseStatus.appUsable);
 	const showLogin = !authSession.authenticated || !authSession.user;
-	const showLockScreen =
-		authSession.authenticated && Boolean(authSession.user) && isSessionLocked;
+	const showLockScreen = authSession.authenticated && Boolean(authSession.user) && isSessionLocked;
 	const showInactivityWarningCard =
-		authSession.authenticated &&
-		Boolean(authSession.user) &&
-		!isSessionLocked &&
-		showInactivityWarning;
+		authSession.authenticated && Boolean(authSession.user) && !isSessionLocked && showInactivityWarning;
 	const showDashboardLoading = !bootstrap || !dashboard;
 	const licenseStateLabel =
 		licenseStatus?.state === "ACTIVE"
@@ -2460,12 +2273,9 @@ export default function App() {
 						: licenseStatus?.state === "UNCONFIGURED"
 							? t("license.state.unconfigured")
 							: t("license.state.unlicensed");
-	const translatedLicenseReason = licenseStatus?.reasonKey
-		? t(licenseStatus.reasonKey)
-		: "";
+	const translatedLicenseReason = licenseStatus?.reasonKey ? t(licenseStatus.reasonKey) : "";
 	const licenseReason =
-		translatedLicenseReason &&
-		translatedLicenseReason !== licenseStatus?.reasonKey
+		translatedLicenseReason && translatedLicenseReason !== licenseStatus?.reasonKey
 			? translatedLicenseReason
 			: licenseStatus?.reasonKey === "validation.licenseActivationRequired"
 				? t("license.reason.activationRequired")
@@ -2477,124 +2287,103 @@ export default function App() {
 							? t("license.reason.publicKeyMissing")
 							: licenseStatus?.reasonKey === "validation.licenseClockRollback"
 								? t("license.reason.clockRollback")
-								: licenseStatus?.reasonKey ===
-										"validation.licenseOfflineCheckInRequired"
+								: licenseStatus?.reasonKey === "validation.licenseOfflineCheckInRequired"
 									? t("license.reason.offlineCheckInRequired")
 									: t("license.reason.validationFailed");
 	const licenseView = (
-		<div className="relative min-h-screen appbg">
+		<div className="appbg relative min-h-screen">
 			<div
-				className={`absolute top-4 z-10 flex items-center gap-2 rounded-lg border border-[#2a2a35] dark:bg-main-black bg-white p-2 ${
+				className={`absolute top-4 z-10 flex items-center gap-2 rounded-lg border border-[#2a2a35] bg-white p-2 dark:bg-main-black ${
 					isArabic ? "left-4" : "right-4"
 				}`}
 			>
 				<select
 					value={uiLanguage}
 					onChange={(event) => setUiLanguage(event.target.value as "en" | "ar")}
-					className="rounded border border-[#2a2a35] dark:bg-main/20 bg-[#0f0f10] px-0 py-1 text-xs!"
+					className="rounded border border-[#2a2a35] bg-[#0f0f10] px-0 py-1 text-xs! dark:bg-main/20"
 				>
 					<option value="en">{t("lang.en")}</option>
 					<option value="ar">{t("lang.ar")}</option>
 				</select>
 				<select
 					value={uiTheme}
-					onChange={(event) =>
-						setUiTheme(event.target.value as "dark" | "light")
-					}
-					className="rounded border border-[#2a2a35] dark:bg-main/20 bg-[#0f0f10] px-0 py-1 text-xs!"
+					onChange={(event) => setUiTheme(event.target.value as "dark" | "light")}
+					className="rounded border border-[#2a2a35] bg-[#0f0f10] px-0 py-1 text-xs! dark:bg-main/20"
 				>
 					<option value="dark">{t("theme.dark")}</option>
 					<option value="light">{t("theme.light")}</option>
 				</select>
 			</div>
-			<div className="mx-auto flex flex-col justify-center items-center min-h-screen w-full max-w-4xl px-6 gap-6">
+			<div className="mx-auto flex min-h-screen w-full max-w-4xl flex-col items-center justify-center gap-6 px-6">
 				<button
 					type="button"
 					onClick={() => handleSidebarSelect("about")}
-					className="text-xl! text-main hover:text-[#6366f1]! transition flex items-center justify-center gap-1"
+					className="flex items-center justify-center gap-1 text-main text-xl! transition hover:text-main!"
 				>
 					<span>{t("nav.about")}</span>
 					<Info size={20} />
 				</button>
 
 				{licenseStatus?.reasonKey === "validation.licenseClockRollback" && (
-					<div className="w-full bg-red-600/20 border border-red-600/40 text-red-500 p-4 rounded-xl flex items-center gap-3 animate-pulse">
+					<div className="flex w-full animate-pulse items-center gap-3 rounded-xl border border-red-600/40 bg-red-600/20 p-4 text-red-500">
 						<AlertTriangle size={24} className="shrink-0" />
 						<div>
 							<p className="font-bold">{t("license.reason.clockRollback")}</p>
-							<p className="text-sm opacity-90">
-								{t("license.reason.clockRollbackHint")}
-							</p>
+							<p className="text-sm opacity-90">{t("license.reason.clockRollbackHint")}</p>
 						</div>
 					</div>
 				)}
 
-				<div className="w-full space-y-4 rounded-2xl border border-[#2a2a35] bg-[#1a1a1f] p-6">
+				<div className="w-full space-y-4 rounded-2xl border border-[#2a2a35] bg-main-black p-6">
 					<div className="flex flex-wrap items-start justify-between gap-3">
 						<div>
-							<p className="text-xs uppercase tracking-[0.2em] text-[#6b7280]">
-								{t("app.title")}
-							</p>
-							<h1 className="mt-1 text-lg font-semibold text-[#f1f1f3]">
-								{t("license.activationRequiredTitle")}
-							</h1>
-							<p className="mt-1 text-sm text-[#9ca3af]">{licenseReason}</p>
+							<p className="text-[#6b7280] text-xs uppercase tracking-[0.2em]">{t("app.title")}</p>
+							<h1 className="mt-1 font-semibold text-[#f1f1f3] text-lg">{t("license.activationRequiredTitle")}</h1>
+							<p className="mt-1 text-[#9ca3af] text-sm">{licenseReason}</p>
 						</div>
-						<span className="rounded-md border border-red-900 px-3 font-bold py-1 bg-red-600 text-xs text-white">
+						<span className="rounded-md border border-red-900 bg-red-600 px-3 py-1 font-bold text-white text-xs">
 							{licenseStateLabel}
 						</span>
 					</div>
 
 					<div className="grid gap-3 md:grid-cols-2">
-						<div className="rounded-lg border border-[#2a2a35] bg-gray-500/10 dark:bg-[#111116] p-3 text-xs">
-							<p className="text-black font bold text-md dark:text-[#9ca3af]">
-								{t("license.machineLabel")}
-							</p>
-							<p className="mt-1 text-main">
-								{licenseStatus?.machineLabel || "-"}
-							</p>
+						<div className="rounded-lg border border-[#2a2a35] bg-gray-500/10 p-3 text-xs dark:bg-[#111116]">
+							<p className="font bold text-black text-md dark:text-[#9ca3af]">{t("license.machineLabel")}</p>
+							<p className="mt-1 text-main">{licenseStatus?.machineLabel || "-"}</p>
 						</div>
-						<div className="rounded-lg border border-[#2a2a35] bg-gray-500/10 dark:bg-[#111116] p-3 text-xs">
-							<p className="text-black font bold text-md dark:text-[#9ca3af]">
-								{t("license.machineHash")}
-							</p>
-							<p className="mt-1 break-all font-mono text-main">
-								{licenseStatus?.machineHash || "-"}
-							</p>
+						<div className="rounded-lg border border-[#2a2a35] bg-gray-500/10 p-3 text-xs dark:bg-[#111116]">
+							<p className="font bold text-black text-md dark:text-[#9ca3af]">{t("license.machineHash")}</p>
+							<p className="mt-1 break-all font-mono text-main">{licenseStatus?.machineHash || "-"}</p>
 						</div>
 					</div>
 
 					<label className="space-y-1">
-						<span className="text-xs text-[#9ca3af]">
-							{t("license.activationCode")}
-						</span>
+						<span className="text-[#9ca3af] text-xs">{t("license.activationCode")}</span>
 						<input
 							value={activationCode}
 							onChange={(event) => setActivationCode(event.target.value)}
 							placeholder={t("license.activationCodePlaceholder")}
 							autoComplete="off"
-							className="w-full rounded-md border border-[#2a2a35] bg-white dark:bg-[#0f0f10] px-3 py-2 text-sm text-[#f1f1f3]"
+							className="w-full rounded-md border border-[#2a2a35] bg-white px-3 py-2 text-[#f1f1f3] text-sm dark:bg-[#0f0f10]"
 						/>
 					</label>
 
 					<label className="space-y-1">
-						<span className="text-xs text-[#9ca3af]">
-							{t("license.activationEndpoint")}
-						</span>
+						<span className="text-[#9ca3af] text-xs">{t("license.activationEndpoint")}</span>
 						<input
 							value={activationEndpoint}
 							onChange={(event) => setActivationEndpoint(event.target.value)}
 							placeholder={t("license.activationEndpointPlaceholder")}
 							autoComplete="off"
-							className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm text-[#f1f1f3]"
+							className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-[#f1f1f3] text-sm"
 						/>
 					</label>
 
-					<div className="flex flex-wrap gap-2 mt-5 text-md!">
+					<div className="mt-5 flex flex-wrap gap-2 text-md!">
 						<button
 							type="button"
 							onClick={activateLicenseOnline}
-							className="rounded-xl bg-yellow-400 border-yellow-900 px-3 py-2 text-xs font-medium text-black flex items-center gap-2"
+							className="flex items-center gap-2 rounded-xl border-yellow-900 bg-yellow-400 px-3 py-2 font-medium text-black text-xs"
 						>
 							{t("license.activateOnline")}
 							<Globe />
@@ -2602,7 +2391,7 @@ export default function App() {
 						<button
 							type="button"
 							onClick={saveLicenseChallenge}
-							className="rounded-xl border border-black/50 bg-main font-bold px-3 py-2 text-xs text-white flex items-center gap-2"
+							className="flex items-center gap-2 rounded-xl border border-black/50 bg-main px-3 py-2 font-bold text-white text-xs"
 						>
 							{t("license.saveOfflineChallenge")}
 							<GlobeX />
@@ -2610,20 +2399,15 @@ export default function App() {
 						<button
 							type="button"
 							onClick={importLicenseFile}
-							className="rounded-xl border border-green-900 bg-green-600 px-3 py-2 text-xs text-white flex items-center gap-2"
+							className="flex items-center gap-2 rounded-xl border border-green-900 bg-green-600 px-3 py-2 text-white text-xs"
 						>
 							{t("license.importLicenseFile")}
 							<Import />
 						</button>
 						<button
 							type="button"
-							onClick={() =>
-								void runTask(
-									refreshLicenseStatus,
-									t("license.toast.statusRefreshed"),
-								)
-							}
-							className="rounded-full dark:text-white dark:bg-black  text-xs! border border-[#2a2a35] bg-black/10 px-3 py-0 text-xs text-black flex items-center gap-2"
+							onClick={() => void runTask(refreshLicenseStatus, t("license.toast.statusRefreshed"))}
+							className="flex items-center gap-2 rounded-full border border-[#2a2a35] bg-black/10 px-3 py-0 text-black text-xs dark:bg-black dark:text-white"
 						>
 							{t("license.refreshStatus")}
 							<RefreshCcw className="size-4" />
@@ -2631,47 +2415,36 @@ export default function App() {
 					</div>
 
 					{licenseStatus?.license ? (
-						<div className="rounded-lg border border-[#2a2a35] bg-gray-900/10 dark:bg-black p-3 text-xs text-main dark:text-white text-md!">
+						<div className="rounded-lg border border-[#2a2a35] bg-gray-900/10 p-3 text-main text-md! dark:bg-black dark:text-white">
 							<p>
 								{t("license.customer")}:{" "}
-								<span className="text-black dark:text-main">
-									{licenseStatus.license.customerName}
-								</span>
+								<span className="text-black dark:text-main">{licenseStatus.license.customerName}</span>
 							</p>
 							<p className="mt-1">
 								{t("license.licenseId")}:{" "}
-								<span className="font-mono text-black dark:text-main">
-									{licenseStatus.license.licenseId}
-								</span>
+								<span className="font-mono text-black dark:text-main">{licenseStatus.license.licenseId}</span>
 							</p>
 							<p className="mt-1">
 								{t("license.expires")}:{" "}
-								<span className="text-black dark:text-main">
-									{safeDateLabel(licenseStatus.license.expiresAt)}
-								</span>
+								<span className="text-black dark:text-main">{safeDateLabel(licenseStatus.license.expiresAt)}</span>
 							</p>
 							{licenseStatus.graceEndsAt ? (
 								<p className="mt-1">
 									{t("license.graceEnds")}:{" "}
-									<span className="text-black dark:text-main">
-										{safeDateLabel(licenseStatus.graceEndsAt)}
-									</span>
+									<span className="text-black dark:text-main">{safeDateLabel(licenseStatus.graceEndsAt)}</span>
 								</p>
 							) : null}
 							{licenseStatus.offlineCheckInDueAt ? (
 								<p className="mt-1">
 									{t("license.offlineCheckInDue")}:{" "}
-									<span className="text-black dark:text-main">
-										{safeDateLabel(licenseStatus.offlineCheckInDueAt)}
-									</span>
+									<span className="text-black dark:text-main">{safeDateLabel(licenseStatus.offlineCheckInDueAt)}</span>
 								</p>
 							) : null}
 							{licenseStatus.fingerprintMatch ? (
 								<p className="mt-1">
 									{t("license.fingerprintScore")}:{" "}
 									<span className="text-black dark:text-main">
-										{licenseStatus.fingerprintMatch.score}% /{" "}
-										{licenseStatus.fingerprintMatch.threshold}%
+										{licenseStatus.fingerprintMatch.score}% / {licenseStatus.fingerprintMatch.threshold}%
 									</span>
 								</p>
 							) : null}
@@ -2685,10 +2458,8 @@ export default function App() {
 					) : null}
 
 					{lastChallengeText ? (
-						<div className="rounded-lg border border-[#2a2a35] bg-gray-900/10 text-black dark:bg-black p-3">
-							<p className="text-md text-black dark:text-white">
-								{t("license.latestChallengePreview")}
-							</p>
+						<div className="rounded-lg border border-[#2a2a35] bg-gray-900/10 p-3 text-black dark:bg-black">
+							<p className="text-black text-md dark:text-white">{t("license.latestChallengePreview")}</p>
 							<pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap text-[11px] text-black dark:text-main">
 								{lastChallengeText}
 							</pre>
@@ -2701,26 +2472,24 @@ export default function App() {
 		</div>
 	);
 	const loginView = (
-		<div className="relative min-h-screen appbg">
+		<div className="appbg relative min-h-screen">
 			<div
-				className={`absolute top-4 z-10 flex items-center gap-2 rounded-lg border border-[#2a2a35] dark:bg-main bg-white p-2 ${
+				className={`absolute top-4 z-10 flex items-center gap-2 rounded-lg border border-[#2a2a35] bg-white p-2 dark:bg-main ${
 					isArabic ? "left-4" : "right-4"
 				}`}
 			>
 				<select
 					value={uiLanguage}
 					onChange={(event) => setUiLanguage(event.target.value as "en" | "ar")}
-					className="rounded border border-[#2a2a35] dark:bg-main-black/40 bg-[#0f0f10] px-0 py-1 text-xs!"
+					className="rounded border border-[#2a2a35] bg-[#0f0f10] px-0 py-1 text-xs! dark:bg-main-black/40"
 				>
 					<option value="en">{t("lang.en")}</option>
 					<option value="ar">{t("lang.ar")}</option>
 				</select>
 				<select
 					value={uiTheme}
-					onChange={(event) =>
-						setUiTheme(event.target.value as "dark" | "light")
-					}
-					className="rounded border border-[#2a2a35] dark:bg-main-black/40 bg-[#0f0f10] px-0 py-1 text-xs!"
+					onChange={(event) => setUiTheme(event.target.value as "dark" | "light")}
+					className="rounded border border-[#2a2a35] bg-[#0f0f10] px-0 py-1 text-xs! dark:bg-main-black/40"
 				>
 					<option value="dark">{t("theme.dark")}</option>
 					<option value="light">{t("theme.light")}</option>
@@ -2729,16 +2498,14 @@ export default function App() {
 			<div className="mx-auto flex min-h-screen w-full max-w-md items-center px-6">
 				<form
 					onSubmit={submitLogin}
-					className="w-full space-y-4 rounded-2xl border border-black/20 bg-[#1a1a1f] p-6 shadow-xl shadow-black/30"
+					className="w-full space-y-4 rounded-2xl border border-black/20 bg-main-black p-6 shadow-black/30 shadow-xl"
 				>
 					<div>
-						<p className="text-sm uppercase tracking-[0.2em] text-[#6b7280]">
-							{t("app.title")}
-						</p>
-						<h1 className="mt-1 text-xl font-bold">{t("auth.pinLogin")}</h1>
+						<p className="text-[#6b7280] text-sm uppercase tracking-[0.2em]">{t("app.title")}</p>
+						<h1 className="mt-1 font-bold text-xl">{t("auth.pinLogin")}</h1>
 					</div>
 					<label className="space-y-1">
-						<span className="text-md text-[#9ca3af]">{t("auth.username")}</span>
+						<span className="text-[#9ca3af] text-md">{t("auth.username")}</span>
 						<input
 							aria-label={t("auth.username")}
 							{...registerLoginField("username")}
@@ -2748,14 +2515,10 @@ export default function App() {
 						/>
 					</label>
 					{loginErrors.username ? (
-						<p className="text-sm text-[#ef4444]">
-							{t(loginErrors.username.message || "")}
-						</p>
+						<p className="text-[#ef4444] text-sm">{t(loginErrors.username.message || "")}</p>
 					) : null}
 					<label className="space-y-1">
-						<span className="text-md text-[#9ca3af]">
-							{t("auth.pinOptional")}
-						</span>
+						<span className="text-[#9ca3af] text-md">{t("auth.pinOptional")}</span>
 						<input
 							aria-label={t("auth.pinOptional")}
 							{...registerLoginField("pin")}
@@ -2768,27 +2531,18 @@ export default function App() {
 							className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
 						/>
 					</label>
-					{loginErrors.pin ? (
-						<p className="text-sm text-[#ef4444] pt-1">
-							{t(loginErrors.pin.message || "")}
-						</p>
-					) : null}
-					<div className="w-full flex justify-end mt-4">
-						<button
-							type="submit"
-							className="w-fit rounded-md bg-[#6366f1] px-3 py-2 text-lg! font-medium text-white"
-						>
+					{loginErrors.pin ? <p className="pt-1 text-[#ef4444] text-sm">{t(loginErrors.pin.message || "")}</p> : null}
+					<div className="mt-4 flex w-full justify-end">
+						<button type="submit" className="w-fit rounded-md bg-main px-3 py-2 font-medium text-lg! text-white">
 							{t("auth.unlockPos")}
 						</button>
 					</div>
-					<p className="text-sm text-[#6b7280]">
-						{t("auth.defaultAccountsHint")}
-					</p>
-					<div className="pt-2 flex justify-center">
+					<p className="text-[#6b7280] text-sm">{t("auth.defaultAccountsHint")}</p>
+					<div className="flex justify-center pt-2">
 						<button
 							type="button"
 							onClick={() => handleSidebarSelect("about")}
-							className="text-xs text-[#9ca3af] hover:text-[#6366f1] transition flex items-center gap-1.5"
+							className="flex items-center gap-1.5 text-[#9ca3af] text-xs transition hover:text-main"
 						>
 							<Info size={14} />
 							<span>{t("nav.about")}</span>
@@ -2802,16 +2556,14 @@ export default function App() {
 	);
 
 	const lockView = (
-		<div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0f0f10]/90 backdrop-blur-sm px-6">
+		<div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0f0f10]/90 px-6 backdrop-blur-sm">
 			<form
 				onSubmit={submitUnlock}
-				className="w-full max-w-md space-y-4 rounded-2xl border border-[#2a2a35] dark:bg-black shadow-lg shadow-black/20 bg-[#1a1a1f] p-6"
+				className="w-full max-w-md space-y-4 rounded-2xl border border-[#2a2a35] bg-main-black p-6 shadow-black/20 shadow-lg dark:bg-black"
 			>
 				<div>
-					<p className="text-md uppercase tracking-[0.2em] dark:text-white text-[#6b7280]">
-						{t("auth.sessionLocked")}
-					</p>
-					<h2 className="mt-1 text-2xl font-semibold text-[#f1f1f3]">
+					<p className="text-[#6b7280] text-md uppercase tracking-[0.2em] dark:text-white">{t("auth.sessionLocked")}</p>
+					<h2 className="mt-1 font-semibold text-2xl text-[#f1f1f3]">
 						{authSession.user?.displayName || authSession.user?.username}
 					</h2>
 				</div>
@@ -2824,26 +2576,19 @@ export default function App() {
 						pattern="\d*"
 						maxLength={6}
 						placeholder={t("auth.pinOptional")}
-						className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm dark:text-white dark:placeholder:text-white text-[#f1f1f3]"
+						className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-[#f1f1f3] text-sm dark:text-white dark:placeholder:text-white"
 					/>
 				</label>
-				{unlockErrors.pin ? (
-					<p className="text-sm text-[#ef4444] mt-2">
-						{t(unlockErrors.pin.message || "")}
-					</p>
-				) : null}
-				<div className="flex justify-end gap-2 mt-4">
+				{unlockErrors.pin ? <p className="mt-2 text-[#ef4444] text-sm">{t(unlockErrors.pin.message || "")}</p> : null}
+				<div className="mt-4 flex justify-end gap-2">
 					<button
 						type="button"
 						onClick={handleLogout}
-						className="rounded-md border border-[#2a2a35] bg-red-600 px-3 py-2 text-xs text-white"
+						className="rounded-md border border-[#2a2a35] bg-red-600 px-3 py-2 text-white text-xs"
 					>
 						{t("auth.signOut")}
 					</button>
-					<button
-						type="submit"
-						className="rounded-md bg-green-600 px-8 py-2 text-xs font-medium text-white"
-					>
+					<button type="submit" className="rounded-md bg-green-600 px-8 py-2 font-medium text-white text-xs">
 						{t("auth.unlock")}
 					</button>
 				</div>
@@ -2853,18 +2598,16 @@ export default function App() {
 
 	const inactivityWarningView = (
 		<div
-			className={`fixed bottom-4 z-40 w-full max-w-sm rounded-xl border border-[#f59e0b]/40 bg-[#1a1a1f] p-4 shadow-xl ${
+			className={`fixed bottom-4 z-40 w-full max-w-sm rounded-xl border border-[#f59e0b]/40 bg-main-black p-4 shadow-xl ${
 				isArabic ? "left-4" : "right-4"
 			}`}
 		>
-			<p className="text-sm font-semibold text-[#fbbf24]">
-				{t("auth.sessionLockWarning")}
-			</p>
+			<p className="font-semibold text-[#fbbf24] text-sm">{t("auth.sessionLockWarning")}</p>
 			<div className="mt-3 flex justify-end">
 				<button
 					type="button"
 					onClick={handleStayActive}
-					className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm font-medium text-[#f1f1f3]"
+					className="rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 font-medium text-[#f1f1f3] text-sm"
 				>
 					{t("auth.stayActive")}
 				</button>
@@ -2900,10 +2643,7 @@ export default function App() {
 	const activePageTitle =
 		page === "repair-detail"
 			? `${t("page.repairDetail")}${selectedRepair ? ` • ${selectedRepair.ticketNumber}` : ""}`
-			: t(
-					visibleNavItems.find((item) => item.key === page)?.labelKey ||
-						"app.title",
-				);
+			: t(visibleNavItems.find((item) => item.key === page)?.labelKey || "app.title");
 
 	const openRepairDetail = (repairId: number) => {
 		setSelectedRepairId(repairId);
@@ -2918,9 +2658,7 @@ export default function App() {
 			return;
 		}
 		if (selectedRepair.passwordPin) {
-			setSelectedRepair((prev) =>
-				prev ? { ...prev, passwordPin: null } : prev,
-			);
+			setSelectedRepair((prev) => (prev ? { ...prev, passwordPin: null } : prev));
 			return;
 		}
 
@@ -2941,21 +2679,13 @@ export default function App() {
 		});
 	};
 
-	const getRepairDurationLabel = (repair: RepairJob) =>
-		formatElapsedRepairTime(repair.receivedAt, repair.status, t);
+	const getRepairDurationLabel = (repair: RepairJob) => formatElapsedRepairTime(repair.receivedAt, repair.status, t);
 
 	const getDeliveryRemainingLabel = (repair: RepairJob) =>
-		formatRemainingDeliveryTime(
-			repair.estimatedCompletionDate,
-			repair.status,
-			t,
-		);
+		formatRemainingDeliveryTime(repair.estimatedCompletionDate, repair.status, t);
 
 	const getDeliveryRemainingClass = (repair: RepairJob) => {
-		const daysLeft = getRemainingDeliveryDays(
-			repair.estimatedCompletionDate,
-			repair.status,
-		);
+		const daysLeft = getRemainingDeliveryDays(repair.estimatedCompletionDate, repair.status);
 		if (daysLeft === null) {
 			if (repair.status === "DELIVERED") {
 				return "text-[#22c55e] font-semibold";
@@ -3052,41 +2782,24 @@ export default function App() {
 			acc[item.category] = toNumber(item.total, 0);
 			return acc;
 		}, {});
-	}, [expenses.summary?.categories, toNumber]);
+	}, [expenses.summary?.categories]);
 
 	const expenseDonutData = useMemo(
 		() => ({
-			labels: Object.keys(expensesByCategory).map((category) =>
-				translateExpenseCategory(category, t),
-			),
+			labels: Object.keys(expensesByCategory).map((category) => translateExpenseCategory(category, t)),
 			datasets: [
 				{
 					data: Object.values(expensesByCategory),
-					backgroundColor: [
-						"#6366f1",
-						"#22c55e",
-						"#f59e0b",
-						"#ef4444",
-						"#06b6d4",
-						"#8b5cf6",
-					],
+					backgroundColor: ["#6366f1", "#22c55e", "#f59e0b", "#ef4444", "#06b6d4", "#8b5cf6"],
 				},
 			],
 		}),
 		[expensesByCategory, t],
 	);
 
-	const cartSubtotal = useMemo(
-		() => cart.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0),
-		[cart],
-	);
+	const cartSubtotal = useMemo(() => cart.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0), [cart]);
 	const cartProfit = useMemo(
-		() =>
-			cart.reduce(
-				(sum, item) =>
-					sum + (item.unitPrice - toNumber(item.costPrice, 0)) * item.quantity,
-				0,
-			),
+		() => cart.reduce((sum, item) => sum + (item.unitPrice - toNumber(item.costPrice, 0)) * item.quantity, 0),
 		[cart],
 	);
 	const cartItemDiscountTotal = useMemo(
@@ -3103,14 +2816,10 @@ export default function App() {
 		[cart],
 	);
 	const orderDiscountAmount = useMemo(() => {
-		const baseAfterItemDiscount = Math.max(
-			cartSubtotal - cartItemDiscountTotal,
-			0,
-		);
+		const baseAfterItemDiscount = Math.max(cartSubtotal - cartItemDiscountTotal, 0);
 		const discountRawValue = toNumber(posDiscountValue, 0);
 		return posDiscountMode === "percent"
-			? Math.max(0, Math.min(100, discountRawValue)) *
-					(baseAfterItemDiscount / 100)
+			? Math.max(0, Math.min(100, discountRawValue)) * (baseAfterItemDiscount / 100)
 			: discountRawValue;
 	}, [cartSubtotal, cartItemDiscountTotal, posDiscountMode, posDiscountValue]);
 	const computedDiscount = useMemo(
@@ -3213,36 +2922,30 @@ export default function App() {
 	};
 
 	const removeFromCart = (inventoryItemId: number) => {
-		setCart((prev) =>
-			prev.filter((item) => item.inventoryItemId !== inventoryItemId),
-		);
+		setCart((prev) => prev.filter((item) => item.inventoryItemId !== inventoryItemId));
 	};
 
 	const clearCart = (requireConfirmation = true) => {
 		if (cart.length < 1) {
 			return;
 		}
-		if (
-			requireConfirmation &&
-			!window.confirm(t("sales.clearCurrentCartConfirm"))
-		) {
+		if (requireConfirmation && !window.confirm(t("sales.clearCurrentCartConfirm"))) {
 			return;
 		}
-			setCart([]);
-			setPosDiscountValue("0");
-			setPosNotes("");
-			const walkInCustomer = useCustomerStore
-				.getState()
-				.customers.rows.find(
-					(customer: any) =>
-						`${customer?.phone || ""}`.trim().toUpperCase() === "WALK-IN" ||
-						`${customer?.name || ""}`.trim().toLowerCase() ===
-							"walk-in customer",
-				);
-			setPosCustomerId(walkInCustomer?.id ? `${walkInCustomer.id}` : "");
-			setSplitPayments([]);
-			setCashTendered("");
-		};
+		setCart([]);
+		setPosDiscountValue("0");
+		setPosNotes("");
+		const walkInCustomer = useCustomerStore
+			.getState()
+			.customers.rows.find(
+				(customer: Customer) =>
+					`${customer?.phone || ""}`.trim().toUpperCase() === "WALK-IN" ||
+					`${customer?.name || ""}`.trim().toLowerCase() === "walk-in customer",
+			);
+		setPosCustomerId(walkInCustomer?.id ? `${walkInCustomer.id}` : "");
+		setSplitPayments([]);
+		setCashTendered("");
+	};
 
 	const addProductByBarcode = (rawCode: string) => {
 		const normalizedRawCode = rawCode.trim();
@@ -3252,13 +2955,11 @@ export default function App() {
 		}
 		void (async () => {
 			const inventoryRows = useInventoryStore.getState().inventory.rows;
-			let matched: InventoryItem | null | undefined = inventoryRows.find(
-				(item) => {
-					const barcode = `${item.barcode || ""}`.trim().toLowerCase();
-					const sku = `${item.sku || ""}`.trim().toLowerCase();
-					return barcode === code || sku === code;
-				},
-			);
+			let matched: InventoryItem | null | undefined = inventoryRows.find((item) => {
+				const barcode = `${item.barcode || ""}`.trim().toLowerCase();
+				const sku = `${item.sku || ""}`.trim().toLowerCase();
+				return barcode === code || sku === code;
+			});
 
 			if (!matched) {
 				matched = await api.inventory.getByCode(normalizedRawCode);
@@ -3301,15 +3002,9 @@ export default function App() {
 		if (posState.posDebitEnabled) {
 			const selectedCustomer = useCustomerStore
 				.getState()
-				.customers.rows.find(
-					(customer: any) => `${customer.id}` === posState.posCustomerId,
-				);
+				.customers.rows.find((customer: Customer) => `${customer.id}` === posState.posCustomerId);
 			const customerPhone = `${selectedCustomer?.phone || ""}`.trim();
-			if (
-				!posState.posCustomerId ||
-				!customerPhone ||
-				customerPhone.toUpperCase() === "WALK-IN"
-			) {
+			if (!posState.posCustomerId || !customerPhone || customerPhone.toUpperCase() === "WALK-IN") {
 				addToast(
 					"error",
 					uiLanguage === "ar"
@@ -3331,11 +3026,7 @@ export default function App() {
 			const payableNow = Math.max(0, cartFinal);
 			const debitPaidAmount = Math.max(
 				0,
-				Number(
-					posState.posDebitEnabled
-						? posState.posDebitPaidAmount || 0
-						: payableNow,
-				),
+				Number(posState.posDebitEnabled ? posState.posDebitPaidAmount || 0 : payableNow),
 			);
 			const payments =
 				posState.posPaymentMethod === "OTHER"
@@ -3350,9 +3041,7 @@ export default function App() {
 							{
 								method: posState.posPaymentMethod,
 								amount:
-									!posState.posDebitEnabled &&
-									posState.posPaymentMethod === "CASH" &&
-									Number(posState.cashTendered) > 0
+									!posState.posDebitEnabled && posState.posPaymentMethod === "CASH" && Number(posState.cashTendered) > 0
 										? Math.min(Number(posState.cashTendered), payableNow)
 										: Math.min(debitPaidAmount, payableNow),
 								reference: null,
@@ -3368,9 +3057,7 @@ export default function App() {
 				discountAmount: computedDiscount,
 				loyaltyRedeemedPoints: 0,
 				debitEnabled: Boolean(posState.posDebitEnabled),
-				debitDueDate: posState.posDebitEnabled
-					? posState.posDebitDueDate || getDefaultDebitDueDate()
-					: null,
+				debitDueDate: posState.posDebitEnabled ? posState.posDebitDueDate || getDefaultDebitDueDate() : null,
 				notes: posState.posNotes,
 				items: activeCart.map((item) => ({
 					inventoryItemId: item.inventoryItemId,
@@ -3397,13 +3084,7 @@ export default function App() {
 			setIsPosFinalizeModalOpen(false);
 			setIsPosPostSaleModalOpen(false);
 
-			await Promise.all([
-				loadSales(),
-				loadInventory(500),
-				loadInvoices(),
-				refreshBootstrap(),
-				refreshLowStock(),
-			]);
+			await Promise.all([loadSales(), loadInventory(500), loadInvoices(), refreshBootstrap(), refreshLowStock()]);
 
 			if (options.print && createdSale.invoice?.id) {
 				await api.invoices.print(createdSale.invoice.id, uiLanguage);
@@ -3425,9 +3106,7 @@ export default function App() {
 		}
 		void runTask(async () => {
 			await api.sales.park({
-				customerId: usePosStore.getState().posCustomerId
-					? Number(usePosStore.getState().posCustomerId)
-					: null,
+				customerId: usePosStore.getState().posCustomerId ? Number(usePosStore.getState().posCustomerId) : null,
 				cart,
 				discountMode: posDiscountMode,
 				discountValue: toNumber(posDiscountValue, 0),
@@ -3462,18 +3141,9 @@ export default function App() {
 			async () => {
 				const { reportTab, reportRange } = useOperationsStore.getState();
 				const lang = useUiStore.getState().uiLanguage || "en";
-				await api.reports.exportReport(
-					reportTab,
-					reportRange,
-					formatType,
-					lang,
-				);
+				await api.reports.exportReport(reportTab, reportRange, formatType, lang);
 			},
-			t(
-				formatType === "pdf"
-					? "reports.reportExportStartedPdf"
-					: "reports.reportExportStartedCsv",
-			),
+			t(formatType === "pdf" ? "reports.reportExportStartedPdf" : "reports.reportExportStartedCsv"),
 		);
 	};
 
@@ -3521,9 +3191,7 @@ export default function App() {
 				await api.auth.users.update(user.id, { isActive: !user.isActive });
 				await loadAuthUsers("ADMIN");
 			},
-			user.isActive
-				? t("settings.userDeactivated")
-				: t("settings.userActivated"),
+			user.isActive ? t("settings.userDeactivated") : t("settings.userActivated"),
 		);
 	};
 
@@ -3560,8 +3228,7 @@ export default function App() {
 		setter((prev) => ({
 			...prev,
 			sortBy: field,
-			sortOrder:
-				prev.sortBy === field && prev.sortOrder === "asc" ? "desc" : "asc",
+			sortOrder: prev.sortBy === field && prev.sortOrder === "asc" ? "desc" : "asc",
 		}));
 	};
 
@@ -3612,6 +3279,7 @@ export default function App() {
 		saveSettings,
 		setPage,
 		setSort,
+		t,
 		toggleUserActivation,
 		toggleSelectedRepairPinVisibility,
 		toNumber,
@@ -3620,108 +3288,64 @@ export default function App() {
 		updateCartUnitPrice,
 	};
 
-	const stableActionFns = useMemo(
+	const stableActionFns = useMemo<AppActionFunctions>(
 		() => ({
-			addToast: (...args: any[]) =>
-				actionFunctionRefs.current.addToast(...args),
-			addProductByBarcode: (...args: any[]) =>
-				actionFunctionRefs.current.addProductByBarcode(...args),
-			addProductToCart: (...args: any[]) =>
-				actionFunctionRefs.current.addProductToCart(...args),
-			clearCart: (...args: any[]) =>
-				actionFunctionRefs.current.clearCart(...args),
-			changeMyPassword: (...args: any[]) =>
-				actionFunctionRefs.current.changeMyPassword(...args),
-			closeInventoryModal: (...args: any[]) =>
-				actionFunctionRefs.current.closeInventoryModal(...args),
-			createUserAccount: (...args: any[]) =>
-				actionFunctionRefs.current.createUserAccount(...args),
-			deleteUserAccount: (...args: any[]) =>
-				actionFunctionRefs.current.deleteUserAccount(...args),
-			exportReport: (...args: any[]) =>
-				actionFunctionRefs.current.exportReport(...args),
-			finalizeSale: (...args: any[]) =>
-				actionFunctionRefs.current.finalizeSale(...args),
-			quickFinalizeSale: (...args: any[]) =>
-				actionFunctionRefs.current.quickFinalizeSale(...args),
-			holdSale: (...args: any[]) =>
-				actionFunctionRefs.current.holdSale(...args),
-			getDeliveryRemainingClass: (...args: any[]) =>
-				actionFunctionRefs.current.getDeliveryRemainingClass(...args),
-			getDeliveryRemainingLabel: (...args: any[]) =>
-				actionFunctionRefs.current.getDeliveryRemainingLabel(...args),
-			getRepairDurationClass: (...args: any[]) =>
-				actionFunctionRefs.current.getRepairDurationClass(...args),
-			getRepairDurationLabel: (...args: any[]) =>
-				actionFunctionRefs.current.getRepairDurationLabel(...args),
-			loadCustomers: (...args: any[]) =>
-				actionFunctionRefs.current.loadCustomers(...args),
-			loadExpenses: (...args: any[]) =>
-				actionFunctionRefs.current.loadExpenses(...args),
-			loadInventory: (...args: any[]) =>
-				actionFunctionRefs.current.loadInventory(...args),
-			loadInvoiceDetail: (...args: any[]) =>
-				actionFunctionRefs.current.loadInvoiceDetail(...args),
-			loadInvoices: (...args: any[]) =>
-				actionFunctionRefs.current.loadInvoices(...args),
-			loadSales: (...args: any[]) =>
-				actionFunctionRefs.current.loadSales(...args),
-			loadReports: (...args: any[]) =>
-				actionFunctionRefs.current.loadReports(...args),
-			loadRepairDetail: (...args: any[]) =>
-				actionFunctionRefs.current.loadRepairDetail(...args),
-			loadRepairs: (...args: any[]) =>
-				actionFunctionRefs.current.loadRepairs(...args),
-			loadSettingsLists: (...args: any[]) =>
-				actionFunctionRefs.current.loadSettingsLists(...args),
-			money: (...args: any[]) => actionFunctionRefs.current.money(...args),
-			openCreateCustomerModal: (...args: any[]) =>
-				actionFunctionRefs.current.openCreateCustomerModal(...args),
-			openCreateInventoryModal: (...args: any[]) =>
-				actionFunctionRefs.current.openCreateInventoryModal(...args),
-			openCreateInvoiceModal: (...args: any[]) =>
-				actionFunctionRefs.current.openCreateInvoiceModal(...args),
-			openCreateRepairModal: (...args: any[]) =>
-				actionFunctionRefs.current.openCreateRepairModal(...args),
-			openEditCustomerModal: (...args: any[]) =>
-				actionFunctionRefs.current.openEditCustomerModal(...args),
-			openEditInventoryModal: (...args: any[]) =>
-				actionFunctionRefs.current.openEditInventoryModal(...args),
-			openEditInvoiceModal: (...args: any[]) =>
-				actionFunctionRefs.current.openEditInvoiceModal(...args),
-			openEditRepairModal: (...args: any[]) =>
-				actionFunctionRefs.current.openEditRepairModal(...args),
-			openParkedSales: (...args: any[]) =>
-				actionFunctionRefs.current.openParkedSales(...args),
-			openPosWebcamScanner: (...args: any[]) =>
-				actionFunctionRefs.current.openPosWebcamScanner(...args),
-			openRepairDetail: (...args: any[]) =>
-				actionFunctionRefs.current.openRepairDetail(...args),
-			removeFromCart: (...args: any[]) =>
-				actionFunctionRefs.current.removeFromCart(...args),
-			refreshBootstrap: (...args: any[]) =>
-				actionFunctionRefs.current.refreshBootstrap(...args),
-			refreshLowStock: (...args: any[]) =>
-				actionFunctionRefs.current.refreshLowStock(...args),
-			runTask: (...args: any[]) => actionFunctionRefs.current.runTask(...args),
-			safeDateLabel: (...args: any[]) =>
-				actionFunctionRefs.current.safeDateLabel(...args),
-			saveSettings: (...args: any[]) =>
-				actionFunctionRefs.current.saveSettings(...args),
-			setPage: (...args: any[]) => actionFunctionRefs.current.setPage(...args),
-			setSort: (...args: any[]) => actionFunctionRefs.current.setSort(...args),
-			toggleUserActivation: (...args: any[]) =>
-				actionFunctionRefs.current.toggleUserActivation(...args),
-			toggleSelectedRepairPinVisibility: (...args: any[]) =>
-				actionFunctionRefs.current.toggleSelectedRepairPinVisibility(...args),
-			toNumber: (...args: any[]) =>
-				actionFunctionRefs.current.toNumber(...args),
-			updateCartQuantity: (...args: any[]) =>
-				actionFunctionRefs.current.updateCartQuantity(...args),
-			updateCartItemDiscount: (...args: any[]) =>
-				actionFunctionRefs.current.updateCartItemDiscount(...args),
-			updateCartUnitPrice: (...args: any[]) =>
-				actionFunctionRefs.current.updateCartUnitPrice(...args),
+			addToast: (type, message) => actionFunctionRefs.current.addToast(type, message),
+			addProductByBarcode: (rawCode) => actionFunctionRefs.current.addProductByBarcode(rawCode),
+			addProductToCart: (item) => actionFunctionRefs.current.addProductToCart(item),
+			clearCart: (requireConfirmation) => actionFunctionRefs.current.clearCart(requireConfirmation),
+			changeMyPassword: () => actionFunctionRefs.current.changeMyPassword(),
+			closeInventoryModal: () => actionFunctionRefs.current.closeInventoryModal(),
+			createUserAccount: () => actionFunctionRefs.current.createUserAccount(),
+			deleteUserAccount: (user) => actionFunctionRefs.current.deleteUserAccount(user),
+			exportReport: (formatType) => actionFunctionRefs.current.exportReport(formatType),
+			finalizeSale: () => actionFunctionRefs.current.finalizeSale(),
+			quickFinalizeSale: (options) => actionFunctionRefs.current.quickFinalizeSale(options),
+			holdSale: () => actionFunctionRefs.current.holdSale(),
+			getDeliveryRemainingClass: (repair) => actionFunctionRefs.current.getDeliveryRemainingClass(repair),
+			getDeliveryRemainingLabel: (repair) => actionFunctionRefs.current.getDeliveryRemainingLabel(repair),
+			getRepairDurationClass: (repair) => actionFunctionRefs.current.getRepairDurationClass(repair),
+			getRepairDurationLabel: (repair) => actionFunctionRefs.current.getRepairDurationLabel(repair),
+			loadCustomers: () => actionFunctionRefs.current.loadCustomers(),
+			loadExpenses: () => actionFunctionRefs.current.loadExpenses(),
+			loadInventory: (pageSizeOverride) => actionFunctionRefs.current.loadInventory(pageSizeOverride),
+			loadInvoiceDetail: (invoiceId) => actionFunctionRefs.current.loadInvoiceDetail(invoiceId),
+			loadInvoices: () => actionFunctionRefs.current.loadInvoices(),
+			loadSales: () => actionFunctionRefs.current.loadSales(),
+			loadReports: (force) => actionFunctionRefs.current.loadReports(force),
+			loadRepairDetail: (repairId) => actionFunctionRefs.current.loadRepairDetail(repairId),
+			loadRepairs: () => actionFunctionRefs.current.loadRepairs(),
+			loadSettingsLists: () => actionFunctionRefs.current.loadSettingsLists(),
+			money: (value) => actionFunctionRefs.current.money(value),
+			openCreateCustomerModal: () => actionFunctionRefs.current.openCreateCustomerModal(),
+			openCreateInventoryModal: () => actionFunctionRefs.current.openCreateInventoryModal(),
+			openCreateInvoiceModal: (defaults) => actionFunctionRefs.current.openCreateInvoiceModal(defaults),
+			openCreateRepairModal: () => actionFunctionRefs.current.openCreateRepairModal(),
+			openEditCustomerModal: (customer) => actionFunctionRefs.current.openEditCustomerModal(customer),
+			openEditInventoryModal: (item) => actionFunctionRefs.current.openEditInventoryModal(item),
+			openEditInvoiceModal: (invoice) => actionFunctionRefs.current.openEditInvoiceModal(invoice),
+			openEditRepairModal: (repair) => actionFunctionRefs.current.openEditRepairModal(repair),
+			openParkedSales: () => actionFunctionRefs.current.openParkedSales(),
+			openPosWebcamScanner: () => actionFunctionRefs.current.openPosWebcamScanner(),
+			openRepairDetail: (repairId) => actionFunctionRefs.current.openRepairDetail(repairId),
+			removeFromCart: (inventoryItemId) => actionFunctionRefs.current.removeFromCart(inventoryItemId),
+			refreshBootstrap: () => actionFunctionRefs.current.refreshBootstrap(),
+			refreshLowStock: () => actionFunctionRefs.current.refreshLowStock(),
+			runTask: (task, successMessage) => actionFunctionRefs.current.runTask(task, successMessage),
+			safeDateLabel: (value) => actionFunctionRefs.current.safeDateLabel(value),
+			saveSettings: () => actionFunctionRefs.current.saveSettings(),
+			setPage: (page) => actionFunctionRefs.current.setPage(page),
+			setSort: (setter, field) => actionFunctionRefs.current.setSort(setter, field),
+			t: (key) => actionFunctionRefs.current.t(key),
+			toggleUserActivation: (user) => actionFunctionRefs.current.toggleUserActivation(user),
+			toggleSelectedRepairPinVisibility: () => actionFunctionRefs.current.toggleSelectedRepairPinVisibility(),
+			toNumber: (value, fallback) => actionFunctionRefs.current.toNumber(value, fallback),
+			updateCartQuantity: (inventoryItemId, quantity) =>
+				actionFunctionRefs.current.updateCartQuantity(inventoryItemId, quantity),
+			updateCartItemDiscount: (inventoryItemId, discountMode, discountValue) =>
+				actionFunctionRefs.current.updateCartItemDiscount(inventoryItemId, discountMode, discountValue),
+			updateCartUnitPrice: (inventoryItemId, unitPrice) =>
+				actionFunctionRefs.current.updateCartUnitPrice(inventoryItemId, unitPrice),
 		}),
 		[],
 	);
@@ -3832,21 +3456,20 @@ export default function App() {
 
 	if (page === "about" && !authSession.user) {
 		return (
-			<div
-				dir={isArabic ? "rtl" : "ltr"}
-				className="min-h-screen appbg overflow-y-auto px-6 py-12"
-			>
-				<div className="max-w-4xl mx-auto flex justify-end mb-8">
+			<div dir={isArabic ? "rtl" : "ltr"} className="appbg min-h-screen overflow-y-auto px-6 py-12">
+				<div className="mx-auto mb-8 flex max-w-4xl justify-end">
 					<button
 						onClick={() => handleSidebarSelect("dashboard")}
-						className="px-4 py-2 bg-[#1a1a1f] border border-[#2a2a35] text-[#f1f1f3] rounded-lg hover:bg-red-600/70! hover:text-white! transition text-sm font-semibold flex items-center gap-2 "
+						className="flex items-center gap-2 rounded-lg border border-[#2a2a35] bg-main-black px-4 py-2 font-semibold text-[#f1f1f3] text-sm transition hover:bg-red-600/70! hover:text-white!"
 						type="button"
 					>
 						<span>{t("common.backToApp")}</span>
 						<ArrowLeftToLine size={24} />
 					</button>
 				</div>
-				<AboutPage />
+				<Suspense fallback={<BootLoading message={t("app.loading")} />}>
+					<AboutPage />
+				</Suspense>
 			</div>
 		);
 	}
@@ -3864,7 +3487,7 @@ export default function App() {
 	const authenticatedUser = authSession.user;
 
 	return (
-		<div dir={isArabic ? "rtl" : "ltr"} className="min-h-screen appbg">
+		<div dir={isArabic ? "rtl" : "ltr"} className="appbg min-h-screen">
 			<AppDataEffects
 				isBootLoading={isBootLoading}
 				isAuthenticated={authSession.authenticated && !isSessionLocked}
@@ -3872,7 +3495,6 @@ export default function App() {
 				canViewRepairs={canViewRepairs}
 				canViewPos={canViewPos}
 				canViewExpenses={canViewExpenses}
-				canViewReports={canViewReports}
 				isAdmin={isAdmin}
 				loadCustomers={loadCustomers}
 				loadRepairs={loadRepairs}
@@ -3914,8 +3536,8 @@ export default function App() {
 					onSearchChange={handleTopSearchChange}
 				/>
 
-				<main key={page} className="px-3 py-5 page-swap">
-					{renderPage(page)}
+				<main className="page-swap min-h-[calc(100vh-9rem)] px-3 py-5">
+					<Suspense fallback={<BootLoading message={t("app.loading")} />}>{renderPage(page)}</Suspense>
 				</main>
 			</div>
 
@@ -3923,9 +3545,10 @@ export default function App() {
 
 			{isLoading ? <WorkingIndicator message={t("status.working")} /> : null}
 
-			<AppGlobalModals />
-
-			<AppRepairModal />
+			<Suspense fallback={null}>
+				{shouldMountGlobalModals ? <AppGlobalModals /> : null}
+				{isRepairModalOpen ? <AppRepairModal /> : null}
+			</Suspense>
 			{showInactivityWarningCard ? inactivityWarningView : null}
 			{showLockScreen ? lockView : null}
 		</div>

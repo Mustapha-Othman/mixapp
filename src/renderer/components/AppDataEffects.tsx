@@ -13,7 +13,6 @@ type AppDataEffectsProps = {
 	canViewRepairs: boolean;
 	canViewPos: boolean;
 	canViewExpenses: boolean;
-	canViewReports: boolean;
 	isAdmin: boolean;
 	loadCustomers: () => Promise<void>;
 	loadRepairs: () => Promise<void>;
@@ -35,7 +34,6 @@ function AppDataEffects({
 	canViewRepairs,
 	canViewPos,
 	canViewExpenses,
-	canViewReports,
 	isAdmin,
 	loadCustomers,
 	loadRepairs,
@@ -62,8 +60,7 @@ function AppDataEffects({
 		})),
 	);
 	const inventoryQuery = useInventoryStore((state) => state.inventoryQuery);
-	const { salesQuery, invoiceQuery, expenseQuery, selectedInvoiceId } =
-		useOperationsStore(
+	const { salesQuery, invoiceQuery, expenseQuery, selectedInvoiceId } = useOperationsStore(
 		useShallow((state) => ({
 			salesQuery: state.salesQuery,
 			invoiceQuery: state.invoiceQuery,
@@ -100,6 +97,7 @@ function AppDataEffects({
 	};
 
 	useEffect(() => {
+		void customerQuery;
 		if (isBootLoading || !isAuthenticated || page !== "customers") {
 			return;
 		}
@@ -107,18 +105,15 @@ function AppDataEffects({
 	}, [customerQuery, isBootLoading, isAuthenticated, page]);
 
 	useEffect(() => {
-		if (
-			isBootLoading ||
-			!isAuthenticated ||
-			!canViewRepairs ||
-			(page !== "repairs" && page !== "repair-detail")
-		) {
+		void repairQuery;
+		if (isBootLoading || !isAuthenticated || !canViewRepairs || (page !== "repairs" && page !== "repair-detail")) {
 			return;
 		}
 		void loadersRef.current.loadRepairs();
 	}, [repairQuery, isBootLoading, isAuthenticated, canViewRepairs, page]);
 
 	useEffect(() => {
+		void inventoryQuery;
 		if (
 			isBootLoading ||
 			!isAuthenticated ||
@@ -130,6 +125,7 @@ function AppDataEffects({
 	}, [inventoryQuery, isBootLoading, isAuthenticated, page]);
 
 	useEffect(() => {
+		void salesQuery;
 		if (isBootLoading || !isAuthenticated || !canViewPos || page !== "pos") {
 			return;
 		}
@@ -137,6 +133,7 @@ function AppDataEffects({
 	}, [salesQuery, isBootLoading, isAuthenticated, canViewPos, page]);
 
 	useEffect(() => {
+		void invoiceQuery;
 		if (isBootLoading || !isAuthenticated || page !== "invoices") {
 			return;
 		}
@@ -144,6 +141,7 @@ function AppDataEffects({
 	}, [invoiceQuery, isBootLoading, isAuthenticated, page]);
 
 	useEffect(() => {
+		void expenseQuery;
 		if (isBootLoading || !isAuthenticated || !canViewExpenses || page !== "expenses") {
 			return;
 		}

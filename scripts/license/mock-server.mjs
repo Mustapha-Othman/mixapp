@@ -48,8 +48,7 @@ if (!privateKeyPath) {
 
 const codesFilePath = path.resolve(
 	process.cwd(),
-	normalizeText(args["codes-file"] || process.env.UNOLITESYSTEM_LICENSE_CODES_FILE) ||
-		"license/activation-codes.json",
+	normalizeText(args["codes-file"] || process.env.UNOLITESYSTEM_LICENSE_CODES_FILE) || "license/activation-codes.json",
 );
 const port = Number.parseInt(`${args.port || process.env.PORT || "8787"}`, 10) || 8787;
 
@@ -101,28 +100,18 @@ const parseRequestBody = async (request) =>
 
 const buildLicenseFromRequest = ({ activationCode, challenge, codeEntry }) => {
 	const fingerprint =
-		challenge?.machine?.fingerprint &&
-		typeof challenge.machine.fingerprint === "object"
+		challenge?.machine?.fingerprint && typeof challenge.machine.fingerprint === "object"
 			? challenge.machine.fingerprint
 			: null;
-	const fingerprintHash = normalizeText(
-		challenge?.machine?.fingerprintHash || fingerprint?.hash,
-	).toLowerCase();
-	if (
-		!fingerprintHash ||
-		!fingerprint?.components ||
-		Object.keys(fingerprint.components).length < 1
-	) {
+	const fingerprintHash = normalizeText(challenge?.machine?.fingerprintHash || fingerprint?.hash).toLowerCase();
+	if (!fingerprintHash || !fingerprint?.components || Object.keys(fingerprint.components).length < 1) {
 		throw new Error("Valid v2 machine fingerprint is required.");
 	}
 
 	const expiresAt = ensureIsoDate(codeEntry.expiresAt, "codes.expiresAt");
 	const issuedAt = new Date().toISOString();
 	const gracePeriodDays = ensurePositiveInteger(codeEntry.gracePeriodDays, 7);
-	const allowedOfflineDays = ensurePositiveInteger(
-		codeEntry.allowedOfflineDays,
-		90,
-	);
+	const allowedOfflineDays = ensurePositiveInteger(codeEntry.allowedOfflineDays, 90);
 	const maxDevices = Math.max(1, ensurePositiveInteger(codeEntry.maxDevices, 1));
 	const features = Array.isArray(codeEntry.features)
 		? codeEntry.features.map((feature) => normalizeText(feature)).filter(Boolean)
@@ -169,10 +158,7 @@ const server = http.createServer(async (request, response) => {
 			respondJson(response, 200, { ok: true });
 			return;
 		}
-		if (
-			(request.method === "GET" || request.method === "HEAD") &&
-			request.url === "/time"
-		) {
+		if ((request.method === "GET" || request.method === "HEAD") && request.url === "/time") {
 			if (request.method === "HEAD") {
 				response.writeHead(200, {
 					"Content-Type": "application/json",
@@ -227,9 +213,7 @@ const server = http.createServer(async (request, response) => {
 		const maxDevices = Math.max(1, ensurePositiveInteger(codeEntry.maxDevices, 1));
 		const activations = Array.isArray(codeEntry.activations) ? codeEntry.activations : [];
 		const alreadyActivated = activations.some(
-			(item) =>
-				normalizeText(item?.deviceFingerprintHash).toLowerCase() ===
-				activationDeviceHash,
+			(item) => normalizeText(item?.deviceFingerprintHash).toLowerCase() === activationDeviceHash,
 		);
 		if (!alreadyActivated && activations.length >= maxDevices) {
 			respondJson(response, 403, {

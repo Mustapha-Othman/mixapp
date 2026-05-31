@@ -8,6 +8,7 @@ import type {
 	ExpenseListResult,
 	InventoryItem,
 	Invoice,
+	ReportData,
 	Sale,
 	Supplier,
 	Technician,
@@ -16,13 +17,10 @@ import type {
 type StateUpdater<T> = T | ((previous: T) => T);
 
 type SortOrder = "asc" | "desc";
+const withUpdater = <T>(nextValue: StateUpdater<T>, previous: T): T =>
+	typeof nextValue === "function" ? (nextValue as (value: T) => T)(previous) : nextValue;
 
-const withUpdater = <T,>(nextValue: StateUpdater<T>, previous: T): T =>
-	typeof nextValue === "function"
-		? (nextValue as (value: T) => T)(previous)
-		: nextValue;
-
-const emptyResult = <T,>(): ApiListResult<T> => ({
+const emptyResult = <T>(): ApiListResult<T> => ({
 	rows: [],
 	total: 0,
 	page: 1,
@@ -114,10 +112,7 @@ const INITIAL_EXPENSE_QUERY: ExpenseQueryState = {
 };
 
 const INITIAL_REPORT_RANGE: DateRange = {
-	from: format(
-		new Date(new Date().setDate(new Date().getDate() - 29)),
-		"yyyy-MM-dd",
-	),
+	from: format(new Date(new Date().setDate(new Date().getDate() - 29)), "yyyy-MM-dd"),
 	to: format(new Date(), "yyyy-MM-dd"),
 };
 
@@ -156,7 +151,7 @@ export type OperationsStoreState = {
 		| "audit-log"
 		| "cashier-activity";
 	reportRange: DateRange;
-	reportData: Record<string, any>;
+	reportData: ReportData;
 	salesQuery: SalesQueryState;
 	invoiceQuery: InvoiceQueryState;
 	expenseQuery: ExpenseQueryState;
@@ -199,7 +194,7 @@ export type OperationsStoreState = {
 		>,
 	) => void;
 	setReportRange: (nextValue: StateUpdater<DateRange>) => void;
-	setReportData: (nextValue: StateUpdater<Record<string, any>>) => void;
+	setReportData: (nextValue: StateUpdater<ReportData>) => void;
 	setSalesQuery: (nextValue: StateUpdater<SalesQueryState>) => void;
 	setInvoiceQuery: (nextValue: StateUpdater<InvoiceQueryState>) => void;
 	setExpenseQuery: (nextValue: StateUpdater<ExpenseQueryState>) => void;
@@ -225,18 +220,12 @@ export const useOperationsStore = create<OperationsStoreState>((set) => ({
 	expenseQuery: INITIAL_EXPENSE_QUERY,
 	selectedInvoiceId: null,
 	selectedInvoice: null,
-	setBootstrap: (nextValue) =>
-		set((state) => ({ bootstrap: withUpdater(nextValue, state.bootstrap) })),
-	setDashboard: (nextValue) =>
-		set((state) => ({ dashboard: withUpdater(nextValue, state.dashboard) })),
-	setSales: (nextValue) =>
-		set((state) => ({ sales: withUpdater(nextValue, state.sales) })),
-	setInvoices: (nextValue) =>
-		set((state) => ({ invoices: withUpdater(nextValue, state.invoices) })),
-	setExpenses: (nextValue) =>
-		set((state) => ({ expenses: withUpdater(nextValue, state.expenses) })),
-	setSuppliers: (nextValue) =>
-		set((state) => ({ suppliers: withUpdater(nextValue, state.suppliers) })),
+	setBootstrap: (nextValue) => set((state) => ({ bootstrap: withUpdater(nextValue, state.bootstrap) })),
+	setDashboard: (nextValue) => set((state) => ({ dashboard: withUpdater(nextValue, state.dashboard) })),
+	setSales: (nextValue) => set((state) => ({ sales: withUpdater(nextValue, state.sales) })),
+	setInvoices: (nextValue) => set((state) => ({ invoices: withUpdater(nextValue, state.invoices) })),
+	setExpenses: (nextValue) => set((state) => ({ expenses: withUpdater(nextValue, state.expenses) })),
+	setSuppliers: (nextValue) => set((state) => ({ suppliers: withUpdater(nextValue, state.suppliers) })),
 	setTechnicians: (nextValue) =>
 		set((state) => ({
 			technicians: withUpdater(nextValue, state.technicians),
@@ -245,18 +234,12 @@ export const useOperationsStore = create<OperationsStoreState>((set) => ({
 		set((state) => ({
 			lowStockItems: withUpdater(nextValue, state.lowStockItems),
 		})),
-	setReportTab: (nextValue) =>
-		set((state) => ({ reportTab: withUpdater(nextValue, state.reportTab) })),
-	setReportRange: (nextValue) =>
-		set((state) => ({ reportRange: withUpdater(nextValue, state.reportRange) })),
-	setReportData: (nextValue) =>
-		set((state) => ({ reportData: withUpdater(nextValue, state.reportData) })),
-	setSalesQuery: (nextValue) =>
-		set((state) => ({ salesQuery: withUpdater(nextValue, state.salesQuery) })),
-	setInvoiceQuery: (nextValue) =>
-		set((state) => ({ invoiceQuery: withUpdater(nextValue, state.invoiceQuery) })),
-	setExpenseQuery: (nextValue) =>
-		set((state) => ({ expenseQuery: withUpdater(nextValue, state.expenseQuery) })),
+	setReportTab: (nextValue) => set((state) => ({ reportTab: withUpdater(nextValue, state.reportTab) })),
+	setReportRange: (nextValue) => set((state) => ({ reportRange: withUpdater(nextValue, state.reportRange) })),
+	setReportData: (nextValue) => set((state) => ({ reportData: withUpdater(nextValue, state.reportData) })),
+	setSalesQuery: (nextValue) => set((state) => ({ salesQuery: withUpdater(nextValue, state.salesQuery) })),
+	setInvoiceQuery: (nextValue) => set((state) => ({ invoiceQuery: withUpdater(nextValue, state.invoiceQuery) })),
+	setExpenseQuery: (nextValue) => set((state) => ({ expenseQuery: withUpdater(nextValue, state.expenseQuery) })),
 	setSelectedInvoiceId: (nextValue) =>
 		set((state) => ({
 			selectedInvoiceId: withUpdater(nextValue, state.selectedInvoiceId),

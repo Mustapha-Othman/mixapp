@@ -1,10 +1,7 @@
 const { FusesPlugin } = require("@electron-forge/plugin-fuses");
 const { FuseV1Options, FuseVersion } = require("@electron/fuses");
 
-const LICENSE_RUNTIME_FILES = new Set([
-	"/license/public-key.pem",
-	"/license/keys/public.pem",
-]);
+const LICENSE_RUNTIME_FILES = new Set(["/license/public-key.pem", "/license/keys/public.pem"]);
 
 const shouldIgnoreFile = (filePath) => {
 	if (!filePath) {
@@ -40,10 +37,7 @@ const shouldIgnoreFile = (filePath) => {
 		return false;
 	}
 
-	if (
-		filePath === "/node_modules/.prisma" ||
-		filePath.startsWith("/node_modules/.prisma/")
-	) {
+	if (filePath === "/node_modules/.prisma" || filePath.startsWith("/node_modules/.prisma/")) {
 		return false;
 	}
 
@@ -79,13 +73,9 @@ const winMaker = new MakerNSIS({
 module.exports = {
 	packagerConfig: {
 		asar: {
-			unpack:
-				"{**/node_modules/.prisma/client/*.node,**/node_modules/better-sqlite3/build/Release/*.node}",
+			unpack: "{**/node_modules/.prisma/client/*.node,**/node_modules/better-sqlite3/build/Release/*.node}",
 		},
-		icon:
-			process.platform === "darwin"
-				? "./public/icons/mac/icon"
-				: "./public/icons/win/icon",
+		icon: process.platform === "darwin" ? "./public/icons/mac/icon" : "./public/icons/win/icon",
 		appBundleId: "com.mustapha.unolitesystem",
 		executableName: "uno-lite-system",
 		ignore: shouldIgnoreFile,

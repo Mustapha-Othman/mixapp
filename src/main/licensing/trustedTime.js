@@ -93,9 +93,7 @@ class TrustedTimeService {
 		if (this.safeStorage.isEncryptionAvailable()) {
 			return {
 				algorithm: "safeStorage",
-				data: Buffer.from(this.safeStorage.encryptString(secret)).toString(
-					"base64",
-				),
+				data: Buffer.from(this.safeStorage.encryptString(secret)).toString("base64"),
 			};
 		}
 		if (this.app.isPackaged) {
@@ -152,10 +150,7 @@ class TrustedTimeService {
 	signState(state) {
 		const unsigned = { ...state };
 		delete unsigned.signature;
-		return crypto
-			.createHmac("sha256", this.secret)
-			.update(stableStringify(unsigned))
-			.digest("hex");
+		return crypto.createHmac("sha256", this.secret).update(stableStringify(unsigned)).digest("hex");
 	}
 
 	isValidState(candidate) {
@@ -168,10 +163,7 @@ class TrustedTimeService {
 		if (!candidate.signature || candidate.signature !== this.signState(candidate)) {
 			return false;
 		}
-		return Boolean(
-			asIsoDate(candidate.lastTrustedTime) &&
-				asIsoDate(candidate.lastWallClockSeen),
-		);
+		return Boolean(asIsoDate(candidate.lastTrustedTime) && asIsoDate(candidate.lastWallClockSeen));
 	}
 
 	async loadBestState() {
@@ -184,8 +176,7 @@ class TrustedTimeService {
 		}
 		candidates.sort(
 			(a, b) =>
-				new Date(b.updatedAt || b.lastTrustedTime).getTime() -
-				new Date(a.updatedAt || a.lastTrustedTime).getTime(),
+				new Date(b.updatedAt || b.lastTrustedTime).getTime() - new Date(a.updatedAt || a.lastTrustedTime).getTime(),
 		);
 		return candidates[0] || null;
 	}
@@ -207,37 +198,24 @@ class TrustedTimeService {
 
 	evaluate({ networkTimeOffset = 0, isSynced = false } = {}) {
 		const wallNowMs = Date.now();
-		const wallNowIso = new Date(wallNowMs).toISOString();
 		const networkNowMs = wallNowMs + Number(networkTimeOffset || 0);
 		const lastTrustedMs = new Date(this.state?.lastTrustedTime || 0).getTime();
 		const lastWallMs = new Date(this.state?.lastWallClockSeen || 0).getTime();
-		const rollbackDetected =
-			lastWallMs > 0 && wallNowMs < lastWallMs - CLOCK_ROLLBACK_TOLERANCE_MS;
-		const trustedNowMs = isSynced
-			? networkNowMs
-			: Math.max(wallNowMs, Number.isNaN(lastTrustedMs) ? 0 : lastTrustedMs);
+		const rollbackDetected = lastWallMs > 0 && wallNowMs < lastWallMs - CLOCK_ROLLBACK_TOLERANCE_MS;
+		const trustedNowMs = isSynced ? networkNowMs : Math.max(wallNowMs, Number.isNaN(lastTrustedMs) ? 0 : lastTrustedMs);
 		const trustedNowIso = new Date(trustedNowMs).toISOString();
-		const nextTrustedMs = Math.max(
-			Number.isNaN(lastTrustedMs) ? 0 : lastTrustedMs,
-			trustedNowMs,
-		);
-		const nextWallMs = Math.max(
-			Number.isNaN(lastWallMs) ? 0 : lastWallMs,
-			rollbackDetected ? lastWallMs : wallNowMs,
-		);
+		const nextTrustedMs = Math.max(Number.isNaN(lastTrustedMs) ? 0 : lastTrustedMs, trustedNowMs);
+		const nextWallMs = Math.max(Number.isNaN(lastWallMs) ? 0 : lastWallMs, rollbackDetected ? lastWallMs : wallNowMs);
 
 		this.state = {
 			...(this.state || {}),
 			version: STATE_VERSION,
 			lastTrustedTime: new Date(nextTrustedMs).toISOString(),
-			lastServerTime: isSynced
-				? trustedNowIso
-				: this.state?.lastServerTime || null,
+			lastServerTime: isSynced ? trustedNowIso : this.state?.lastServerTime || null,
 			lastWallClockSeen: new Date(nextWallMs).toISOString(),
 			lastMonotonicMs: Math.round(performance.now()),
 			lastTimeSource: isSynced ? "server" : "local",
-			rollbackCount:
-				Number(this.state?.rollbackCount || 0) + (rollbackDetected ? 1 : 0),
+			rollbackCount: Number(this.state?.rollbackCount || 0) + (rollbackDetected ? 1 : 0),
 		};
 
 		void this.persist(isSynced || rollbackDetected);
@@ -252,5 +230,4 @@ class TrustedTimeService {
 	}
 }
 
-export const createTrustedTimeService = (options) =>
-	new TrustedTimeService(options);
+export const createTrustedTimeService = (options) => new TrustedTimeService(options);

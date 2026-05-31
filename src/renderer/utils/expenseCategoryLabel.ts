@@ -2,10 +2,7 @@ import type { ExpenseCategory } from "../../types/database";
 
 type Translate = (key: string) => string;
 
-export const translateExpenseCategory = (
-	category: ExpenseCategory | string,
-	t: Translate,
-): string => {
+export const translateExpenseCategory = (category: ExpenseCategory | string, t: Translate): string => {
 	switch (category) {
 		case "RENT":
 			return t("expenses.categoryRent");

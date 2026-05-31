@@ -43,6 +43,7 @@
 	--text: #f1f1f3;
 	--muted: #6b7280;
 	--subtle: #9ca3af;
+  --white: #1a1a1f;
 	--bg-gradient-start: #171722;
 	--scroll-track: #121217;
 	--scroll-thumb: #2a2a35;
@@ -59,6 +60,7 @@ html[data-theme="light"] {
 	--bg: #f4f6fb;
 	--surface: #ffffff;
 	--border: #d7dce8;
+  --white: #ffffff;
 	--text: #141924;
 	--muted: #5f6a82;
 	--subtle: #74809a;
@@ -135,23 +137,16 @@ button:active {
 	transform: scale(0.96);
 }
 
+nav[aria-label="Primary"] button:active {
+	transform: none;
+}
+
 .animate-page {
 	animation: none;
 }
 
 .page-swap {
-	animation: page-swap-in 90ms ease-out;
-}
-
-@keyframes page-swap-in {
-	from {
-		opacity: 0.92;
-		transform: translateY(2px);
-	}
-	to {
-		opacity: 1;
-		transform: translateY(0);
-	}
+	animation: none;
 }
 
 /* Premium Custom Scrollbars */
@@ -207,6 +202,10 @@ button:active {
 
 .modal-footer {
 	border-top: 1px solid var(--border);
+}
+
+html[data-theme="light"] .bg-main-black {
+	background-color: var(--bg) !important;
 }
 
 html[data-theme="light"] .bg-\[\#0f0f10\] {

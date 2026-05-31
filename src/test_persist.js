@@ -1,6 +1,6 @@
-import path from "node:path";
-import fs from "node:fs/promises";
 import fssync from "node:fs";
+import fs from "node:fs/promises";
+import path from "node:path";
 
 const INVENTORY_IMAGE_DIRECTORY = "inventory-images";
 
@@ -24,16 +24,14 @@ const resolveExistingFilePath = (value) => {
 	// Mock fileURLToPath handling
 	if (parsedValue.startsWith("file://")) {
 		try {
-			const { fileURLToPath } = require("url");
+			const { fileURLToPath } = require("node:url");
 			candidatePaths.add(fileURLToPath(parsedValue));
 		} catch {}
 	}
 
 	for (const candidate of candidatePaths) {
 		if (!candidate) continue;
-		const absoluteCandidate = path.isAbsolute(candidate)
-			? candidate
-			: path.resolve(process.cwd(), candidate);
+		const absoluteCandidate = path.isAbsolute(candidate) ? candidate : path.resolve(process.cwd(), candidate);
 
 		if (!fssync.existsSync(absoluteCandidate)) continue;
 		const stats = fssync.statSync(absoluteCandidate);
@@ -49,10 +47,7 @@ const toComparablePathKey = (value) => {
 	return process.platform === "win32" ? absolutePath.toLowerCase() : absolutePath;
 };
 
-const persistInventoryImage = async (
-	sourcePathInput,
-	existingImagePath = null,
-) => {
+const persistInventoryImage = async (sourcePathInput, existingImagePath = null) => {
 	const sourcePath = resolveExistingFilePath(sourcePathInput);
 	if (!sourcePath) {
 		throw new Error("Selected inventory image path does not exist.");
@@ -66,11 +61,7 @@ const persistInventoryImage = async (
 
 	const sourceComparablePath = toComparablePathKey(sourcePath);
 	const existingComparablePath = toComparablePathKey(existingImagePath);
-	if (
-		sourceComparablePath &&
-		existingComparablePath &&
-		sourceComparablePath === existingComparablePath
-	) {
+	if (sourceComparablePath && existingComparablePath && sourceComparablePath === existingComparablePath) {
 		return existingImagePath;
 	}
 
@@ -85,11 +76,11 @@ const persistInventoryImage = async (
 
 async function test() {
 	try {
-        const tempImage = path.join(process.cwd(), "test_temp_img.jpg");
-        await fs.writeFile(tempImage, "fake image");
+		const tempImage = path.join(process.cwd(), "test_temp_img.jpg");
+		await fs.writeFile(tempImage, "fake image");
 		const result = await persistInventoryImage(tempImage, null);
 		console.log("Success:", result);
-	} catch(e) {
+	} catch (e) {
 		console.error("Error:", e);
 	}
 }

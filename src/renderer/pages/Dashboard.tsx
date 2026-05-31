@@ -40,6 +40,7 @@ import {
 import { useShallow } from "zustand/react/shallow";
 import type {
 	AppConfig,
+	DashboardOverview,
 	DebtListResult,
 	InventoryItem,
 	Invoice,
@@ -52,15 +53,13 @@ import { useAppActionsStore } from "../stores/appActionsStore";
 import { useInventoryStore } from "../stores/inventoryStore";
 import { useOperationsStore } from "../stores/operationsStore";
 import { useUiStore } from "../stores/uiStore";
-import {
-	EmptyState,
-	MetricCard,
-	Section,
-	type DashboardIcon,
-} from "./dashboard/DashboardPrimitives";
+import { type DashboardIcon, EmptyState, MetricCard, Section } from "./dashboard/DashboardPrimitives";
 
 type BusinessStatusLevel = "critical" | "warning" | "healthy";
 type AlertLevel = "critical" | "warning" | "info" | "success";
+type DashboardMonthComparisonRow = DashboardOverview["middleRow"]["revenueThisMonthVsLastMonth"][number];
+type DashboardTopSellingRow = DashboardOverview["middleRow"]["topSellingProductsThisWeek"][number];
+type DashboardRecentTransaction = DashboardOverview["bottomRow"]["recentTransactions"][number];
 
 type DashboardFocusData = {
 	activeDebts: DebtListResult | null;
@@ -108,29 +107,22 @@ const PAGE_PATHS = {
 	invoices: "/invoices",
 } as const;
 
-const ALERT_STYLES: Record<
-	AlertLevel,
-	{ icon: DashboardIcon; className: string }
-> = {
+const ALERT_STYLES: Record<AlertLevel, { icon: DashboardIcon; className: string }> = {
 	critical: {
 		icon: AlertTriangle,
-		className:
-			"border-[#ef4444]/45 bg-[#ef4444]/10 text-[#991b1b] dark:text-[#fecaca]",
+		className: "border-[#ef4444]/45 bg-[#ef4444]/10 text-[#991b1b] dark:text-[#fecaca]",
 	},
 	warning: {
 		icon: BellRing,
-		className:
-			"border-[#f59e0b]/45 bg-[#f59e0b]/10 text-[#92400e] dark:text-[#fde68a]",
+		className: "border-[#f59e0b]/45 bg-[#f59e0b]/10 text-[#92400e] dark:text-[#fde68a]",
 	},
 	info: {
 		icon: Activity,
-		className:
-			"border-[#3b82f6]/40 bg-[#3b82f6]/10 text-[#1d4ed8] dark:text-[#bfdbfe]",
+		className: "border-[#3b82f6]/40 bg-[#3b82f6]/10 text-[#1d4ed8] dark:text-[#bfdbfe]",
 	},
 	success: {
 		icon: CheckCircle2,
-		className:
-			"border-[#22c55e]/40 bg-[#22c55e]/10 text-[#166534] dark:text-[#bbf7d0]",
+		className: "border-[#22c55e]/40 bg-[#22c55e]/10 text-[#166534] dark:text-[#bbf7d0]",
 	},
 };
 
@@ -141,7 +133,7 @@ const toNumber = (value: unknown, fallback = 0) => {
 
 const clampPercent = (value: number) => Math.max(0, Math.min(100, value));
 
-const sumRows = (rows: any[] | undefined, key: string) =>
+const sumRows = (rows: DashboardMonthComparisonRow[] | undefined, key: "thisMonth" | "lastMonth") =>
 	(rows || []).reduce((total, row) => total + toNumber(row?.[key], 0), 0);
 
 const isPastDate = (value: string | null | undefined) => {
@@ -158,47 +150,35 @@ const isPastDate = (value: string | null | undefined) => {
 function DashboardPage() {
 	const { uiLanguage } = useLang();
 	const navigate = useNavigate();
-	const text = useCallback(
-		(en: string, ar: string) => (uiLanguage === "ar" ? ar : en),
-		[uiLanguage],
-	);
+	const text = useCallback((en: string, ar: string) => (uiLanguage === "ar" ? ar : en), [uiLanguage]);
 	const { dashboard, lowStockItems } = useOperationsStore(
 		useShallow((state) => ({
 			dashboard: state.dashboard,
 			lowStockItems: state.lowStockItems,
 		})),
 	);
-	const { setPage, setInventoryWorkspaceTab, setIsExpenseModalOpen } =
-		useUiStore(
-			useShallow((state) => ({
-				setPage: state.setPage,
-				setInventoryWorkspaceTab: state.setInventoryWorkspaceTab,
-				setIsExpenseModalOpen: state.setIsExpenseModalOpen,
-			})),
-		);
-	const setInventoryQuery = useInventoryStore(
-		(state) => state.setInventoryQuery,
-	);
-	const {
-		money,
-		safeDateLabel,
-		api,
-		openCreateRepairModal,
-		openCreateInventoryModal,
-		openCreateInvoiceModal,
-	} = useAppActionsStore(
+	const { setPage, setInventoryWorkspaceTab, setIsExpenseModalOpen, setIsDebtModalOpen } = useUiStore(
 		useShallow((state) => ({
-			money: state.actions.money,
-			safeDateLabel: state.actions.safeDateLabel,
-			api: state.actions.api,
-			openCreateRepairModal: state.actions.openCreateRepairModal,
-			openCreateInventoryModal: state.actions.openCreateInventoryModal,
-			openCreateInvoiceModal: state.actions.openCreateInvoiceModal,
+			setPage: state.setPage,
+			setInventoryWorkspaceTab: state.setInventoryWorkspaceTab,
+			setIsExpenseModalOpen: state.setIsExpenseModalOpen,
+			setIsDebtModalOpen: state.setIsDebtModalOpen,
 		})),
 	);
+	const setInventoryQuery = useInventoryStore((state) => state.setInventoryQuery);
+	const { money, safeDateLabel, api, openCreateRepairModal, openCreateInventoryModal, openCreateInvoiceModal } =
+		useAppActionsStore(
+			useShallow((state) => ({
+				money: state.actions.money,
+				safeDateLabel: state.actions.safeDateLabel,
+				api: state.actions.api,
+				openCreateRepairModal: state.actions.openCreateRepairModal,
+				openCreateInventoryModal: state.actions.openCreateInventoryModal,
+				openCreateInvoiceModal: state.actions.openCreateInvoiceModal,
+			})),
+		);
 	const [appConfig, setAppConfig] = useState<AppConfig | null>(null);
-	const [focusData, setFocusData] =
-		useState<DashboardFocusData>(EMPTY_FOCUS_DATA);
+	const [focusData, setFocusData] = useState<DashboardFocusData>(EMPTY_FOCUS_DATA);
 
 	useEffect(() => {
 		let active = true;
@@ -231,98 +211,81 @@ function DashboardPage() {
 				openRepairs,
 				invoices,
 			] = await Promise.allSettled([
-					api.debts?.getAll?.({
-						scope: "ACTIVE",
-						status: "OPEN",
-						remainingOnly: true,
-						page: 1,
-						pageSize: 6,
-						sortBy: "dueDate",
-						sortOrder: "asc",
-					}),
-					api.debts?.getAll?.({
-						scope: "OVERDUE",
-						debtType: "OWED_TO_ME",
-						remainingOnly: true,
-						page: 1,
-						pageSize: 1,
-						sortBy: "dueDate",
-						sortOrder: "asc",
-					}),
-					api.debts?.getAll?.({
-						scope: "OVERDUE",
-						debtType: "OWE",
-						remainingOnly: true,
-						page: 1,
-						pageSize: 1,
-						sortBy: "dueDate",
-						sortOrder: "asc",
-					}),
-					api.debts?.getAll?.({
-						scope: "UPCOMING",
-						debtType: "OWED_TO_ME",
-						upcomingDays: 7,
-						remainingOnly: true,
-						page: 1,
-						pageSize: 1,
-						sortBy: "dueDate",
-						sortOrder: "asc",
-					}),
-					api.debts?.getAll?.({
-						scope: "UPCOMING",
-						debtType: "OWE",
-						upcomingDays: 7,
-						remainingOnly: true,
-						page: 1,
-						pageSize: 1,
-						sortBy: "dueDate",
-						sortOrder: "asc",
-					}),
-					api.repairs?.getAll?.({
-						page: 1,
-						pageSize: 8,
-						sortBy: "updatedAt",
-						sortOrder: "desc",
-					}),
-					api.invoices?.getAll?.({
-						page: 1,
-						pageSize: 6,
-						sortBy: "createdAt",
-						sortOrder: "desc",
-					}),
-				]);
+				api.debts?.getAll?.({
+					scope: "ACTIVE",
+					status: "OPEN",
+					remainingOnly: true,
+					page: 1,
+					pageSize: 6,
+					sortBy: "dueDate",
+					sortOrder: "asc",
+				}),
+				api.debts?.getAll?.({
+					scope: "OVERDUE",
+					debtType: "OWED_TO_ME",
+					remainingOnly: true,
+					page: 1,
+					pageSize: 1,
+					sortBy: "dueDate",
+					sortOrder: "asc",
+				}),
+				api.debts?.getAll?.({
+					scope: "OVERDUE",
+					debtType: "OWE",
+					remainingOnly: true,
+					page: 1,
+					pageSize: 1,
+					sortBy: "dueDate",
+					sortOrder: "asc",
+				}),
+				api.debts?.getAll?.({
+					scope: "UPCOMING",
+					debtType: "OWED_TO_ME",
+					upcomingDays: 7,
+					remainingOnly: true,
+					page: 1,
+					pageSize: 1,
+					sortBy: "dueDate",
+					sortOrder: "asc",
+				}),
+				api.debts?.getAll?.({
+					scope: "UPCOMING",
+					debtType: "OWE",
+					upcomingDays: 7,
+					remainingOnly: true,
+					page: 1,
+					pageSize: 1,
+					sortBy: "dueDate",
+					sortOrder: "asc",
+				}),
+				api.repairs?.getAll?.({
+					page: 1,
+					pageSize: 8,
+				}),
+				api.invoices?.getAll?.({
+					page: 1,
+					pageSize: 6,
+					sortBy: "createdAt",
+					sortOrder: "desc",
+				}),
+			]);
 			if (!active) {
 				return;
 			}
 			setFocusData({
-				activeDebts:
-					activeDebts.status === "fulfilled" ? activeDebts.value || null : null,
-				overdueDebtsOwedToMe:
-					overdueDebtsOwedToMe.status === "fulfilled"
-						? overdueDebtsOwedToMe.value || null
-						: null,
-				overdueDebtsIOwe:
-					overdueDebtsIOwe.status === "fulfilled"
-						? overdueDebtsIOwe.value || null
-						: null,
+				activeDebts: activeDebts.status === "fulfilled" ? activeDebts.value || null : null,
+				overdueDebtsOwedToMe: overdueDebtsOwedToMe.status === "fulfilled" ? overdueDebtsOwedToMe.value || null : null,
+				overdueDebtsIOwe: overdueDebtsIOwe.status === "fulfilled" ? overdueDebtsIOwe.value || null : null,
 				upcomingDebtsOwedToMe:
-					upcomingDebtsOwedToMe.status === "fulfilled"
-						? upcomingDebtsOwedToMe.value || null
-						: null,
-				upcomingDebtsIOwe:
-					upcomingDebtsIOwe.status === "fulfilled"
-						? upcomingDebtsIOwe.value || null
-						: null,
+					upcomingDebtsOwedToMe.status === "fulfilled" ? upcomingDebtsOwedToMe.value || null : null,
+				upcomingDebtsIOwe: upcomingDebtsIOwe.status === "fulfilled" ? upcomingDebtsIOwe.value || null : null,
 				openRepairs:
 					openRepairs.status === "fulfilled"
 						? (openRepairs.value?.rows || []).filter(
-								(repair: RepairJob) =>
-									repair.status !== "DELIVERED" &&
-									repair.status !== "CANCELLED",
+								(repair: RepairJob) => repair.status !== "DELIVERED" && repair.status !== "CANCELLED",
 							)
 						: [],
-				recentInvoices:
-					invoices.status === "fulfilled" ? invoices.value?.rows || [] : [],
+				recentInvoices: invoices.status === "fulfilled" ? invoices.value?.rows || [] : [],
 			});
 		};
 		void loadFocusData();
@@ -332,16 +295,7 @@ function DashboardPage() {
 	}, [api]);
 
 	const openPage = useCallback(
-		(
-			page:
-				| "pos"
-				| "repairs"
-				| "inventory"
-				| "customers"
-				| "reports"
-				| "debts"
-				| "invoices",
-		) => {
+		(page: "pos" | "repairs" | "inventory" | "customers" | "reports" | "debts" | "invoices") => {
 			setPage(page);
 			navigate(PAGE_PATHS[page]);
 		},
@@ -350,7 +304,7 @@ function DashboardPage() {
 
 	const openRefillQueue = useCallback(() => {
 		setInventoryWorkspaceTab("stock");
-		setInventoryQuery((prev: any) => ({
+		setInventoryQuery((prev) => ({
 			...prev,
 			page: 1,
 			stockState: "REFILL",
@@ -360,9 +314,9 @@ function DashboardPage() {
 		openPage("inventory");
 	}, [openPage, setInventoryQuery, setInventoryWorkspaceTab]);
 
-	const topRow = (dashboard as any)?.topRow;
-	const middleRow = (dashboard as any)?.middleRow;
-	const bottomRow = (dashboard as any)?.bottomRow;
+	const topRow = dashboard?.topRow;
+	const middleRow = dashboard?.middleRow;
+	const bottomRow = dashboard?.bottomRow;
 
 	const derived = useMemo(() => {
 		const revenueRows = Array.isArray(middleRow?.revenueThisMonthVsLastMonth)
@@ -383,21 +337,11 @@ function DashboardPage() {
 		const openRepairs = toNumber(topRow?.activeRepairs, 0);
 		const readyRepairs = toNumber(topRow?.readyRepairsToday, 0);
 		const lowStockCount = toNumber(bottomRow?.lowStockAlerts?.count, 0);
-		const inventoryRetail = toNumber(
-			(dashboard as any)?.totalInventoryValueRetail,
-			0,
-		);
-		const inventoryCost = toNumber(
-			(dashboard as any)?.totalInventoryValueCost,
-			0,
-		);
+		const inventoryRetail = toNumber(dashboard?.totalInventoryValueRetail, 0);
+		const inventoryCost = toNumber(dashboard?.totalInventoryValueCost, 0);
 		const invoicesToday = toNumber(topRow?.todayTransactions, 0);
-		const overdueRepairs = focusData.openRepairs.filter((repair) =>
-			isPastDate(repair.estimatedCompletionDate),
-		);
-		const waitingParts = focusData.openRepairs.filter(
-			(repair) => repair.status === "WAITING_PARTS",
-		);
+		const overdueRepairs = focusData.openRepairs.filter((repair) => isPastDate(repair.estimatedCompletionDate));
+		const waitingParts = focusData.openRepairs.filter((repair) => repair.status === "WAITING_PARTS");
 
 		return {
 			revenueRows,
@@ -423,32 +367,17 @@ function DashboardPage() {
 
 	const statusRows = useMemo(() => {
 		const cashPositionNow = toNumber(bottomRow?.cashPositionNow, 0);
-		const outstandingRepairValue = toNumber(
-			bottomRow?.outstandingRepairValue,
-			0,
-		);
-		const lowStockRiskValue = toNumber(
-			bottomRow?.lowStockAlerts?.valueAtRisk,
-			0,
-		);
-		const cashCriticalThreshold = toNumber(
-			appConfig?.dashboardCashCriticalAmount,
-			0,
-		);
-		const cashWarningThreshold = Math.max(
-			cashCriticalThreshold,
-			toNumber(appConfig?.dashboardCashWarningAmount, 1000),
-		);
+		const outstandingRepairValue = toNumber(bottomRow?.outstandingRepairValue, 0);
+		const lowStockRiskValue = toNumber(bottomRow?.lowStockAlerts?.valueAtRisk, 0);
+		const cashCriticalThreshold = toNumber(appConfig?.dashboardCashCriticalAmount, 0);
+		const cashWarningThreshold = Math.max(cashCriticalThreshold, toNumber(appConfig?.dashboardCashWarningAmount, 1000));
 		const outstandingCriticalThreshold = Math.max(
 			0,
 			toNumber(appConfig?.dashboardOutstandingRepairCriticalAmount, 25000),
 		);
 		const outstandingWarningThreshold = Math.min(
 			outstandingCriticalThreshold,
-			Math.max(
-				0,
-				toNumber(appConfig?.dashboardOutstandingRepairWarningAmount, 10000),
-			),
+			Math.max(0, toNumber(appConfig?.dashboardOutstandingRepairWarningAmount, 10000)),
 		);
 		const lowStockCountCriticalThreshold = Math.max(
 			0,
@@ -456,10 +385,7 @@ function DashboardPage() {
 		);
 		const lowStockCountWarningThreshold = Math.min(
 			lowStockCountCriticalThreshold,
-			Math.max(
-				0,
-				Math.round(toNumber(appConfig?.dashboardLowStockCountWarning, 5)),
-			),
+			Math.max(0, Math.round(toNumber(appConfig?.dashboardLowStockCountWarning, 5))),
 		);
 		const lowStockValueCriticalThreshold = Math.max(
 			0,
@@ -467,10 +393,7 @@ function DashboardPage() {
 		);
 		const lowStockValueWarningThreshold = Math.min(
 			lowStockValueCriticalThreshold,
-			Math.max(
-				0,
-				toNumber(appConfig?.dashboardLowStockValueWarningAmount, 10000),
-			),
+			Math.max(0, toNumber(appConfig?.dashboardLowStockValueWarningAmount, 10000)),
 		);
 		const cashLevel: BusinessStatusLevel =
 			cashPositionNow < cashCriticalThreshold
@@ -479,23 +402,17 @@ function DashboardPage() {
 					? "warning"
 					: "healthy";
 		const outstandingLevel: BusinessStatusLevel =
-			outstandingCriticalThreshold > 0 &&
-			outstandingRepairValue >= outstandingCriticalThreshold
+			outstandingCriticalThreshold > 0 && outstandingRepairValue >= outstandingCriticalThreshold
 				? "critical"
-				: outstandingWarningThreshold > 0 &&
-						outstandingRepairValue >= outstandingWarningThreshold
+				: outstandingWarningThreshold > 0 && outstandingRepairValue >= outstandingWarningThreshold
 					? "warning"
 					: "healthy";
 		const stockLevel: BusinessStatusLevel =
-			(lowStockCountCriticalThreshold > 0 &&
-				derived.lowStockCount >= lowStockCountCriticalThreshold) ||
-			(lowStockValueCriticalThreshold > 0 &&
-				lowStockRiskValue >= lowStockValueCriticalThreshold)
+			(lowStockCountCriticalThreshold > 0 && derived.lowStockCount >= lowStockCountCriticalThreshold) ||
+			(lowStockValueCriticalThreshold > 0 && lowStockRiskValue >= lowStockValueCriticalThreshold)
 				? "critical"
-				: (lowStockCountWarningThreshold > 0 &&
-							derived.lowStockCount >= lowStockCountWarningThreshold) ||
-						(lowStockValueWarningThreshold > 0 &&
-							lowStockRiskValue >= lowStockValueWarningThreshold)
+				: (lowStockCountWarningThreshold > 0 && derived.lowStockCount >= lowStockCountWarningThreshold) ||
+						(lowStockValueWarningThreshold > 0 && lowStockRiskValue >= lowStockValueWarningThreshold)
 					? "warning"
 					: "healthy";
 		return [
@@ -518,9 +435,7 @@ function DashboardPage() {
 				level: stockLevel,
 				title: text("Stock alerts", "تنبيهات المخزون"),
 				value: `${derived.lowStockCount}`,
-				helper: `${text("Value at risk", "قيمة معرضة للخطر")} ${money(
-					lowStockRiskValue,
-				)}`,
+				helper: `${text("Value at risk", "قيمة معرضة للخطر")} ${money(lowStockRiskValue)}`,
 			},
 		].sort((left, right) => {
 			const rank: Record<BusinessStatusLevel, number> = {
@@ -547,9 +462,7 @@ function DashboardPage() {
 				value: money(derived.monthRevenue),
 				change:
 					derived.lastMonthRevenue > 0
-						? ((derived.monthRevenue - derived.lastMonthRevenue) /
-								derived.lastMonthRevenue) *
-							100
+						? ((derived.monthRevenue - derived.lastMonthRevenue) / derived.lastMonthRevenue) * 100
 						: null,
 				icon: TrendingUp,
 				color: "#3b82f6",
@@ -568,9 +481,7 @@ function DashboardPage() {
 				value: money(derived.monthExpenses),
 				change:
 					derived.lastMonthExpenses > 0
-						? ((derived.monthExpenses - derived.lastMonthExpenses) /
-								derived.lastMonthExpenses) *
-							100
+						? ((derived.monthExpenses - derived.lastMonthExpenses) / derived.lastMonthExpenses) * 100
 						: null,
 				icon: CreditCard,
 				color: "#f59e0b",
@@ -621,10 +532,7 @@ function DashboardPage() {
 			actionLabel: string;
 			onClick: () => void;
 		}> = [];
-		const overdueOwedToMeCount = toNumber(
-			focusData.overdueDebtsOwedToMe?.summary?.overdueCount,
-			0,
-		);
+		const overdueOwedToMeCount = toNumber(focusData.overdueDebtsOwedToMe?.summary?.overdueCount, 0);
 		if (overdueOwedToMeCount > 0) {
 			rows.push({
 				key: "overdue-debts-owed-to-me",
@@ -637,10 +545,7 @@ function DashboardPage() {
 				onClick: () => openPage("debts"),
 			});
 		}
-		const overdueIOweCount = toNumber(
-			focusData.overdueDebtsIOwe?.summary?.overdueCount,
-			0,
-		);
+		const overdueIOweCount = toNumber(focusData.overdueDebtsIOwe?.summary?.overdueCount, 0);
 		if (overdueIOweCount > 0) {
 			rows.push({
 				key: "overdue-debts-i-owe",
@@ -653,39 +558,27 @@ function DashboardPage() {
 				onClick: () => openPage("debts"),
 			});
 		}
-		const upcomingOwedToMeCount = toNumber(
-			focusData.upcomingDebtsOwedToMe?.summary?.upcomingCount,
-			0,
-		);
+		const upcomingOwedToMeCount = toNumber(focusData.upcomingDebtsOwedToMe?.summary?.upcomingCount, 0);
 		if (upcomingOwedToMeCount > 0) {
 			rows.push({
 				key: "upcoming-debts-owed-to-me",
 				level: "warning",
 				title: text("Receivables due soon", "ديون لك اقترب موعدها"),
 				body: `${upcomingOwedToMeCount} ${text("due within 7 days", "خلال 7 أيام")} - ${money(
-					toNumber(
-						focusData.upcomingDebtsOwedToMe?.summary?.upcomingRemaining,
-						0,
-					),
+					toNumber(focusData.upcomingDebtsOwedToMe?.summary?.upcomingRemaining, 0),
 				)}`,
 				actionLabel: text("Review", "مراجعة"),
 				onClick: () => openPage("debts"),
 			});
 		}
-		const upcomingIOweCount = toNumber(
-			focusData.upcomingDebtsIOwe?.summary?.upcomingCount,
-			0,
-		);
+		const upcomingIOweCount = toNumber(focusData.upcomingDebtsIOwe?.summary?.upcomingCount, 0);
 		if (upcomingIOweCount > 0) {
 			rows.push({
 				key: "upcoming-debts-i-owe",
 				level: "warning",
 				title: text("Payables due soon", "ديون عليك اقترب موعدها"),
 				body: `${upcomingIOweCount} ${text("due within 7 days", "خلال 7 أيام")} - ${money(
-					toNumber(
-						focusData.upcomingDebtsIOwe?.summary?.upcomingRemaining,
-						0,
-					),
+					toNumber(focusData.upcomingDebtsIOwe?.summary?.upcomingRemaining, 0),
 				)}`,
 				actionLabel: text("Prepare payment", "تجهيز السداد"),
 				onClick: () => openPage("debts"),
@@ -752,7 +645,7 @@ function DashboardPage() {
 
 	if (!dashboard || !topRow || !middleRow || !bottomRow) {
 		return (
-			<div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-6 text-[var(--subtle)]">
+			<div className="rounded-lg border border-(--border) bg-(--surface) p-6 text-(--subtle)">
 				{text("Dashboard data is loading.", "جاري تحميل بيانات لوحة التحكم.")}
 			</div>
 		);
@@ -760,17 +653,10 @@ function DashboardPage() {
 
 	const chartTextColor = "var(--subtle)";
 	const chartGridColor = "var(--border)";
-	const topSelling = Array.isArray(middleRow.topSellingProductsThisWeek)
-		? middleRow.topSellingProductsThisWeek
-		: [];
-	const recentTransactions = Array.isArray(bottomRow.recentTransactions)
-		? bottomRow.recentTransactions
-		: [];
+	const topSelling = Array.isArray(middleRow.topSellingProductsThisWeek) ? middleRow.topSellingProductsThisWeek : [];
+	const recentTransactions = Array.isArray(bottomRow.recentTransactions) ? bottomRow.recentTransactions : [];
 	const lowStockPreview = [...(lowStockItems || [])]
-		.sort(
-			(left: InventoryItem, right: InventoryItem) =>
-				toNumber(left.quantity, 0) - toNumber(right.quantity, 0),
-		)
+		.sort((left: InventoryItem, right: InventoryItem) => toNumber(left.quantity, 0) - toNumber(right.quantity, 0))
 		.slice(0, 5);
 	const repairCounts = {
 		open: derived.openRepairs,
@@ -786,16 +672,13 @@ function DashboardPage() {
 	}));
 
 	return (
-		<div
-			className="space-y-5 animate-page"
-			dir={uiLanguage === "ar" ? "rtl" : "ltr"}
-		>
+		<div className="animate-page space-y-5" dir={uiLanguage === "ar" ? "rtl" : "ltr"}>
 			<div className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
 				<div>
-					<h1 className="mt-1 text-2xl font-black text-(--text)">
+					<h1 className="mt-1 font-black text-(--text) text-2xl">
 						{text("Business Dashboard", "لوحة التحكم الرئيسية")}
 					</h1>
-					<p className="mt-1 max-w-3xl text-sm text-(--subtle)">
+					<p className="mt-1 max-w-3xl text-(--subtle) text-sm">
 						{text(
 							"Live operational view for finance, sales, debts, repairs, stock, and activity.",
 							"عرض تشغيلي مباشر للمالية والمبيعات والديون والصيانة والمخزون والنشاط.",
@@ -806,29 +689,23 @@ function DashboardPage() {
 					<button
 						type="button"
 						onClick={() => openPage("pos")}
-						className="inline-flex items-center justify-center gap-2 rounded-lg bg-main px-3 py-2 text-sm! font-bold text-white shadow-sm"
+						className="inline-flex items-center justify-center gap-2 rounded-lg bg-main px-3 py-2 font-bold text-sm! text-white shadow-sm"
 					>
 						<ShoppingCart className="h-4 w-4" />
 						{text("New sale", "بيع جديد")}
-						<kbd className="rounded bg-white/20 px-1.5 py-0.5 text-[10px] font-black">
-							{formatShortcut(
-								QUICK_ACTION_BY_CHANNEL["quick-action:new-sale"].accelerator,
-							)}
+						<kbd className="rounded bg-white/20 px-1.5 py-0.5 font-black text-[10px]">
+							{formatShortcut(QUICK_ACTION_BY_CHANNEL["quick-action:new-sale"].accelerator)}
 						</kbd>
 					</button>
 					<button
 						type="button"
 						onClick={openCreateRepairModal}
-						className="inline-flex items-center justify-center gap-2 rounded-lg border border-(--border) bg-(--surface) px-3 py-2 text-sm! font-bold text-(--text)"
+						className="inline-flex items-center justify-center gap-2 rounded-lg border border-(--border) bg-(--surface) px-3 py-2 font-bold text-(--text) text-sm!"
 					>
 						<Wrench className="h-4 w-4" />
 						{text("Repair", "صيانة")}
-						<kbd className="rounded bg-black/10 px-1.5 py-0.5 text-[10px] font-black dark:bg-white/10">
-							{formatShortcut(
-								QUICK_ACTION_BY_CHANNEL[
-									"quick-action:new-maintenance"
-								].accelerator,
-							)}
+						<kbd className="rounded bg-black/10 px-1.5 py-0.5 font-black text-[10px] dark:bg-white/10">
+							{formatShortcut(QUICK_ACTION_BY_CHANNEL["quick-action:new-maintenance"].accelerator)}
 						</kbd>
 					</button>
 				</div>
@@ -842,43 +719,36 @@ function DashboardPage() {
 
 			<Section
 				title={text("Quick actions", "إجراءات سريعة")}
-				subtitle={text(
-					"Fast access to common work",
-					"وصول سريع للعمليات اليومية",
-				)}
+				subtitle={text("Fast access to common work", "وصول سريع للعمليات اليومية")}
 				icon={PackagePlus}
 			>
 				<div className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-8">
 					{[
 						{
 							label: text("Sale", "بيع"),
-							shortcut:
-								QUICK_ACTION_BY_CHANNEL["quick-action:new-sale"].accelerator,
+							shortcut: QUICK_ACTION_BY_CHANNEL["quick-action:new-sale"].accelerator,
 							icon: ShoppingCart,
 							action: () => openPage("pos"),
 						},
 						{
 							label: text("Repair", "صيانة"),
-							shortcut:
-								QUICK_ACTION_BY_CHANNEL[
-									"quick-action:new-maintenance"
-								].accelerator,
+							shortcut: QUICK_ACTION_BY_CHANNEL["quick-action:new-maintenance"].accelerator,
 							icon: Wrench,
 							action: openCreateRepairModal,
 						},
 						{
 							label: text("Product", "منتج"),
-							shortcut:
-								QUICK_ACTION_BY_CHANNEL["quick-action:new-product"].accelerator,
+							shortcut: QUICK_ACTION_BY_CHANNEL["quick-action:new-product"].accelerator,
 							icon: PackagePlus,
 							action: openCreateInventoryModal,
 						},
 						{
 							label: text("Debt", "دين"),
-							shortcut:
-								QUICK_ACTION_BY_CHANNEL["quick-action:new-debt"].accelerator,
+							shortcut: QUICK_ACTION_BY_CHANNEL["quick-action:new-debt"].accelerator,
 							icon: HandCoins,
-							action: () => openPage("debts"),
+							action: () => {
+								setIsDebtModalOpen(true);
+							},
 						},
 						{
 							label: text("Customers", "عملاء"),
@@ -887,21 +757,18 @@ function DashboardPage() {
 						},
 						{
 							label: text("Reports", "تقارير"),
-							shortcut:
-								QUICK_ACTION_BY_CHANNEL["quick-action:open-reports"]
-									.accelerator,
+							shortcut: QUICK_ACTION_BY_CHANNEL["quick-action:open-reports"].accelerator,
 							icon: BarChart3,
 							action: () => openPage("reports"),
 						},
 						{
 							label: text("Invoice", "فاتورة"),
 							icon: FilePlus2,
-							action: openCreateInvoiceModal,
+							action: () => openCreateInvoiceModal(),
 						},
 						{
 							label: text("Expense", "مصروف"),
-							shortcut:
-								QUICK_ACTION_BY_CHANNEL["quick-action:new-expense"].accelerator,
+							shortcut: QUICK_ACTION_BY_CHANNEL["quick-action:new-expense"].accelerator,
 							icon: ReceiptText,
 							action: () => setIsExpenseModalOpen(true),
 						},
@@ -912,12 +779,12 @@ function DashboardPage() {
 								type="button"
 								key={action.label}
 								onClick={action.action}
-								className="flex min-h-20 flex-col items-center justify-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3 text-center text-sm! font-bold text-[var(--text)] hover:border-[#6366f1]/50"
+								className="flex min-h-20 flex-col items-center justify-center gap-2 rounded-lg border border-(--border) bg-(--bg) p-3 text-center font-bold text-(--text) text-sm! hover:border-main/50"
 							>
-								<Icon className="h-5 w-5 text-[#6366f1]" />
+								<Icon className="h-5 w-5 text-main" />
 								<span>{action.label}</span>
 								{"shortcut" in action && action.shortcut ? (
-									<kbd className="rounded bg-black/5 px-1.5 py-0.5 text-[10px] font-black text-[var(--subtle)] dark:bg-white/10">
+									<kbd className="rounded bg-black/5 px-1.5 py-0.5 font-black text-(--subtle) text-[10px] dark:bg-white/10">
 										{formatShortcut(action.shortcut)}
 									</kbd>
 								) : null}
@@ -930,24 +797,15 @@ function DashboardPage() {
 			<div className="grid grid-cols-1 gap-5 xl:grid-cols-[1.45fr_0.9fr]">
 				<Section
 					title={text("Revenue analytics", "تحليلات الإيرادات")}
-					subtitle={text(
-						"Current month against previous month",
-						"الشهر الحالي مقارنة بالسابق",
-					)}
+					subtitle={text("Current month against previous month", "الشهر الحالي مقارنة بالسابق")}
 					icon={LineChartIcon}
 				>
 					<div className="h-72">
 						<ResponsiveContainer width="100%" height="100%">
 							<LineChart data={derived.revenueRows}>
 								<CartesianGrid strokeDasharray="3 3" stroke={chartGridColor} />
-								<XAxis
-									dataKey="day"
-									tick={{ fill: chartTextColor, fontSize: 12 }}
-								/>
-								<YAxis
-									tick={{ fill: chartTextColor, fontSize: 12 }}
-									width={48}
-								/>
+								<XAxis dataKey="day" tick={{ fill: chartTextColor, fontSize: 12 }} />
+								<YAxis tick={{ fill: chartTextColor, fontSize: 12 }} width={48} />
 								<Tooltip />
 								<Line
 									type="monotone"
@@ -988,12 +846,10 @@ function DashboardPage() {
 									<div className="flex items-start gap-3">
 										<AlertIcon className="mt-0.5 h-5 w-5 shrink-0" />
 										<div className="min-w-0 flex-1">
-											<p className="text-sm font-black">{alert.title}</p>
+											<p className="font-black text-sm">{alert.title}</p>
 											<p className="mt-1 text-xs opacity-85">{alert.body}</p>
 										</div>
-										<span className="shrink-0 text-xs font-bold">
-											{alert.actionLabel}
-										</span>
+										<span className="shrink-0 font-bold text-xs">{alert.actionLabel}</span>
 									</div>
 								</button>
 							);
@@ -1005,10 +861,7 @@ function DashboardPage() {
 			<div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
 				<Section
 					title={text("Repair overview", "ملخص الصيانة")}
-					subtitle={text(
-						"Open workload and delivery pressure",
-						"العمل المفتوح وضغط التسليم",
-					)}
+					subtitle={text("Open workload and delivery pressure", "العمل المفتوح وضغط التسليم")}
 					icon={Wrench}
 				>
 					<div className="grid grid-cols-2 gap-3">
@@ -1034,15 +887,10 @@ function DashboardPage() {
 								color: "#f59e0b",
 							},
 						].map((row) => (
-							<div
-								key={row.label}
-								className="rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3"
-							>
-								<p className="text-xs text-[var(--subtle)]">{row.label}</p>
-								<p className="mt-1 text-xl font-black text-[var(--text)]">
-									{row.value}
-								</p>
-								<div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--border)]">
+							<div key={row.label} className="rounded-lg border border-(--border) bg-(--bg) p-3">
+								<p className="text-(--subtle) text-xs">{row.label}</p>
+								<p className="mt-1 font-black text-(--text) text-xl">{row.value}</p>
+								<div className="mt-2 h-2 overflow-hidden rounded-full bg-(--border)">
 									<div
 										className="h-full rounded-full"
 										style={{
@@ -1060,59 +908,47 @@ function DashboardPage() {
 								type="button"
 								key={repair.id}
 								onClick={() => openPage("repairs")}
-								className="flex w-full items-center justify-between gap-3 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-start"
+								className="flex w-full items-center justify-between gap-3 rounded-lg border border-(--border) bg-(--bg) px-3 py-2 text-start"
 							>
 								<span className="min-w-0">
-									<span className="block truncate text-sm font-bold text-[var(--text)]">
-										{repair.ticketNumber} - {repair.deviceBrand}{" "}
-										{repair.deviceModel}
+									<span className="block truncate font-bold text-(--text) text-sm">
+										{repair.ticketNumber} - {repair.deviceBrand} {repair.deviceModel}
 									</span>
-									<span className="block truncate text-xs text-[var(--subtle)]">
+									<span className="block truncate text-(--subtle) text-xs">
 										{repair.customer?.name || text("Customer", "عميل")}
 									</span>
 								</span>
-								<span className="shrink-0 rounded-full bg-[#6366f1]/10 px-2 py-1 text-xs font-bold text-[#6366f1]">
-									{REPAIR_STATUS_LABELS[repair.status]?.[uiLanguage] ||
-										repair.status}
+								<span className="shrink-0 rounded-full bg-main/10 px-2 py-1 font-bold text-main text-xs">
+									{REPAIR_STATUS_LABELS[repair.status]?.[uiLanguage] || repair.status}
 								</span>
 							</button>
 						))}
 						{focusData.openRepairs.length < 1 ? (
-							<EmptyState
-								text={text(
-									"No open repair sample loaded.",
-									"لا توجد عينة صيانة مفتوحة.",
-								)}
-							/>
+							<EmptyState text={text("No open repair sample loaded.", "لا توجد عينة صيانة مفتوحة.")} />
 						) : null}
 					</div>
 				</Section>
 
 				<Section
 					title={text("Inventory status", "حالة المخزون")}
-					subtitle={text(
-						"Low stock, value, and top movers",
-						"النواقص والقيمة والأعلى مبيعًا",
-					)}
+					subtitle={text("Low stock, value, and top movers", "النواقص والقيمة والأعلى مبيعًا")}
 					icon={Boxes}
 					action={
 						<button
 							type="button"
 							onClick={openRefillQueue}
-							className="rounded-lg border border-[var(--border)] px-3 py-1.5 text-xs! font-bold text-[var(--text)]"
+							className="rounded-lg border border-(--border) px-3 py-1.5 font-bold text-(--text) text-xs!"
 						>
 							{text("Restock", "تعبئة")}
 						</button>
 					}
 				>
-					<div className="rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3">
+					<div className="rounded-lg border border-(--border) bg-(--bg) p-3">
 						<div className="flex items-center justify-between gap-3">
-							<p className="text-sm font-bold text-[var(--text)]">
+							<p className="font-bold text-(--text) text-sm">
 								{text("Current inventory value", "قيمة المخزون الحالية")}
 							</p>
-							<p className="text-sm font-black text-[#6366f1]">
-								{money(derived.inventoryRetail || derived.inventoryCost)}
-							</p>
+							<p className="font-black text-main text-sm">{money(derived.inventoryRetail || derived.inventoryCost)}</p>
 						</div>
 					</div>
 					<div className="mt-3 space-y-2">
@@ -1121,18 +957,16 @@ function DashboardPage() {
 								type="button"
 								key={item.id}
 								onClick={openRefillQueue}
-								className="flex w-full items-center justify-between gap-3 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-start"
+								className="flex w-full items-center justify-between gap-3 rounded-lg border border-(--border) bg-(--bg) px-3 py-2 text-start"
 							>
 								<span className="min-w-0">
-									<span className="block truncate text-sm font-bold text-[var(--text)]">
-										{item.name}
-									</span>
-									<span className="block truncate text-xs text-[var(--subtle)]">
+									<span className="block truncate font-bold text-(--text) text-sm">{item.name}</span>
+									<span className="block truncate text-(--subtle) text-xs">
 										{item.sku} - {text("Min", "حد أدنى")} {item.minQuantity}
 									</span>
 								</span>
 								<span
-									className={`shrink-0 rounded-full px-2 py-1 text-xs font-black ${
+									className={`shrink-0 rounded-full px-2 py-1 font-black text-xs ${
 										toNumber(item.quantity, 0) <= 0
 											? "bg-[#ef4444]/10 text-[#ef4444]"
 											: "bg-[#f59e0b]/10 text-[#f59e0b]"
@@ -1143,40 +977,23 @@ function DashboardPage() {
 							</button>
 						))}
 						{lowStockPreview.length < 1 ? (
-							<EmptyState
-								text={text(
-									"No low-stock products right now.",
-									"لا توجد نواقص مخزون حاليًا.",
-								)}
-							/>
+							<EmptyState text={text("No low-stock products right now.", "لا توجد نواقص مخزون حاليًا.")} />
 						) : null}
 					</div>
 				</Section>
 
 				<Section
 					title={text("Business health", "صحة العمل")}
-					subtitle={text(
-						"Cash, repair exposure, and stock risk",
-						"النقدية ومخاطر الصيانة والمخزون",
-					)}
+					subtitle={text("Cash, repair exposure, and stock risk", "النقدية ومخاطر الصيانة والمخزون")}
 					icon={BarChart3}
 				>
 					<div className="grid grid-cols-[120px_1fr] items-center gap-4">
 						<div className="h-32">
 							<ResponsiveContainer width="100%" height="100%">
 								<PieChart>
-									<Pie
-										data={statusPieData}
-										innerRadius={36}
-										outerRadius={58}
-										dataKey="value"
-										stroke="none"
-									>
+									<Pie data={statusPieData} innerRadius={36} outerRadius={58} dataKey="value" stroke="none">
 										{statusPieData.map((entry) => (
-											<Cell
-												key={entry.name}
-												fill={STATUS_COLORS[entry.level]}
-											/>
+											<Cell key={entry.name} fill={STATUS_COLORS[entry.level]} />
 										))}
 									</Pie>
 								</PieChart>
@@ -1184,25 +1001,16 @@ function DashboardPage() {
 						</div>
 						<div className="space-y-2">
 							{statusRows.map((row) => (
-								<div
-									key={row.key}
-									className="rounded-lg border border-[var(--border)] bg-[var(--bg)] p-2"
-								>
+								<div key={row.key} className="rounded-lg border border-(--border) bg-(--bg) p-2">
 									<div className="flex items-center justify-between gap-2">
-										<p className="truncate text-xs font-bold text-[var(--subtle)]">
-											{row.title}
-										</p>
+										<p className="truncate font-bold text-(--subtle) text-xs">{row.title}</p>
 										<span
 											className="h-2.5 w-2.5 shrink-0 rounded-full"
 											style={{ backgroundColor: STATUS_COLORS[row.level] }}
 										/>
 									</div>
-									<p className="mt-1 truncate text-sm font-black text-[var(--text)]">
-										{row.value}
-									</p>
-									<p className="truncate text-xs text-[var(--subtle)]">
-										{row.helper}
-									</p>
+									<p className="mt-1 truncate font-black text-(--text) text-sm">{row.value}</p>
+									<p className="truncate text-(--subtle) text-xs">{row.helper}</p>
 								</div>
 							))}
 						</div>
@@ -1213,10 +1021,7 @@ function DashboardPage() {
 			<div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
 				<Section
 					title={text("Profit vs expenses", "الأرباح مقابل المصروفات")}
-					subtitle={text(
-						"Month-to-date operating signal",
-						"مؤشر تشغيلي للشهر الحالي",
-					)}
+					subtitle={text("Month-to-date operating signal", "مؤشر تشغيلي للشهر الحالي")}
 					icon={TrendingDown}
 				>
 					<div className="h-64">
@@ -1236,27 +1041,11 @@ function DashboardPage() {
 								]}
 							>
 								<CartesianGrid strokeDasharray="3 3" stroke={chartGridColor} />
-								<XAxis
-									dataKey="name"
-									tick={{ fill: chartTextColor, fontSize: 12 }}
-								/>
-								<YAxis
-									tick={{ fill: chartTextColor, fontSize: 12 }}
-									width={48}
-								/>
+								<XAxis dataKey="name" tick={{ fill: chartTextColor, fontSize: 12 }} />
+								<YAxis tick={{ fill: chartTextColor, fontSize: 12 }} width={48} />
 								<Tooltip />
-								<Bar
-									dataKey="profit"
-									name={text("Profit", "الأرباح")}
-									fill="#22c55e"
-									radius={[6, 6, 0, 0]}
-								/>
-								<Bar
-									dataKey="expenses"
-									name={text("Expenses", "المصروفات")}
-									fill="#f59e0b"
-									radius={[6, 6, 0, 0]}
-								/>
+								<Bar dataKey="profit" name={text("Profit", "الأرباح")} fill="#22c55e" radius={[6, 6, 0, 0]} />
+								<Bar dataKey="expenses" name={text("Expenses", "المصروفات")} fill="#f59e0b" radius={[6, 6, 0, 0]} />
 							</BarChart>
 						</ResponsiveContainer>
 					</div>
@@ -1264,57 +1053,39 @@ function DashboardPage() {
 
 				<Section
 					title={text("Top selling products", "المنتجات الأعلى مبيعًا")}
-					subtitle={text(
-						"Real sales data from this week",
-						"بيانات بيع فعلية لهذا الأسبوع",
-					)}
+					subtitle={text("Real sales data from this week", "بيانات بيع فعلية لهذا الأسبوع")}
 					icon={ShoppingCart}
 				>
 					<div className="space-y-2">
-						{topSelling.map((row: any, index: number) => (
-							<div
-								key={`${row.sku}-${row.productName}`}
-								className="rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3"
-							>
+						{topSelling.map((row: DashboardTopSellingRow, index: number) => (
+							<div key={`${row.sku}-${row.productName}`} className="rounded-lg border border-(--border) bg-(--bg) p-3">
 								<div className="flex items-center justify-between gap-3">
-									<p className="min-w-0 truncate text-sm font-black text-[var(--text)]">
+									<p className="min-w-0 truncate font-black text-(--text) text-sm">
 										{index + 1}. {row.productName}
 									</p>
-									<p className="shrink-0 text-sm font-black text-[#22c55e]">
-										{money(row.revenue)}
-									</p>
+									<p className="shrink-0 font-black text-[#22c55e] text-sm">{money(row.revenue)}</p>
 								</div>
-								<p className="mt-1 text-xs text-[var(--subtle)]">
-									{row.sku} - {toNumber(row.unitsSold, 0).toFixed(0)}{" "}
-									{text("units", "وحدة")}
+								<p className="mt-1 text-(--subtle) text-xs">
+									{row.sku} - {toNumber(row.unitsSold, 0).toFixed(0)} {text("units", "وحدة")}
 								</p>
 							</div>
 						))}
 						{topSelling.length < 1 ? (
-							<EmptyState
-								text={text(
-									"No sales recorded this week.",
-									"لا توجد مبيعات مسجلة هذا الأسبوع.",
-								)}
-							/>
+							<EmptyState text={text("No sales recorded this week.", "لا توجد مبيعات مسجلة هذا الأسبوع.")} />
 						) : null}
 					</div>
 				</Section>
-
 			</div>
 
 			<div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
 				<Section
 					title={text("Recent activity", "النشاط الأخير")}
-					subtitle={text(
-						"Sales, invoices, and repair updates",
-						"المبيعات والفواتير وتحديثات الصيانة",
-					)}
+					subtitle={text("Sales, invoices, and repair updates", "المبيعات والفواتير وتحديثات الصيانة")}
 					icon={Activity}
 				>
 					<div className="space-y-3">
 						{[
-							...recentTransactions.map((row: any) => ({
+							...recentTransactions.map((row: DashboardRecentTransaction) => ({
 								key: `sale-${row.saleId}`,
 								icon: ShoppingCart,
 								color: "#22c55e",
@@ -1347,7 +1118,7 @@ function DashboardPage() {
 										type="button"
 										key={activity.key}
 										onClick={activity.action}
-										className="flex w-full items-start gap-3 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3 text-start"
+										className="flex w-full items-start gap-3 rounded-lg border border-(--border) bg-(--bg) p-3 text-start"
 									>
 										<span
 											className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full"
@@ -1359,51 +1130,31 @@ function DashboardPage() {
 											<Icon className="h-4 w-4" />
 										</span>
 										<span className="min-w-0">
-											<span className="block truncate text-sm font-black text-[var(--text)]">
-												{activity.title}
-											</span>
-											<span className="block truncate text-xs text-[var(--subtle)]">
-												{activity.meta}
-											</span>
+											<span className="block truncate font-black text-(--text) text-sm">{activity.title}</span>
+											<span className="block truncate text-(--subtle) text-xs">{activity.meta}</span>
 										</span>
 									</button>
 								);
 							})}
-						{recentTransactions.length +
-							focusData.recentInvoices.length +
-							focusData.openRepairs.length <
-						1 ? (
-							<EmptyState
-								text={text("No recent activity found.", "لا يوجد نشاط حديث.")}
-							/>
+						{recentTransactions.length + focusData.recentInvoices.length + focusData.openRepairs.length < 1 ? (
+							<EmptyState text={text("No recent activity found.", "لا يوجد نشاط حديث.")} />
 						) : null}
 					</div>
 				</Section>
 
 				<Section
 					title={text("Collections and debts", "التحصيلات والمديونيات")}
-					subtitle={text(
-						"Receivables, payables, and due pressure",
-						"المستحقات والالتزامات ومواعيدها",
-					)}
+					subtitle={text("Receivables, payables, and due pressure", "المستحقات والالتزامات ومواعيدها")}
 					icon={CalendarClock}
 				>
 					<div className="grid grid-cols-2 gap-3">
-						<div className="rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3">
-							<p className="text-xs text-[var(--subtle)]">
-								{text("To collect", "للتحصيل")}
-							</p>
-							<p className="mt-1 text-xl font-black text-[#22c55e]">
-								{money(derived.owedToMe)}
-							</p>
+						<div className="rounded-lg border border-(--border) bg-(--bg) p-3">
+							<p className="text-(--subtle) text-xs">{text("To collect", "للتحصيل")}</p>
+							<p className="mt-1 font-black text-[#22c55e] text-xl">{money(derived.owedToMe)}</p>
 						</div>
-						<div className="rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3">
-							<p className="text-xs text-[var(--subtle)]">
-								{text("To pay", "للسداد")}
-							</p>
-							<p className="mt-1 text-xl font-black text-[#ef4444]">
-								{money(derived.owe)}
-							</p>
+						<div className="rounded-lg border border-(--border) bg-(--bg) p-3">
+							<p className="text-(--subtle) text-xs">{text("To pay", "للسداد")}</p>
+							<p className="mt-1 font-black text-[#ef4444] text-xl">{money(derived.owe)}</p>
 						</div>
 					</div>
 					<div className="mt-3 space-y-2">
@@ -1412,25 +1163,19 @@ function DashboardPage() {
 								type="button"
 								key={debt.id}
 								onClick={() => openPage("debts")}
-								className="flex w-full items-center justify-between gap-3 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-start"
+								className="flex w-full items-center justify-between gap-3 rounded-lg border border-(--border) bg-(--bg) px-3 py-2 text-start"
 							>
 								<span className="min-w-0">
-									<span className="block truncate text-sm font-bold text-[var(--text)]">
-										{debt.title}
-									</span>
-									<span className="block truncate text-xs text-[var(--subtle)]">
+									<span className="block truncate font-bold text-(--text) text-sm">{debt.title}</span>
+									<span className="block truncate text-(--subtle) text-xs">
 										{debt.personName} - {safeDateLabel(debt.dueDate)}
 									</span>
 								</span>
-								<span className="shrink-0 text-sm font-black text-[var(--text)]">
-									{money(debt.remainingAmount)}
-								</span>
+								<span className="shrink-0 font-black text-(--text) text-sm">{money(debt.remainingAmount)}</span>
 							</button>
 						))}
 						{(focusData.activeDebts?.rows || []).length < 1 ? (
-							<EmptyState
-								text={text("No active debts found.", "لا توجد ديون نشطة.")}
-							/>
+							<EmptyState text={text("No active debts found.", "لا توجد ديون نشطة.")} />
 						) : null}
 					</div>
 				</Section>

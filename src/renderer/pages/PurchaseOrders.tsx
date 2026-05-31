@@ -17,13 +17,7 @@ import type React from "react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { cn } from "../../lib/utils";
-import type {
-	ApiListResult,
-	DataChangeEvent,
-	InventoryItem,
-	PurchaseOrder,
-	Supplier,
-} from "../../types/database";
+import type { ApiListResult, DataChangeEvent, InventoryItem, PurchaseOrder, Supplier } from "../../types/database";
 import ComboBox from "../components/ComboBox";
 import Modal from "../components/Modal";
 import Pager from "../components/Pager";
@@ -41,9 +35,7 @@ type DraftPurchaseOrderItem = {
 	priceChangeReason: string;
 };
 
-type PurchaseOrderRowError = Partial<
-	Record<"inventoryItemId" | "quantity" | "unitCost" | "sellPrice", string>
->;
+type PurchaseOrderRowError = Partial<Record<"inventoryItemId" | "quantity" | "unitCost" | "sellPrice", string>>;
 
 type PurchaseOrderFormErrors = {
 	supplierId?: string;
@@ -132,15 +124,7 @@ function PurchaseOrdersPage() {
 	const supplierFieldRef = useRef<HTMLDivElement | null>(null);
 	const amountPaidRef = useRef<HTMLInputElement | null>(null);
 	const rowFieldRefs = useRef<Record<string, HTMLDivElement | null>>({});
-	const {
-		runTask,
-		api,
-		refreshBootstrap,
-		loadInventory,
-		refreshLowStock,
-		isAdmin,
-		addToast,
-	} = useAppActionsStore(
+	const { runTask, api, refreshBootstrap, loadInventory, refreshLowStock, isAdmin, addToast } = useAppActionsStore(
 		useShallow((state) => ({
 			runTask: state.actions.runTask,
 			api: state.actions.api,
@@ -156,9 +140,7 @@ function PurchaseOrdersPage() {
 	const [isLoadingHistory, setIsLoadingHistory] = useState(false);
 	const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>([]);
 	const [historyPage, setHistoryPage] = useState(1);
-	const [historyPageSize, setHistoryPageSize] = useState(
-		HISTORY_DEFAULT_PAGE_SIZE,
-	);
+	const [historyPageSize, setHistoryPageSize] = useState(HISTORY_DEFAULT_PAGE_SIZE);
 	const [historyTotalPages, setHistoryTotalPages] = useState(1);
 	const [historyTotal, setHistoryTotal] = useState(0);
 	const [suppliers, setSuppliers] = useState<Supplier[]>([]);
@@ -172,9 +154,7 @@ function PurchaseOrdersPage() {
 		balance: number;
 	} | null>(null);
 	const [payInput, setPayInput] = useState("");
-	const [draftItems, setDraftItems] = useState<DraftPurchaseOrderItem[]>([
-		createDraftItem(),
-	]);
+	const [draftItems, setDraftItems] = useState<DraftPurchaseOrderItem[]>([createDraftItem()]);
 	const [formErrors, setFormErrors] = useState<PurchaseOrderFormErrors>({
 		rows: {},
 	});
@@ -185,19 +165,15 @@ function PurchaseOrdersPage() {
 		phone: "",
 	});
 
-	const localText = (en: string, ar: string) => (uiLanguage === "ar" ? ar : en);
+	const localText = useCallback((en: string, ar: string) => (uiLanguage === "ar" ? ar : en), [uiLanguage]);
 	const reasonLabel = (reasonValue: string) => {
-		const reason = PRICE_CHANGE_REASONS.find(
-			(item) => item.value === reasonValue,
-		);
+		const reason = PRICE_CHANGE_REASONS.find((item) => item.value === reasonValue);
 		return reason ? localText(reason.en, reason.ar) : reasonValue;
 	};
 	const reasonType = (reasonValue: string) =>
-		PRICE_CHANGE_REASONS.find((item) => item.value === reasonValue)?.type ||
-		"manual";
+		PRICE_CHANGE_REASONS.find((item) => item.value === reasonValue)?.type || "manual";
 	const isRtl = uiLanguage === "ar";
-	const errorTextClass =
-		"mt-1 text-xs font-bold text-rose-600 dark:text-rose-400";
+	const errorTextClass = "mt-1 text-xs font-bold text-rose-600 dark:text-rose-400";
 	const invalidInputClass =
 		"border-rose-400 bg-rose-50 focus:border-rose-500 focus:ring-2 focus:ring-rose-500/20 dark:border-rose-500/70 dark:bg-rose-500/10";
 	const formatDate = (value: string | null) => {
@@ -223,30 +199,20 @@ function PurchaseOrdersPage() {
 		if (status === "CANCELLED") return localText("Cancelled", "ملغي");
 		return localText("Pending", "بانتظار الاستلام");
 	};
-	const paymentStatusLabel = (
-		paymentStatus: PurchaseOrder["paymentStatus"],
-	) => {
+	const paymentStatusLabel = (paymentStatus: PurchaseOrder["paymentStatus"]) => {
 		if (paymentStatus === "PAID") return localText("Paid", "مدفوع");
 		if (paymentStatus === "PARTIAL") return localText("Partial", "جزئي");
 		return localText("Unpaid", "آجل");
 	};
 
-	const inventoryById = useMemo(
-		() => new Map(inventoryItems.map((item) => [item.id, item])),
-		[inventoryItems],
-	);
-	const supplierById = useMemo(
-		() => new Map(suppliers.map((supplier) => [supplier.id, supplier])),
-		[suppliers],
-	);
+	const inventoryById = useMemo(() => new Map(inventoryItems.map((item) => [item.id, item])), [inventoryItems]);
+	const supplierById = useMemo(() => new Map(suppliers.map((supplier) => [supplier.id, supplier])), [suppliers]);
 	const supplierOptions = useMemo(
 		() =>
 			suppliers.map((supplier) => ({
 				value: `${supplier.id}`,
 				label: supplier.name,
-				searchText: `${supplier.name} ${supplier.phone || ""} ${
-					supplier.contactPerson || ""
-				}`,
+				searchText: `${supplier.name} ${supplier.phone || ""} ${supplier.contactPerson || ""}`,
 			})),
 		[suppliers],
 	);
@@ -255,9 +221,7 @@ function PurchaseOrdersPage() {
 			inventoryItems.map((item) => ({
 				value: `${item.id}`,
 				label: item.name,
-				searchText: `${item.sku} ${item.name} ${item.barcode || ""} ${
-					item.brand || ""
-				}`,
+				searchText: `${item.sku} ${item.name} ${item.barcode || ""} ${item.brand || ""}`,
 			})),
 		[inventoryItems],
 	);
@@ -266,10 +230,7 @@ function PurchaseOrdersPage() {
 			inventoryOptions.map((option) => ({
 				...option,
 				disabled: draftItems.some(
-					(row) =>
-						row.id !== rowId &&
-						row.inventoryItemId &&
-						row.inventoryItemId === option.value,
+					(row) => row.id !== rowId && row.inventoryItemId && row.inventoryItemId === option.value,
 				),
 			})),
 		[draftItems, inventoryOptions],
@@ -283,9 +244,7 @@ function PurchaseOrdersPage() {
 				api.inventory.getAll({ page: 1, pageSize: 1000, sortBy: "name" }),
 			]);
 			setSuppliers((supplierPayload as ApiListResult<Supplier>)?.rows || []);
-			setInventoryItems(
-				(inventoryPayload as ApiListResult<InventoryItem>)?.rows || [],
-			);
+			setInventoryItems((inventoryPayload as ApiListResult<InventoryItem>)?.rows || []);
 		} catch {
 			setSuppliers([]);
 			setInventoryItems([]);
@@ -337,11 +296,7 @@ function PurchaseOrdersPage() {
 	}, [topSearch]);
 
 	useEffect(() => {
-		void loadPurchaseOrderHistory(
-			historyPage,
-			debouncedSearch,
-			historyPageSize,
-		);
+		void loadPurchaseOrderHistory(historyPage, debouncedSearch, historyPageSize);
 	}, [historyPage, debouncedSearch, historyPageSize, loadPurchaseOrderHistory]);
 
 	useEffect(() => {
@@ -350,34 +305,15 @@ function PurchaseOrdersPage() {
 		}
 		return api.onDataChanged((payload: DataChangeEvent) => {
 			const domains = new Set(payload?.domains || []);
-			if (
-				!domains.has("purchaseOrders") &&
-				!domains.has("inventory") &&
-				!domains.has("suppliers")
-			) {
+			if (!domains.has("purchaseOrders") && !domains.has("inventory") && !domains.has("suppliers")) {
 				return;
 			}
-			void Promise.all([
-				loadPurchaseOrderHistory(historyPage, debouncedSearch, historyPageSize),
-				loadLookupData(),
-			]);
+			void Promise.all([loadPurchaseOrderHistory(historyPage, debouncedSearch, historyPageSize), loadLookupData()]);
 		});
-	}, [
-		api,
-		debouncedSearch,
-		historyPage,
-		historyPageSize,
-		loadLookupData,
-		loadPurchaseOrderHistory,
-	]);
+	}, [api, debouncedSearch, historyPage, historyPageSize, loadLookupData, loadPurchaseOrderHistory]);
 
-	const patchDraftItem = (
-		rowId: string,
-		updater: (row: DraftPurchaseOrderItem) => DraftPurchaseOrderItem,
-	) => {
-		setDraftItems((prev) =>
-			prev.map((row) => (row.id === rowId ? updater(row) : row)),
-		);
+	const patchDraftItem = (rowId: string, updater: (row: DraftPurchaseOrderItem) => DraftPurchaseOrderItem) => {
+		setDraftItems((prev) => prev.map((row) => (row.id === rowId ? updater(row) : row)));
 	};
 
 	const addDraftItem = () => {
@@ -397,22 +333,18 @@ function PurchaseOrdersPage() {
 		});
 	};
 
-	const toRowSubtotal = (row: DraftPurchaseOrderItem) => {
+	const toRowSubtotal = useCallback((row: DraftPurchaseOrderItem) => {
 		const quantity = parsePositiveInteger(row.quantity) ?? 0;
 		const unitCost = parseNonNegativeNumber(row.unitCost) ?? 0;
 		return quantity * unitCost;
-	};
+	}, []);
 
 	const draftOrderTotal = useMemo(
 		() => draftItems.reduce((sum, row) => sum + toRowSubtotal(row), 0),
-		[draftItems],
+		[draftItems, toRowSubtotal],
 	);
 	const draftPieces = useMemo(
-		() =>
-			draftItems.reduce(
-				(sum, row) => sum + (parsePositiveInteger(row.quantity) ?? 0),
-				0,
-			),
+		() => draftItems.reduce((sum, row) => sum + (parsePositiveInteger(row.quantity) ?? 0), 0),
 		[draftItems],
 	);
 	const draftExpectedProfit = useMemo(
@@ -421,9 +353,7 @@ function PurchaseOrdersPage() {
 				const item = inventoryById.get(parseNumber(row.inventoryItemId, 0));
 				const quantity = parsePositiveInteger(row.quantity) ?? 0;
 				const unitCost = parseNonNegativeNumber(row.unitCost) ?? 0;
-				const sellPrice =
-					parseNonNegativeNumber(row.sellPrice) ??
-					parseNumber(item?.sellPrice, 0);
+				const sellPrice = parseNonNegativeNumber(row.sellPrice) ?? parseNumber(item?.sellPrice, 0);
 				return sum + Math.max(0, sellPrice - unitCost) * quantity;
 			}, 0),
 		[draftItems, inventoryById],
@@ -449,6 +379,7 @@ function PurchaseOrdersPage() {
 	}, []);
 
 	useEffect(() => {
+		void quickActionRequest?.sequence;
 		if (quickActionRequest?.id !== "new-purchase-order") {
 			return;
 		}
@@ -467,7 +398,13 @@ function PurchaseOrdersPage() {
 		window.setTimeout(() => {
 			supplierFieldRef.current?.querySelector("input")?.focus();
 		}, 0);
-	}, [quickActionRequest?.sequence]);
+	}, [
+		hasDraftPurchaseOrderData,
+		localText,
+		quickActionRequest?.id,
+		quickActionRequest?.sequence,
+		resetPurchaseOrderDraft,
+	]);
 	const historyTotals = useMemo(
 		() =>
 			purchaseOrders.reduce(
@@ -493,16 +430,11 @@ function PurchaseOrdersPage() {
 	const historyDebt = Math.max(0, historyTotals.total - historyTotals.paid);
 	const lastOrder = purchaseOrders[0];
 
-	const clearPurchaseOrderError = (
-		field: "supplierId" | "amountPaid" | "items",
-	) => {
+	const clearPurchaseOrderError = (field: "supplierId" | "amountPaid" | "items") => {
 		setFormErrors((prev) => ({ ...prev, [field]: undefined }));
 	};
 
-	const clearPurchaseOrderRowError = (
-		rowId: string,
-		field: keyof PurchaseOrderRowError,
-	) => {
+	const clearPurchaseOrderRowError = (rowId: string, field: keyof PurchaseOrderRowError) => {
 		setFormErrors((prev) => ({
 			...prev,
 			rows: {
@@ -532,9 +464,7 @@ function PurchaseOrdersPage() {
 				return;
 			}
 			if (target.field === "supplierId") {
-				supplierFieldRef.current
-					?.querySelector<HTMLInputElement>("input")
-					?.focus();
+				supplierFieldRef.current?.querySelector<HTMLInputElement>("input")?.focus();
 			}
 			if (target.field === "amountPaid") {
 				amountPaidRef.current?.focus();
@@ -550,10 +480,7 @@ function PurchaseOrdersPage() {
 				target: Parameters<typeof focusPurchaseOrderError>[0];
 			} | null;
 		} = { value: null };
-		const setFirstError = (
-			message: string,
-			target: Parameters<typeof focusPurchaseOrderError>[0],
-		) => {
+		const setFirstError = (message: string, target: Parameters<typeof focusPurchaseOrderError>[0]) => {
 			if (!firstError.value) firstError.value = { message, target };
 		};
 
@@ -602,10 +529,7 @@ function PurchaseOrdersPage() {
 					field: "quantity",
 				});
 			}
-			if (
-				row.inventoryItemId.trim() &&
-				parseNonNegativeNumber(row.unitCost) === null
-			) {
+			if (row.inventoryItemId.trim() && parseNonNegativeNumber(row.unitCost) === null) {
 				errors.rows[row.id] = {
 					...(errors.rows[row.id] || {}),
 					unitCost: t("validation.priceRequiredValid"),
@@ -615,11 +539,7 @@ function PurchaseOrdersPage() {
 					field: "unitCost",
 				});
 			}
-			if (
-				row.inventoryItemId.trim() &&
-				row.sellPrice.trim() &&
-				parseNonNegativeNumber(row.sellPrice) === null
-			) {
+			if (row.inventoryItemId.trim() && row.sellPrice.trim() && parseNonNegativeNumber(row.sellPrice) === null) {
 				errors.rows[row.id] = {
 					...(errors.rows[row.id] || {}),
 					sellPrice: t("validation.priceRequiredValid"),
@@ -639,10 +559,7 @@ function PurchaseOrdersPage() {
 		return { errors, firstError: firstError.value };
 	};
 
-	const handleProductChange = (
-		row: DraftPurchaseOrderItem,
-		nextValue: string,
-	) => {
+	const handleProductChange = (row: DraftPurchaseOrderItem, nextValue: string) => {
 		clearPurchaseOrderRowError(row.id, "inventoryItemId");
 		clearPurchaseOrderError("items");
 		patchDraftItem(row.id, (currentRow) => {
@@ -651,15 +568,9 @@ function PurchaseOrdersPage() {
 			return {
 				...currentRow,
 				inventoryItemId: nextValue,
-				unitCost: isProductChanged
-					? `${parseNumber(selectedItem?.costPrice, 0)}`
-					: currentRow.unitCost,
-				sellPrice: isProductChanged
-					? `${parseNumber(selectedItem?.sellPrice, 0)}`
-					: currentRow.sellPrice,
-				priceChangeReason: isProductChanged
-					? "manual"
-					: currentRow.priceChangeReason,
+				unitCost: isProductChanged ? `${parseNumber(selectedItem?.costPrice, 0)}` : currentRow.unitCost,
+				sellPrice: isProductChanged ? `${parseNumber(selectedItem?.sellPrice, 0)}` : currentRow.sellPrice,
+				priceChangeReason: isProductChanged ? "manual" : currentRow.priceChangeReason,
 			};
 		});
 	};
@@ -693,14 +604,10 @@ function PurchaseOrdersPage() {
 			}
 			const duplicateItemId = rowsToSubmit.find(
 				(row, index) =>
-					rowsToSubmit.findIndex(
-						(otherRow) => otherRow.inventoryItemId === row.inventoryItemId,
-					) !== index,
+					rowsToSubmit.findIndex((otherRow) => otherRow.inventoryItemId === row.inventoryItemId) !== index,
 			)?.inventoryItemId;
 			if (duplicateItemId) {
-				const duplicateItem = inventoryById.get(
-					parseNumber(duplicateItemId, 0),
-				);
+				const duplicateItem = inventoryById.get(parseNumber(duplicateItemId, 0));
 				throw new Error(
 					localText(
 						`Item "${duplicateItem?.name || duplicateItemId}" is already added to this purchase order.`,
@@ -712,16 +619,9 @@ function PurchaseOrdersPage() {
 				const inventoryItemId = parsePositiveInteger(row.inventoryItemId);
 				const quantity = parsePositiveInteger(row.quantity);
 				const unitCost = parseNonNegativeNumber(row.unitCost);
-				const sellPrice = row.sellPrice
-					? parseNonNegativeNumber(row.sellPrice)
-					: null;
+				const sellPrice = row.sellPrice ? parseNonNegativeNumber(row.sellPrice) : null;
 				if (!inventoryItemId) {
-					throw new Error(
-						localText(
-							`Row ${index + 1}: invalid item.`,
-							`السطر ${index + 1}: صنف غير صالح.`,
-						),
-					);
+					throw new Error(localText(`Row ${index + 1}: invalid item.`, `السطر ${index + 1}: صنف غير صالح.`));
 				}
 				if (!quantity) {
 					throw new Error("validation.quantityRequiredValid");
@@ -808,11 +708,7 @@ function PurchaseOrdersPage() {
 			async () => {
 				await api.purchaseOrders.pay(purchaseOrderId, parsedAmount);
 				await Promise.all([
-					loadPurchaseOrderHistory(
-						historyPage,
-						debouncedSearch,
-						historyPageSize,
-					),
+					loadPurchaseOrderHistory(historyPage, debouncedSearch, historyPageSize),
 					refreshBootstrap(),
 				]);
 			},
@@ -827,19 +723,13 @@ function PurchaseOrdersPage() {
 						`Delete delivered purchase order ${purchaseOrder.poNumber} and remove its stock from inventory?`,
 						`حذف أمر الشراء المستلم ${purchaseOrder.poNumber} وحذف كمياته من المخزون؟`,
 					)
-				: localText(
-						`Delete purchase order ${purchaseOrder.poNumber}?`,
-						`حذف أمر الشراء ${purchaseOrder.poNumber}؟`,
-					),
+				: localText(`Delete purchase order ${purchaseOrder.poNumber}?`, `حذف أمر الشراء ${purchaseOrder.poNumber}؟`),
 		);
 		if (!confirmed) return;
 		void runTask(
 			async () => {
 				await api.purchaseOrders.delete(purchaseOrder.id);
-				const nextPage =
-					purchaseOrders.length <= 1 && historyPage > 1
-						? historyPage - 1
-						: historyPage;
+				const nextPage = purchaseOrders.length <= 1 && historyPage > 1 ? historyPage - 1 : historyPage;
 				if (nextPage !== historyPage) setHistoryPage(nextPage);
 				await Promise.all([
 					loadPurchaseOrderHistory(nextPage, debouncedSearch, historyPageSize),
@@ -858,12 +748,10 @@ function PurchaseOrdersPage() {
 			<section className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm dark:border-[#2a2a35] dark:bg-[#15161a]">
 				<div className="flex flex-wrap items-start justify-between gap-3">
 					<div>
-						<p className="text-xs font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+						<p className="font-bold text-slate-500 text-xs uppercase tracking-wide dark:text-slate-400">
 							{localText("Supplier purchasing", "شراء الموردين")}
 						</p>
-						<h2 className="text-2xl font-black text-slate-950 dark:text-white">
-							{t("settings.purchaseOrders")}
-						</h2>
+						<h2 className="font-black text-2xl text-slate-950 dark:text-white">{t("settings.purchaseOrders")}</h2>
 					</div>
 					<div className="flex flex-wrap gap-2">
 						<button
@@ -871,14 +759,10 @@ function PurchaseOrdersPage() {
 							onClick={() =>
 								void Promise.all([
 									loadLookupData(),
-									loadPurchaseOrderHistory(
-										historyPage,
-										debouncedSearch,
-										historyPageSize,
-									),
+									loadPurchaseOrderHistory(historyPage, debouncedSearch, historyPageSize),
 								])
 							}
-							className="inline-flex items-center gap-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-bold hover:bg-slate-100 dark:border-[#2a2a35] dark:bg-[#0f0f10] dark:hover:bg-[#20212a]"
+							className="inline-flex items-center gap-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 font-bold text-sm hover:bg-slate-100 dark:border-[#2a2a35] dark:bg-[#0f0f10] dark:hover:bg-[#20212a]"
 						>
 							<RefreshCw className="size-4" />
 							{localText("Refresh", "تحديث")}
@@ -886,7 +770,7 @@ function PurchaseOrdersPage() {
 						<button
 							type="button"
 							onClick={() => setQuickSupplierOpen(true)}
-							className="inline-flex items-center gap-2 rounded-md bg-main px-3 py-2 text-sm font-bold text-white hover:bg-indigo-500"
+							className="inline-flex items-center gap-2 rounded-md bg-main px-3 py-2 font-bold text-sm text-white hover:bg-indigo-500"
 						>
 							<Plus className="size-4" />
 							{localText("Quick supplier", "مورد سريع")}
@@ -925,17 +809,15 @@ function PurchaseOrdersPage() {
 
 			<section className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
 				<div className="rounded-lg border border-slate-200 bg-white shadow-sm dark:border-[#2a2a35] dark:bg-[#15161a]">
-					<div className="border-b border-slate-200 p-4 dark:border-[#2a2a35]">
+					<div className="border-slate-200 border-b p-4 dark:border-[#2a2a35]">
 						<div className="grid gap-3 lg:grid-cols-[minmax(260px,1fr)_minmax(220px,0.8fr)_180px]">
 							<div>
 								<div className="mb-1 flex items-center justify-between gap-2">
-									<span className="text-sm font-bold text-slate-600 dark:text-slate-300">
-										{t("common.supplier")}
-									</span>
+									<span className="font-bold text-slate-600 text-sm dark:text-slate-300">{t("common.supplier")}</span>
 									<button
 										type="button"
 										onClick={() => setQuickSupplierOpen(true)}
-										className="text-xs font-bold text-main hover:underline"
+										className="font-bold text-main text-xs hover:underline"
 									>
 										{localText("Add supplier", "إضافة مورد")}
 									</button>
@@ -950,27 +832,24 @@ function PurchaseOrdersPage() {
 										options={supplierOptions}
 										allowCustomValue={false}
 										placeholder={t("settings.selectSupplier")}
-										emptyText={localText(
-											"No suppliers found",
-											"لا يوجد موردون",
-										)}
+										emptyText={localText("No suppliers found", "لا يوجد موردون")}
 										error={formErrors.supplierId}
 									/>
 								</div>
 							</div>
 							<label className="block">
-								<span className="mb-1 block text-sm font-bold text-slate-600 dark:text-slate-300">
+								<span className="mb-1 block font-bold text-slate-600 text-sm dark:text-slate-300">
 									{t("settings.poNotes")}
 								</span>
 								<input
 									value={notes}
 									onChange={(event) => setNotes(event.target.value)}
 									placeholder={t("common.notes")}
-									className="h-[42px] w-full rounded-md border border-slate-200 bg-white px-3 text-sm font-semibold outline-none focus:border-main focus:ring-2 focus:ring-main/20 dark:border-[#2a2a35] dark:bg-[#0f0f10]"
+									className="h-10.5 w-full rounded-md border border-slate-200 bg-white px-3 font-semibold text-sm outline-none focus:border-main focus:ring-2 focus:ring-main/20 dark:border-[#2a2a35] dark:bg-[#0f0f10]"
 								/>
 							</label>
 							<label className="block">
-								<span className="mb-1 block text-sm font-bold text-slate-600 dark:text-slate-300">
+								<span className="mb-1 block font-bold text-slate-600 text-sm dark:text-slate-300">
 									{localText("Initial paid", "المدفوع")}
 								</span>
 								<input
@@ -985,27 +864,25 @@ function PurchaseOrdersPage() {
 									}}
 									aria-invalid={Boolean(formErrors.amountPaid)}
 									className={cn(
-										"h-[42px] w-full rounded-md border border-slate-200 bg-white px-3 text-sm font-semibold outline-none focus:border-main focus:ring-2 focus:ring-main/20 dark:border-[#2a2a35] dark:bg-[#0f0f10]",
+										"h-10.5 w-full rounded-md border border-slate-200 bg-white px-3 font-semibold text-sm outline-none focus:border-main focus:ring-2 focus:ring-main/20 dark:border-[#2a2a35] dark:bg-[#0f0f10]",
 										formErrors.amountPaid && invalidInputClass,
 									)}
 								/>
-								{formErrors.amountPaid ? (
-									<p className={errorTextClass}>{formErrors.amountPaid}</p>
-								) : null}
+								{formErrors.amountPaid ? <p className={errorTextClass}>{formErrors.amountPaid}</p> : null}
 							</label>
 						</div>
 						{selectedSupplier ? (
-							<p className="mt-2 text-xs font-semibold text-slate-500 dark:text-slate-400">
+							<p className="mt-2 font-semibold text-slate-500 text-xs dark:text-slate-400">
 								{selectedSupplier.contactPerson} • {selectedSupplier.phone}
 							</p>
 						) : null}
 					</div>
 
 					<div className="max-h-[48vh] overflow-auto p-3">
-						<div className="min-w-[1280px] space-y-2 text-sm">
+						<div className="min-w-7xl space-y-2 text-sm">
 							<div
 								className={cn(
-									"sticky top-0 z-10 grid gap-2 rounded-md border border-slate-200 bg-slate-100 px-3 py-2 text-xs font-black uppercase text-slate-500 dark:border-[#2a2a35] dark:bg-[#0f0f10] dark:text-slate-400",
+									"sticky top-0 z-10 grid gap-2 rounded-md border border-slate-200 bg-slate-100 px-3 py-2 font-black text-slate-500 text-xs uppercase dark:border-[#2a2a35] dark:bg-[#0f0f10] dark:text-slate-400",
 									isRtl ? "text-right" : "text-left",
 									"grid-cols-[48px_minmax(260px,2.3fr)_96px_128px_128px_160px_128px_144px_56px]",
 								)}
@@ -1022,30 +899,21 @@ function PurchaseOrdersPage() {
 							</div>
 							<div className="space-y-2">
 								{draftItems.map((row, index) => {
-									const item = inventoryById.get(
-										parseNumber(row.inventoryItemId, 0),
-									);
+									const item = inventoryById.get(parseNumber(row.inventoryItemId, 0));
 									const quantity = parsePositiveInteger(row.quantity) ?? 0;
 									const unitCost = parseNonNegativeNumber(row.unitCost) ?? 0;
-									const sellPrice =
-										parseNonNegativeNumber(row.sellPrice) ??
-										parseNumber(item?.sellPrice, 0);
+									const sellPrice = parseNonNegativeNumber(row.sellPrice) ?? parseNumber(item?.sellPrice, 0);
 									const currentCost = parseNumber(item?.costPrice, 0);
 									const currentSellPrice = parseNumber(item?.sellPrice, 0);
-									const totalQuantity =
-										parseNumber(item?.quantity, 0) + quantity;
+									const totalQuantity = parseNumber(item?.quantity, 0) + quantity;
 									const weightedCost =
 										totalQuantity > 0
-											? (parseNumber(item?.quantity, 0) * currentCost +
-													quantity * unitCost) /
-												totalQuantity
+											? (parseNumber(item?.quantity, 0) * currentCost + quantity * unitCost) / totalQuantity
 											: unitCost;
 									const costDifference = weightedCost - currentCost;
 									const sellDifference = sellPrice - currentSellPrice;
-									const willChangeCost =
-										Boolean(item) && Math.abs(costDifference) > 0.0001;
-									const willChangeSell =
-										Boolean(item) && Math.abs(sellDifference) > 0.0001;
+									const willChangeCost = Boolean(item) && Math.abs(costDifference) > 0.0001;
+									const willChangeSell = Boolean(item) && Math.abs(sellDifference) > 0.0001;
 									const margin = Math.max(0, sellPrice - unitCost) * quantity;
 									return (
 										<div
@@ -1060,31 +928,21 @@ function PurchaseOrdersPage() {
 													rowFieldRefs.current[row.id] = element;
 												}}
 												className={cn(
-													"grid gap-2 px-3 py-0  ",
+													"grid gap-2 px-3 py-0",
 													isRtl ? "text-right" : "text-left",
 													"grid-cols-[48px_minmax(260px,2.3fr)_96px_128px_128px_160px_128px_144px_56px]",
 												)}
 											>
-												<div className="py-1 font-black text-slate-400">
-													{index + 1}
-												</div>
+												<div className="py-1 font-black text-slate-400">{index + 1}</div>
 												<div className="py-1">
 													<div data-row-field="inventoryItemId">
 														<ComboBox
 															value={row.inventoryItemId}
-															onChange={(value) =>
-																handleProductChange(row, value)
-															}
+															onChange={(value) => handleProductChange(row, value)}
 															options={getInventoryOptionsForRow(row.id)}
 															allowCustomValue={false}
-															placeholder={localText(
-																"Search product name",
-																"ابحث باسم المنتج",
-															)}
-															emptyText={localText(
-																"No products found",
-																"لا توجد منتجات",
-															)}
+															placeholder={localText("Search product name", "ابحث باسم المنتج")}
+															emptyText={localText("No products found", "لا توجد منتجات")}
 															error={formErrors.rows[row.id]?.inventoryItemId}
 														/>
 													</div>
@@ -1104,26 +962,17 @@ function PurchaseOrdersPage() {
 															}));
 														}}
 														onKeyDown={(event) => {
-															if (
-																event.key === "Enter" &&
-																index === draftItems.length - 1
-															)
-																addDraftItem();
+															if (event.key === "Enter" && index === draftItems.length - 1) addDraftItem();
 														}}
 														data-row-field="quantity"
-														aria-invalid={Boolean(
-															formErrors.rows[row.id]?.quantity,
-														)}
+														aria-invalid={Boolean(formErrors.rows[row.id]?.quantity)}
 														className={cn(
-															"h-9 w-full rounded-md border border-slate-200 bg-white px-2 text-sm font-bold outline-none focus:border-main dark:border-[#2a2a35] dark:bg-[#0f0f10]",
-															formErrors.rows[row.id]?.quantity &&
-																invalidInputClass,
+															"h-9 w-full rounded-md border border-slate-200 bg-white px-2 font-bold text-sm outline-none focus:border-main dark:border-[#2a2a35] dark:bg-[#0f0f10]",
+															formErrors.rows[row.id]?.quantity && invalidInputClass,
 														)}
 													/>
 													{formErrors.rows[row.id]?.quantity ? (
-														<p className={errorTextClass}>
-															{formErrors.rows[row.id]?.quantity}
-														</p>
+														<p className={errorTextClass}>{formErrors.rows[row.id]?.quantity}</p>
 													) : null}
 												</div>
 												<div className="py-1">
@@ -1140,19 +989,14 @@ function PurchaseOrdersPage() {
 															}));
 														}}
 														data-row-field="unitCost"
-														aria-invalid={Boolean(
-															formErrors.rows[row.id]?.unitCost,
-														)}
+														aria-invalid={Boolean(formErrors.rows[row.id]?.unitCost)}
 														className={cn(
-															"h-9 w-full rounded-md border border-slate-200 bg-white px-2 text-sm font-bold outline-none focus:border-main dark:border-[#2a2a35] dark:bg-[#0f0f10]",
-															formErrors.rows[row.id]?.unitCost &&
-																invalidInputClass,
+															"h-9 w-full rounded-md border border-slate-200 bg-white px-2 font-bold text-sm outline-none focus:border-main dark:border-[#2a2a35] dark:bg-[#0f0f10]",
+															formErrors.rows[row.id]?.unitCost && invalidInputClass,
 														)}
 													/>
 													{formErrors.rows[row.id]?.unitCost ? (
-														<p className={errorTextClass}>
-															{formErrors.rows[row.id]?.unitCost}
-														</p>
+														<p className={errorTextClass}>{formErrors.rows[row.id]?.unitCost}</p>
 													) : null}
 												</div>
 												<div className="py-1">
@@ -1169,19 +1013,14 @@ function PurchaseOrdersPage() {
 															}));
 														}}
 														data-row-field="sellPrice"
-														aria-invalid={Boolean(
-															formErrors.rows[row.id]?.sellPrice,
-														)}
+														aria-invalid={Boolean(formErrors.rows[row.id]?.sellPrice)}
 														className={cn(
-															"h-9 w-full rounded-md border border-slate-200 bg-white px-2 text-sm font-bold outline-none focus:border-main dark:border-[#2a2a35] dark:bg-[#0f0f10]",
-															formErrors.rows[row.id]?.sellPrice &&
-																invalidInputClass,
+															"h-9 w-full rounded-md border border-slate-200 bg-white px-2 font-bold text-sm outline-none focus:border-main dark:border-[#2a2a35] dark:bg-[#0f0f10]",
+															formErrors.rows[row.id]?.sellPrice && invalidInputClass,
 														)}
 													/>
 													{formErrors.rows[row.id]?.sellPrice ? (
-														<p className={errorTextClass}>
-															{formErrors.rows[row.id]?.sellPrice}
-														</p>
+														<p className={errorTextClass}>{formErrors.rows[row.id]?.sellPrice}</p>
 													) : null}
 												</div>
 												<div className="py-1">
@@ -1193,7 +1032,7 @@ function PurchaseOrdersPage() {
 																priceChangeReason: event.target.value,
 															}))
 														}
-														className="h-9 w-full rounded-md border border-slate-200 bg-white px-2 text-xs font-bold outline-none focus:border-main dark:border-[#2a2a35] dark:bg-[#0f0f10]"
+														className="h-9 w-full rounded-md border border-slate-200 bg-white px-2 font-bold text-xs outline-none focus:border-main dark:border-[#2a2a35] dark:bg-[#0f0f10]"
 													>
 														{PRICE_CHANGE_REASONS.map((reason) => (
 															<option key={reason.value} value={reason.value}>
@@ -1202,12 +1041,10 @@ function PurchaseOrdersPage() {
 														))}
 													</select>
 												</div>
-												<div className="py-3 font-extrabold text-md text-emerald-600 dark:text-emerald-400">
+												<div className="py-3 font-extrabold text-emerald-600 text-md dark:text-emerald-400">
 													{formatAmount(margin)}
 												</div>
-												<div className="py-3 font-extrabold text-md">
-													{formatAmount(toRowSubtotal(row))}
-												</div>
+												<div className="py-3 font-extrabold text-md">{formatAmount(toRowSubtotal(row))}</div>
 												<div className="flex items-start justify-center py-1">
 													<button
 														type="button"
@@ -1220,22 +1057,18 @@ function PurchaseOrdersPage() {
 												</div>
 											</div>
 											{willChangeCost || willChangeSell ? (
-												<div className="mt-1 flex-1 border border-amber-200 bg-amber-50 px-2 py-1 text-xs font-bold text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
+												<div className="mt-1 flex-1 border border-amber-200 bg-amber-50 px-2 py-1 font-bold text-amber-800 text-xs dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
 													{willChangeCost ? (
 														<p>
-															{localText("Cost", "التكلفة")}:{" "}
-															{formatAmount(currentCost)} ←{""}
-															{formatAmount(weightedCost)} (
-															{costDifference >= 0 ? "+" : ""}
+															{localText("Cost", "التكلفة")}: {formatAmount(currentCost)} ←{""}
+															{formatAmount(weightedCost)} ({costDifference >= 0 ? "+" : ""}
 															{formatAmount(costDifference)})
 														</p>
 													) : null}
 													{willChangeSell ? (
 														<p>
-															{localText("Sale", "البيع")}:{" "}
-															{formatAmount(currentSellPrice)} ←{" "}
-															{formatAmount(sellPrice)} (
-															{sellDifference >= 0 ? "+" : ""}
+															{localText("Sale", "البيع")}: {formatAmount(currentSellPrice)} ← {formatAmount(sellPrice)}{" "}
+															({sellDifference >= 0 ? "+" : ""}
 															{formatAmount(sellDifference)})
 														</p>
 													) : null}
@@ -1248,11 +1081,11 @@ function PurchaseOrdersPage() {
 						</div>
 					</div>
 
-					<div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 p-3 dark:border-[#2a2a35]">
+					<div className="flex flex-wrap items-center justify-between gap-2 border-slate-200 border-t p-3 dark:border-[#2a2a35]">
 						<button
 							type="button"
 							onClick={addDraftItem}
-							className="inline-flex items-center gap-2 rounded-md border border-main/40 bg-main/10 px-3 py-2 text-sm font-bold text-main hover:bg-main hover:text-white"
+							className="inline-flex items-center gap-2 rounded-md border border-main/40 bg-main/10 px-3 py-2 font-bold text-main text-sm hover:bg-main hover:text-white"
 						>
 							<PlusCircle className="size-4" />
 							{localText("Add row", "إضافة سطر")}
@@ -1261,7 +1094,7 @@ function PurchaseOrdersPage() {
 							<button
 								type="button"
 								onClick={resetPurchaseOrderDraft}
-								className="inline-flex items-center gap-2 rounded-md border border-slate-200 px-3 py-2 text-sm font-bold hover:bg-slate-100 dark:border-[#2a2a35] dark:hover:bg-[#20212a]"
+								className="inline-flex items-center gap-2 rounded-md border border-slate-200 px-3 py-2 font-bold text-sm hover:bg-slate-100 dark:border-[#2a2a35] dark:hover:bg-[#20212a]"
 							>
 								<RotateCcw className="size-4" />
 								{localText("Reset", "مسح")}
@@ -1270,16 +1103,12 @@ function PurchaseOrdersPage() {
 								type="button"
 								disabled={!isAdmin || isLoadingFormData}
 								onClick={submitPurchaseOrder}
-								className="inline-flex items-center gap-2 rounded-md bg-emerald-600 px-4 py-2 text-sm font-black text-white hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
+								className="inline-flex items-center gap-2 rounded-md bg-emerald-600 px-4 py-2 font-black text-sm text-white hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
 							>
 								<Save className="size-4" />
 								{t("settings.createPo")}
-								<kbd className="rounded bg-white/20 px-1.5 py-0.5 text-[10px] font-black">
-									{formatShortcut(
-										QUICK_ACTION_BY_CHANNEL[
-											"quick-action:new-purchase-order"
-										].accelerator,
-									)}
+								<kbd className="rounded bg-white/20 px-1.5 py-0.5 font-black text-[10px]">
+									{formatShortcut(QUICK_ACTION_BY_CHANNEL["quick-action:new-purchase-order"].accelerator)}
 								</kbd>
 							</button>
 						</div>
@@ -1287,29 +1116,17 @@ function PurchaseOrdersPage() {
 				</div>
 
 				<aside className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm dark:border-[#2a2a35] dark:bg-[#15161a]">
-					<h3 className="mb-3 text-lg font-black">
-						{localText("Invoice summary", "ملخص الفاتورة")}
-					</h3>
+					<h3 className="mb-3 font-black text-lg">{localText("Invoice summary", "ملخص الفاتورة")}</h3>
 					<div className="space-y-2">
 						<SummaryRow
 							label={localText("Items", "عدد الأصناف")}
 							value={`${draftItems.filter((row) => row.inventoryItemId).length}`}
 						/>
-						<SummaryRow
-							label={localText("Pieces", "عدد القطع")}
-							value={`${draftPieces}`}
-						/>
-						<SummaryRow
-							label={localText("Net cost", "صافي التكلفة")}
-							value={formatAmount(draftOrderTotal)}
-							strong
-						/>
+						<SummaryRow label={localText("Pieces", "عدد القطع")} value={`${draftPieces}`} />
+						<SummaryRow label={localText("Net cost", "صافي التكلفة")} value={formatAmount(draftOrderTotal)} strong />
 						{/* <SummaryRow label={localText("Discounts", "الخصومات")} value={formatAmount(0)} /> */}
 						{/* <SummaryRow label={localText("Tax", "الضريبة")} value={formatAmount(0)} /> */}
-						<SummaryRow
-							label={localText("Paid", "المدفوع")}
-							value={formatAmount(paidValue)}
-						/>
+						<SummaryRow label={localText("Paid", "المدفوع")} value={formatAmount(paidValue)} />
 						<SummaryRow
 							label={localText("Remaining", "المتبقي")}
 							value={formatAmount(remainingValue)}
@@ -1332,23 +1149,19 @@ function PurchaseOrdersPage() {
 			</section>
 
 			<section className="rounded-lg border border-slate-200 bg-white shadow-sm dark:border-[#2a2a35] dark:bg-[#15161a]">
-				<div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 p-4 dark:border-[#2a2a35]">
+				<div className="flex flex-wrap items-center justify-between gap-3 border-slate-200 border-b p-4 dark:border-[#2a2a35]">
 					<div>
-						<h3 className="text-lg font-black">
-							{localText("Purchase history", "سجل فواتير الشراء")}
-						</h3>
+						<h3 className="font-black text-lg">{localText("Purchase history", "سجل فواتير الشراء")}</h3>
 					</div>
 					<div className="flex items-center gap-2">
 						<select
 							value={historyPageSize}
 							onChange={(event) => {
-								const nextPageSize =
-									parsePositiveInteger(event.target.value) ||
-									HISTORY_DEFAULT_PAGE_SIZE;
+								const nextPageSize = parsePositiveInteger(event.target.value) || HISTORY_DEFAULT_PAGE_SIZE;
 								setHistoryPage(1);
 								setHistoryPageSize(nextPageSize);
 							}}
-							className="rounded-md border border-slate-200 bg-white px-2 py-1 text-sm font-bold dark:border-[#2a2a35] dark:bg-[#0f0f10]"
+							className="rounded-md border border-slate-200 bg-white px-2 py-1 font-bold text-sm dark:border-[#2a2a35] dark:bg-[#0f0f10]"
 						>
 							{HISTORY_PAGE_SIZE_OPTIONS.map((size) => (
 								<option key={size} value={size}>
@@ -1360,10 +1173,10 @@ function PurchaseOrdersPage() {
 				</div>
 
 				<div className="max-h-[52vh] overflow-auto p-3">
-					<div className="min-w-[980px] space-y-3 text-sm">
+					<div className="min-w-245 space-y-3 text-sm">
 						<div
 							className={cn(
-								"sticky top-0 z-10 grid gap-2 rounded-md border border-slate-200 bg-slate-100 px-3 py-2 text-xs font-black uppercase text-slate-500 dark:border-[#2a2a35] dark:bg-[#0f0f10] dark:text-slate-400",
+								"sticky top-0 z-10 grid gap-2 rounded-md border border-slate-200 bg-slate-100 px-3 py-2 font-black text-slate-500 text-xs uppercase dark:border-[#2a2a35] dark:bg-[#0f0f10] dark:text-slate-400",
 								isRtl ? "text-right" : "text-left",
 								"grid-cols-[minmax(110px,1fr)_minmax(160px,1.2fr)_minmax(160px,1.2fr)_80px_120px_120px_110px_140px_minmax(260px,1.4fr)]",
 							)}
@@ -1385,14 +1198,10 @@ function PurchaseOrdersPage() {
 						) : null}
 						{purchaseOrders.map((purchaseOrder) => {
 							const poTotal = (purchaseOrder.items || []).reduce(
-								(sum, item) =>
-									sum + item.quantity * parseNumber(item.unitCost, 0),
+								(sum, item) => sum + item.quantity * parseNumber(item.unitCost, 0),
 								0,
 							);
-							const owed = Math.max(
-								0,
-								poTotal - (purchaseOrder.amountPaid || 0),
-							);
+							const owed = Math.max(0, poTotal - (purchaseOrder.amountPaid || 0));
 							const isPayingThis = payTarget?.id === purchaseOrder.id;
 							return (
 								<div
@@ -1406,27 +1215,12 @@ function PurchaseOrdersPage() {
 											"grid-cols-[minmax(110px,1fr)_minmax(160px,1.2fr)_minmax(160px,1.2fr)_80px_120px_120px_110px_140px_minmax(260px,1.4fr)]",
 										)}
 									>
-										<div className="py-1 font-black">
-											{purchaseOrder.poNumber}
-										</div>
-										<div className="py-1 font-bold">
-											{purchaseOrder.supplierName || "-"}
-										</div>
-										<div className="py-1 text-slate-500 dark:text-slate-400">
-											{formatDate(purchaseOrder.createdAt)}
-										</div>
-										<div className="py-1">
-											{(purchaseOrder.items || []).length}
-										</div>
-										<div className="py-1 font-black">
-											{formatAmount(poTotal)}
-										</div>
-										<div
-											className={cn(
-												"py-1 font-black",
-												owed > 0 ? "text-rose-600" : "text-emerald-600",
-											)}
-										>
+										<div className="py-1 font-black">{purchaseOrder.poNumber}</div>
+										<div className="py-1 font-bold">{purchaseOrder.supplierName || "-"}</div>
+										<div className="py-1 text-slate-500 dark:text-slate-400">{formatDate(purchaseOrder.createdAt)}</div>
+										<div className="py-1">{(purchaseOrder.items || []).length}</div>
+										<div className="py-1 font-black">{formatAmount(poTotal)}</div>
+										<div className={cn("py-1 font-black", owed > 0 ? "text-rose-600" : "text-emerald-600")}>
 											{formatAmount(owed)}
 										</div>
 										<div className="py-1">
@@ -1454,7 +1248,7 @@ function PurchaseOrdersPage() {
 											>
 												{paymentStatusLabel(purchaseOrder.paymentStatus)}
 											</Badge>
-											<span className="ms-2 text-xs font-bold text-slate-500">
+											<span className="ms-2 font-bold text-slate-500 text-xs">
 												{formatAmount(purchaseOrder.amountPaid || 0)}
 											</span>
 										</div>
@@ -1464,17 +1258,13 @@ function PurchaseOrdersPage() {
 													<button
 														type="button"
 														disabled={!isAdmin}
-														onClick={() =>
-															receivePurchaseOrder(purchaseOrder.id)
-														}
-														className="rounded-md bg-emerald-600 px-2 py-1 text-xs font-black text-white disabled:opacity-50"
+														onClick={() => receivePurchaseOrder(purchaseOrder.id)}
+														className="rounded-md bg-emerald-600 px-2 py-1 font-black text-white text-xs disabled:opacity-50"
 													>
-														<PackageOpen className="inline size-4" />{" "}
-														{t("settings.markReceived")}
+														<PackageOpen className="inline size-4" /> {t("settings.markReceived")}
 													</button>
 												) : null}
-												{purchaseOrder.paymentStatus !== "PAID" &&
-												purchaseOrder.status !== "CANCELLED" ? (
+												{purchaseOrder.paymentStatus !== "PAID" && purchaseOrder.status !== "CANCELLED" ? (
 													isPayingThis ? (
 														<div className="flex items-center gap-1">
 															<input
@@ -1482,9 +1272,7 @@ function PurchaseOrdersPage() {
 																min={0}
 																step="any"
 																value={payInput}
-																onChange={(event) =>
-																	setPayInput(event.target.value)
-																}
+																onChange={(event) => setPayInput(event.target.value)}
 																onKeyDown={(event) => {
 																	if (event.key === "Enter") confirmPayment();
 																	if (event.key === "Escape") {
@@ -1492,12 +1280,12 @@ function PurchaseOrdersPage() {
 																		setPayInput("");
 																	}
 																}}
-																className="h-8 w-24 rounded-md border border-amber-300 bg-white px-2 text-xs font-bold dark:bg-[#0f0f10]"
+																className="h-8 w-24 rounded-md border border-amber-300 bg-white px-2 font-bold text-xs dark:bg-[#0f0f10]"
 															/>
 															<button
 																type="button"
 																onClick={confirmPayment}
-																className="rounded-md bg-amber-500 px-2 py-1 text-xs font-black text-black"
+																className="rounded-md bg-amber-500 px-2 py-1 font-black text-black text-xs"
 															>
 																{localText("OK", "تأكيد")}
 															</button>
@@ -1513,10 +1301,8 @@ function PurchaseOrdersPage() {
 														<button
 															type="button"
 															disabled={!isAdmin}
-															onClick={() =>
-																payPurchaseOrder(purchaseOrder.id, owed)
-															}
-															className="rounded-md bg-amber-400 px-2 py-1 text-xs font-black text-amber-950 disabled:opacity-50"
+															onClick={() => payPurchaseOrder(purchaseOrder.id, owed)}
+															className="rounded-md bg-amber-400 px-2 py-1 font-black text-amber-950 text-xs disabled:opacity-50"
 														>
 															{localText("Pay", "دفع")} {formatAmount(owed)}
 														</button>
@@ -1534,9 +1320,9 @@ function PurchaseOrdersPage() {
 											</div>
 										</div>
 									</div>
-									<div className="border-t border-slate-200 bg-slate-50 px-3 py-3 dark:border-[#2a2a35] dark:bg-[#101116]">
+									<div className="border-slate-200 border-t bg-slate-50 px-3 py-3 dark:border-[#2a2a35] dark:bg-[#101116]">
 										<div className="rounded-md border border-slate-200 bg-white p-2 dark:border-[#2a2a35] dark:bg-[#0f0f10]">
-											<p className="mb-2 text-xs font-black text-slate-500 dark:text-slate-400">
+											<p className="mb-2 font-black text-slate-500 text-xs dark:text-slate-400">
 												{localText("Ordered products", "المنتجات المطلوبة")}
 											</p>
 											<div className="grid gap-1 md:grid-cols-2 xl:grid-cols-3">
@@ -1545,12 +1331,9 @@ function PurchaseOrdersPage() {
 														key={item.id}
 														className="flex items-center justify-between gap-2 rounded border border-slate-100 px-2 py-1 text-xs dark:border-[#242630]"
 													>
-														<span className="font-bold text-slate-700 dark:text-slate-200">
-															{item.itemName}
-														</span>
+														<span className="font-bold text-slate-700 dark:text-slate-200">{item.itemName}</span>
 														<span className="shrink-0 font-black text-slate-500 dark:text-slate-400">
-															{item.quantity} x{" "}
-															{formatAmount(parseNumber(item.unitCost, 0))}
+															{item.quantity} x {formatAmount(parseNumber(item.unitCost, 0))}
 														</span>
 													</div>
 												))}
@@ -1563,23 +1346,13 @@ function PurchaseOrdersPage() {
 						{purchaseOrders.length < 1 && !isLoadingHistory ? (
 							<div className="rounded-md border border-slate-200 px-3 py-8 text-center text-slate-500 dark:border-[#2a2a35]">
 								{debouncedSearch
-									? localText(
-											"No purchase orders match your search.",
-											"لا توجد أوامر شراء مطابقة لبحثك.",
-										)
-									: localText(
-											"No purchase-order history yet.",
-											"لا يوجد سجل أوامر شراء بعد.",
-										)}
+									? localText("No purchase orders match your search.", "لا توجد أوامر شراء مطابقة لبحثك.")
+									: localText("No purchase-order history yet.", "لا يوجد سجل أوامر شراء بعد.")}
 							</div>
 						) : null}
 					</div>
 				</div>
-				<Pager
-					page={historyPage}
-					totalPages={historyTotalPages}
-					onPageChange={setHistoryPage}
-				/>
+				<Pager page={historyPage} totalPages={historyTotalPages} onPageChange={setHistoryPage} />
 			</section>
 
 			<Modal
@@ -1592,14 +1365,14 @@ function PurchaseOrdersPage() {
 						<button
 							type="button"
 							onClick={() => setQuickSupplierOpen(false)}
-							className="rounded-md border border-slate-200 px-3 py-2 text-sm font-bold dark:border-[#2a2a35]"
+							className="rounded-md border border-slate-200 px-3 py-2 font-bold text-sm dark:border-[#2a2a35]"
 						>
 							{t("common.cancel")}
 						</button>
 						<button
 							type="button"
 							onClick={createQuickSupplier}
-							className="rounded-md bg-main px-3 py-2 text-sm font-black text-white"
+							className="rounded-md bg-main px-3 py-2 font-black text-sm text-white"
 						>
 							{t("common.save")}
 						</button>
@@ -1608,9 +1381,7 @@ function PurchaseOrdersPage() {
 			>
 				<div className="grid gap-3">
 					<label>
-						<span className="mb-1 block text-sm font-bold">
-							{localText("Supplier name", "اسم المورد")}
-						</span>
+						<span className="mb-1 block font-bold text-sm">{localText("Supplier name", "اسم المورد")}</span>
 						<input
 							value={quickSupplier.name}
 							onChange={(event) =>
@@ -1619,13 +1390,11 @@ function PurchaseOrdersPage() {
 									name: event.target.value,
 								}))
 							}
-							className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm font-bold dark:border-[#2a2a35] dark:bg-[#0f0f10]"
+							className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 font-bold text-sm dark:border-[#2a2a35] dark:bg-[#0f0f10]"
 						/>
 					</label>
 					<label>
-						<span className="mb-1 block text-sm font-bold">
-							{localText("Contact person", "مسؤول التواصل")}
-						</span>
+						<span className="mb-1 block font-bold text-sm">{localText("Contact person", "مسؤول التواصل")}</span>
 						<input
 							value={quickSupplier.contactPerson}
 							onChange={(event) =>
@@ -1634,13 +1403,11 @@ function PurchaseOrdersPage() {
 									contactPerson: event.target.value,
 								}))
 							}
-							className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm font-bold dark:border-[#2a2a35] dark:bg-[#0f0f10]"
+							className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 font-bold text-sm dark:border-[#2a2a35] dark:bg-[#0f0f10]"
 						/>
 					</label>
 					<label>
-						<span className="mb-1 block text-sm font-bold">
-							{localText("Phone", "الهاتف")}
-						</span>
+						<span className="mb-1 block font-bold text-sm">{localText("Phone", "الهاتف")}</span>
 						<input
 							value={quickSupplier.phone}
 							onChange={(event) =>
@@ -1649,7 +1416,7 @@ function PurchaseOrdersPage() {
 									phone: event.target.value,
 								}))
 							}
-							className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm font-bold dark:border-[#2a2a35] dark:bg-[#0f0f10]"
+							className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 font-bold text-sm dark:border-[#2a2a35] dark:bg-[#0f0f10]"
 						/>
 					</label>
 				</div>
@@ -1674,18 +1441,13 @@ function Metric({
 			<div
 				className={cn(
 					"mb-2 flex size-8 items-center justify-center rounded-md bg-slate-200 text-slate-600 dark:bg-[#242630] dark:text-slate-300",
-					tone === "danger" &&
-						"bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300",
+					tone === "danger" && "bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300",
 				)}
 			>
 				{icon}
 			</div>
-			<p className="text-xs font-bold text-slate-500 dark:text-slate-400">
-				{label}
-			</p>
-			<p className="mt-1 truncate text-lg font-black text-slate-950 dark:text-white">
-				{value}
-			</p>
+			<p className="font-bold text-slate-500 text-xs dark:text-slate-400">{label}</p>
+			<p className="mt-1 truncate font-black text-lg text-slate-950 dark:text-white">{value}</p>
 		</div>
 	);
 }
@@ -1703,12 +1465,10 @@ function SummaryRow({
 }) {
 	return (
 		<div className="flex items-center justify-between gap-3 rounded-md bg-slate-50 px-3 py-2 dark:bg-[#0f0f10]">
-			<span className="text-sm font-bold text-slate-500 dark:text-slate-400">
-				{label}
-			</span>
+			<span className="font-bold text-slate-500 text-sm dark:text-slate-400">{label}</span>
 			<span
 				className={cn(
-					"text-sm font-black",
+					"font-black text-sm",
 					strong && "text-lg",
 					tone === "success" && "text-emerald-600 dark:text-emerald-400",
 					tone === "danger" && "text-rose-600 dark:text-rose-400",
@@ -1720,23 +1480,14 @@ function SummaryRow({
 	);
 }
 
-function Badge({
-	children,
-	tone,
-}: {
-	children: React.ReactNode;
-	tone: "success" | "warning" | "danger";
-}) {
+function Badge({ children, tone }: { children: React.ReactNode; tone: "success" | "warning" | "danger" }) {
 	return (
 		<span
 			className={cn(
-				"inline-flex rounded-full px-2 py-1 text-xs font-black",
-				tone === "success" &&
-					"bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300",
-				tone === "warning" &&
-					"bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300",
-				tone === "danger" &&
-					"bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300",
+				"inline-flex rounded-full px-2 py-1 font-black text-xs",
+				tone === "success" && "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300",
+				tone === "warning" && "bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300",
+				tone === "danger" && "bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300",
 			)}
 		>
 			{children}

@@ -1,0 +1,902 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+enum RepairStatus {
+  RECEIVED
+  DIAGNOSING
+  WAITING_PARTS
+  IN_REPAIR
+  READY
+  DELIVERED
+  CANCELLED
+}
+
+enum RepairPriority {
+  NORMAL
+  URGENT
+}
+
+enum InventoryCategory {
+  SPARE_PART
+  ACCESSORY
+  DEVICE
+  SUPPLY
+}
+
+enum InventoryType {
+  FOR_SALE     @map("for_sale")
+  INTERNAL_USE @map("internal_use")
+  BOTH         @map("both")
+}
+
+enum PaymentMethod {
+  CASH
+  CARD
+  TRANSFER
+  OTHER
+}
+
+enum SaleStatus {
+  COMPLETED
+  VOIDED
+}
+
+enum InvoiceStatus {
+  DRAFT
+  SENT
+  PAID
+  PARTIAL
+  VOID
+}
+
+enum ExpenseCategory {
+  RENT
+  UTILITIES
+  SUPPLIES
+  SALARY
+  EQUIPMENT
+  MARKETING
+  OTHER
+}
+
+enum UserRole {
+  ADMIN
+  CASHIER
+  TECHNICIAN
+}
+
+enum StockAdjustmentReason {
+  RECEIVED_SHIPMENT
+  DAMAGED
+  USED_IN_REPAIR
+  SALE
+  RETURN
+  MANUAL_CORRECTION
+  INVENTORY_ADJUSTMENT_IN
+  INVENTORY_ADJUSTMENT_OUT
+  DAMAGED_STOCK
+  SCRAP_STOCK
+}
+
+enum ReturnCondition {
+  RESALABLE
+  DAMAGED
+  DEFECTIVE
+}
+
+enum LedgerType {
+  EARN
+  CLAWBACK
+  PAYOUT
+}
+
+enum DebtType {
+  OWE
+  OWED_TO_ME
+}
+
+enum DebtStatus {
+  OPEN
+  PARTIAL
+  PAID
+  CANCELLED
+}
+
+model Customer {
+  id               Int                  @id @default(autoincrement())
+  name             String
+  phone            String
+  whatsappOptIn    Boolean              @default(false)
+  whatsappNumber   String?
+  email            String?
+  address          String?
+  deletedAt        DateTime?
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+  repairs          RepairJob[]
+  invoices         Invoice[]
+  sales            Sale[]
+  loyaltyLedgers   LoyaltyLedger[]
+  whatsappMessages WhatsAppMessageLog[]
+
+  @@index([name])
+  @@index([phone])
+  @@index([whatsappOptIn])
+}
+
+model Technician {
+  id         Int         @id @default(autoincrement())
+  name       String
+  phone      String
+  specialty  String      @default("فني صيانة")
+  deletedAt  DateTime?
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+  repairJobs      RepairJob[]
+  repairServices  RepairJobService[]
+  employeeLedgers EmployeeLedger[]
+
+  @@index([name])
+}
+
+model Supplier {
+  id             Int             @id @default(autoincrement())
+  name           String
+  contactPerson  String
+  phone          String
+  email          String?
+  address        String?
+  deletedAt      DateTime?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  inventoryItems InventoryItem[]
+
+  @@index([name])
+}
+
+model InventoryItem {
+  id               Int                  @id @default(autoincrement())
+  name             String
+  sku              String               @unique
+  barcode          String?
+  imagePath        String?
+  category         String
+  type             InventoryType
+  brand            String?
+  model            String?
+  costPrice        Decimal
+  sellPrice        Decimal
+  quantity         Int
+  minQuantity      Int
+  supplierId       Int?
+  deletedAt        DateTime?
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+  supplier         Supplier?            @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  repairJobParts   RepairJobPart[]
+  saleItems        SaleItem[]
+  stockAdjustments StockAdjustmentLog[]
+  inventoryAdjustments InventoryAdjustment[]
+  damagedStock DamagedStock[]
+
+  @@index([name])
+  @@index([supplierId])
+  @@index([quantity, minQuantity])
+}
+
+model RepairJob {
+  id                      Int                   @id @default(autoincrement())
+  ticketNumber            String                @unique
+  customerId              Int
+  deviceBrand             String
+  deviceModel             String
+  deviceColor             String
+  serialNumber            String?
+  passwordPin             String?
+  issueDescription        String
+  diagnosis               String?
+  status                  RepairStatus          @default(RECEIVED)
+  priority                RepairPriority        @default(NORMAL)
+  estimatedCost           Decimal               @default(0)
+  finalCost               Decimal?
+  deposit                 Decimal               @default(0)
+  laborCost               Decimal               @default(0)
+  assignedTechnicianId    Int?
+  receivedAt              DateTime              @default(now())
+  estimatedCompletionDate DateTime?
+  completedAt             DateTime?
+  deliveredAt             DateTime?
+  internalNotes           String?
+  deletedAt               DateTime?
+  createdAt               DateTime              @default(now())
+  updatedAt               DateTime              @updatedAt
+  customer                Customer              @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  assignedTechnician      Technician?           @relation(fields: [assignedTechnicianId], references: [id], onDelete: SetNull)
+  parts                   RepairJobPart[]
+  services                RepairJobService[]
+  invoice                 Invoice?
+  statusHistory           RepairStatusHistory[]
+  photos                  RepairPhoto[]
+  stockAdjustments        StockAdjustmentLog[]
+  whatsappMessages        WhatsAppMessageLog[]
+  employeeLedgers         EmployeeLedger[]
+
+  @@index([customerId])
+  @@index([assignedTechnicianId])
+  @@index([status])
+  @@index([priority])
+  @@index([receivedAt])
+}
+
+model RepairStatusHistory {
+  id          Int          @id @default(autoincrement())
+  repairJobId Int
+  fromStatus  RepairStatus?
+  toStatus    RepairStatus
+  note        String?
+  changedAt   DateTime     @default(now())
+  repairJob   RepairJob    @relation(fields: [repairJobId], references: [id], onDelete: Cascade)
+
+  @@index([repairJobId])
+  @@index([changedAt])
+}
+
+model RepairPhoto {
+  id          Int       @id @default(autoincrement())
+  repairJobId Int
+  filePath    String
+  caption     String?
+  createdAt   DateTime  @default(now())
+  repairJob   RepairJob @relation(fields: [repairJobId], references: [id], onDelete: Cascade)
+
+  @@index([repairJobId])
+  @@index([createdAt])
+}
+
+model RepairServiceCatalog {
+  id                  Int                @id @default(autoincrement())
+  name                String
+  defaultPrice        Decimal            @default(0)
+  defaultInternalCost Decimal            @default(0)
+  description         String?
+  isActive            Boolean            @default(true)
+  sortOrder           Int                @default(0)
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+  repairServices      RepairJobService[]
+
+  @@index([name])
+  @@index([isActive])
+  @@index([sortOrder])
+}
+
+model RepairJobPart {
+  id              Int           @id @default(autoincrement())
+  repairJobId     Int
+  inventoryItemId Int?
+  partName        String?
+  quantity        Int
+  unitCost        Decimal
+  inventoryCost   Decimal       @default(0)
+  createdAt       DateTime      @default(now())
+  repairJob       RepairJob     @relation(fields: [repairJobId], references: [id], onDelete: Cascade)
+  inventoryItem   InventoryItem? @relation(fields: [inventoryItemId], references: [id], onDelete: SetNull)
+
+  @@index([repairJobId])
+  @@index([inventoryItemId])
+}
+
+model RepairJobService {
+  id           Int        @id @default(autoincrement())
+  repairJobId  Int
+  serviceCatalogId Int?
+  name         String
+  quantity     Decimal    @default(1)
+  unitPrice    Decimal    @default(0)
+  internalCost Decimal    @default(0)
+  notes        String?
+  technicianId Int?
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+  repairJob    RepairJob  @relation(fields: [repairJobId], references: [id], onDelete: Cascade)
+  serviceCatalog RepairServiceCatalog? @relation(fields: [serviceCatalogId], references: [id], onDelete: SetNull)
+  technician   Technician? @relation(fields: [technicianId], references: [id], onDelete: SetNull)
+
+  @@index([repairJobId])
+  @@index([serviceCatalogId])
+  @@index([technicianId])
+}
+
+model Sale {
+  id               Int                  @id @default(autoincrement())
+  saleNumber       String               @unique
+  customerId       Int?
+  cashierName      String?
+  status           SaleStatus           @default(COMPLETED)
+  totalAmount      Decimal              @default(0)
+  discountAmount   Decimal              @default(0)
+  finalAmount      Decimal              @default(0)
+  paymentMethod    PaymentMethod
+  paidAt           DateTime             @default(now())
+  notes            String?
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+  customer         Customer?            @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  items            SaleItem[]
+  invoice          Invoice?
+  payments         SalePayment[]
+  loyaltyLedgers   LoyaltyLedger[]
+  taxRecords       TaxRecord[]
+  returns          Return[]
+  stockAdjustments StockAdjustmentLog[]
+
+  @@index([customerId])
+  @@index([status])
+  @@index([paidAt])
+}
+
+model SaleItem {
+  id              Int           @id @default(autoincrement())
+  saleId          Int
+  inventoryItemId Int
+  quantity        Int
+  unitPrice       Decimal
+  unitCost        Decimal       @default(0)
+  subtotal        Decimal
+  createdAt       DateTime      @default(now())
+  sale            Sale          @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  inventoryItem   InventoryItem @relation(fields: [inventoryItemId], references: [id], onDelete: Restrict)
+  returnItems     ReturnItem[]
+
+  @@index([saleId])
+  @@index([inventoryItemId])
+}
+
+model Invoice {
+  id             Int           @id @default(autoincrement())
+  invoiceNumber  String        @unique
+  customerId     Int
+  repairJobId    Int?          @unique
+  saleId         Int?          @unique
+  subtotal       Decimal
+  taxRate        Decimal       @default(0)
+  taxAmount      Decimal       @default(0)
+  discountAmount Decimal       @default(0)
+  total          Decimal
+  amountPaid     Decimal       @default(0)
+  amountDue      Decimal
+  status         InvoiceStatus @default(DRAFT)
+  cashierName    String?
+  dueDate        DateTime?
+  paidAt         DateTime?
+  notes          String?
+  deletedAt      DateTime?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  customer       Customer      @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  repairJob      RepairJob?    @relation(fields: [repairJobId], references: [id], onDelete: SetNull)
+  sale           Sale?         @relation(fields: [saleId], references: [id], onDelete: SetNull)
+
+  @@index([customerId])
+  @@index([status])
+  @@index([createdAt])
+}
+
+model Expense {
+  id          Int             @id @default(autoincrement())
+  description String
+  amount      Decimal
+  category    ExpenseCategory
+  paidAt      DateTime
+  notes       String?
+  receiptPath String?
+  deletedAt   DateTime?
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  @@index([paidAt])
+  @@index([category])
+}
+
+model StockAdjustmentLog {
+  id               Int                   @id @default(autoincrement())
+  inventoryItemId  Int
+  delta            Int
+  reason           StockAdjustmentReason
+  note             String?
+  relatedRepairJobId Int?
+  relatedSaleId    Int?
+  quantityBefore   Int?
+  quantityAfter    Int?
+  unitCost         Decimal               @default(0)
+  totalCost        Decimal               @default(0)
+  referenceType    String?
+  referenceId      Int?
+  userId           Int?
+  userName         String?
+  createdAt        DateTime              @default(now())
+  inventoryItem    InventoryItem         @relation(fields: [inventoryItemId], references: [id], onDelete: Cascade)
+  relatedRepairJob RepairJob?            @relation(fields: [relatedRepairJobId], references: [id], onDelete: SetNull)
+  relatedSale      Sale?                 @relation(fields: [relatedSaleId], references: [id], onDelete: SetNull)
+
+  @@index([inventoryItemId])
+  @@index([reason])
+  @@index([createdAt])
+}
+
+model InventoryAdjustment {
+  id                   Int           @id @default(autoincrement())
+  inventoryItemId      Int
+  adjustmentType       String
+  systemQuantityBefore Int
+  actualQuantity       Int
+  differenceQuantity   Int
+  unitCost             Decimal       @default(0)
+  totalCostImpact      Decimal       @default(0)
+  reason               String
+  notes                String?
+  userId               Int?
+  userName             String?
+  createdAt            DateTime      @default(now())
+  inventoryItem        InventoryItem @relation(fields: [inventoryItemId], references: [id], onDelete: Restrict)
+
+  @@index([inventoryItemId])
+  @@index([adjustmentType])
+  @@index([createdAt])
+}
+
+model DamagedStock {
+  id              Int           @id @default(autoincrement())
+  inventoryItemId Int
+  quantity        Int
+  unitCost        Decimal       @default(0)
+  totalLoss       Decimal       @default(0)
+  reason          String
+  notes           String?
+  userId          Int?
+  userName        String?
+  createdAt       DateTime      @default(now())
+  inventoryItem   InventoryItem @relation(fields: [inventoryItemId], references: [id], onDelete: Restrict)
+
+  @@index([inventoryItemId])
+  @@index([createdAt])
+}
+
+model AppSetting {
+  id                            Int      @id
+  shopName                      String?  @default("Uno Lite System")
+  address                       String?
+  phone                         String?
+  email                         String?
+  logoPath                      String?
+  defaultTaxRate                Decimal  @default(14)
+  invoicePrefix                 String   @default("INV")
+  invoiceNotesTemplate          String?
+  whatsappEnabled               Boolean  @default(false)
+  whatsappAutoSendStatusUpdates Boolean  @default(true)
+  whatsappSendOnlyOptedIn       Boolean  @default(true)
+  whatsappDefaultCountryCode    String?  @default("1")
+  whatsappPhoneNumberId         String?
+  whatsappAccessToken           String?
+  whatsappStatusTemplate        String?
+  firstLaunchCompleted          Boolean  @default(false)
+  createdAt                     DateTime @default(now())
+  updatedAt                     DateTime @updatedAt
+}
+
+model WhatsAppMessageLog {
+  id                   Int       @id @default(autoincrement())
+  customerId           Int?
+  repairJobId          Int?
+  direction            String    @default("OUTBOUND")
+  messageType          String
+  status               String
+  phoneRaw             String?
+  phoneE164            String?
+  messageBody          String
+  providerMessageId    String?
+  providerResponseJson String?
+  errorMessage         String?
+  attemptedAt          DateTime  @default(now())
+  createdAt            DateTime  @default(now())
+  customer             Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  repairJob            RepairJob? @relation(fields: [repairJobId], references: [id], onDelete: SetNull)
+
+  @@index([customerId])
+  @@index([repairJobId])
+  @@index([messageType])
+  @@index([status])
+  @@index([attemptedAt])
+}
+
+model AppUser {
+  id           Int      @id @default(autoincrement())
+  username     String   @unique
+  passwordHash String
+  displayName  String?
+  role         UserRole @default(CASHIER)
+  isActive     Boolean  @default(true)
+  failedLoginAttempts Int @default(0)
+  lockedUntil  DateTime?
+  lastLoginAt  DateTime?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model SalePayment {
+  id        Int      @id @default(autoincrement())
+  saleId    Int
+  method    String
+  amount    Decimal  @default(0)
+  reference String?
+  createdAt DateTime @default(now())
+
+  sale      Sale     @relation(fields: [saleId], references: [id], onDelete: Cascade)
+
+  @@index([saleId])
+}
+
+model LoyaltyLedger {
+  id         Int      @id @default(autoincrement())
+  customerId Int
+  saleId     Int?
+  points     Int
+  reason     String
+  createdAt  DateTime @default(now())
+
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  sale       Sale?    @relation(fields: [saleId], references: [id], onDelete: SetNull)
+
+  @@index([customerId])
+}
+
+model TaxRecord {
+  id            Int      @id @default(autoincrement())
+  saleId        Int?     @map("sale_id")
+  period        String?
+  taxName       String?  @map("tax_name")
+  taxRate       Decimal? @map("tax_rate")
+  taxableAmount Decimal? @map("taxable_amount")
+  taxAmount     Decimal? @map("tax_amount")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  sale          Sale?    @relation(fields: [saleId], references: [id], onDelete: SetNull)
+
+  @@map("tax_records")
+}
+
+model EmployeeLedger {
+  id           Int        @id @default(autoincrement())
+  technicianId Int
+  repairJobId  Int?
+  amount       Decimal    @default(0)
+  type         LedgerType
+  reason       String?
+  createdAt    DateTime   @default(now())
+
+  technician   Technician @relation(fields: [technicianId], references: [id], onDelete: Cascade)
+  repairJob    RepairJob? @relation(fields: [repairJobId], references: [id], onDelete: SetNull)
+
+  @@index([technicianId])
+}
+
+model Return {
+  id             Int          @id @default(autoincrement())
+  saleId         Int
+  amountRefunded Decimal      @default(0)
+  reason         String?
+  createdAt      DateTime     @default(now())
+
+  sale           Sale         @relation(fields: [saleId], references: [id], onDelete: Restrict)
+  items          ReturnItem[]
+}
+
+model ReturnItem {
+  id         Int             @id @default(autoincrement())
+  returnId   Int
+  saleItemId Int
+  quantity   Int
+  condition  ReturnCondition @default(RESALABLE)
+
+  return     Return          @relation(fields: [returnId], references: [id], onDelete: Cascade)
+  saleItem   SaleItem        @relation(fields: [saleItemId], references: [id], onDelete: Restrict)
+}
+
+model Debt {
+  id              Int           @id @default(autoincrement())
+  title           String
+  personName      String        @map("person_name")
+  debtType        DebtType      @map("debt_type")
+  totalAmount     Decimal       @map("total_amount")
+  remainingAmount Decimal       @map("remaining_amount")
+  createdAt       DateTime      @default(now()) @map("created_at")
+  dueDate         DateTime      @map("due_date")
+  status          DebtStatus
+  notes           String?
+  cancelledAt     DateTime?     @map("cancelled_at")
+  paidAt          DateTime?     @map("paid_at")
+  updatedAt       DateTime      @updatedAt @map("updated_at")
+  payments        DebtPayment[]
+
+  @@index([status, dueDate])
+  @@index([personName])
+}
+
+model DebtPayment {
+  id            Int      @id @default(autoincrement())
+  debtId         Int      @map("debt_id")
+  paymentAmount  Decimal   @map("payment_amount")
+  paymentDate    DateTime  @map("payment_date")
+  notes          String?
+  createdAt      DateTime  @default(now()) @map("created_at")
+  debt           Debt      @relation(fields: [debtId], references: [id], onDelete: Restrict)
+
+  @@index([debtId])
+  @@index([paymentDate])
+}
+
+model ParkedSale {
+  id              Int       @id @default(autoincrement())
+  reference       String    @unique
+  customerId      Int?
+  cartJson        String
+  paymentDraftJson String?
+  discountMode    String?
+  discountValue   Float     @default(0)
+  discountAmount  Float     @default(0)
+  notes           String?
+  createdByUserId Int?
+  archivedAt      DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([createdAt])
+  @@index([archivedAt])
+}
+
+model PurchaseOrder {
+  id            Int       @id @default(autoincrement())
+  poNumber      String    @unique
+  supplierId    Int
+  status        String    @default("PENDING")
+  notes         String?
+  amountPaid    Float     @default(0)
+  paymentStatus String    @default("UNPAID")
+  expectedDate  DateTime?
+  receivedAt    DateTime?
+  isPaid        Int       @default(1) @map("is_paid")
+  paidAt        DateTime? @map("paid_at")
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  items         PurchaseOrderItem[]
+
+  @@index([supplierId])
+  @@index([isPaid])
+  @@index([paidAt])
+}
+
+model PurchaseOrderItem {
+  id              Int           @id @default(autoincrement())
+  purchaseOrderId Int
+  inventoryItemId Int
+  quantity        Int
+  unitCost        Float         @default(0)
+  sellPrice       Float?
+  priceChangeReason String?
+  priceChangeType   String?
+  createdAt       DateTime      @default(now())
+  purchaseOrder   PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+
+  @@index([purchaseOrderId])
+  @@index([inventoryItemId])
+}
+
+model FinancialPeriod {
+  id          Int       @id @default(autoincrement())
+  name        String?
+  periodType  String?   @map("period_type")
+  startDate   String    @map("start_date")
+  endDate     String    @map("end_date")
+  isClosed    Int?      @default(0) @map("is_closed")
+  closedBy    Int?      @map("closed_by")
+  closedAt    String?   @map("closed_at")
+  openingCash Float?    @default(0) @map("opening_cash")
+  notes       String?
+
+  @@index([startDate])
+  @@index([periodType])
+  @@map("financial_periods")
+}
+
+model CashRegisterSession {
+  id             Int      @id @default(autoincrement())
+  openedBy       Int      @map("opened_by")
+  openedAt       String   @map("opened_at")
+  closedBy       Int?     @map("closed_by")
+  closedAt       String?  @map("closed_at")
+  openingFloat   Float    @map("opening_float")
+  expectedCash   Float?   @map("expected_cash")
+  actualCash     Float?   @map("actual_cash")
+  cashDifference Float?   @map("cash_difference")
+  totalCashSales Float?   @default(0) @map("total_cash_sales")
+  totalCardSales Float?   @default(0) @map("total_card_sales")
+  totalMobileSales Float? @default(0) @map("total_mobile_sales")
+  totalRefunds   Float?   @default(0) @map("total_refunds")
+  notes          String?
+  status         String?  @default("open")
+
+  @@index([openedAt])
+  @@index([status])
+  @@map("cash_register_sessions")
+}
+
+model DashboardStatusSnapshot {
+  day                    String  @id
+  cashPosition           Float   @default(0) @map("cash_position")
+  outstandingRepairValue Float   @default(0) @map("outstanding_repair_value")
+  lowStockCount          Int     @default(0) @map("low_stock_count")
+  lowStockValueAtRisk    Float   @default(0) @map("low_stock_value_at_risk")
+  createdAt              String? @map("created_at")
+  updatedAt              String? @map("updated_at")
+
+  @@index([day])
+  @@map("dashboard_status_snapshots")
+}
+
+model RefundRecord {
+  id               Int       @id @default(autoincrement())
+  refundNumber     String    @unique
+  sourceType       String
+  saleId           Int?
+  repairJobId      Int?
+  invoiceId        Int?
+  customerId       Int?
+  amount           Float     @default(0)
+  reason           String?
+  paymentMethod    String?
+  oldAmountPaid    Float?
+  newAmountPaid    Float?
+  oldAmountDue     Float?
+  newAmountDue     Float?
+  oldStatus        String?
+  newStatus        String?
+  refundedByUserId Int?
+  refundedByName   String?
+  refundedByRole   String?
+  metadataJson     String?
+  createdAt        DateTime  @default(now())
+
+  @@index([createdAt])
+  @@index([sourceType])
+  @@index([saleId])
+  @@index([repairJobId])
+  @@index([invoiceId])
+  @@index([refundedByName])
+}
+
+model RepairReturn {
+  id                  Int       @id @default(autoincrement())
+  repairJobId         Int
+  invoiceId           Int?
+  refundRecordId      Int?
+  returnType          String    @default("PARTIAL")
+  cashRefundAmount    Float     @default(0)
+  returnedRevenue     Float     @default(0)
+  returnedPartsSales  Float     @default(0)
+  returnedPartsCost   Float     @default(0)
+  returnedServiceRevenue Float   @default(0)
+  returnedServiceCost Float      @default(0)
+  returnedLaborAmount Float     @default(0)
+  reason              String?
+  createdAt           DateTime  @default(now())
+
+  @@index([repairJobId])
+  @@index([invoiceId])
+  @@index([createdAt])
+}
+
+model RepairPartReturn {
+  id                Int      @id @default(autoincrement())
+  repairReturnId    Int
+  repairJobPartId   Int
+  repairJobId       Int
+  invoiceId         Int?
+  inventoryItemId   Int?
+  quantity          Int
+  unitSalePrice     Float    @default(0)
+  unitInventoryCost Float    @default(0)
+  createdAt         DateTime @default(now())
+
+  @@index([repairJobPartId])
+  @@index([repairJobId])
+}
+
+model InventoryCategoryOption {
+  id        Int       @id @default(autoincrement())
+  name      String
+  nameKey   String    @unique
+  deletedAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@index([name])
+  @@index([deletedAt])
+}
+
+model InventoryItemCategoryLink {
+  id              Int      @id @default(autoincrement())
+  inventoryItemId Int
+  categoryName    String
+  createdAt       DateTime @default(now())
+
+  @@unique([inventoryItemId, categoryName])
+  @@index([categoryName])
+}
+
+model ExpenseCategoryOption {
+  id        Int       @id @default(autoincrement())
+  name      String
+  nameKey   String    @unique
+  deletedAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@index([name])
+  @@index([deletedAt])
+}
+
+model AuditLog {
+  id          Int     @id @default(autoincrement())
+  timestamp   String
+  userId      Int     @map("user_id")
+  userName    String  @map("user_name")
+  userRole    String  @map("user_role")
+  action      String
+  module      String
+  entityType  String? @map("entity_type")
+  entityId    Int?    @map("entity_id")
+  entityLabel String? @map("entity_label")
+  oldValue    String? @map("old_value")
+  newValue    String? @map("new_value")
+  details     String?
+  ipAddress   String? @map("ip_address")
+  sessionId   String? @map("session_id")
+  prevHash    String? @map("prev_hash")
+  entryHash   String? @unique @map("entry_hash")
+
+  @@index([timestamp])
+  @@index([userId])
+  @@index([module])
+  @@index([action])
+  @@map("audit_logs")
+}
+
+model SchemaMigration {
+  id        Int      @id @default(autoincrement())
+  version   Int
+  name      String
+  appliedAt DateTime @default(now()) @map("applied_at")
+
+  @@index([version])
+  @@map("schema_migrations")
+}
+
+model MigrationReport {
+  id          Int       @id @default(autoincrement())
+  startedAt   DateTime  @map("started_at")
+  finishedAt  DateTime? @map("finished_at")
+  fromVersion Int?      @map("from_version")
+  toVersion   Int?      @map("to_version")
+  backupPath  String?   @map("backup_path")
+  summaryJson String    @map("summary_json")
+  warningsJson String   @default("[]") @map("warnings_json")
+  errorsJson  String    @default("[]") @map("errors_json")
+
+  @@index([startedAt])
+  @@map("migration_reports")
+}

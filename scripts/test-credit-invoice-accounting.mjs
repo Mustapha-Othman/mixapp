@@ -8,11 +8,9 @@ import {
 	updateInvoice,
 } from "../src/database.js";
 
-const roundMoney = (value) =>
-	Math.round(Number.parseFloat(`${value ?? 0}`) * 100) / 100;
+const roundMoney = (value) => Math.round(Number.parseFloat(`${value ?? 0}`) * 100) / 100;
 const toNumber = (value) => Number.parseFloat(`${value ?? 0}`) || 0;
-const approxEqual = (left, right, tolerance = 0.01) =>
-	Math.abs(roundMoney(left) - roundMoney(right)) <= tolerance;
+const approxEqual = (left, right, tolerance = 0.01) => Math.abs(roundMoney(left) - roundMoney(right)) <= tolerance;
 const assertOrThrow = (condition, message) => {
 	if (!condition) {
 		throw new Error(message);
@@ -52,7 +50,7 @@ const run = async () => {
 				name: `Credit Test Item ${token}`,
 				sku: `CREDIT-${token}`,
 				category: "Regression",
-				type: "ACCESSORY",
+				type: "FOR_SALE",
 				costPrice: 400,
 				sellPrice: 1000,
 				quantity: 5,
@@ -119,7 +117,10 @@ const run = async () => {
 			saleId,
 		);
 		assertOrThrow(approxEqual(debtPaymentTotal, 500), `Expected debt payments 500, got ${debtPaymentTotal}.`);
-		assertOrThrow(approxEqual(salePaymentTotal, 1000), `Expected collected sale payments 1000, got ${salePaymentTotal}.`);
+		assertOrThrow(
+			approxEqual(salePaymentTotal, 1000),
+			`Expected collected sale payments 1000, got ${salePaymentTotal}.`,
+		);
 
 		console.log("Credit invoice accounting test passed.");
 	} finally {

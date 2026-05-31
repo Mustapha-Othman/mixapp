@@ -98,9 +98,7 @@ const run = async () => {
 				amountPaid: 0,
 			});
 		} catch (error) {
-			duplicateBlocked =
-				error instanceof Error &&
-				error.message === "Repair job already has an invoice.";
+			duplicateBlocked = error instanceof Error && error.message === "Repair job already has an invoice.";
 		}
 		assertOrThrow(duplicateBlocked, "Duplicate repair invoice was not blocked.");
 		const afterDuplicate = await snapshotInvoice(prisma, unpaidInvoice.id);
@@ -109,10 +107,7 @@ const run = async () => {
 			JSON.stringify(afterDuplicate) === JSON.stringify(beforeDuplicate),
 			"Duplicate create mutated the existing invoice.",
 		);
-		assertOrThrow(
-			debtsAfterDuplicate === debtsBeforeDuplicate,
-			"Duplicate create changed linked debt count.",
-		);
+		assertOrThrow(debtsAfterDuplicate === debtsBeforeDuplicate, "Duplicate create changed linked debt count.");
 
 		const partialRepair = await makeRepair("partial");
 		const partialInvoice = await createInvoice({
@@ -151,22 +146,20 @@ const run = async () => {
 
 		await updateInvoice(unpaidInvoice.id, { amountPaid: 25 });
 		const unpaidAfterPayment = await snapshotInvoice(prisma, unpaidInvoice.id);
-		assertOrThrow(
-			unpaidAfterPayment.status === "PARTIAL",
-			"Explicit payment should still update invoice status.",
-		);
+		assertOrThrow(unpaidAfterPayment.status === "PARTIAL", "Explicit payment should still update invoice status.");
 
 		console.log("Repair invoice guard test passed.");
 	} finally {
 		for (const invoiceId of invoiceIds) {
-			await prisma.$executeRawUnsafe(
-				`DELETE FROM "DebtPayment" WHERE debt_id IN (SELECT id FROM "Debt" WHERE notes LIKE ?)`,
-				`%AUTO_DEBT|invoiceId=${invoiceId}%`,
-			).catch(() => {});
-			await prisma.$executeRawUnsafe(
-				`DELETE FROM "Debt" WHERE notes LIKE ?`,
-				`%AUTO_DEBT|invoiceId=${invoiceId}%`,
-			).catch(() => {});
+			await prisma
+				.$executeRawUnsafe(
+					`DELETE FROM "DebtPayment" WHERE debt_id IN (SELECT id FROM "Debt" WHERE notes LIKE ?)`,
+					`%AUTO_DEBT|invoiceId=${invoiceId}%`,
+				)
+				.catch(() => {});
+			await prisma
+				.$executeRawUnsafe(`DELETE FROM "Debt" WHERE notes LIKE ?`, `%AUTO_DEBT|invoiceId=${invoiceId}%`)
+				.catch(() => {});
 		}
 		if (invoiceIds.length) {
 			await prisma.invoice.deleteMany({ where: { id: { in: invoiceIds } } }).catch(() => {});

@@ -111,4 +111,8 @@ This repository includes a Windows CI workflow at `.github/workflows/build-windo
 1. Push your branch to GitHub.
 2. Open `Actions` in GitHub.
 3. Run `Build Windows` (or push to `main/master` to trigger automatically).
-4. Download the artifact `unoliteSystem-win-<run_number>` from the workflow run.
+4. Download the artifact `windows-installer` from the workflow run.
+
+## Online Updates
+
+See [ONLINE_UPDATES.md](ONLINE_UPDATES.md) for the custom manifest-based updater release process.

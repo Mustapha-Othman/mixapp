@@ -1,9 +1,4 @@
-import {
-	ArrowDownUp,
-	CornerDownRight,
-	CornerRightDown,
-	Package,
-} from "lucide-react";
+import { ArrowDownUp, Package } from "lucide-react";
 import { memo, useEffect, useState } from "react";
 import { cn } from "../../lib/utils";
 import { useLang } from "../hooks/useLang";
@@ -17,19 +12,13 @@ type InventoryWorkspacePageProps = {
 	initialTab?: InventoryWorkspaceTab;
 };
 
-const cx = (...classes: Array<string | false | null | undefined>) =>
-	classes.filter(Boolean).join(" ");
 const buttonClass =
 	"rounded-none p-3 text-md! px-12 bg-transbarent rounded-xl dark:bg-main-black dark:text-white text-black border-0 w-fit font-bold! flex items-center gap-2";
 const activeClass = "bg-main dark:bg-indigo-500 dark:text-white text-white";
-function InventoryWorkspacePage({
-	initialTab = "stock",
-}: InventoryWorkspacePageProps) {
+function InventoryWorkspacePage({ initialTab = "stock" }: InventoryWorkspacePageProps) {
 	const { t } = useLang();
 	const [activeTab, setActiveTab] = useState<InventoryWorkspaceTab>(initialTab);
-	const setInventoryWorkspaceTab = useUiStore(
-		(state) => state.setInventoryWorkspaceTab,
-	);
+	const setInventoryWorkspaceTab = useUiStore((state) => state.setInventoryWorkspaceTab);
 
 	useEffect(() => {
 		setActiveTab(initialTab);
@@ -39,7 +28,7 @@ function InventoryWorkspacePage({
 	return (
 		<div className="space-y-3">
 			<div className="flex justify-end">
-				<div className="flex gap-0 bg-white dark:bg-main-black p-2 flex-wrap gap-0 justify-center mb-4 overflow-hidden rounded-xl drop-shadow-lg w-fit">
+				<div className="mb-4 flex w-fit flex-wrap justify-center gap-0 overflow-hidden rounded-xl bg-white p-2 drop-shadow-lg dark:bg-main-black">
 					<button
 						type="button"
 						onClick={() => {
@@ -57,10 +46,7 @@ function InventoryWorkspacePage({
 							setActiveTab("purchase-orders");
 							setInventoryWorkspaceTab("purchase-orders");
 						}}
-						className={cn(
-							buttonClass,
-							activeTab === "purchase-orders" && activeClass,
-						)}
+						className={cn(buttonClass, activeTab === "purchase-orders" && activeClass)}
 					>
 						<ArrowDownUp />
 						{t("nav.purchaseOrders")}

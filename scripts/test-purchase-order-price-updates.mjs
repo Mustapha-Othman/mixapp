@@ -16,10 +16,8 @@ const {
 	receivePurchaseOrder,
 } = await import("../src/database.js");
 
-const roundMoney = (value) =>
-	Math.round(Number.parseFloat(`${value ?? 0}`) * 100) / 100;
-const approxEqual = (left, right, tolerance = 0.01) =>
-	Math.abs(roundMoney(left) - roundMoney(right)) <= tolerance;
+const roundMoney = (value) => Math.round(Number.parseFloat(`${value ?? 0}`) * 100) / 100;
+const approxEqual = (left, right, tolerance = 0.01) => Math.abs(roundMoney(left) - roundMoney(right)) <= tolerance;
 const assertOrThrow = (condition, message) => {
 	if (!condition) throw new Error(message);
 };
@@ -114,7 +112,10 @@ const run = async () => {
 	assertOrThrow(current.quantity === 12, "Same-cost purchase should increase quantity only.");
 	assertOrThrow(approxEqual(current.costPrice, 100), "Same-cost purchase should keep weighted cost.");
 	history = await getInventoryPriceHistory(item.id, { limit: 20 });
-	assertOrThrow(history.length === historyBeforeSameCost, "Same-cost purchase should not create unnecessary price history.");
+	assertOrThrow(
+		history.length === historyBeforeSameCost,
+		"Same-cost purchase should not create unnecessary price history.",
+	);
 
 	await createReceivedPurchaseOrder({
 		supplierId: supplier.id,
@@ -155,7 +156,10 @@ const run = async () => {
 		priceChangeType: "manual",
 	});
 	current = await prisma.inventoryItem.findUnique({ where: { id: item.id } });
-	assertOrThrow(approxEqual(current.costPrice, costBeforeSalePriceChange), "Sale-only price change should not alter weighted cost.");
+	assertOrThrow(
+		approxEqual(current.costPrice, costBeforeSalePriceChange),
+		"Sale-only price change should not alter weighted cost.",
+	);
 	assertOrThrow(approxEqual(current.sellPrice, 180), "Sale-only price change should update sell price.");
 	history = await getInventoryPriceHistory(item.id, { limit: 20 });
 	assertOrThrow(history[0]?.reason === "تعديل يدوي", "Manual sale price reason should be recorded.");
@@ -181,10 +185,16 @@ const run = async () => {
 		priceChangeType: "increase",
 	});
 	const unchangedSaleItem = await prisma.saleItem.findUnique({ where: { id: saleItem.id } });
-	assertOrThrow(approxEqual(unchangedSaleItem.unitCost, oldSaleItemCost), "Old sale item COGS should remain unchanged.");
+	assertOrThrow(
+		approxEqual(unchangedSaleItem.unitCost, oldSaleItemCost),
+		"Old sale item COGS should remain unchanged.",
+	);
 
 	const valuation = await prisma.inventoryItem.findUnique({ where: { id: item.id } });
-	assertOrThrow(roundMoney(Number(valuation.quantity) * Number(valuation.costPrice)) > 0, "Inventory valuation should remain positive.");
+	assertOrThrow(
+		roundMoney(Number(valuation.quantity) * Number(valuation.costPrice)) > 0,
+		"Inventory valuation should remain positive.",
+	);
 
 	console.log("Purchase order price update regression test passed.");
 };

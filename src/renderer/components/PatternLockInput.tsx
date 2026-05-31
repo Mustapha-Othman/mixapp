@@ -53,8 +53,7 @@ const parsePattern = (value: string) => {
 
 const serializePattern = (nodes: number[]) => nodes.join("-");
 
-const findNodeById = (id: number) =>
-	GRID_NODES.find((node) => node.id === id) || null;
+const findNodeById = (id: number) => GRID_NODES.find((node) => node.id === id) || null;
 
 const findIntermediateNode = (fromId: number, toId: number) => {
 	const fromNode = findNodeById(fromId);
@@ -67,17 +66,12 @@ const findIntermediateNode = (fromId: number, toId: number) => {
 	if (rowDelta <= 1 && colDelta <= 1) {
 		return null;
 	}
-	if (
-		(fromNode.row + toNode.row) % 2 !== 0 ||
-		(fromNode.col + toNode.col) % 2 !== 0
-	) {
+	if ((fromNode.row + toNode.row) % 2 !== 0 || (fromNode.col + toNode.col) % 2 !== 0) {
 		return null;
 	}
 	const middleRow = (fromNode.row + toNode.row) / 2;
 	const middleCol = (fromNode.col + toNode.col) / 2;
-	const middleNode = GRID_NODES.find(
-		(node) => node.row === middleRow && node.col === middleCol,
-	);
+	const middleNode = GRID_NODES.find((node) => node.row === middleRow && node.col === middleCol);
 	return middleNode || null;
 };
 
@@ -96,20 +90,12 @@ const appendNode = (currentPath: number[], nextId: number) => {
 	return [...currentPath, nextId];
 };
 
-export default function PatternLockInput({
-	value,
-	onChange,
-	disabled = false,
-}: PatternLockInputProps) {
+export default function PatternLockInput({ value, onChange, disabled = false }: PatternLockInputProps) {
 	const { t } = useLang();
 	const containerRef = useRef<HTMLDivElement | null>(null);
 	const [isDrawing, setIsDrawing] = useState(false);
-	const [activePattern, setActivePattern] = useState<number[]>(() =>
-		parsePattern(value),
-	);
-	const [pointerPosition, setPointerPosition] = useState<RelativePoint | null>(
-		null,
-	);
+	const [activePattern, setActivePattern] = useState<number[]>(() => parsePattern(value));
+	const [pointerPosition, setPointerPosition] = useState<RelativePoint | null>(null);
 	const activePointerIdRef = useRef<number | null>(null);
 
 	const activePatternRef = useRef(activePattern);
@@ -157,10 +143,7 @@ export default function PatternLockInput({
 		return nearestNode;
 	};
 
-	const handlePatternStart = (
-		nodeId: number,
-		event: React.PointerEvent<HTMLButtonElement>,
-	) => {
+	const handlePatternStart = (nodeId: number, event: React.PointerEvent<HTMLButtonElement>) => {
 		if (disabled) {
 			return;
 		}
@@ -183,11 +166,7 @@ export default function PatternLockInput({
 	const finishPattern = () => {
 		const container = containerRef.current;
 		const pointerId = activePointerIdRef.current;
-		if (
-			container &&
-			pointerId !== null &&
-			container.hasPointerCapture(pointerId)
-		) {
+		if (container && pointerId !== null && container.hasPointerCapture(pointerId)) {
 			container.releasePointerCapture(pointerId);
 		}
 		activePointerIdRef.current = null;
@@ -199,10 +178,7 @@ export default function PatternLockInput({
 		if (!isDrawing || disabled) {
 			return;
 		}
-		if (
-			activePointerIdRef.current !== null &&
-			event.pointerId !== activePointerIdRef.current
-		) {
+		if (activePointerIdRef.current !== null && event.pointerId !== activePointerIdRef.current) {
 			return;
 		}
 		const nextPosition = toRelativePointer(event);
@@ -245,10 +221,12 @@ export default function PatternLockInput({
 				onPointerMove={handlePointerMove}
 				onPointerUp={finishPattern}
 				onPointerCancel={finishPattern}
-				className="relative mx-auto aspect-square w-full max-w-[220px] touch-none rounded-xl border border-[#2a2a35] bg-[#0f0f10] p-3"
+				className="relative mx-auto aspect-square w-full max-w-55 touch-none rounded-xl border border-[#2a2a35] bg-[#0f0f10] p-3"
 			>
 				<svg
 					viewBox="0 0 100 100"
+					aria-hidden="true"
+					focusable="false"
 					className="pointer-events-none absolute inset-0 h-full w-full"
 				>
 					{linePoints ? (
@@ -273,8 +251,8 @@ export default function PatternLockInput({
 							onPointerEnter={() => handleNodeEnter(node.id)}
 							className={`absolute -translate-x-1/2 -translate-y-1/2 rounded-full border text-xl! transition ${
 								isSelected
-									? "border-[#6366f1] bg-[#6366f1] text-white"
-									: "border-[#4b5563] dark:bg-gray-500 bg-gray-300 text-black dark:text-white"
+									? "border-main bg-main text-white"
+									: "border-[#4b5563] bg-gray-300 text-black dark:bg-gray-500 dark:text-white"
 							} ${disabled ? "opacity-60" : ""}`}
 							style={{
 								left: `${node.x}%`,
@@ -288,25 +266,21 @@ export default function PatternLockInput({
 					);
 				})}
 			</div>
-			<div className="flex items-center justify-between text-md! text-[#9ca3af]">
+			<div className="flex items-center justify-between text-[#9ca3af] text-md!">
 				<span className="text-black dark:text-white">
-					{value
-						? `${t("patternLock.pattern")} ${value}`
-						: t("patternLock.drawUnlockPattern")}
+					{value ? `${t("patternLock.pattern")} ${value}` : t("patternLock.drawUnlockPattern")}
 				</span>
 
 				<button
 					type="button"
 					onClick={clearPattern}
 					disabled={disabled}
-					className="rounded border border-red-800 bg-red-600 text-white px-2 py-1 text-md! disabled:opacity-60"
+					className="rounded border border-red-800 bg-red-600 px-2 py-1 text-md! text-white disabled:opacity-60"
 				>
 					{t("common.clear")}
 				</button>
 			</div>
-			<p className="text-md! text-black dark:text-white">
-				{t("repairModal.patternSavedHint")}
-			</p>
+			<p className="text-black text-md! dark:text-white">{t("repairModal.patternSavedHint")}</p>
 		</div>
 	);
 }

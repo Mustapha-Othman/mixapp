@@ -3,21 +3,17 @@ import path from "node:path";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MIN_BACKUPS_TO_KEEP = 2;
-const BACKUP_FILE_PATTERN =
-	/^uno(?:lite|Lite)System-backup(?:-close)?-\d{8}-\d{6}\.zip$/i;
+const BACKUP_FILE_PATTERN = /^uno(?:lite|Lite)System-backup(?:-close)?-\d{8}-\d{6}\.zip$/i;
 
 const normalizePath = (value) => path.resolve(`${value ?? ""}`);
 
 const getBackupFileDate = (stats) => {
 	const timestamps = [stats.mtimeMs, stats.birthtimeMs, stats.ctimeMs];
-	const selected = timestamps.find(
-		(value) => Number.isFinite(value) && value > 0,
-	);
+	const selected = timestamps.find((value) => Number.isFinite(value) && value > 0);
 	return new Date(selected || Date.now());
 };
 
-export const isUnoLiteBackupFileName = (fileName) =>
-	BACKUP_FILE_PATTERN.test(`${fileName ?? ""}`);
+export const isUnoLiteBackupFileName = (fileName) => BACKUP_FILE_PATTERN.test(`${fileName ?? ""}`);
 
 export const applyBackupRetention = async ({
 	folderPath,
@@ -28,9 +24,7 @@ export const applyBackupRetention = async ({
 	onBackupDeleteFailed,
 } = {}) => {
 	const normalizedFolderPath = normalizePath(folderPath);
-	const normalizedCurrentBackupPath = currentBackupPath
-		? normalizePath(currentBackupPath)
-		: "";
+	const normalizedCurrentBackupPath = currentBackupPath ? normalizePath(currentBackupPath) : "";
 	const days = Number(retentionDays);
 
 	if (!Number.isFinite(days) || days <= 0) {

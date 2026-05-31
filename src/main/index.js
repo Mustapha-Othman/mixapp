@@ -6,7 +6,6 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol } from "electron";
 
-import { autoUpdater } from "electron-updater";
 import Papa from "papaparse";
 import {
 	addDebtPayment,
@@ -21,6 +20,7 @@ import {
 	closeDatabase,
 	createAuthUser,
 	createCustomer,
+	createDamagedStock,
 	createDebt,
 	createElectronicProviderSettlement,
 	createElectronicServiceCatalogItem,
@@ -28,7 +28,6 @@ import {
 	createElectronicServiceTransaction,
 	createExpense,
 	createExpenseCategory,
-	createDamagedStock,
 	createInventoryAdjustment,
 	createInventoryCategory,
 	createInventoryItem,
@@ -67,28 +66,24 @@ import {
 	getCustomerById,
 	getCustomerLoyaltyBalance,
 	getCustomers,
-	getDashboardData,
-	getDatabaseFilePath,
 	getDamagedStock,
+	getDatabaseFilePath,
 	getDebtById,
 	getDebts,
 	getElectronicProviderSettlements,
 	getElectronicServiceCatalog,
 	getElectronicServiceProviders,
+	getElectronicServicesDashboard,
 	getElectronicServiceTransactionById,
 	getElectronicServiceTransactions,
-	getElectronicServicesDashboard,
-	getExpenseReport,
 	getExpenseCategories,
 	getExpenses,
-	getIncomeReport,
 	getInventory,
 	getInventoryAdjustments,
 	getInventoryByCode,
 	getInventoryById,
 	getInventoryCategories,
 	getInventoryPriceHistory,
-	getInventoryReport,
 	getInventoryStockCounts,
 	getInvoiceById,
 	getInvoicePdfData,
@@ -96,16 +91,13 @@ import {
 	getLowStockItems,
 	getParkedSales,
 	getPosInventoryProducts,
-	getProfitLoss,
 	getPurchaseOrders,
 	getRefundById,
 	getRefunds,
 	getRepairById,
-	getRepairPerformance,
-	getRepairs,
 	getRepairServiceCatalog,
+	getRepairs,
 	getRepairTicketData,
-	getReportExportPayload,
 	getSaleById,
 	getSales,
 	getSettings,
@@ -142,32 +134,35 @@ import {
 	updateInvoice,
 	updateInvoiceStatus,
 	updateRepair,
-	updateRepairServiceCatalogItem,
 	updateRepairService,
+	updateRepairServiceCatalogItem,
 	updateRepairStatus,
 	updateSettings,
 	updateSupplier,
 	updateTechnician,
 	voidSale,
 } from "../database";
-import { formatHumanDateTime } from "../lib/dateTime";
-import { translate } from "../lib/lang";
+import { formatHumanDateTime } from "../lib/dateTime.ts";
+import { translate } from "../lib/lang.ts";
 import { applyBackupRetention } from "./backupRetention.js";
 import { getAppConfig, updateAppConfig } from "./configStore";
 import { createLicenseManager } from "./licenseManager";
 import { resolveImagePath } from "./mediaStorage.js";
 import { createReportService } from "./reportService";
+import { createUpdateService } from "./updateService.js";
 
 let mainWindow;
 let licenseManager;
+let updateService;
 const MEDIA_PROTOCOL = "unolitesystem-media";
 const ALL_ROLES = ["ADMIN", "CASHIER", "TECHNICIAN"];
 const FRONT_OFFICE_ROLES = ["ADMIN", "CASHIER"];
 const ADMIN_TECH_ROLES = ["ADMIN", "TECHNICIAN"];
 const ADMIN_ONLY = ["ADMIN"];
 
-app.commandLine.appendSwitch("use-angle", "gl");
-
+if (process.platform !== "darwin") {
+	app.commandLine.appendSwitch("use-angle", "gl");
+}
 let isHandlingQuitFlow = false;
 const REPORT_ROLE_ACCESS = {
 	"financial-dashboard": ALL_ROLES,
@@ -197,7 +192,6 @@ const LEGACY_REPORT_TYPE_ALIASES = {
 };
 let currentSessionUser = null;
 let currentSessionId = null;
-let currentSessionLastActivityAt = 0;
 let mainMenuLanguage = "ar";
 const reportService = createReportService({
 	dialog,
@@ -207,7 +201,6 @@ const reportService = createReportService({
 const resetCurrentSession = () => {
 	currentSessionUser = null;
 	currentSessionId = null;
-	currentSessionLastActivityAt = 0;
 };
 
 const beginCurrentSession = () => {
@@ -215,12 +208,9 @@ const beginCurrentSession = () => {
 		typeof crypto.randomUUID === "function"
 			? crypto.randomUUID()
 			: `${Date.now()}-${Math.round(Math.random() * 1_000_000)}`;
-	currentSessionLastActivityAt = Date.now();
 };
 
-const touchCurrentSession = () => {
-	currentSessionLastActivityAt = Date.now();
-};
+const touchCurrentSession = () => {};
 
 const hasSessionTimedOut = () => {
 	// Session locking is handled in the renderer via PIN unlock.
@@ -361,27 +351,6 @@ const formatMainText = (key, values = {}) => {
 
 const dateText = (value, language = "en") => {
 	return formatHumanDateTime(value, normalizeUiLanguage(language), "-");
-};
-
-const flattenObjectToRows = (value, prefix = "") => {
-	const rows = [];
-	if (Array.isArray(value)) {
-		value.forEach((item, index) => {
-			rows.push(...flattenObjectToRows(item, `${prefix}[${index}]`));
-		});
-		return rows;
-	}
-
-	if (value && typeof value === "object") {
-		Object.entries(value).forEach(([key, nestedValue]) => {
-			const nextPrefix = prefix ? `${prefix}.${key}` : key;
-			rows.push(...flattenObjectToRows(nestedValue, nextPrefix));
-		});
-		return rows;
-	}
-
-	rows.push([prefix || "value", value == null ? "" : `${value}`]);
-	return rows;
 };
 
 const rowsToCsv = (rows) => {
@@ -711,11 +680,7 @@ const buildRefundReceiptHtml = (refund, settings) => {
 };
 
 const htmlEscape = (value) =>
-	`${value ?? ""}`
-		.replace(/&/g, "&amp;")
-		.replace(/</g, "&lt;")
-		.replace(/>/g, "&gt;")
-		.replace(/"/g, "&quot;");
+	`${value ?? ""}`.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 const buildElectronicServiceReceiptHtml = (transaction, settings, language = "ar") => {
 	const normalizedLanguage = normalizeUiLanguage(language);
@@ -1096,57 +1061,6 @@ const printRefundReceipt = async (refundId, context = {}) => {
 	});
 };
 
-const exportReport = async (type, dateRange, formatType) => {
-	const payload = await getReportExportPayload(type, dateRange);
-	if (formatType === "csv") {
-		const saveResult = await dialog.showSaveDialog(mainWindow, {
-			title: tMain("main.exportReportCsv"),
-			defaultPath: path.join(app.getPath("downloads"), `${type}-report.csv`),
-			filters: [{ name: tMain("main.csv"), extensions: ["csv"] }],
-		});
-		if (saveResult.canceled || !saveResult.filePath) {
-			return { cancelled: true };
-		}
-		const rows = [[tMain("main.field"), tMain("main.value")], ...flattenObjectToRows(payload)];
-		await fs.writeFile(saveResult.filePath, rowsToCsv(rows), "utf8");
-		return { cancelled: false, path: saveResult.filePath };
-	}
-
-	const html = `
-	<!doctype html>
-		<html>
-			<head>
-				<meta charset="utf-8" />
-				<title>${type} ${tMain("main.report")}</title>
-			<style>
-				body { font-family: Arial, sans-serif; margin: 24px; }
-				h1 { margin: 0 0 8px; }
-				table { width: 100%; border-collapse: collapse; margin-top: 12px; }
-				th, td { border: 1px solid #ddd; padding: 8px; text-align: left; font-size: 12px; }
-				th { background: #f3f4f6; }
-			</style>
-		</head>
-				<body>
-					<h1>${type.toUpperCase()} ${tMain("main.report")}</h1>
-					<p>${tMain("main.generatedAt")} ${formatHumanDateTime(new Date(), "en")}</p>
-					<table>
-					<thead><tr><th>${tMain("main.field")}</th><th>${tMain("main.value")}</th></tr></thead>
-					<tbody>
-						${flattenObjectToRows(payload)
-							.map((row) => `<tr><td>${row[0]}</td><td>${row[1]}</td></tr>`)
-							.join("\n")}
-				</tbody>
-			</table>
-		</body>
-	</html>`;
-
-	return savePdfFromHtml({
-		html,
-		defaultFileName: `${type}-report`,
-		title: tMain("main.exportReportPdf"),
-	});
-};
-
 const createWindow = () => {
 	let iconPath;
 
@@ -1167,6 +1081,9 @@ const createWindow = () => {
 		webPreferences: {
 			nodeIntegration: false,
 			contextIsolation: true,
+			sandbox: true,
+			webSecurity: true,
+			allowRunningInsecureContent: false,
 			preload: path.join(__dirname, "preload.js"),
 			devTools: !app.isPackaged,
 		},
@@ -1292,7 +1209,7 @@ const registerHandlers = () => {
 						}
 						if (authRequired && currentSessionUser?.id) {
 							const latestUser = await getAuthUserById(currentSessionUser.id);
-							if (!latestUser || !latestUser.isActive) {
+							if (!latestUser?.isActive) {
 								await logAuditAction({
 									action: "SESSION_EXPIRED",
 									module: "Auth",
@@ -1350,7 +1267,7 @@ const registerHandlers = () => {
 			return null;
 		}
 		const latestUser = await getAuthUserById(currentSessionUser.id);
-		if (!latestUser || !latestUser.isActive) {
+		if (!latestUser?.isActive) {
 			resetCurrentSession();
 			return null;
 		}
@@ -2335,9 +2252,13 @@ const registerHandlers = () => {
 	register("api:electronicServices:transactions:getAll", (payload) => getElectronicServiceTransactions(payload || {}), {
 		roles: FRONT_OFFICE_ROLES,
 	});
-	register("api:electronicServices:transactions:preview", (payload) => previewElectronicServiceTransaction(payload || {}), {
-		roles: FRONT_OFFICE_ROLES,
-	});
+	register(
+		"api:electronicServices:transactions:preview",
+		(payload) => previewElectronicServiceTransaction(payload || {}),
+		{
+			roles: FRONT_OFFICE_ROLES,
+		},
+	);
 	register(
 		"api:electronicServices:transactions:create",
 		(payload, { user }) =>
@@ -2638,6 +2559,56 @@ const registerHandlers = () => {
 		},
 		{
 			roles: ADMIN_ONLY,
+		},
+	);
+	register(
+		"api:updates:getStatus",
+		() => updateService.getUpdateStatus(),
+		{
+			roles: ALL_ROLES,
+			licenseRequired: false,
+		},
+	);
+	register(
+		"api:updates:check",
+		async () => {
+			try {
+				return await updateService.checkForUpdates();
+			} catch (error) {
+				throw new Error(error?.message || "تعذر فحص التحديثات.");
+			}
+		},
+		{
+			roles: ALL_ROLES,
+			licenseRequired: false,
+		},
+	);
+	register(
+		"api:updates:download",
+		async () => {
+			try {
+				return await updateService.downloadUpdate();
+			} catch (error) {
+				throw new Error(error?.message || "تعذر تنزيل التحديث.");
+			}
+		},
+		{
+			roles: ADMIN_ONLY,
+			licenseRequired: false,
+		},
+	);
+	register(
+		"api:updates:install",
+		async () => {
+			try {
+				return await updateService.installDownloadedUpdate();
+			} catch (error) {
+				throw new Error(error?.message || "تعذر تثبيت التحديث.");
+			}
+		},
+		{
+			roles: ADMIN_ONLY,
+			licenseRequired: false,
 		},
 	);
 	register(
@@ -3014,27 +2985,6 @@ const createMenu = () => {
 	Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 };
 
-const setupAutoUpdater = () => {
-	if (!app.isPackaged) {
-		return;
-	}
-
-	autoUpdater.on("error", (error) => {
-		console.error("Auto-updater error:", error);
-	});
-	autoUpdater.on("update-available", () => {
-		console.log("Update available.");
-	});
-	autoUpdater.on("update-downloaded", () => {
-		console.log("Update downloaded. It will be applied on next restart.");
-	});
-
-	// Stub integration: this enables update checks without forcing installs.
-	void autoUpdater.checkForUpdatesAndNotify().catch((error) => {
-		console.error("Auto-updater check failed:", error);
-	});
-};
-
 let iconPath;
 
 if (process.platform === "win32") {
@@ -3064,11 +3014,11 @@ app
 		registerMediaProtocol();
 		licenseManager = createLicenseManager();
 		await licenseManager.initialize();
+		updateService = createUpdateService({ backupDatabaseTo });
 		registerHandlers();
 		await initializeDatabase();
 		createWindow();
 		createMenu();
-		setupAutoUpdater();
 
 		app.on("activate", () => {
 			if (BrowserWindow.getAllWindows().length === 0) {

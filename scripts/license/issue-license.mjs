@@ -65,14 +65,12 @@ const challengeContent = await fs.readFile(challengePath, "utf8");
 challengePayload = JSON.parse(challengeContent);
 
 const challengeFingerprintHash = normalizeText(
-	challengePayload?.machine?.fingerprintHash ||
-		challengePayload?.machine?.fingerprint?.hash,
+	challengePayload?.machine?.fingerprintHash || challengePayload?.machine?.fingerprint?.hash,
 ).toLowerCase();
 const challengeFingerprint =
-	challengePayload?.machine?.fingerprint &&
-	typeof challengePayload.machine.fingerprint === "object"
+	challengePayload?.machine?.fingerprint && typeof challengePayload.machine.fingerprint === "object"
 		? challengePayload.machine.fingerprint
-			: null;
+		: null;
 const challengeActivationCode = normalizeText(challengePayload?.activationCode);
 if (
 	!challengeFingerprintHash ||
@@ -83,12 +81,8 @@ if (
 }
 
 const expiresAt = ensureIsoDate(expiresAtRaw, "expires-at");
-const issuedAt = args["issued-at"]
-	? ensureIsoDate(args["issued-at"], "issued-at")
-	: new Date().toISOString();
-const notBefore = args["not-before"]
-	? ensureIsoDate(args["not-before"], "not-before")
-	: issuedAt;
+const issuedAt = args["issued-at"] ? ensureIsoDate(args["issued-at"], "issued-at") : new Date().toISOString();
+const notBefore = args["not-before"] ? ensureIsoDate(args["not-before"], "not-before") : issuedAt;
 const gracePeriodDays = ensurePositiveInteger(args["grace-days"], 7);
 const allowedOfflineDays = ensurePositiveInteger(args["allowed-offline-days"], 90);
 const maxDevices = Math.max(1, ensurePositiveInteger(args["max-devices"], 1));

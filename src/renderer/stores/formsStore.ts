@@ -1,17 +1,10 @@
 import { create } from "zustand";
-import type {
-	ExpenseCategory,
-	InventoryCategory,
-	InventoryType,
-	RepairPriority,
-} from "../../types/database";
+import type { ExpenseCategory, InventoryCategory, InventoryType, RepairPriority } from "../../types/database";
 
 type StateUpdater<T> = T | ((previous: T) => T);
 
 const withUpdater = <T>(nextValue: StateUpdater<T>, previous: T): T =>
-	typeof nextValue === "function"
-		? (nextValue as (value: T) => T)(previous)
-		: nextValue;
+	typeof nextValue === "function" ? (nextValue as (value: T) => T)(previous) : nextValue;
 
 type CustomerForm = {
 	name: string;
@@ -266,14 +259,10 @@ export type FormsStoreState = {
 	setCustomerErrors: (nextValue: StateUpdater<Record<string, string>>) => void;
 	setIsQuickCustomerOpen: (nextValue: StateUpdater<boolean>) => void;
 	setQuickCustomerForm: (nextValue: StateUpdater<CustomerForm>) => void;
-	setQuickCustomerErrors: (
-		nextValue: StateUpdater<Record<string, string>>,
-	) => void;
+	setQuickCustomerErrors: (nextValue: StateUpdater<Record<string, string>>) => void;
 	setRepairForm: (nextValue: StateUpdater<RepairForm>) => void;
 	setRepairErrors: (nextValue: StateUpdater<Record<string, string>>) => void;
-	setRepairCredentialMode: (
-		nextValue: StateUpdater<"text" | "pattern">,
-	) => void;
+	setRepairCredentialMode: (nextValue: StateUpdater<"text" | "pattern">) => void;
 	setIsRepairCustomerMenuOpen: (nextValue: StateUpdater<boolean>) => void;
 	setRepairCustomerSearch: (nextValue: StateUpdater<string>) => void;
 	setInventoryForm: (nextValue: StateUpdater<InventoryForm>) => void;
@@ -350,8 +339,7 @@ export const useFormsStore = create<FormsStoreState>((set) => ({
 		set((state) => ({
 			quickCustomerErrors: withUpdater(nextValue, state.quickCustomerErrors),
 		})),
-	setRepairForm: (nextValue) =>
-		set((state) => ({ repairForm: withUpdater(nextValue, state.repairForm) })),
+	setRepairForm: (nextValue) => set((state) => ({ repairForm: withUpdater(nextValue, state.repairForm) })),
 	setRepairErrors: (nextValue) =>
 		set((state) => ({
 			repairErrors: withUpdater(nextValue, state.repairErrors),
@@ -362,10 +350,7 @@ export const useFormsStore = create<FormsStoreState>((set) => ({
 		})),
 	setIsRepairCustomerMenuOpen: (nextValue) =>
 		set((state) => ({
-			isRepairCustomerMenuOpen: withUpdater(
-				nextValue,
-				state.isRepairCustomerMenuOpen,
-			),
+			isRepairCustomerMenuOpen: withUpdater(nextValue, state.isRepairCustomerMenuOpen),
 		})),
 	setRepairCustomerSearch: (nextValue) =>
 		set((state) => ({
@@ -403,16 +388,13 @@ export const useFormsStore = create<FormsStoreState>((set) => ({
 		set((state) => ({
 			invoiceForm: withUpdater(nextValue, state.invoiceForm),
 		})),
-	setPartForm: (nextValue) =>
-		set((state) => ({ partForm: withUpdater(nextValue, state.partForm) })),
-	setPhotoForm: (nextValue) =>
-		set((state) => ({ photoForm: withUpdater(nextValue, state.photoForm) })),
+	setPartForm: (nextValue) => set((state) => ({ partForm: withUpdater(nextValue, state.partForm) })),
+	setPhotoForm: (nextValue) => set((state) => ({ photoForm: withUpdater(nextValue, state.photoForm) })),
 	setDiagnosisDraft: (nextValue) =>
 		set((state) => ({
 			diagnosisDraft: withUpdater(nextValue, state.diagnosisDraft),
 		})),
-	setNotesDraft: (nextValue) =>
-		set((state) => ({ notesDraft: withUpdater(nextValue, state.notesDraft) })),
+	setNotesDraft: (nextValue) => set((state) => ({ notesDraft: withUpdater(nextValue, state.notesDraft) })),
 	setLaborCostDraft: (nextValue) =>
 		set((state) => ({
 			laborCostDraft: withUpdater(nextValue, state.laborCostDraft),

@@ -1,8 +1,4 @@
-import {
-	ArrowDownRight,
-	ArrowUpRight,
-	type LucideIcon,
-} from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, type LucideIcon } from "lucide-react";
 import { memo, type ReactNode } from "react";
 
 export type DashboardIcon = LucideIcon;
@@ -12,8 +8,7 @@ const toNumber = (value: unknown, fallback = 0) => {
 	return Number.isFinite(parsed) ? parsed : fallback;
 };
 
-const formatPercent = (value: number) =>
-	`${value >= 0 ? "+" : ""}${toNumber(value, 0).toFixed(1)}%`;
+const formatPercent = (value: number) => `${value >= 0 ? "+" : ""}${toNumber(value, 0).toFixed(1)}%`;
 
 export const Section = memo(function Section({
 	title,
@@ -31,21 +26,15 @@ export const Section = memo(function Section({
 	className?: string;
 }) {
 	return (
-		<section
-			className={`rounded-lg border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm ${className}`}
-		>
+		<section className={`rounded-lg border border-(--border) bg-(--surface) p-4 shadow-sm ${className}`}>
 			<div className="mb-4 flex items-start justify-between gap-3">
 				<div className="flex min-w-0 items-center gap-3">
-					<span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--bg)]">
-						<Icon className="h-5 w-5 text-[#6366f1]" />
+					<span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-(--border) bg-(--bg)">
+						<Icon className="h-5 w-5 text-main" />
 					</span>
 					<div className="min-w-0">
-						<h2 className="truncate text-base font-bold text-[var(--text)]">
-							{title}
-						</h2>
-						{subtitle ? (
-							<p className="mt-0.5 text-xs text-[var(--subtle)]">{subtitle}</p>
-						) : null}
+						<h2 className="truncate font-bold text-(--text) text-base">{title}</h2>
+						{subtitle ? <p className="mt-0.5 text-(--subtle) text-xs">{subtitle}</p> : null}
 					</div>
 				</div>
 				{action}
@@ -73,15 +62,11 @@ export const MetricCard = memo(function MetricCard({
 	const isPositive = toNumber(change, 0) >= 0;
 	const TrendIcon = isPositive ? ArrowUpRight : ArrowDownRight;
 	return (
-		<div className="group rounded-lg border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm transition duration-200 hover:-translate-y-0.5 hover:border-[#6366f1]/50">
+		<div className="group rounded-lg border border-(--border) bg-(--surface) p-4 shadow-sm transition duration-200 hover:-translate-y-0.5 hover:border-main/50">
 			<div className="flex items-start justify-between gap-3">
 				<div className="min-w-0">
-					<p className="text-xs font-semibold uppercase text-[var(--muted)]">
-						{title}
-					</p>
-					<p className="mt-2 truncate text-2xl font-black text-[var(--text)]">
-						{value}
-					</p>
+					<p className="font-semibold text-(--muted) text-xs uppercase">{title}</p>
+					<p className="mt-2 truncate font-black text-(--text) text-2xl">{value}</p>
 				</div>
 				<span
 					className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg"
@@ -105,9 +90,7 @@ export const MetricCard = memo(function MetricCard({
 				) : (
 					<span />
 				)}
-				{helper ? (
-					<span className="truncate text-[var(--subtle)]">{helper}</span>
-				) : null}
+				{helper ? <span className="truncate text-(--subtle)">{helper}</span> : null}
 			</div>
 		</div>
 	);
@@ -115,7 +98,7 @@ export const MetricCard = memo(function MetricCard({
 
 export const EmptyState = memo(function EmptyState({ text }: { text: string }) {
 	return (
-		<div className="rounded-lg border border-dashed border-[var(--border)] bg-[var(--bg)] px-3 py-6 text-center text-sm text-[var(--subtle)]">
+		<div className="rounded-lg border border-(--border) border-dashed bg-(--bg) px-3 py-6 text-center text-(--subtle) text-sm">
 			{text}
 		</div>
 	);
