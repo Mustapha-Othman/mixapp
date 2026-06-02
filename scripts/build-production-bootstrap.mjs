@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { fileURLToPath } from "node:url";
 
 import { app } from "electron";
@@ -8,7 +9,8 @@ import { app } from "electron";
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const bootstrapPath = path.join(projectRoot, "prisma", "bootstrap.db");
 const temporaryPath = path.join(projectRoot, "prisma", `.bootstrap.production.${process.pid}.tmp.db`);
-const databaseUrl = `file:${temporaryPath}`;
+const databaseUrl = pathToFileURL(temporaryPath).href;
+const prismaCliPath = path.join(projectRoot, "node_modules", "prisma", "build", "index.js");
 
 const REQUIRED_TABLES = [
 	"AppSetting",
@@ -85,10 +87,10 @@ const removeBootstrapSidecars = async () => {
 };
 
 const runPrismaPush = () => {
-	const yarnCommand = process.platform === "win32" ? "yarn.cmd" : "yarn";
+	const nodeCommand = process.env.npm_node_execpath || process.env.NODE || "node";
 	const result = spawnSync(
-		yarnCommand,
-		["prisma", "db", "push", "--url", databaseUrl, "--accept-data-loss"],
+		nodeCommand,
+		[prismaCliPath, "db", "push", "--url", databaseUrl, "--accept-data-loss"],
 		{
 			cwd: projectRoot,
 			env: {
