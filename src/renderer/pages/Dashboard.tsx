@@ -166,7 +166,15 @@ function DashboardPage() {
 		})),
 	);
 	const setInventoryQuery = useInventoryStore((state) => state.setInventoryQuery);
-	const { money, safeDateLabel, api, openCreateRepairModal, openCreateInventoryModal, openCreateInvoiceModal } =
+	const {
+		money,
+		safeDateLabel,
+		api,
+		openCreateRepairModal,
+		openCreateInventoryModal,
+		openCreateInvoiceModal,
+		openCreateCustomerModal,
+	} =
 		useAppActionsStore(
 			useShallow((state) => ({
 				money: state.actions.money,
@@ -175,6 +183,7 @@ function DashboardPage() {
 				openCreateRepairModal: state.actions.openCreateRepairModal,
 				openCreateInventoryModal: state.actions.openCreateInventoryModal,
 				openCreateInvoiceModal: state.actions.openCreateInvoiceModal,
+				openCreateCustomerModal: state.actions.openCreateCustomerModal,
 			})),
 		);
 	const [appConfig, setAppConfig] = useState<AppConfig | null>(null);
@@ -753,7 +762,7 @@ function DashboardPage() {
 						{
 							label: text("Customers", "عملاء"),
 							icon: Users,
-							action: () => openPage("customers"),
+							action: openCreateCustomerModal,
 						},
 						{
 							label: text("Reports", "تقارير"),

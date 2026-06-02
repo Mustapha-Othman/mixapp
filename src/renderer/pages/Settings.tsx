@@ -924,6 +924,18 @@ function SettingsPage() {
 			updateStatus.state !== "checking",
 	);
 	const canInstallUpdate = Boolean(isAdmin && updateStatus?.state === "downloaded" && updateStatus.downloadedFilePath);
+	const updateManifest = updateStatus?.manifest;
+	const updateFileSize =
+		updateManifest?.fileSize == null
+			? settingsText("Not provided", "غير محدد")
+			: new Intl.NumberFormat(uiLanguage === "ar" ? "ar-EG" : "en-US", {
+					style: "unit",
+					unit: "megabyte",
+					maximumFractionDigits: 2,
+				}).format(updateManifest.fileSize / (1024 * 1024));
+	const updatePublishedAt = updateManifest?.publishedAt
+		? new Date(updateManifest.publishedAt).toLocaleString(uiLanguage === "ar" ? "ar-EG" : "en-US")
+		: settingsText("Not provided", "غير محدد");
 	return (
 		<div className="settings-readable settings-erp animate-page">
 			<div className="settings-erp-shell">
@@ -2274,12 +2286,93 @@ function SettingsPage() {
 													{updateStatus?.updateServerUrl || "-"}
 												</p>
 											</div>
+											<div className="rounded-xl border border-[#2a2a35] bg-white p-3 dark:bg-main-black">
+												<p className="text-[#9ca3af] text-xs">
+													{settingsText("Current platform", "منصة الجهاز الحالي")}
+												</p>
+												<p className="mt-1 font-mono text-[#f1f1f3]">{updateStatus?.currentPlatform || "-"}</p>
+											</div>
+											<div className="rounded-xl border border-[#2a2a35] bg-white p-3 dark:bg-main-black">
+												<p className="text-[#9ca3af] text-xs">{settingsText("Published at", "تاريخ النشر")}</p>
+												<p className="mt-1 text-[#f1f1f3]">{updatePublishedAt}</p>
+											</div>
+											<div className="rounded-xl border border-[#2a2a35] bg-white p-3 dark:bg-main-black">
+												<p className="text-[#9ca3af] text-xs">
+													{settingsText("Minimum supported version", "أقل إصدار مدعوم")}
+												</p>
+												<p className="mt-1 font-mono text-[#f1f1f3]">{updateManifest?.minSupportedVersion || "-"}</p>
+											</div>
+											<div className="rounded-xl border border-[#2a2a35] bg-white p-3 dark:bg-main-black">
+												<p className="text-[#9ca3af] text-xs">{settingsText("Installer size", "حجم ملف التثبيت")}</p>
+												<p className="mt-1 text-[#f1f1f3]">{updateFileSize}</p>
+											</div>
 										</div>
 
-										{updateStatus?.manifest?.releaseNotes ? (
-											<div className="mt-4 rounded-xl border border-[#2a2a35] bg-black/20 p-3">
-												<p className="text-[#9ca3af] text-xs">{settingsText("Release notes", "ملاحظات الإصدار")}</p>
-												<p className="mt-1 whitespace-pre-wrap text-[#f1f1f3]">{updateStatus.manifest.releaseNotes}</p>
+										{updateManifest ? (
+											<div className="mt-4 rounded-xl border border-(--warning)/30 bg-(--warning)/10 p-3">
+												<p className="font-bold text-[#9ca3af] text-xs">
+													{settingsText("Release notes", "ملاحظات الإصدار")}
+												</p>
+												{updateManifest.releaseNotesAr ? (
+													<div className="mt-2" dir="rtl">
+														<p className="text-[#9ca3af] text-xs">العربية</p>
+														<p className="mt-1 whitespace-pre-wrap font-bold text-[#f1f1f3]">
+															{updateManifest.releaseNotesAr}
+														</p>
+													</div>
+												) : null}
+												{updateManifest.releaseNotesEn ? (
+													<div className="mt-2" dir="ltr">
+														<p className="text-[#9ca3af] text-xs">English</p>
+														<p className="mt-1 whitespace-pre-wrap font-bold text-[#f1f1f3]">
+															{updateManifest.releaseNotesEn}
+														</p>
+													</div>
+												) : null}
+												{!updateManifest.releaseNotesAr && !updateManifest.releaseNotesEn ? (
+													<p className="mt-1 whitespace-pre-wrap text-[#f1f1f3]">
+														{updateManifest.releaseNotes || "-"}
+													</p>
+												) : null}
+											</div>
+										) : null}
+
+										{updateManifest ? (
+											<div className="mt-4 space-y-2 rounded-xl border border-(--warning)/30 bg-(--warning)/10 p-3">
+												<div className="flex flex-wrap gap-2">
+													<span className="rounded-full bg-blue-500/20 px-3 py-1 font-semibold text-blue-500 text-xs dark:text-blue-300">
+														{settingsText("Channel", "القناة")}: {updateManifest.channel}
+													</span>
+													<span
+														className={cx(
+															"rounded-full px-3 py-1 font-semibold text-xs",
+															updateStatus?.updateRequired
+																? "bg-red-500/20 text-red-600 dark:text-red-300"
+																: "bg-green-500/20 text-green-600 dark:text-green-300",
+														)}
+													>
+														{updateStatus?.updateRequired
+															? settingsText("Required update", "تحديث إلزامي")
+															: settingsText("Optional update", "تحديث اختياري")}
+													</span>
+												</div>
+												{/* <p className="break-all text-[#9ca3af] text-xs">
+													{settingsText("Installer URL", "رابط ملف التثبيت")}: {updateManifest.url}
+												</p> */}
+												{/* <p className="break-all text-[#9ca3af] text-xs">
+													{settingsText("Checked manifest URL", "رابط ملف الفحص المستخدم")}:{" "}
+													{updateStatus?.manifestUrl || "-"}
+												</p> */}
+												<p className="text-[#9ca3af] text-xs">
+													{settingsText("Manifest platform", "منصة ملف التحديث")}: {updateManifest.platform}
+												</p>
+												<p className="break-all text-[#9ca3af] text-xs">
+													SHA-256: {updateManifest.sha256 || settingsText("Not provided", "غير محدد")}
+												</p>
+												<p className="text-[#9ca3af] text-xs">
+													{settingsText("Force update", "تحديث إجباري")}:{" "}
+													{updateManifest.forceUpdate ? settingsText("Yes", "نعم") : settingsText("No", "لا")}
+												</p>
 											</div>
 										) : null}
 

@@ -2561,14 +2561,10 @@ const registerHandlers = () => {
 			roles: ADMIN_ONLY,
 		},
 	);
-	register(
-		"api:updates:getStatus",
-		() => updateService.getUpdateStatus(),
-		{
-			roles: ALL_ROLES,
-			licenseRequired: false,
-		},
-	);
+	register("api:updates:getStatus", () => updateService.getUpdateStatus(), {
+		roles: ALL_ROLES,
+		licenseRequired: false,
+	});
 	register(
 		"api:updates:check",
 		async () => {
@@ -2996,7 +2992,7 @@ if (process.platform === "win32") {
 }
 app.setAboutPanelOptions({
 	applicationName: "Uno Lite System",
-	applicationVersion: process.env.APP_VERSION || "1.1.0",
+	applicationVersion: process.env.APP_VERSION || "1.1.1",
 	copyright: "© 2026 Uno Lite. All rights reserved.",
 	website: "https://devmustapha.vercel.app",
 	iconPath: iconPath,

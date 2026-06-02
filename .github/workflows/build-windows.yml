@@ -68,26 +68,37 @@ jobs:
             echo "Setup.exe was not generated."
             exit 1
           fi
-          mkdir -p update-release
+          mkdir -p update-release/windows
           release_name="Uno-Lite-System-Setup-${version}.exe"
           cp "$installer" "update-release/${release_name}"
           sha256=$(sha256sum "update-release/${release_name}" | awk '{print $1}')
-          VERSION="$version" RELEASE_NAME="$release_name" SHA256="$sha256" node - <<'NODE'
+          file_size=$(wc -c < "update-release/${release_name}" | tr -d ' ')
+          VERSION="$version" RELEASE_NAME="$release_name" SHA256="$sha256" FILE_SIZE="$file_size" node - <<'NODE'
           const fs = require('fs');
           const version = process.env.VERSION;
           const releaseName = process.env.RELEASE_NAME;
           const sha256 = process.env.SHA256;
+          const fileSize = Number(process.env.FILE_SIZE);
           const baseUrl = 'https://devmustapha.vercel.app/unolitesystem/stable';
           fs.writeFileSync(
-            'update-release/latest.json',
+            'update-release/windows/latest.json',
             `${JSON.stringify({
               version,
               url: `${baseUrl}/${releaseName}`,
               releaseNotes: `Uno Lite System ${version}`,
+              releaseNotesAr: `تحديث Uno Lite System ${version}`,
+              releaseNotesEn: `Uno Lite System ${version} update`,
               sha256,
+              channel: 'stable',
+              platform: 'windows',
+              forceUpdate: false,
+              minSupportedVersion: null,
+              fileSize,
+              publishedAt: new Date().toISOString(),
             }, null, 2)}\n`,
           );
           NODE
+          cp update-release/windows/latest.json update-release/latest.json
           echo "installer=update-release/${release_name}" >> "$GITHUB_OUTPUT"
           echo "sha256=${sha256}" >> "$GITHUB_OUTPUT"
 
@@ -102,7 +113,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: vercel-update-files
-          path: update-release/*
+          path: update-release/**
           retention-days: 7
 
       - name: Create or Update GitHub Release

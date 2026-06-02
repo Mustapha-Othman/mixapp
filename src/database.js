@@ -160,6 +160,8 @@ const DEFAULT_WHATSAPP_STATUS_TEMPLATE =
 
 const LOGIN_LOCK_THRESHOLD = 3;
 const LOGIN_LOCK_MINUTES = 15;
+const createAccountLockedError = (lockedUntil) =>
+	new Error(`validation.accountTemporarilyLocked:${lockedUntil.toISOString()}`);
 const SYSTEM_AUDIT_USER_ID = 0;
 const SYSTEM_AUDIT_USER_NAME = "System";
 const SYSTEM_AUDIT_USER_ROLE = "SYSTEM";
@@ -5373,7 +5375,10 @@ const ensureCurrentRuntimeSchema = async (prisma, { backupBeforeMigration = true
 	}
 };
 
-export const initializeDatabase = async ({ restoreMissingSchemaFromBootstrap = true } = {}) => {
+export const initializeDatabase = async ({
+	restoreMissingSchemaFromBootstrap = true,
+	backupBeforeMigration = true,
+} = {}) => {
 	const runtimePath = getRuntimeDatabasePath();
 	if (runtimePath !== ":memory:" && !fssync.existsSync(runtimePath)) {
 		const restoredFromBootstrap = await restoreRuntimeDatabaseFromBootstrap();
@@ -5402,7 +5407,7 @@ export const initializeDatabase = async ({ restoreMissingSchemaFromBootstrap = t
 		prisma = await getPrismaClient();
 		await verifySchema(prisma);
 	}
-	return ensureCurrentRuntimeSchema(prisma);
+	return ensureCurrentRuntimeSchema(prisma, { backupBeforeMigration });
 };
 
 const ensureRepairPriorityMigration = async (prisma) => {
@@ -5813,7 +5818,7 @@ export const authenticateAppUser = async (payload) => {
 			details: `Account is locked until ${lockExpiry.toLocaleString()}.`,
 			isSuspicious: true,
 		});
-		throw new Error("Account is temporarily locked due to failed logins.");
+		throw createAccountLockedError(lockExpiry);
 	}
 
 	if (!verifyUserPassword(credential, user.passwordHash)) {
@@ -5866,6 +5871,7 @@ export const authenticateAppUser = async (payload) => {
 				details: `Account locked for ${LOGIN_LOCK_MINUTES} minutes after repeated failures.`,
 				isSuspicious: true,
 			});
+			throw createAccountLockedError(lockedUntil);
 		}
 		throw new Error("Invalid username or PIN.");
 	}

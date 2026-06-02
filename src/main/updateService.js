@@ -4,12 +4,23 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { spawn } from "node:child_process";
 
-import { app, BrowserWindow, dialog, net } from "electron";
+import { app, BrowserWindow, dialog, net, shell } from "electron";
 
 const UPDATE_CHANNEL = "stable";
 const UPDATE_BASE_URL = "https://devmustapha.vercel.app/unolitesystem/stable";
-const UPDATE_MANIFEST_URL = `${UPDATE_BASE_URL}/latest.json`;
-const INSTALLER_EXTENSION = ".exe";
+const LEGACY_WINDOWS_MANIFEST_URL = `${UPDATE_BASE_URL}/latest.json`;
+const PLATFORM_CONFIG = {
+	win32: {
+		platform: "windows",
+		manifestUrls: [`${UPDATE_BASE_URL}/windows/latest.json`, LEGACY_WINDOWS_MANIFEST_URL],
+		installerExtensions: [".exe"],
+	},
+	darwin: {
+		platform: "macos",
+		manifestUrls: [`${UPDATE_BASE_URL}/macos/latest.json`],
+		installerExtensions: [".dmg", ".pkg", ".zip"],
+	},
+};
 
 const STATUS_CHANNEL = "update:status";
 const PROGRESS_CHANNEL = "update:progress";
@@ -27,17 +38,24 @@ const ARABIC_ERROR_MESSAGES = {
 	UNSAFE_USER_DATA_PATH:
 		"مسار بيانات المستخدم داخل مجلد تثبيت البرنامج. يجب نقل البيانات إلى مجلد بيانات المستخدم الآمن قبل التحديث.",
 	INSTALLER_LAUNCH_FAILED: "تعذر تشغيل مثبت التحديث. حاول تشغيل الملف يدوياً أو تواصل مع الدعم الفني.",
-	UNSUPPORTED_PLATFORM: "التحديث التلقائي متاح حالياً لإصدار ويندوز فقط.",
+	UNSUPPORTED_PLATFORM: "التحديث التلقائي متاح حالياً لإصداري ويندوز وماك فقط.",
+	DIRECT_INSTALLER_URL_REQUIRED: "رابط التحديث الحالي ليس رابط تنزيل مباشر لملف التثبيت المناسب للنظام. يرجى تحديث latest.json برابط مباشر.",
 };
+
+const getPlatformConfig = () => PLATFORM_CONFIG[process.platform] || null;
+const getCurrentUpdatePlatform = () => getPlatformConfig()?.platform || "unsupported";
+const getPrimaryManifestUrl = () => getPlatformConfig()?.manifestUrls[0] || `${UPDATE_BASE_URL}/unsupported/latest.json`;
 
 const initialStatus = () => ({
 	state: "idle",
 	channel: UPDATE_CHANNEL,
 	updateServerUrl: UPDATE_BASE_URL,
-	manifestUrl: UPDATE_MANIFEST_URL,
+	manifestUrl: getPrimaryManifestUrl(),
+	currentPlatform: getCurrentUpdatePlatform(),
 	currentVersion: app.getVersion(),
 	latestVersion: null,
 	updateAvailable: false,
+	updateRequired: false,
 	manifest: null,
 	downloadedFilePath: null,
 	downloadedSha256: null,
@@ -129,25 +147,39 @@ const checkUserDataSafety = () => {
 	};
 };
 
-const assertInstallerUrl = (urlValue) => {
+const assertHttpsUrl = (urlValue) => {
 	const parsedUrl = new URL(urlValue);
 	if (parsedUrl.protocol !== "https:") {
 		throw new Error("Installer URL must use HTTPS.");
 	}
-	if (!parsedUrl.pathname.toLowerCase().endsWith(INSTALLER_EXTENSION)) {
-		throw new Error("Installer URL must point to an .exe file.");
+	return parsedUrl.toString();
+};
+
+const assertDirectInstallerUrl = (urlValue) => {
+	const parsedUrl = new URL(assertHttpsUrl(urlValue));
+	const platformConfig = getPlatformConfig();
+	if (!platformConfig || !platformConfig.installerExtensions.some((extension) => parsedUrl.pathname.toLowerCase().endsWith(extension))) {
+		throw safeError("DIRECT_INSTALLER_URL_REQUIRED");
 	}
 	return parsedUrl.toString();
 };
 
-const validateManifest = (payload) => {
+const validateManifest = (payload, expectedPlatform) => {
 	if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
 		throw new Error("Manifest must be an object.");
 	}
 	const version = normalizeText(payload.version);
 	const url = normalizeText(payload.url);
 	const releaseNotes = normalizeText(payload.releaseNotes);
+	const releaseNotesAr = normalizeText(payload.releaseNotesAr);
+	const releaseNotesEn = normalizeText(payload.releaseNotesEn);
 	const sha256 = normalizeText(payload.sha256).toLowerCase() || null;
+	const channel = normalizeText(payload.channel).toLowerCase() || UPDATE_CHANNEL;
+	const platform = normalizeText(payload.platform).toLowerCase() || expectedPlatform;
+	const forceUpdate = payload.forceUpdate === true;
+	const minSupportedVersion = normalizeText(payload.minSupportedVersion) || null;
+	const fileSize = payload.fileSize == null ? null : Number(payload.fileSize);
+	const publishedAt = normalizeText(payload.publishedAt) || null;
 	if (!parseVersion(version)) {
 		throw new Error("Manifest version must be valid semver.");
 	}
@@ -157,12 +189,59 @@ const validateManifest = (payload) => {
 	if (sha256 && !/^[a-f0-9]{64}$/.test(sha256)) {
 		throw new Error("Manifest sha256 must be a 64-character hex string.");
 	}
+	if (channel !== UPDATE_CHANNEL) {
+		throw new Error("Manifest channel must be stable.");
+	}
+	if (platform !== expectedPlatform) {
+		throw new Error(`Manifest platform must be ${expectedPlatform}.`);
+	}
+	if (minSupportedVersion && !parseVersion(minSupportedVersion)) {
+		throw new Error("Manifest minSupportedVersion must be valid semver.");
+	}
+	if (fileSize !== null && (!Number.isSafeInteger(fileSize) || fileSize < 0)) {
+		throw new Error("Manifest fileSize must be a positive integer or null.");
+	}
+	if (publishedAt && Number.isNaN(Date.parse(publishedAt))) {
+		throw new Error("Manifest publishedAt must be a valid date.");
+	}
 	return {
 		version,
-		url: assertInstallerUrl(url),
+		url: assertHttpsUrl(url),
 		releaseNotes,
+		releaseNotesAr,
+		releaseNotesEn,
 		sha256,
+		channel,
+		platform,
+		forceUpdate,
+		minSupportedVersion,
+		fileSize,
+		publishedAt,
 	};
+};
+
+const fetchPlatformManifest = async () => {
+	const platformConfig = getPlatformConfig();
+	if (!platformConfig) {
+		throw safeError("UNSUPPORTED_PLATFORM");
+	}
+	let lastError = null;
+	for (const manifestUrl of platformConfig.manifestUrls) {
+		try {
+			const response = await net.fetch(manifestUrl, { cache: "no-store" });
+			if (!response.ok) {
+				lastError = new Error(`Manifest request failed: ${response.status}`);
+				continue;
+			}
+			return {
+				manifest: validateManifest(await response.json(), platformConfig.platform),
+				manifestUrl,
+			};
+		} catch (error) {
+			lastError = error;
+		}
+	}
+	throw lastError || new Error("Manifest request failed.");
 };
 
 const copyIfExists = async (sourcePath, targetPath) => {
@@ -270,23 +349,26 @@ export const createUpdateService = ({ backupDatabaseTo }) => {
 		checkingPromise = (async () => {
 			setStatus({ state: "checking", error: null });
 			try {
-				const response = await net.fetch(UPDATE_MANIFEST_URL, {
-					cache: "no-store",
-				});
-				if (!response.ok) {
-					throw new Error(`Manifest request failed: ${response.status}`);
-				}
-				const manifest = validateManifest(await response.json());
+				const { manifest, manifestUrl } = await fetchPlatformManifest();
 				const updateAvailable = compareSemver(manifest.version, app.getVersion()) > 0;
+				const minimumVersionBlocked = Boolean(
+					manifest.minSupportedVersion && compareSemver(app.getVersion(), manifest.minSupportedVersion) < 0,
+				);
 				return setStatus({
 					state: updateAvailable ? "available" : "not-available",
 					latestVersion: manifest.version,
 					updateAvailable,
+					updateRequired: updateAvailable && (manifest.forceUpdate || minimumVersionBlocked),
 					manifest,
+					manifestUrl,
 					checkedAt: new Date().toISOString(),
 					error: null,
 				});
 			} catch (error) {
+				if (error && typeof error === "object" && "code" in error) {
+					setStatus({ state: "error", error });
+					throw error;
+				}
 				const details = error instanceof Error ? error.message : `${error ?? ""}`;
 				const isManifestInvalid =
 					error instanceof SyntaxError || /manifest|semantic version|installer url|sha256/i.test(details);
@@ -315,9 +397,7 @@ export const createUpdateService = ({ backupDatabaseTo }) => {
 			const manifest = status.manifest;
 			const updatesDir = path.join(app.getPath("temp"), "unolitesystem-updates");
 			await fs.mkdir(updatesDir, { recursive: true });
-			const fileName = path.basename(new URL(manifest.url).pathname);
-			const targetPath = path.join(updatesDir, fileName);
-			const tempPath = `${targetPath}.download`;
+			let tempPath = null;
 			setStatus({ state: "downloading", downloadedFilePath: null, downloadedSha256: null, error: null });
 			emitProgress({
 				percent: 0,
@@ -328,12 +408,16 @@ export const createUpdateService = ({ backupDatabaseTo }) => {
 			});
 
 			try {
-				const response = await net.fetch(manifest.url, { cache: "no-store" });
+				const installerUrl = assertDirectInstallerUrl(manifest.url);
+				const fileName = path.basename(new URL(installerUrl).pathname);
+				const targetPath = path.join(updatesDir, fileName);
+				tempPath = `${targetPath}.download`;
+				const response = await net.fetch(installerUrl, { cache: "no-store" });
 				if (!response.ok) {
 					throw new Error(`Installer request failed: ${response.status}`);
 				}
 				const totalBytesHeader = response.headers.get("content-length");
-				const totalBytes = totalBytesHeader ? Number.parseInt(totalBytesHeader, 10) : null;
+				const totalBytes = totalBytesHeader ? Number.parseInt(totalBytesHeader, 10) : manifest.fileSize;
 				const hash = crypto.createHash("sha256");
 				let transferredBytes = 0;
 				const startedAt = Date.now();
@@ -393,7 +477,9 @@ export const createUpdateService = ({ backupDatabaseTo }) => {
 					error: null,
 				});
 			} catch (error) {
-				await fs.rm(tempPath, { force: true }).catch(() => undefined);
+				if (tempPath) {
+					await fs.rm(tempPath, { force: true }).catch(() => undefined);
+				}
 				const updateError =
 					error && typeof error === "object" && "code" in error
 						? error
@@ -408,7 +494,7 @@ export const createUpdateService = ({ backupDatabaseTo }) => {
 	};
 
 	const installDownloadedUpdate = async () => {
-		if (process.platform !== "win32") {
+		if (!getPlatformConfig()) {
 			throw safeError("UNSUPPORTED_PLATFORM");
 		}
 		if (!status.downloadedFilePath || !fssync.existsSync(status.downloadedFilePath)) {
@@ -424,7 +510,10 @@ export const createUpdateService = ({ backupDatabaseTo }) => {
 			defaultId: 0,
 			cancelId: 1,
 			message: "هل تريد تثبيت التحديث الآن؟",
-			detail: "سيتم إنشاء نسخة احتياطية ثم تشغيل مثبت ويندوز غير الصامت وإغلاق البرنامج بأمان.",
+			detail:
+				process.platform === "win32"
+					? "سيتم إنشاء نسخة احتياطية ثم تشغيل مثبت ويندوز غير الصامت وإغلاق البرنامج بأمان."
+					: "سيتم إنشاء نسخة احتياطية ثم فتح ملف تثبيت ماك وإغلاق البرنامج بأمان.",
 			noLink: true,
 		});
 		if (confirmation.response !== 0) {
@@ -436,12 +525,19 @@ export const createUpdateService = ({ backupDatabaseTo }) => {
 			const backupPath = await ensureUpdateBackup({ backupDatabaseTo });
 			setStatus({ state: "ready-to-install", backupPath, error: null });
 			try {
-				const child = spawn(status.downloadedFilePath, [], {
-					detached: true,
-					stdio: "ignore",
-					windowsHide: false,
-				});
-				child.unref();
+				if (process.platform === "win32") {
+					const child = spawn(status.downloadedFilePath, [], {
+						detached: true,
+						stdio: "ignore",
+						windowsHide: false,
+					});
+					child.unref();
+				} else {
+					const openError = await shell.openPath(status.downloadedFilePath);
+					if (openError) {
+						throw new Error(openError);
+					}
+				}
 			} catch (error) {
 				throw safeError("INSTALLER_LAUNCH_FAILED", null, error instanceof Error ? error.message : `${error ?? ""}`);
 			}

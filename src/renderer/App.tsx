@@ -281,6 +281,17 @@ const PATH_PAGES = Object.fromEntries(Object.entries(PAGE_PATHS).map(([page, pat
 	PageKey
 >;
 
+const resolveRoutePath = (pathname: string, hash: string) => {
+	if (pathname && pathname !== "/") {
+		return pathname;
+	}
+	if (hash.startsWith("#/")) {
+		const [hashPath] = hash.slice(1).split("?");
+		return hashPath || "/";
+	}
+	return pathname || "/";
+};
+
 const NAV_ITEMS: Array<{
 	key: PageKey;
 	labelKey: string;
@@ -419,6 +430,26 @@ const HOUR_IN_MS = 60 * 60 * 1000;
 const DAY_IN_MS = 24 * HOUR_IN_MS;
 const INACTIVITY_WARNING_MS = 30 * 1000;
 
+const parseAccountLockUntil = (error: unknown) => {
+	const message = error instanceof Error ? error.message : `${error ?? ""}`;
+	const match = message.match(/validation\.accountTemporarilyLocked:([^\s]+)/);
+	if (!match) {
+		return null;
+	}
+	const lockedUntil = new Date(match[1]);
+	return Number.isNaN(lockedUntil.getTime()) ? null : lockedUntil;
+};
+
+const formatCountdown = (remainingMs: number) => {
+	const totalSeconds = Math.max(0, Math.ceil(remainingMs / 1000));
+	const hours = Math.floor(totalSeconds / 3600);
+	const minutes = Math.floor((totalSeconds % 3600) / 60);
+	const seconds = totalSeconds % 60;
+	const paddedMinutes = `${minutes}`.padStart(2, "0");
+	const paddedSeconds = `${seconds}`.padStart(2, "0");
+	return hours > 0 ? `${hours}:${paddedMinutes}:${paddedSeconds}` : `${minutes}:${paddedSeconds}`;
+};
+
 const asValidDate = (value: string | null | undefined) => {
 	if (!value) {
 		return null;
@@ -546,6 +577,10 @@ export default function App() {
 	const api = useMemo(() => getApi(), []);
 	const location = useLocation();
 	const navigate = useNavigate();
+	const currentRoutePath = resolveRoutePath(
+		location.pathname,
+		typeof window === "undefined" ? "" : window.location.hash,
+	);
 	const searchInputRef = useRef<HTMLInputElement | null>(null);
 	const inactivityTimeoutRef = useRef<number | null>(null);
 	const inactivityWarningTimeoutRef = useRef<number | null>(null);
@@ -567,12 +602,15 @@ export default function App() {
 	const [activationCode, setActivationCode] = useState("");
 	const [activationEndpoint, setActivationEndpoint] = useState("");
 	const [lastChallengeText, setLastChallengeText] = useState("");
+	const [loginLock, setLoginLock] = useState<{ username: string; lockedUntil: Date } | null>(null);
+	const [loginLockNow, setLoginLockNow] = useState(() => Date.now());
 
 	const {
 		register: registerLoginField,
 		handleSubmit: handleLoginSubmit,
 		formState: { errors: loginErrors },
 		reset: resetLoginForm,
+		watch: watchLoginField,
 	} = useForm<PinLoginValues>({
 		resolver: zodResolver(pinLoginSchema),
 		defaultValues: {
@@ -580,6 +618,26 @@ export default function App() {
 			pin: "",
 		},
 	});
+	const loginUsername = watchLoginField("username").trim().toLowerCase();
+	const loginLockRemainingMs =
+		loginLock && loginLock.username === loginUsername ? loginLock.lockedUntil.getTime() - loginLockNow : 0;
+	const isLoginAccountLocked = loginLockRemainingMs > 0;
+
+	useEffect(() => {
+		if (!loginLock) {
+			return;
+		}
+		const updateLoginLockNow = () => {
+			const now = Date.now();
+			setLoginLockNow(now);
+			if (loginLock.lockedUntil.getTime() <= now) {
+				setLoginLock(null);
+			}
+		};
+		updateLoginLockNow();
+		const intervalId = window.setInterval(updateLoginLockNow, 1000);
+		return () => window.clearInterval(intervalId);
+	}, [loginLock]);
 
 	const {
 		register: registerUnlockField,
@@ -1012,11 +1070,11 @@ export default function App() {
 			} else {
 				customerStore.setSelectedCustomerId(null);
 			}
-			if (location.pathname !== PAGE_PATHS.customers) {
+			if (currentRoutePath !== PAGE_PATHS.customers) {
 				navigate(PAGE_PATHS.customers);
 			}
 		},
-		[closeAllModals, location.pathname, navigate, setPage],
+		[closeAllModals, currentRoutePath, navigate, setPage],
 	);
 
 	const showDuplicateCustomerToast = useCallback(
@@ -1116,7 +1174,7 @@ export default function App() {
 			const normalized = value.trim().toLowerCase();
 			if (normalized === "about") {
 				const aboutPath = PAGE_PATHS.about;
-				if (location.pathname !== aboutPath) {
+				if (currentRoutePath !== aboutPath) {
 					navigate(aboutPath);
 				}
 				setPage("about");
@@ -1161,13 +1219,13 @@ export default function App() {
 					break;
 			}
 		},
-		[page, inventoryWorkspaceTab, location.pathname, navigate, setPage],
+		[page, inventoryWorkspaceTab, currentRoutePath, navigate, setPage],
 	);
 	const handleSidebarSelect = useCallback(
 		(nextPage: string) => {
 			const normalizedPage = nextPage as PageKey;
 			const nextPath = PAGE_PATHS[normalizedPage] || PAGE_PATHS.dashboard;
-			if (location.pathname !== nextPath) {
+			if (currentRoutePath !== nextPath) {
 				navigate(nextPath);
 			}
 			setPage(normalizedPage);
@@ -1175,7 +1233,7 @@ export default function App() {
 				setSelectedRepairId(null);
 			}
 		},
-		[location.pathname, navigate, setPage, setSelectedRepairId],
+		[currentRoutePath, navigate, setPage, setSelectedRepairId],
 	);
 
 	sidebarHandlerRef.current = handleSidebarSelect;
@@ -1375,11 +1433,11 @@ export default function App() {
 
 	const openBackupSettings = useCallback(() => {
 		const settingsPath = `${PAGE_PATHS.settings}?tab=system-data`;
-		if (location.pathname !== PAGE_PATHS.settings || !location.search.includes("tab=system-data")) {
+		if (currentRoutePath !== PAGE_PATHS.settings || !location.search.includes("tab=system-data")) {
 			navigate(settingsPath);
 		}
 		setPage("settings");
-	}, [location.pathname, location.search, navigate, setPage]);
+	}, [currentRoutePath, location.search, navigate, setPage]);
 
 	useEffect(() => {
 		if (!authSession.authenticated || !isAdmin || !runtimeAppConfig) {
@@ -1666,6 +1724,7 @@ export default function App() {
 	};
 
 	const clearAuthenticatedData = () => {
+		const keepPublicAboutRoute = currentRoutePath === PAGE_PATHS.about || pageRef.current === "about";
 		invalidateAllRequests();
 		activeTasksRef.current = 0;
 		if (topSearchDebounceRef.current !== null) {
@@ -1695,9 +1754,11 @@ export default function App() {
 		setAuthUsers([]);
 		setRuntimeAppConfig(null);
 		backupReminderShownForRef.current = "";
-		setPage("dashboard");
-		if (location.pathname !== PAGE_PATHS.dashboard) {
-			navigate(PAGE_PATHS.dashboard);
+		const nextPage: PageKey = keepPublicAboutRoute ? "about" : "dashboard";
+		setPage(nextPage);
+		const nextPath = PAGE_PATHS[nextPage];
+		if (currentRoutePath !== nextPath) {
+			navigate(nextPath);
 		}
 	};
 
@@ -1731,10 +1792,23 @@ export default function App() {
 
 	const submitLogin = handleLoginSubmit((values) => {
 		void runTask(async () => {
-			const session = await api.auth.loginPin(values.username.trim(), values.pin.trim());
+			let session: Awaited<ReturnType<typeof api.auth.loginPin>>;
+			try {
+				session = await api.auth.loginPin(values.username.trim(), values.pin.trim());
+			} catch (error) {
+				const lockedUntil = parseAccountLockUntil(error);
+				if (lockedUntil) {
+					setLoginLock({
+						username: values.username.trim().toLowerCase(),
+						lockedUntil,
+					});
+				}
+				throw error;
+			}
 			if (!session.authenticated || !session.user) {
 				throw new Error("validation.loginFailed");
 			}
+			setLoginLock(null);
 			setAuthSession(session);
 			setIsSessionLocked(false);
 			resetUnlockForm();
@@ -2168,7 +2242,7 @@ export default function App() {
 	}, [api, executeQuickAction]);
 
 	useEffect(() => {
-		const nextPath = location.pathname === "/" ? PAGE_PATHS.dashboard : location.pathname;
+		const nextPath = currentRoutePath === "/" ? PAGE_PATHS.dashboard : currentRoutePath;
 		const mappedPage = PATH_PAGES[nextPath];
 		if (!mappedPage) {
 			navigate(PAGE_PATHS.dashboard, { replace: true });
@@ -2177,7 +2251,7 @@ export default function App() {
 		if (page !== mappedPage) {
 			setPage(mappedPage);
 		}
-	}, [location.pathname, navigate, page, setPage]);
+	}, [currentRoutePath, navigate, page, setPage]);
 
 	useEffect(() => {
 		if (!authSession.authenticated || !currentUserRole) {
@@ -2504,6 +2578,11 @@ export default function App() {
 						<p className="text-[#6b7280] text-sm uppercase tracking-[0.2em]">{t("app.title")}</p>
 						<h1 className="mt-1 font-bold text-xl">{t("auth.pinLogin")}</h1>
 					</div>
+					{isLoginAccountLocked ? (
+						<p className="rounded-md border border-[#ef4444]/50 bg-[#ef4444]/10 px-3 py-2 font-bold text-red-600 text-sm dark:text-[#fca5a5]">
+							{t("auth.accountLockedCountdown").replace("{time}", formatCountdown(loginLockRemainingMs))}
+						</p>
+					) : null}
 					<label className="space-y-1">
 						<span className="text-[#9ca3af] text-md">{t("auth.username")}</span>
 						<input
@@ -2533,7 +2612,11 @@ export default function App() {
 					</label>
 					{loginErrors.pin ? <p className="pt-1 text-[#ef4444] text-sm">{t(loginErrors.pin.message || "")}</p> : null}
 					<div className="mt-4 flex w-full justify-end">
-						<button type="submit" className="w-fit rounded-md bg-main px-3 py-2 font-medium text-lg! text-white">
+						<button
+							type="submit"
+							disabled={isLoginAccountLocked}
+							className="w-fit rounded-md bg-main px-3 py-2 font-medium text-lg! text-white disabled:cursor-not-allowed disabled:opacity-50"
+						>
 							{t("auth.unlockPos")}
 						</button>
 					</div>
@@ -2648,7 +2731,7 @@ export default function App() {
 	const openRepairDetail = (repairId: number) => {
 		setSelectedRepairId(repairId);
 		setPage("repair-detail");
-		if (location.pathname !== PAGE_PATHS["repair-detail"]) {
+		if (currentRoutePath !== PAGE_PATHS["repair-detail"]) {
 			navigate(PAGE_PATHS["repair-detail"]);
 		}
 	};
@@ -3454,7 +3537,9 @@ export default function App() {
 		return <BootLoading message={t("app.loading")} />;
 	}
 
-	if (page === "about" && !authSession.user) {
+	const isPublicAboutRoute = currentRoutePath === PAGE_PATHS.about || page === "about";
+
+	if (isPublicAboutRoute && !authSession.user) {
 		return (
 			<div dir={isArabic ? "rtl" : "ltr"} className="appbg min-h-screen overflow-y-auto px-6 py-12">
 				<div className="mx-auto mb-8 flex max-w-4xl justify-end">

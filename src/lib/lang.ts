@@ -44,6 +44,10 @@ export const UI_TRANSLATIONS: TranslationNode = {
 			en: "Default accounts: admin / 1234 and cashier / 1111.",
 			ar: "الحسابات الافتراضية: admin / 1234, cashier / 1111.",
 		},
+		accountLockedCountdown: {
+			en: "Too many failed attempts. You can try again after {time}.",
+			ar: "تم إيقاف الدخول مؤقتًا بسبب تكرار المحاولات الخاطئة. يمكنك المحاولة مرة أخرى بعد {time}.",
+		},
 		pinLogin: { en: "PIN Login", ar: "دخول PIN" },
 		pinOptional: { en: "PIN (optional)", ar: "PIN (اختياري)" },
 		sessionLocked: { en: "Session Locked", ar: "الجلسة مقفولة" },

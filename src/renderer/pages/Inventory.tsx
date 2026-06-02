@@ -1,4 +1,3 @@
-import JsBarcode from "jsbarcode";
 import {
 	AlertTriangle,
 	Barcode,
@@ -8,7 +7,6 @@ import {
 	FileDown,
 	FileUp,
 	ImageOff,
-	Loader2,
 	Package,
 	PlusCircle,
 	PrinterIcon,
@@ -21,11 +19,12 @@ import {
 	Warehouse,
 } from "lucide-react";
 import type React from "react";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { useShallow } from "zustand/react/shallow";
 import { cn } from "../../lib/utils";
 import type { InventoryItem, Supplier } from "../../types/database";
+import BarcodePrintCenter from "../components/BarcodePrintCenter";
 import ComboBox from "../components/ComboBox";
 import Modal from "../components/Modal";
 import Pager from "../components/Pager";
@@ -42,9 +41,8 @@ import { translateInventoryType } from "../utils/inventoryTypeLabel";
 function InventoryPage() {
 	const { t, uiLanguage } = useLang();
 	const location = useLocation();
-	const barcodeCanvasRef = useRef<HTMLCanvasElement | null>(null);
 	const [labelItem, setLabelItem] = useState<InventoryItem | null>(null);
-	const [isPrintingAll, setIsPrintingAll] = useState(false);
+	const [isBarcodePrintCenterOpen, setIsBarcodePrintCenterOpen] = useState(false);
 	const [inventoryView, setInventoryView] = useState<"catalog" | "refill-queue">("catalog");
 	const [stockAction, setStockAction] = useState<"adjustment" | "damaged" | null>(null);
 	const [stockActionSearch, setStockActionSearch] = useState("");
@@ -298,28 +296,6 @@ function InventoryPage() {
 	]);
 
 	useEffect(() => {
-		if (!labelItem || !barcodeCanvasRef.current) {
-			return;
-		}
-		const sourceCode = labelItem.barcode || labelItem.sku;
-		if (!sourceCode) {
-			return;
-		}
-		try {
-			JsBarcode(barcodeCanvasRef.current, sourceCode, {
-				format: sourceCode.length === 13 ? "EAN13" : "CODE128",
-				width: 2,
-				height: 50,
-				displayValue: true,
-				fontSize: 14,
-				margin: 8,
-			});
-		} catch {
-			// Keep modal open and let user close it.
-		}
-	}, [labelItem]);
-
-	useEffect(() => {
 		let active = true;
 		setStockTotals((prev) => ({ ...prev, loading: true }));
 		void api.inventory
@@ -479,66 +455,6 @@ function InventoryPage() {
 		}));
 	};
 
-	const printAllBarcodes = useCallback(async () => {
-		setIsPrintingAll(true);
-		try {
-			const result = await api.inventory.getAll({ page: 1, pageSize: 9999 });
-			const items = result?.rows || [];
-			if (items.length < 1) {
-				setIsPrintingAll(false);
-				return;
-			}
-			/* Build the print container directly on <body> */
-			const wrapper = document.createElement("div");
-			wrapper.className = "print-only-content";
-			const grid = document.createElement("div");
-			grid.className = "barcode-print-grid";
-			for (const item of items) {
-				const code = item.barcode || item.sku;
-				if (!code) continue;
-				const cell = document.createElement("div");
-				cell.className = "barcode-print-cell";
-				const nameEl = document.createElement("p");
-				nameEl.className = "barcode-label-name";
-				nameEl.textContent = item.name || "";
-				cell.appendChild(nameEl);
-
-				const svgEl = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-				try {
-					JsBarcode(svgEl, code, {
-						format: code.length === 13 ? "EAN13" : "CODE128",
-						width: 1.5,
-						height: 40,
-						displayValue: true,
-						fontSize: 12,
-						margin: 4,
-					});
-					svgEl.style.maxWidth = "100%";
-					svgEl.style.height = "auto";
-					cell.appendChild(svgEl);
-				} catch {
-					continue;
-				}
-
-				grid.appendChild(cell);
-			}
-			wrapper.appendChild(grid);
-			document.body.appendChild(wrapper);
-
-			const cleanup = () => {
-				wrapper.remove();
-				setIsPrintingAll(false);
-				window.removeEventListener("afterprint", cleanup);
-			};
-			window.addEventListener("afterprint", cleanup);
-
-			requestAnimationFrame(() => {
-				window.print();
-			});
-		} catch {
-			setIsPrintingAll(false);
-		}
-	}, [api]);
 	const mainButtonClass =
 		"rounded-lg border drop-shadow-md border-[#2a2a35] bg-white dark:bg-main-black dark:text-white px-3 py-1.5 text-md! font-medium text-[#9ca3af] hover:border-[#6366f1] hover:text-white transition-colors disabled:opacity-50 flex items-center gap-1.5";
 	if (!bootstrap) {
@@ -623,19 +539,14 @@ function InventoryPage() {
 						</button>
 						<button
 							type="button"
-							onClick={printAllBarcodes}
-							disabled={isPrintingAll}
+							onClick={() => {
+								setLabelItem(null);
+								setIsBarcodePrintCenterOpen(true);
+							}}
 							className={mainButtonClass}
-							title={localText("Print All Barcodes", "طباعة كل الباركود")}
+							title={localText("Barcode Print Center", "مركز طباعة الباركود")}
 						>
-							{isPrintingAll ? (
-								<>
-									<Loader2 className="size-7 animate-spin" />
-									{localText("Preparing...", "جاري العمل")}
-								</>
-							) : (
-								localText("Print All Barcodes", "طباعة كل الباركود")
-							)}
+							{localText("Barcode Print Center", "مركز طباعة الباركود")}
 							<PrinterIcon className="size-4 stroke-2" />
 						</button>
 						<button
@@ -958,7 +869,10 @@ function InventoryPage() {
 										<td className="px-3 py-2">
 											<button
 												type="button"
-												onClick={() => setLabelItem(item)}
+												onClick={() => {
+													setLabelItem(item);
+													setIsBarcodePrintCenterOpen(true);
+												}}
 												className="rounded-md border border-slate-200 bg-white p-2 text-slate-600 hover:border-main hover:text-main dark:border-[#2a2a35] dark:bg-[#0f0f10] dark:text-white"
 											>
 												<Barcode className="size-5!" />
@@ -1218,70 +1132,20 @@ function InventoryPage() {
 				</div>
 			</Modal>
 
-			<Modal title={t("inventory.barcodeLabel")} open={Boolean(labelItem)} onClose={() => setLabelItem(null)}>
-				<div className="space-y-3 text-xs">
-					<p className="text-[#f1f1f3]">
-						{labelItem?.name} ({labelItem?.sku})
-					</p>
-					<div className="rounded border border-[#2a2a35] bg-white p-4">
-						<canvas ref={barcodeCanvasRef} />
-					</div>
-					<button
-						type="button"
-						onClick={() => {
-							void api.inventory
-								.barcodePrinted({
-									inventoryItemId: labelItem?.id || null,
-									name: labelItem?.name || null,
-									sku: labelItem?.sku || null,
-									barcode: labelItem?.barcode || null,
-								})
-								.catch(() => undefined)
-								.finally(() => {
-									if (!barcodeCanvasRef.current) return;
-									const wrapper = document.createElement("div");
-									wrapper.className = "print-only-content";
-									const inner = document.createElement("div");
-									inner.className = "barcode-print-single";
-									const nameEl = document.createElement("p");
-									nameEl.className = "barcode-label-name";
-									nameEl.textContent = labelItem?.name || "";
-									inner.appendChild(nameEl);
-
-									const code = labelItem?.barcode || labelItem?.sku;
-									if (code) {
-										const svgEl = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-										try {
-											JsBarcode(svgEl, code, {
-												format: code.length === 13 ? "EAN13" : "CODE128",
-												width: 2,
-												height: 50,
-												displayValue: true,
-												fontSize: 14,
-												margin: 8,
-											});
-											svgEl.style.maxWidth = "100%";
-											svgEl.style.height = "auto";
-											inner.appendChild(svgEl);
-										} catch {}
-									}
-
-									wrapper.appendChild(inner);
-									document.body.appendChild(wrapper);
-									const cleanup = () => {
-										wrapper.remove();
-										window.removeEventListener("afterprint", cleanup);
-									};
-									window.addEventListener("afterprint", cleanup);
-									window.print();
-								});
-						}}
-						className="rounded border border-[#2a2a35] px-3 py-1"
-					>
-						{t("inventory.printLabel")}
-					</button>
-				</div>
-			</Modal>
+			<BarcodePrintCenter
+				open={isBarcodePrintCenterOpen}
+				onClose={() => {
+					setIsBarcodePrintCenterOpen(false);
+					setLabelItem(null);
+				}}
+				api={api}
+				bootstrap={bootstrap}
+				suppliers={suppliers.rows}
+				initialItem={labelItem}
+				initialFilters={inventoryQuery}
+				money={money}
+				uiLanguage={uiLanguage}
+			/>
 		</div>
 	);
 }

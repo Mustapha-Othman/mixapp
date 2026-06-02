@@ -261,7 +261,7 @@ table {
 }
 
 .appbg {
-  @apply dark:bg-black! bg-gray-100! dark:bg-[url('/img/bootbgblack.jpg')] bg-[url('/img/bootbg2.jpg')] bg-cover bg-top bg-no-repeat bg-fixed;
+  @apply dark:bg-black! bg-gray-100! dark:bg-[url('/img/darkbg.png')] bg-[url('/img/lightbg.png')] bg-cover bg-center bg-no-repeat;
 }
 
 /* Settings readability: labels large, fields/body text medium */
@@ -878,9 +878,81 @@ html[data-theme="dark"] .settings-status-badge.is-inactive {
     text-overflow: ellipsis !important;
     white-space: nowrap !important;
   }
+  .barcode-center-print-root {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-content: flex-start !important;
+    gap: 0 !important;
+    padding: 0 !important;
+  }
+  .barcode-center-print-label {
+    box-sizing: border-box !important;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    justify-content: center !important;
+    overflow: hidden !important;
+    border: 0.25pt dashed #bbb !important;
+    padding: 1.2mm !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+    color: #000 !important;
+    font-size: 7pt !important;
+    line-height: 1.15 !important;
+    text-align: center !important;
+  }
+  .barcode-center-print-label svg {
+    display: block !important;
+    max-height: 55% !important;
+    max-width: 100% !important;
+  }
+  .barcode-center-qr {
+    display: block !important;
+    max-height: 62% !important;
+    max-width: 62% !important;
+  }
   html, body {
     background: #fff !important;
     margin: 0 !important;
     padding: 0 !important;
   }
+}
+
+.barcode-center-print-label {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border: 1px dashed #cbd5e1;
+  padding: 1.2mm;
+  background: #fff;
+  color: #000;
+  font-size: 7pt;
+  line-height: 1.15;
+  text-align: center;
+}
+.barcode-center-print-label svg {
+  display: block;
+  max-height: 55%;
+  max-width: 100%;
+}
+.barcode-center-qr {
+  display: block;
+  max-height: 62%;
+  max-width: 62%;
+}
+.barcode-center-line {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.barcode-center-name,
+.barcode-center-price {
+  font-weight: 900;
+}
+.barcode-center-shop {
+  font-weight: 700;
 }

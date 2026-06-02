@@ -283,8 +283,18 @@ export type UpdateManifest = {
 	version: string;
 	url: string;
 	releaseNotes: string;
+	releaseNotesAr: string;
+	releaseNotesEn: string;
 	sha256: string | null;
+	channel: "stable";
+	platform: UpdatePlatform;
+	forceUpdate: boolean;
+	minSupportedVersion: string | null;
+	fileSize: number | null;
+	publishedAt: string | null;
 };
+
+export type UpdatePlatform = "windows" | "macos";
 
 export type UpdateState =
 	| "idle"
@@ -310,7 +320,8 @@ export type UpdateErrorCode =
 	| "BACKUP_FAILED"
 	| "UNSAFE_USER_DATA_PATH"
 	| "INSTALLER_LAUNCH_FAILED"
-	| "UNSUPPORTED_PLATFORM";
+	| "UNSUPPORTED_PLATFORM"
+	| "DIRECT_INSTALLER_URL_REQUIRED";
 
 export type UpdateError = {
 	code: UpdateErrorCode;
@@ -331,9 +342,11 @@ export type UpdateStatus = {
 	channel: "stable";
 	updateServerUrl: string;
 	manifestUrl: string;
+	currentPlatform: UpdatePlatform | "unsupported";
 	currentVersion: string;
 	latestVersion: string | null;
 	updateAvailable: boolean;
+	updateRequired: boolean;
 	manifest: UpdateManifest | null;
 	downloadedFilePath: string | null;
 	downloadedSha256: string | null;
