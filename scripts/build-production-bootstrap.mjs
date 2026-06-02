@@ -86,8 +86,22 @@ const removeBootstrapSidecars = async () => {
 	]);
 };
 
+const resolveNodeCommand = () => {
+	const candidates = [process.env.NODE, process.platform === "win32" ? "node.exe" : "node", "node"].filter(Boolean);
+	for (const candidate of candidates) {
+		const result = spawnSync(candidate, ["--version"], {
+			cwd: projectRoot,
+			stdio: "ignore",
+		});
+		if (!result.error && result.status === 0) {
+			return candidate;
+		}
+	}
+	throw new Error("Unable to find a working Node.js executable for Prisma bootstrap generation.");
+};
+
 const runPrismaPush = () => {
-	const nodeCommand = process.env.npm_node_execpath || process.env.NODE || "node";
+	const nodeCommand = resolveNodeCommand();
 	const result = spawnSync(
 		nodeCommand,
 		[prismaCliPath, "db", "push", "--url", databaseUrl, "--accept-data-loss"],
