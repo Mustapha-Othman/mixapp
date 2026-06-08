@@ -17,6 +17,7 @@ Phase 3.5 stabilization findings and inventory readiness notes are tracked in `S
 - `inventory/inventoryFilters.js`: inventory search, category, supplier, type, stock-state, sorting, and SQL filter builders for read paths.
 - `inventory/inventoryMapper.js`: inventory list/read DTO mapping, supplier shaping, and display stock-status derivation.
 - `inventory/inventoryLookupService.js`: read-only inventory list/search/POS/barcode-SKU lookup functions and category attachment for response shaping.
+- `inventory/stockAdjustmentService.js`: manual stock adjustment and physical inventory-count adjustment writes, including their validation, transaction wrapper, stock log call, low-stock alert call, audit payloads, and inventory-adjustment DTO mapping.
 - `technicians/technicianService.js`: technician CRUD and technician list/search behavior only.
 - `suppliers/supplierService.js`: supplier CRUD and supplier list/search/profile fields only.
 - `audit/auditService.js`: audit context, timestamp formatting, hash-chained audit writes, audit filters, audit summaries, export mapping, and cashier activity dashboard.
@@ -27,7 +28,8 @@ Phase 3.5 stabilization findings and inventory readiness notes are tracked in `S
 - Prisma client lifecycle, runtime database path resolution, bootstrap restore, backups, schema verification, and runtime schema patching.
 - Inventory write behavior, repair, invoice, refund, debt, electronic service, and reporting/accounting behavior.
 - Inventory stock movement, quantity updates, category-link application during item writes, stock valuation, and inventory reporting.
-- Inventory item create/update/delete, manual stock adjustments, inventory counts, damaged stock writes, stock logs, purchase receiving, repair part consumption, sales deductions, returns, and CSV import remain in `database.js`.
+- Inventory item create/update/delete, damaged stock writes, generic stock log helper, purchase receiving, repair part consumption, sales deductions, returns, and CSV import remain in `database.js`.
+- The generic `createStockAdjustment` helper remains in `database.js` because it is shared by sales, repairs, returns, damaged stock, inventory CRUD, and import/write paths; only the manual stock adjustment and inventory-count adjustment callers moved to `inventory/stockAdjustmentService.js`.
 - Expense writes, expense receipt media, expense reporting, and profit calculations.
 - Repair job service usage, repair pricing sync, invoice sync, repair profitability, repair parts, and all repair accounting behavior.
 - Supplier purchase orders, purchase payments, supplier debt, inventory receiving, stock valuation, and all supplier accounting behavior.
@@ -46,6 +48,7 @@ Phase 3.5 stabilization findings and inventory readiness notes are tracked in `S
 - Audit write calls remain available as `logDomainAction(prisma, payload)` so existing sensitive-action call sites keep the same behavior.
 - Supplier CRUD is intentionally separate from supplier accounting: purchase and debt flows still read `Supplier` from `database.js`.
 - Inventory helper modules are not allowed to import reports, accounting, repairs, invoices, refunds, or debts; they receive `prisma` from `database.js` and are limited to read-only queries or pure DTO/validation helpers.
+- `inventory/stockAdjustmentService.js` receives audit, stock-log, low-stock, enum, and rounding dependencies from `database.js`; it does not import reports, accounting, purchases, repairs, invoices, refunds, debts, Electron APIs, or Prisma clients.
 
 ## Future Candidates
 
