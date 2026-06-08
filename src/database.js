@@ -1,10 +1,8 @@
 import "dotenv/config";
-import { AsyncLocalStorage } from "node:async_hooks";
 import { exec } from "node:child_process";
 import crypto from "node:crypto";
 import fssync from "node:fs";
 import fs from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -16,6 +14,38 @@ import { PrismaClient } from "@prisma/client";
 import { addDays, endOfDay, endOfMonth, format, startOfDay, startOfMonth, subDays } from "date-fns";
 import { app } from "electron";
 import { getAppConfig } from "./main/configStore.js";
+import {
+	asNullableDate,
+	asNullableText,
+	normalizeDigitsToAscii,
+	normalizeText,
+	normalizeUsername,
+	sleep,
+	toBoolean,
+	toNumber,
+	toPlain,
+	toPositiveInteger,
+	toPositiveIntegerArray,
+} from "./database/utils.js";
+import { createAuditService } from "./database/audit/auditService.js";
+import { createAuthUserHelpers } from "./database/auth/authService.js";
+import {
+	createCategoryService,
+	getDefaultExpenseCategoryName,
+	getExpenseCategoryNames,
+	getInventoryCategoryNames,
+	resolveExpenseCategoryForWrite,
+} from "./database/catalogs/categoryService.js";
+import { createRepairServiceCatalogService } from "./database/catalogs/repairServiceCatalogService.js";
+import { createCustomerService } from "./database/customers/customerService.js";
+import { attachInventoryCategories } from "./database/inventory/inventoryLookupService.js";
+import * as inventoryLookupService from "./database/inventory/inventoryLookupService.js";
+import { mapInventoryListRow } from "./database/inventory/inventoryMapper.js";
+import { createInventoryCrudService } from "./database/inventory/inventoryCrudService.js";
+import { createSupplierService } from "./database/suppliers/supplierService.js";
+import { createTechnicianService } from "./database/technicians/technicianService.js";
+import { createUserService } from "./database/users/userService.js";
+import { getSettings as getSettingsFromService, updateSettings as updateSettingsFromService } from "./database/settings/settingsService.js";
 import {
 	deleteManagedImage,
 	ensureUploadsDirs,
@@ -176,132 +206,18 @@ const SOFT_DELETE_MODEL_TABLES = [
 	"Expense",
 	"Invoice",
 ];
-const auditContextStore = new AsyncLocalStorage();
 
 let prismaClient;
 let runtimeDatabasePath;
-let machineAuditAddressCache = null;
 
-const toPlain = (value) =>
-	JSON.parse(
-		JSON.stringify(value, (_key, nestedValue) => {
-			if (typeof nestedValue === "bigint") {
-				const asNumber = Number(nestedValue);
-				return Number.isSafeInteger(asNumber) ? asNumber : nestedValue.toString();
-			}
-			return nestedValue;
-		}),
-	);
-
-const toNumber = (value, fallback = 0) => {
-	if (typeof value === "boolean") {
-		return value ? 1 : 0;
-	}
-	const normalizedText = `${value ?? ""}`.trim().toLowerCase();
-	if (normalizedText === "true") {
-		return 1;
-	}
-	if (normalizedText === "false") {
-		return 0;
-	}
-	const parsedValue = Number.parseFloat(`${value ?? ""}`);
-	return Number.isFinite(parsedValue) ? parsedValue : fallback;
-};
-
-const toBoolean = (value, fallback = false) => {
-	if (typeof value === "boolean") {
-		return value;
-	}
-	if (value === null || value === undefined) {
-		return fallback;
-	}
-	const normalizedText = `${value}`.trim().toLowerCase();
-	if (normalizedText === "true") {
-		return true;
-	}
-	if (normalizedText === "false") {
-		return false;
-	}
-	return toNumber(value, fallback ? 1 : 0) !== 0;
-};
-
-const toPositiveInteger = (value, fieldName) => {
-	const parsedValue = Number.parseInt(`${value ?? ""}`, 10);
-	if (!Number.isInteger(parsedValue) || parsedValue < 1) {
-		throw new Error(`${fieldName} must be a positive integer.`);
-	}
-	return parsedValue;
-};
-
-const toNonNegativeInteger = (value, fieldName) => {
-	const parsedValue = Number.parseInt(`${value ?? ""}`, 10);
-	if (!Number.isInteger(parsedValue) || parsedValue < 0) {
-		throw new Error(`${fieldName} must be a non-negative integer.`);
-	}
-	return parsedValue;
-};
-
-const normalizeText = (value) => `${value ?? ""}`.trim();
-
-const normalizeUsername = (value) => normalizeText(value).toLowerCase();
-
-const normalizePhoneComparisonValue = (value) => {
-	const normalized = normalizeDigitsToAscii(normalizeText(value));
-	const digitsOnly = normalized.replace(/\D+/g, "");
-	if (digitsOnly) {
-		return digitsOnly;
-	}
-	return normalized.replace(/\s+/g, "").toLowerCase();
-};
-
-const findExistingCustomerByPhone = async (prisma, phone, { excludeCustomerId = null } = {}) => {
-	const normalizedInput = normalizeText(phone);
-	const normalizedPhone = normalizePhoneComparisonValue(phone);
-	if (!normalizedInput || !normalizedPhone) {
-		return null;
-	}
-	const where = {
-		deletedAt: null,
-		...(Number.isInteger(excludeCustomerId) && excludeCustomerId > 0 ? { id: { not: excludeCustomerId } } : {}),
-	};
-	const exactMatch = await prisma.customer.findFirst({
-		where: {
-			...where,
-			phone: normalizedInput,
-		},
-		select: {
-			id: true,
-			name: true,
-			phone: true,
-		},
-	});
-	if (exactMatch) {
-		return exactMatch;
-	}
-	const candidates = await prisma.customer.findMany({
-		where,
-		select: {
-			id: true,
-			name: true,
-			phone: true,
-		},
-	});
-	return candidates.find((candidate) => normalizePhoneComparisonValue(candidate.phone) === normalizedPhone) || null;
-};
-
-const assertUniqueCustomerPhone = async (prisma, phone, { excludeCustomerId = null } = {}) => {
-	const conflict = await findExistingCustomerByPhone(prisma, phone, {
-		excludeCustomerId,
-	});
-	if (!conflict) {
-		return;
-	}
-	const existingCustomerName = normalizeText(conflict.name) || `Customer #${toNumber(conflict.id, 0)}`;
-	const existingCustomerId = toPositiveInteger(conflict.id, "Customer id");
-	throw new Error(
-		`Phone number "${normalizeText(phone)}" is already used by customer "${existingCustomerName}" (ID: ${existingCustomerId}).`,
-	);
-};
+const auditService = createAuditService({
+	systemAuditUserId: SYSTEM_AUDIT_USER_ID,
+	systemAuditUserName: SYSTEM_AUDIT_USER_NAME,
+	systemAuditUserRole: SYSTEM_AUDIT_USER_ROLE,
+	auditHashVersion: AUDIT_HASH_VERSION,
+	auditDeletedTag: AUDIT_DELETED_TAG,
+	roundMoney: (value) => Math.round(toNumber(value, 0) * 100) / 100,
+});
 
 const resolveUserCashierNames = (user) => {
 	const names = new Set();
@@ -346,136 +262,6 @@ const assertValidUsername = (value) => {
 	return normalizedValue;
 };
 
-const normalizeDigitsToAscii = (value) =>
-	`${value ?? ""}`
-		.replace(/[٠-٩]/g, (digit) => `${digit.charCodeAt(0) - 0x0660}`)
-		.replace(/[۰-۹]/g, (digit) => `${digit.charCodeAt(0) - 0x06f0}`);
-
-const INVENTORY_SKU_MAX_LENGTH = 48;
-const INVENTORY_TYPE_VALUES = ["FOR_SALE", "INTERNAL_USE", "BOTH"];
-
-const normalizeInventoryType = (value, fallback = "") => {
-	const raw = normalizeText(value);
-	if (!raw) {
-		return fallback;
-	}
-	const upper = raw.toUpperCase();
-	if (INVENTORY_TYPE_VALUES.includes(upper)) {
-		return upper;
-	}
-	const lower = raw.toLowerCase();
-	if (lower === "for_sale" || lower === "for sale" || lower === "forsale") {
-		return "FOR_SALE";
-	}
-	if (lower === "internal_use" || lower === "internal use" || lower === "internal-use" || lower === "internal") {
-		return "INTERNAL_USE";
-	}
-	if (lower === "both") {
-		return "BOTH";
-	}
-	return fallback;
-};
-
-const ARABIC_TO_LATIN_MAP = {
-	ء: "a",
-	آ: "a",
-	أ: "a",
-	ؤ: "o",
-	إ: "e",
-	ئ: "i",
-	ا: "a",
-	ب: "b",
-	ة: "a",
-	ت: "t",
-	ث: "th",
-	ج: "j",
-	ح: "h",
-	خ: "kh",
-	د: "d",
-	ذ: "z",
-	ر: "r",
-	ز: "z",
-	س: "s",
-	ش: "sh",
-	ص: "s",
-	ض: "d",
-	ط: "t",
-	ظ: "z",
-	ع: "a",
-	غ: "gh",
-	ف: "f",
-	ق: "q",
-	ك: "k",
-	ل: "l",
-	م: "m",
-	ن: "n",
-	ه: "h",
-	و: "o",
-	ى: "a",
-	ي: "i",
-	پ: "p",
-	چ: "ch",
-	ڤ: "v",
-	گ: "g",
-};
-
-const transliterateArabicToAscii = (value) =>
-	normalizeDigitsToAscii(`${value ?? ""}`)
-		.replace(/[ًٌٍَُِّْـ]/g, "")
-		.replace(/[\u0600-\u06FF]/g, (char) => ARABIC_TO_LATIN_MAP[char] ?? " ");
-
-const buildSkuFromName = (name) => {
-	const normalizedName = transliterateArabicToAscii(normalizeText(name))
-		.normalize("NFKD")
-		.replace(/[\u0300-\u036f]/g, "");
-	const slug = normalizedName
-		.toUpperCase()
-		.replace(/[^A-Z0-9]+/g, "-")
-		.replace(/^-+|-+$/g, "")
-		.replace(/-{2,}/g, "-")
-		.slice(0, INVENTORY_SKU_MAX_LENGTH);
-	if (slug) {
-		return slug;
-	}
-	if (!normalizedName) {
-		return "";
-	}
-
-	let hash = 0;
-	for (const char of normalizedName) {
-		hash = (Math.imul(hash, 31) + (char.codePointAt(0) || 0)) >>> 0;
-	}
-	return `SKU-${hash.toString(36).toUpperCase().padStart(6, "0")}`.slice(0, INVENTORY_SKU_MAX_LENGTH);
-};
-
-const buildSkuWithSuffix = (baseSku, suffix) => {
-	const normalizedBase = normalizeText(baseSku).replace(/-+$/g, "");
-	const suffixText = `${suffix}`;
-	const baseMaxLength = Math.max(1, INVENTORY_SKU_MAX_LENGTH - (suffixText.length + 1));
-	const trimmedBase = normalizedBase.slice(0, baseMaxLength);
-	return `${trimmedBase}-${suffixText}`;
-};
-
-const resolveUniqueInventorySku = async (prisma, preferredSku) => {
-	const baseSku = normalizeText(preferredSku).slice(0, INVENTORY_SKU_MAX_LENGTH);
-	if (!baseSku) {
-		return "";
-	}
-	let attempt = 0;
-	while (attempt < 1000) {
-		const candidateSku = attempt === 0 ? baseSku : buildSkuWithSuffix(baseSku, attempt + 1);
-		const existing = await prisma.inventoryItem.findUnique({
-			where: { sku: candidateSku },
-			select: { id: true },
-		});
-		if (!existing) {
-			return candidateSku;
-		}
-		attempt += 1;
-	}
-	throw new Error("Unable to generate a unique inventory SKU.");
-};
-
 const normalizePinText = (value) => normalizeDigitsToAscii(normalizeText(value));
 
 const normalizeCountryCodeDigits = (value) => normalizeDigitsToAscii(value).replace(/\D+/g, "");
@@ -486,26 +272,6 @@ const applyMessageTemplate = (template, variables = {}) =>
 	`${template ?? ""}`.replace(/\{([a-zA-Z0-9_]+)\}/g, (_match, key) => {
 		const value = variables[key];
 		return value === null || value === undefined ? "" : `${value}`;
-	});
-
-const toPositiveIntegerArray = (value, fieldName) => {
-	if (!Array.isArray(value)) {
-		return [];
-	}
-	const parsed = [];
-	for (const entry of value) {
-		const parsedValue = Number.parseInt(`${entry ?? ""}`, 10);
-		if (!Number.isInteger(parsedValue) || parsedValue < 1) {
-			throw new Error(`${fieldName} must contain only positive integers.`);
-		}
-		parsed.push(parsedValue);
-	}
-	return [...new Set(parsed)];
-};
-
-const sleep = (durationMs) =>
-	new Promise((resolve) => {
-		setTimeout(resolve, Math.max(0, Number.parseInt(`${durationMs ?? 0}`, 10) || 0));
 	});
 
 const normalizePhoneForWhatsApp = (rawPhone, defaultCountryCode = "") => {
@@ -549,32 +315,6 @@ const assertValidAuthPin = (value, fieldName = "PIN") => {
 	}
 	return pin;
 };
-
-const normalizeInventoryCategoryName = (value) => {
-	const category = normalizeText(value);
-	if (!category) {
-		throw new Error("Category name is required.");
-	}
-	if (category.length > 40) {
-		throw new Error("Category name must be 40 characters or fewer.");
-	}
-	return category;
-};
-
-const normalizeInventoryCategoryKey = (value) => normalizeInventoryCategoryName(value).toLowerCase();
-
-const normalizeExpenseCategoryName = (value) => {
-	const category = normalizeText(value);
-	if (!category) {
-		throw new Error("Category name is required.");
-	}
-	if (category.length > 40) {
-		throw new Error("Category name must be 40 characters or fewer.");
-	}
-	return category;
-};
-
-const normalizeExpenseCategoryKey = (value) => normalizeExpenseCategoryName(value).toLowerCase();
 
 const toComparablePathKey = (value) => {
 	const normalizedValue = normalizeText(value);
@@ -647,22 +387,6 @@ const persistExpenseReceiptImage = async (sourcePathInput, existingReceiptPath =
 	}
 
 	return receiptPath;
-};
-
-const asNullableText = (value) => {
-	const normalizedValue = normalizeText(value);
-	return normalizedValue ? normalizedValue : null;
-};
-
-const asNullableDate = (value) => {
-	if (!value) {
-		return null;
-	}
-	const parsedDate = new Date(value);
-	if (Number.isNaN(parsedDate.getTime())) {
-		throw new Error("Invalid date value provided.");
-	}
-	return parsedDate;
 };
 
 const resolveEnvDatabasePath = () => {
@@ -915,18 +639,6 @@ const ensureRefundPinConfirmation = async (prisma, pinInput) => {
 	return true;
 };
 
-const isUserRole = (value) => USER_ROLES.includes(value);
-
-const toUserRole = (value, fallback = "CASHIER") => {
-	if (value === undefined || value === null || value === "") {
-		return fallback;
-	}
-	if (!isUserRole(value)) {
-		throw new Error("Invalid user role.");
-	}
-	return value;
-};
-
 const sanitizeAuthUser = (user) => {
 	if (!user) {
 		return null;
@@ -1029,96 +741,11 @@ const parseJsonOr = (value, fallback) => {
 	}
 };
 
-const getMachineAuditAddress = () => {
-	if (machineAuditAddressCache) {
-		return machineAuditAddressCache;
-	}
-
-	const hostname = normalizeText(os.hostname());
-	const interfaces = os.networkInterfaces();
-	const addresses = Object.values(interfaces || {})
-		.flat()
-		.filter(Boolean)
-		.filter((entry) => entry.family === "IPv4" && !entry.internal)
-		.map((entry) => normalizeText(entry.address))
-		.filter(Boolean);
-	machineAuditAddressCache = [hostname, ...addresses].filter(Boolean).join(" ");
-	return machineAuditAddressCache || hostname || "localhost";
-};
-
-export const runWithAuditContext = (context = {}, callback) => auditContextStore.run(context || {}, callback);
-
-const getAuditContext = () => auditContextStore.getStore() || {};
-
-const toSqliteLocalTimestamp = (value = new Date()) =>
-	format(value instanceof Date ? value : new Date(value), "yyyy-MM-dd HH:mm:ss");
-
-const toAuditJsonText = (value) => {
-	if (value === undefined) {
-		return null;
-	}
-	try {
-		return JSON.stringify(toPlain(value));
-	} catch {
-		try {
-			return JSON.stringify(value ?? null);
-		} catch {
-			return JSON.stringify({ value: `${value ?? ""}` });
-		}
-	}
-};
-
-const parseAuditJsonText = (value) => {
-	const parsed = parseJsonOr(value, null);
-	if (parsed === null || parsed === undefined) {
-		return null;
-	}
-	return parsed;
-};
-
-const withFlaggedAuditDetails = (details, isSuspicious = false) => {
-	const description = normalizeText(details);
-	if (!isSuspicious) {
-		return description || null;
-	}
-	return [AUDIT_DELETED_TAG, description].filter(Boolean).join(" ").trim();
-};
-
-const isSuspiciousAuditAction = (action) => {
-	const actionValue = normalizeText(action).toUpperCase();
-	if (!actionValue) {
-		return false;
-	}
-	if (
-		actionValue.includes("FAILED") ||
-		actionValue.includes("DELETE") ||
-		actionValue.includes("CANCELLED") ||
-		actionValue.includes("BACKUP_RESTORED") ||
-		actionValue.includes("OVERRIDE")
-	) {
-		return true;
-	}
-	return false;
-};
-
-const isSuspiciousAuditEntry = (row) => {
-	const detailsText = normalizeText(row?.details);
-	if (detailsText.includes(AUDIT_DELETED_TAG)) {
-		return true;
-	}
-	return isSuspiciousAuditAction(row?.action);
-};
-
-const asAuditUserPayload = (input = {}) => {
-	const userId = toNumber(input.userId ?? input.id, SYSTEM_AUDIT_USER_ID);
-	const userName = normalizeText(input.userName || input.username || input.displayName) || SYSTEM_AUDIT_USER_NAME;
-	const userRole = normalizeText(input.userRole || input.role) || SYSTEM_AUDIT_USER_ROLE;
-	return {
-		userId,
-		userName,
-		userRole,
-	};
-};
+export const runWithAuditContext = auditService.runWithAuditContext;
+const getAuditContext = auditService.getAuditContext;
+const toSqliteLocalTimestamp = auditService.toSqliteLocalTimestamp;
+const toAuditJsonText = auditService.toAuditJsonText;
+const resolveAuditUser = auditService.resolveAuditUser;
 
 const roundMoney = (value) => Math.round(toNumber(value, 0) * 100) / 100;
 
@@ -1225,18 +852,6 @@ const mapRepairServiceRow = (row = {}) => ({
 					name: row.technicianName || row.technician_name,
 				}
 			: null,
-	createdAt: row.createdAt ?? row.created_at ?? null,
-	updatedAt: row.updatedAt ?? row.updated_at ?? null,
-});
-
-const mapRepairServiceCatalogRow = (row = {}) => ({
-	id: toNumber(row.id, 0),
-	name: normalizeText(row.name),
-	defaultPrice: roundMoney(row.defaultPrice ?? row.default_price),
-	defaultInternalCost: roundMoney(row.defaultInternalCost ?? row.default_internal_cost),
-	description: row.description || null,
-	isActive: toBoolean(row.isActive ?? row.is_active, false),
-	sortOrder: toNumber(row.sortOrder ?? row.sort_order, 0),
 	createdAt: row.createdAt ?? row.created_at ?? null,
 	updatedAt: row.updatedAt ?? row.updated_at ?? null,
 });
@@ -1410,9 +1025,6 @@ const ensureDefaultSettings = async (prisma) => {
 	}
 };
 
-const isDefaultWalkInCustomer = (customer) =>
-	normalizePhoneComparisonValue(customer?.phone) === normalizePhoneComparisonValue(DEFAULT_WALK_IN_CUSTOMER_PHONE);
-
 const ensureDefaultWalkInCustomer = async (prisma) => {
 	const existing = await prisma.customer.findFirst({
 		where: {
@@ -1485,10 +1097,22 @@ const quoteIdentifier = (value) => `"${`${value}`.replace(/"/g, '""')}"`;
 
 const formatMigrationStamp = (date = new Date()) => format(date, "yyyy-MM-dd-HH-mm");
 
-const createDatabaseFileBackup = async (sourcePath, prefix) => {
+const checkpointSqliteWal = async (prisma = prismaClient) => {
+	if (!prisma || getRuntimeDatabasePath() === ":memory:") {
+		return;
+	}
+	try {
+		await prisma.$executeRawUnsafe("PRAGMA wal_checkpoint(FULL);");
+	} catch (error) {
+		console.warn("SQLite WAL checkpoint before backup failed:", error);
+	}
+};
+
+const createDatabaseFileBackup = async (sourcePath, prefix, prisma = null) => {
 	if (!sourcePath || sourcePath === ":memory:" || !fssync.existsSync(sourcePath)) {
 		return null;
 	}
+	await checkpointSqliteWal(prisma);
 	const backupPath = path.join(path.dirname(sourcePath), `${prefix}-${formatMigrationStamp()}.db`);
 	await fs.copyFile(sourcePath, backupPath);
 	return backupPath;
@@ -1988,32 +1612,7 @@ const ensureAuthSecuritySchema = async (prisma) => {
 	}
 };
 
-const mapAuditLogRow = (row) => {
-	const oldValue = parseAuditJsonText(row?.old_value);
-	const newValue = parseAuditJsonText(row?.new_value);
-	return {
-		id: toNumber(row?.id, 0),
-		timestamp: row?.timestamp,
-		userId: toNumber(row?.user_id, SYSTEM_AUDIT_USER_ID),
-		userName: row?.user_name || SYSTEM_AUDIT_USER_NAME,
-		userRole: row?.user_role || SYSTEM_AUDIT_USER_ROLE,
-		action: row?.action || "UNKNOWN_ACTION",
-		module: row?.module || "SYSTEM",
-		entityType: row?.entity_type || null,
-		entityId: row?.entity_id == null ? null : toNumber(row?.entity_id, 0),
-		entityLabel: row?.entity_label || null,
-		oldValue,
-		newValue,
-		oldValueText: row?.old_value || null,
-		newValueText: row?.new_value || null,
-		details: row?.details || null,
-		ipAddress: row?.ip_address || null,
-		sessionId: row?.session_id || null,
-		prevHash: row?.prev_hash || null,
-		entryHash: row?.entry_hash || null,
-		isSuspicious: isSuspiciousAuditEntry(row),
-	};
-};
+const mapAuditLogRow = auditService.mapAuditLogRow;
 
 const mapRefundRecordRow = (row = {}) => ({
 	id: toNumber(row.id, 0),
@@ -2064,115 +1663,7 @@ const mapRefundRecordRow = (row = {}) => ({
 	createdAt: row.createdAt || row.created_at || null,
 });
 
-const resolveAuditUser = (payload = {}) => {
-	const context = getAuditContext();
-	const contextUser = context?.user || {};
-	return asAuditUserPayload({
-		id: payload.userId ?? contextUser.id ?? context.actorUserId ?? SYSTEM_AUDIT_USER_ID,
-		userName:
-			payload.userName ??
-			contextUser.displayName ??
-			contextUser.username ??
-			context.actorUsername ??
-			SYSTEM_AUDIT_USER_NAME,
-		userRole: payload.userRole ?? contextUser.role ?? context.actorRole ?? SYSTEM_AUDIT_USER_ROLE,
-	});
-};
-
-const writeAuditLog = async (prisma, payload = {}) => {
-	const action = normalizeText(payload.action).toUpperCase();
-	const moduleName = normalizeText(payload.module);
-	if (!action || !moduleName) {
-		return null;
-	}
-
-	const now = new Date();
-	const timestamp = toSqliteLocalTimestamp(now);
-	const context = getAuditContext();
-	const auditUser = resolveAuditUser(payload);
-	const sessionId = asNullableText(payload.sessionId ?? context.sessionId ?? context.currentSessionId);
-	const ipAddress = asNullableText(payload.ipAddress ?? context.ipAddress ?? getMachineAuditAddress());
-	const entityType = asNullableText(payload.entityType);
-	const entityLabel = asNullableText(payload.entityLabel);
-	const entityId = payload.entityId === null || payload.entityId === undefined ? null : toNumber(payload.entityId, 0);
-	const oldValue = toAuditJsonText(payload.oldValue);
-	const newValue = toAuditJsonText(payload.newValue);
-	const details = withFlaggedAuditDetails(payload.details, Boolean(payload.isSuspicious));
-	const latestRows = await prisma.$queryRawUnsafe(
-		`SELECT "entry_hash" as entry_hash
-		 FROM "audit_logs"
-		 ORDER BY id DESC
-		 LIMIT 1;`,
-	);
-	const prevHash = asNullableText(latestRows?.[0]?.entry_hash);
-	const hashPayload = JSON.stringify({
-		timestamp,
-		userId: auditUser.userId,
-		userName: auditUser.userName,
-		userRole: auditUser.userRole,
-		action,
-		moduleName,
-		entityType,
-		entityId,
-		entityLabel,
-		oldValue,
-		newValue,
-		details,
-		ipAddress,
-		sessionId,
-	});
-	const entryHash = crypto
-		.createHash("sha256")
-		.update(`${AUDIT_HASH_VERSION}|${prevHash || ""}|${hashPayload}`)
-		.digest("hex");
-
-	await prisma.$executeRawUnsafe(
-		`INSERT INTO "audit_logs" (
-			"timestamp",
-			"user_id",
-			"user_name",
-			"user_role",
-			"action",
-			"module",
-			"entity_type",
-			"entity_id",
-			"entity_label",
-			"old_value",
-			"new_value",
-			"details",
-			"ip_address",
-			"session_id",
-			"prev_hash",
-			"entry_hash"
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
-		timestamp,
-		toNumber(auditUser.userId, SYSTEM_AUDIT_USER_ID),
-		auditUser.userName,
-		auditUser.userRole,
-		action,
-		moduleName,
-		entityType,
-		entityId,
-		entityLabel,
-		oldValue,
-		newValue,
-		details,
-		ipAddress,
-		sessionId,
-		prevHash,
-		entryHash,
-	);
-	return entryHash;
-};
-
-const safeWriteAuditLog = async (prisma, payload = {}) => {
-	try {
-		return await writeAuditLog(prisma, payload);
-	} catch (error) {
-		console.error("Audit log write failed:", error);
-		return null;
-	}
-};
+const safeWriteAuditLog = auditService.safeWriteAuditLog;
 
 export const logAuditAction = async (payload = {}) => {
 	const prisma = await getPrismaClient();
@@ -3387,294 +2878,6 @@ const runDatabaseRepair = async (prisma) => {
 	return { repairCounts, warnings };
 };
 
-const getInventoryCategoryRows = async (prisma) => {
-	const rows = await prisma.$queryRawUnsafe(
-		`SELECT
-			 c.id,
-			 c.name,
-			 c.nameKey,
-			 c.createdAt,
-			 c.updatedAt,
-			 (
-				 SELECT COUNT(DISTINCT l."inventoryItemId")
-				 FROM "InventoryItemCategoryLink" l
-				 INNER JOIN "InventoryItem" i
-						 ON i.id = l."inventoryItemId"
-		 WHERE i."deletedAt" IS NULL
-			   AND TRIM(COALESCE(l."categoryName", '')) = c."name"
-			 ) as itemCount
-		 FROM "InventoryCategoryOption" c
-		 WHERE c."deletedAt" IS NULL
-		 ORDER BY c."name" COLLATE NOCASE ASC;`,
-	);
-	return (rows || []).map((row) => ({
-		id: toNumber(row.id, 0),
-		name: normalizeText(row.name),
-		nameKey: normalizeText(row.nameKey),
-		itemCount: toNumber(row.itemCount, 0),
-		createdAt: row.createdAt,
-		updatedAt: row.updatedAt,
-	}));
-};
-
-const getInventoryCategoryNames = async (prisma) => {
-	const rows = await getInventoryCategoryRows(prisma);
-	return rows.map((row) => row.name).filter(Boolean);
-};
-
-const getExpenseCategoryRows = async (prisma) => {
-	const rows = await prisma.$queryRawUnsafe(
-		`SELECT
-			 c.id,
-			 c.name,
-			 c.nameKey,
-			 c.createdAt,
-			 c.updatedAt,
-			 (
-				 SELECT COUNT(1)
-				 FROM "Expense" e
-				 WHERE e."deletedAt" IS NULL
-				   AND TRIM(COALESCE(e."category", '')) = c."name"
-			 ) as expenseCount
-		 FROM "ExpenseCategoryOption" c
-		 WHERE c."deletedAt" IS NULL
-		 ORDER BY c."name" COLLATE NOCASE ASC;`,
-	);
-	return (rows || []).map((row) => ({
-		id: toNumber(row.id, 0),
-		name: normalizeText(row.name),
-		nameKey: normalizeText(row.nameKey),
-		expenseCount: toNumber(row.expenseCount, 0),
-		createdAt: row.createdAt,
-		updatedAt: row.updatedAt,
-	}));
-};
-
-const getExpenseCategoryNames = async (prisma) => {
-	const rows = await getExpenseCategoryRows(prisma);
-	return rows.map((row) => row.name).filter(Boolean);
-};
-
-const getDefaultExpenseCategoryName = async (prisma) => {
-	const rows = await prisma.$queryRawUnsafe(
-		`SELECT name
-		 FROM "ExpenseCategoryOption"
-		 WHERE "deletedAt" IS NULL
-		 ORDER BY CASE WHEN "nameKey" = 'other' THEN 0 ELSE 1 END, "name" COLLATE NOCASE ASC
-		 LIMIT 1;`,
-	);
-	const categoryName = normalizeText(rows?.[0]?.name);
-	return categoryName || "OTHER";
-};
-
-const resolveExpenseCategoryForWrite = async (prisma, rawCategory, { fallbackToDefault = false } = {}) => {
-	const normalizedValue = normalizeText(rawCategory);
-	if (!normalizedValue) {
-		if (!fallbackToDefault) {
-			throw new Error("Category is required.");
-		}
-		const defaults = await getExpenseCategoryNames(prisma);
-		if (defaults.length < 1) {
-			throw new Error("No expense categories are configured.");
-		}
-		return defaults[0];
-	}
-	const categoryKey = normalizedValue.toLowerCase();
-	const matchedRows = await prisma.$queryRawUnsafe(
-		`SELECT name
-		 FROM "ExpenseCategoryOption"
-		 WHERE "nameKey" = ?
-		   AND "deletedAt" IS NULL
-		 LIMIT 1;`,
-		categoryKey,
-	);
-	const resolvedName = normalizeText(matchedRows?.[0]?.name);
-	if (!resolvedName) {
-		throw new Error(`Category "${normalizedValue}" does not exist. Add it from Settings > Categories first.`);
-	}
-	return resolvedName;
-};
-
-const normalizeInventoryCategoryValues = (rawCategories = [], rawCategory) => {
-	const values = [];
-	const pushValue = (rawValue) => {
-		if (rawValue === null || rawValue === undefined) {
-			return;
-		}
-		const parts = `${rawValue}`.split(/[|,;]/g);
-		for (const part of parts) {
-			const normalizedPart = normalizeText(part);
-			if (normalizedPart) {
-				values.push(normalizedPart);
-			}
-		}
-	};
-	if (Array.isArray(rawCategories)) {
-		for (const value of rawCategories) {
-			pushValue(value);
-		}
-	} else {
-		pushValue(rawCategories);
-	}
-	pushValue(rawCategory);
-
-	const uniqueValues = [];
-	const seen = new Set();
-	for (const value of values) {
-		const key = value.toLowerCase();
-		if (seen.has(key)) {
-			continue;
-		}
-		seen.add(key);
-		uniqueValues.push(value);
-	}
-	return uniqueValues;
-};
-
-const resolveInventoryCategoriesForWrite = async (
-	prisma,
-	rawCategories,
-	rawCategory,
-	{ fallbackToDefault = false } = {},
-) => {
-	const normalizedValues = normalizeInventoryCategoryValues(rawCategories, rawCategory);
-	if (normalizedValues.length < 1) {
-		if (!fallbackToDefault) {
-			throw new Error("Category is required.");
-		}
-		const defaults = await getInventoryCategoryNames(prisma);
-		if (defaults.length < 1) {
-			throw new Error("No inventory categories are configured.");
-		}
-		return [defaults[0]];
-	}
-
-	const keyOrder = normalizedValues.map((value) => value.toLowerCase());
-	const placeholders = keyOrder.map(() => "?").join(", ");
-	const matchedRows = await prisma.$queryRawUnsafe(
-		`SELECT name, nameKey
-		 FROM "InventoryCategoryOption"
-		 WHERE "nameKey" IN (${placeholders})
-		   AND "deletedAt" IS NULL;`,
-		...keyOrder,
-	);
-	const matchedByKey = new Map();
-	for (const row of matchedRows || []) {
-		const rowName = normalizeText(row?.name);
-		const rowKey = normalizeText(row?.nameKey).toLowerCase();
-		if (!rowName || !rowKey) {
-			continue;
-		}
-		matchedByKey.set(rowKey, rowName);
-	}
-
-	const resolved = [];
-	for (const value of normalizedValues) {
-		const key = value.toLowerCase();
-		const matchedName = matchedByKey.get(key);
-		if (!matchedName) {
-			throw new Error(`Category "${value}" does not exist. Add it from Settings > Categories first.`);
-		}
-		if (!resolved.includes(matchedName)) {
-			resolved.push(matchedName);
-		}
-	}
-	if (resolved.length < 1) {
-		throw new Error("Category is required.");
-	}
-	return resolved;
-};
-
-const getInventoryItemCategoryMap = async (prisma, inventoryItemIds = []) => {
-	const uniqueIds = [...new Set((inventoryItemIds || []).map((id) => toNumber(id, 0)).filter((id) => id > 0))];
-	if (uniqueIds.length < 1) {
-		return new Map();
-	}
-	const placeholders = uniqueIds.map(() => "?").join(", ");
-	const rows = await prisma.$queryRawUnsafe(
-		`SELECT
-			 "inventoryItemId" as inventoryItemId,
-			 "categoryName" as categoryName
-		 FROM "InventoryItemCategoryLink"
-		 WHERE "inventoryItemId" IN (${placeholders})
-		 ORDER BY "categoryName" COLLATE NOCASE ASC;`,
-		...uniqueIds,
-	);
-	const map = new Map();
-	for (const row of rows || []) {
-		const itemId = toNumber(row?.inventoryItemId, 0);
-		const categoryName = normalizeText(row?.categoryName);
-		if (!itemId || !categoryName) {
-			continue;
-		}
-		const existing = map.get(itemId) || [];
-		if (!existing.includes(categoryName)) {
-			existing.push(categoryName);
-			map.set(itemId, existing);
-		}
-	}
-	return map;
-};
-
-const mergeInventoryCategories = (row, linkedCategories = []) => {
-	const categories = [];
-	const seen = new Set();
-	const pushCategory = (value) => {
-		const normalizedValue = normalizeText(value);
-		if (!normalizedValue) {
-			return;
-		}
-		const key = normalizedValue.toLowerCase();
-		if (seen.has(key)) {
-			return;
-		}
-		seen.add(key);
-		categories.push(normalizedValue);
-	};
-	pushCategory(row?.category);
-	for (const category of linkedCategories) {
-		pushCategory(category);
-	}
-	return categories;
-};
-
-const attachInventoryCategories = async (prisma, rows) => {
-	const plainRows = toPlain(rows || []);
-	if (plainRows.length < 1) {
-		return plainRows;
-	}
-	const categoryMap = await getInventoryItemCategoryMap(
-		prisma,
-		plainRows.map((row) => toNumber(row.id, 0)),
-	);
-	return plainRows.map((row) => {
-		const categories = mergeInventoryCategories(row, categoryMap.get(toNumber(row.id, 0)) || []);
-		return {
-			...row,
-			category: categories[0] || normalizeText(row.category),
-			categories,
-		};
-	});
-};
-
-const syncInventoryItemCategoryLinks = async (prisma, inventoryItemId, categories = []) => {
-	const itemId = toPositiveInteger(inventoryItemId, "Inventory item id");
-	const normalizedCategories = normalizeInventoryCategoryValues(categories);
-	await prisma.$executeRawUnsafe(
-		`DELETE FROM "InventoryItemCategoryLink"
-		 WHERE "inventoryItemId" = ?;`,
-		itemId,
-	);
-	for (const categoryName of normalizedCategories) {
-		await prisma.$executeRawUnsafe(
-			`INSERT INTO "InventoryItemCategoryLink" ("inventoryItemId", "categoryName")
-			 VALUES (?, ?);`,
-			itemId,
-			categoryName,
-		);
-	}
-};
-
 const ensureDefaultAuthUsers = async (prisma) => {
 	const existingUsers = await prisma.appUser.count();
 	if (existingUsers > 0) {
@@ -3965,6 +3168,16 @@ const maybeLogLowStockAlert = async (prisma, item, previousQuantity, nextQuantit
 		});
 	}
 };
+
+const inventoryCrudService = createInventoryCrudService({
+	getPrismaClient,
+	persistInventoryImage,
+	deleteManagedInventoryImage,
+	createStockAdjustment,
+	logDomainAction,
+	auditActionCountForEntityToday,
+	maybeLogLowStockAlert,
+});
 
 const markRepairDeliveredInvoice = async (prisma, repairJob, cashierName = null) => {
 	const existingInvoice = await prisma.invoice.findFirst({
@@ -5238,7 +4451,7 @@ const ensureCurrentRuntimeSchema = async (prisma, { backupBeforeMigration = true
 	const needsMigration = await databaseNeedsRuntimeMigration(prisma);
 	const backupPath =
 		backupBeforeMigration && needsMigration
-			? await createDatabaseFileBackup(runtimePath, "backup-before-migration")
+			? await createDatabaseFileBackup(runtimePath, "backup-before-migration", prisma)
 			: null;
 	const startedAt = new Date();
 	const warnings = [];
@@ -5395,7 +4608,7 @@ export const initializeDatabase = async ({
 			throw error;
 		}
 		if (runtimePath !== ":memory:" && fssync.existsSync(runtimePath)) {
-			await createDatabaseFileBackup(runtimePath, "backup-before-migration");
+			await createDatabaseFileBackup(runtimePath, "backup-before-migration", prisma);
 		}
 		const restored = await restoreRuntimeDatabaseFromBootstrap({
 			overwrite: true,
@@ -5498,6 +4711,7 @@ export const backupDatabaseTo = async (targetPath) => {
 		throw new Error("Backup output path is required.");
 	}
 
+	await checkpointSqliteWal();
 	await closeDatabase();
 
 	try {
@@ -5745,291 +4959,70 @@ export const resetDatabase = async () => {
 	return { ok: true };
 };
 
-const ensureAnotherActiveAdminExists = async (prisma, excludedUserId) => {
-	const adminCount = await prisma.appUser.count({
-		where: {
-			role: "ADMIN",
-			isActive: true,
-			id: { not: excludedUserId },
-		},
-	});
-	if (adminCount < 1) {
-		throw new Error("At least one active admin user is required.");
-	}
-};
+const authUserService = createAuthUserHelpers({
+	hashAlgorithm: USER_PASSWORD_HASH_ALGO,
+	hashIterations: USER_PASSWORD_HASH_ITERATIONS,
+	hashBytes: USER_PASSWORD_HASH_BYTES,
+	loginLockThreshold: LOGIN_LOCK_THRESHOLD,
+	loginLockMinutes: LOGIN_LOCK_MINUTES,
+	systemAuditUserId: SYSTEM_AUDIT_USER_ID,
+	systemAuditUserName: SYSTEM_AUDIT_USER_NAME,
+	normalizePinText,
+	createAccountLockedError,
+});
+
+const userService = createUserService({
+	userRoles: USER_ROLES,
+	assertValidUsername,
+	assertValidAuthPin,
+	hashUserPassword,
+});
+
+const technicianService = createTechnicianService({
+	logDomainAction,
+});
+
+const supplierService = createSupplierService({
+	logDomainAction,
+});
+
+const categoryService = createCategoryService({
+	logDomainAction,
+});
+
+const repairServiceCatalogService = createRepairServiceCatalogService({
+	logDomainAction,
+	roundMoney,
+});
 
 export const getAuthUserById = async (id) => {
 	const prisma = await getPrismaClient();
-	const userId = toPositiveInteger(id, "User id");
-	const user = await prisma.appUser.findUnique({
-		where: { id: userId },
-	});
-	return sanitizeAuthUser(user);
+	return userService.getUserById(prisma, id);
 };
 
 export const getAuthUsers = async () => {
 	const prisma = await getPrismaClient();
-	const users = await prisma.appUser.findMany({
-		orderBy: [{ role: "asc" }, { username: "asc" }],
-	});
-	return users.map((user) => sanitizeAuthUser(user));
+	return userService.getUsers(prisma);
 };
 
 export const authenticateAppUser = async (payload) => {
 	const prisma = await getPrismaClient();
-	const username = normalizeUsername(payload?.username);
-	const credential = normalizePinText(payload?.pin ?? payload?.password);
-	if (!username) {
-		throw new Error("Username is required.");
-	}
-
-	const user = await prisma.appUser.findUnique({
-		where: { username },
-	});
-	if (!user?.isActive) {
-		await logDomainAction(prisma, {
-			action: "USER_LOGIN_FAILED",
-			module: "Auth",
-			userId: user?.id || SYSTEM_AUDIT_USER_ID,
-			userName: user?.username || username || SYSTEM_AUDIT_USER_NAME,
-			userRole: user?.role || "UNKNOWN",
-			entityType: "app_user",
-			entityId: user?.id || null,
-			entityLabel: username || null,
-			newValue: { username },
-			details: "Invalid username or PIN.",
-			isSuspicious: true,
-		});
-		throw new Error("Invalid username or PIN.");
-	}
-
-	const lockExpiry = user.lockedUntil ? new Date(user.lockedUntil) : null;
-	if (lockExpiry && lockExpiry.getTime() > Date.now()) {
-		await logDomainAction(prisma, {
-			action: "USER_LOCKED",
-			module: "Auth",
-			userId: user.id,
-			userName: user.username,
-			userRole: user.role,
-			entityType: "app_user",
-			entityId: user.id,
-			entityLabel: user.username,
-			newValue: { lockedUntil: lockExpiry.toISOString() },
-			details: `Account is locked until ${lockExpiry.toLocaleString()}.`,
-			isSuspicious: true,
-		});
-		throw createAccountLockedError(lockExpiry);
-	}
-
-	if (!verifyUserPassword(credential, user.passwordHash)) {
-		const failedLoginAttempts = toNumber(user.failedLoginAttempts, 0) + 1;
-		const shouldLock = failedLoginAttempts >= LOGIN_LOCK_THRESHOLD;
-		const lockedUntil = shouldLock ? new Date(Date.now() + LOGIN_LOCK_MINUTES * 60 * 1000) : null;
-		await prisma.appUser.update({
-			where: { id: user.id },
-			data: {
-				failedLoginAttempts,
-				lockedUntil,
-			},
-		});
-		await logDomainAction(prisma, {
-			action: "USER_LOGIN_FAILED",
-			module: "Auth",
-			userId: user.id,
-			userName: user.username,
-			userRole: user.role,
-			entityType: "app_user",
-			entityId: user.id,
-			entityLabel: user.username,
-			newValue: {
-				failedLoginAttempts,
-				lockedUntil: lockedUntil ? lockedUntil.toISOString() : null,
-			},
-			details: shouldLock
-				? `Login failed. Account locked after ${failedLoginAttempts} attempts.`
-				: `Login failed (${failedLoginAttempts}/${LOGIN_LOCK_THRESHOLD}).`,
-			isSuspicious: failedLoginAttempts >= LOGIN_LOCK_THRESHOLD,
-		});
-		if (shouldLock) {
-			await logDomainAction(prisma, {
-				action: "USER_LOCKED",
-				module: "Auth",
-				userId: user.id,
-				userName: user.username,
-				userRole: user.role,
-				entityType: "app_user",
-				entityId: user.id,
-				entityLabel: user.username,
-				oldValue: {
-					failedLoginAttempts: toNumber(user.failedLoginAttempts, 0),
-					lockedUntil: user.lockedUntil ? new Date(user.lockedUntil).toISOString() : null,
-				},
-				newValue: {
-					failedLoginAttempts,
-					lockedUntil: lockedUntil ? lockedUntil.toISOString() : null,
-				},
-				details: `Account locked for ${LOGIN_LOCK_MINUTES} minutes after repeated failures.`,
-				isSuspicious: true,
-			});
-			throw createAccountLockedError(lockedUntil);
-		}
-		throw new Error("Invalid username or PIN.");
-	}
-
-	const nextUser = await prisma.appUser.update({
-		where: { id: user.id },
-		data: {
-			lastLoginAt: new Date(),
-			failedLoginAttempts: 0,
-			lockedUntil: null,
-		},
-	});
-	await logDomainAction(prisma, {
-		action: "USER_LOGIN",
-		module: "Auth",
-		userId: nextUser.id,
-		userName: nextUser.username,
-		userRole: nextUser.role,
-		entityType: "app_user",
-		entityId: nextUser.id,
-		entityLabel: nextUser.username,
-		oldValue: {
-			lastLoginAt: user.lastLoginAt ? new Date(user.lastLoginAt).toISOString() : null,
-		},
-		newValue: {
-			lastLoginAt: nextUser.lastLoginAt ? new Date(nextUser.lastLoginAt).toISOString() : null,
-		},
-		details: "User logged in successfully.",
-	});
-	return sanitizeAuthUser(nextUser);
+	return authUserService.authenticateAppUser(prisma, payload, { logDomainAction });
 };
 
 export const createAuthUser = async (payload) => {
 	const prisma = await getPrismaClient();
-	const username = assertValidUsername(payload?.username);
-	const hasPinField = Object.hasOwn(payload || {}, "pin");
-	const credentialSource = hasPinField ? payload?.pin : payload?.password;
-	const password = assertValidAuthPin(credentialSource, "PIN");
-	const role = toUserRole(payload?.role, "CASHIER");
-
-	try {
-		const created = await prisma.appUser.create({
-			data: {
-				username,
-				passwordHash: hashUserPassword(password),
-				displayName: asNullableText(payload?.displayName),
-				role,
-				isActive: payload?.isActive === undefined ? true : Boolean(payload?.isActive),
-			},
-		});
-		await logDomainAction(prisma, {
-			action: "USER_CREATED",
-			module: "Auth",
-			entityType: "app_user",
-			entityId: created.id,
-			entityLabel: created.username,
-			newValue: sanitizeAuthUser(created),
-			details: `User "${created.username}" created.`,
-		});
-		return sanitizeAuthUser(created);
-	} catch (error) {
-		if (error?.code === "P2002") {
-			throw new Error("Username already exists.");
-		}
-		throw error;
-	}
+	return userService.createUser(prisma, payload, { logDomainAction });
 };
 
 export const updateAuthUser = async (id, payload) => {
 	const prisma = await getPrismaClient();
-	const userId = toPositiveInteger(id, "User id");
-	const existingUser = await prisma.appUser.findUnique({
-		where: { id: userId },
-	});
-	if (!existingUser) {
-		throw new Error("User not found.");
-	}
-
-	const hasPasswordField = Object.hasOwn(payload || {}, "password");
-	const hasPinField = Object.hasOwn(payload || {}, "pin");
-	const hasCredentialUpdate = hasPasswordField || hasPinField;
-	const nextRole = payload?.role !== undefined ? toUserRole(payload.role, existingUser.role) : existingUser.role;
-	const nextIsActive = payload?.isActive !== undefined ? Boolean(payload.isActive) : existingUser.isActive;
-
-	if (existingUser.role === "ADMIN" && existingUser.isActive && (nextRole !== "ADMIN" || !nextIsActive)) {
-		await ensureAnotherActiveAdminExists(prisma, existingUser.id);
-	}
-
-	const data = {
-		username: payload?.username !== undefined ? assertValidUsername(payload.username) : undefined,
-		displayName: payload?.displayName !== undefined ? asNullableText(payload.displayName) : undefined,
-		role: payload?.role !== undefined ? nextRole : undefined,
-		isActive: payload?.isActive !== undefined ? nextIsActive : undefined,
-		passwordHash: hasCredentialUpdate
-			? hashUserPassword(
-					hasPinField ? assertValidAuthPin(payload?.pin, "PIN") : assertValidAuthPin(payload?.password, "PIN"),
-				)
-			: undefined,
-	};
-
-	try {
-		const updated = await prisma.appUser.update({
-			where: { id: userId },
-			data,
-		});
-		await logDomainAction(prisma, {
-			action: "USER_UPDATED",
-			module: "Auth",
-			entityType: "app_user",
-			entityId: updated.id,
-			entityLabel: updated.username,
-			oldValue: sanitizeAuthUser(existingUser),
-			newValue: sanitizeAuthUser(updated),
-			details: `User "${updated.username}" updated.`,
-			isSuspicious: existingUser.role !== updated.role || existingUser.isActive !== updated.isActive,
-		});
-		return sanitizeAuthUser(updated);
-	} catch (error) {
-		if (error?.code === "P2002") {
-			throw new Error("Username already exists.");
-		}
-		throw error;
-	}
+	return userService.updateUser(prisma, id, payload, { logDomainAction });
 };
 
 export const deleteAuthUser = async (id, actorUserId = null) => {
 	const prisma = await getPrismaClient();
-	const userId = toPositiveInteger(id, "User id");
-	const user = await prisma.appUser.findUnique({ where: { id: userId } });
-	if (!user) {
-		throw new Error("User not found.");
-	}
-	if (actorUserId && user.id === actorUserId) {
-		throw new Error("You cannot delete your own account while logged in.");
-	}
-
-	if (user.role === "ADMIN" && user.isActive) {
-		await ensureAnotherActiveAdminExists(prisma, user.id);
-	}
-
-	const updated = await prisma.appUser.update({
-		where: { id: user.id },
-		data: {
-			isActive: false,
-		},
-	});
-	await logDomainAction(prisma, {
-		action: "USER_DELETED",
-		module: "Auth",
-		entityType: "app_user",
-		entityId: updated.id,
-		entityLabel: updated.username,
-		oldValue: sanitizeAuthUser(user),
-		newValue: sanitizeAuthUser(updated),
-		details: `User "${updated.username}" disabled by admin.`,
-		isSuspicious: true,
-	});
-	return { ok: true };
+	return userService.deleteUser(prisma, id, actorUserId, { logDomainAction });
 };
 
 export const changeAuthPassword = async (userId, currentPassword, nextPassword) => {
@@ -7785,1524 +6778,137 @@ export const getElectronicServicesReport = async (filters = {}) => {
 
 export const getSettings = async () => {
 	const prisma = await getPrismaClient();
-	const settings = await prisma.appSetting.findUnique({ where: { id: 1 } });
-	return toPlain(settings);
+	return getSettingsFromService(prisma);
 };
 
 export const updateSettings = async (payload) => {
 	const prisma = await getPrismaClient();
-	const existing = await prisma.appSetting.findUnique({ where: { id: 1 } });
-	const updated = await prisma.appSetting.update({
-		where: { id: 1 },
-		data: {
-			shopName: payload.shopName !== undefined ? asNullableText(payload.shopName) : undefined,
-			address: payload.address !== undefined ? asNullableText(payload.address) : undefined,
-			phone: payload.phone !== undefined ? asNullableText(payload.phone) : undefined,
-			email: payload.email !== undefined ? asNullableText(payload.email) : undefined,
-			logoPath: payload.logoPath !== undefined ? asNullableText(payload.logoPath) : undefined,
-			defaultTaxRate: payload.defaultTaxRate !== undefined ? toNumber(payload.defaultTaxRate, 0) : undefined,
-			invoicePrefix: payload.invoicePrefix !== undefined ? normalizeText(payload.invoicePrefix || "INV") : undefined,
-			invoiceNotesTemplate:
-				payload.invoiceNotesTemplate !== undefined ? asNullableText(payload.invoiceNotesTemplate) : undefined,
-			whatsappEnabled: payload.whatsappEnabled !== undefined ? Boolean(payload.whatsappEnabled) : undefined,
-			whatsappAutoSendStatusUpdates:
-				payload.whatsappAutoSendStatusUpdates !== undefined
-					? Boolean(payload.whatsappAutoSendStatusUpdates)
-					: undefined,
-			whatsappSendOnlyOptedIn:
-				payload.whatsappSendOnlyOptedIn !== undefined ? Boolean(payload.whatsappSendOnlyOptedIn) : undefined,
-			whatsappDefaultCountryCode:
-				payload.whatsappDefaultCountryCode !== undefined
-					? asNullableText(payload.whatsappDefaultCountryCode)
-					: undefined,
-			whatsappPhoneNumberId:
-				payload.whatsappPhoneNumberId !== undefined ? asNullableText(payload.whatsappPhoneNumberId) : undefined,
-			whatsappAccessToken:
-				payload.whatsappAccessToken !== undefined ? asNullableText(payload.whatsappAccessToken) : undefined,
-			whatsappStatusTemplate:
-				payload.whatsappStatusTemplate !== undefined ? asNullableText(payload.whatsappStatusTemplate) : undefined,
-			firstLaunchCompleted:
-				payload.firstLaunchCompleted !== undefined ? Boolean(payload.firstLaunchCompleted) : undefined,
-		},
-	});
-	await logDomainAction(prisma, {
-		action: "SETTINGS_CHANGED",
-		module: "Settings",
-		entityType: "app_setting",
-		entityId: 1,
-		entityLabel: "Application Settings",
-		oldValue: toPlain(existing),
-		newValue: toPlain(updated),
-		details: "Application settings updated.",
-		isSuspicious: true,
-	});
-	if (
-		existing &&
-		payload.defaultTaxRate !== undefined &&
-		toNumber(existing.defaultTaxRate, 0) !== toNumber(updated.defaultTaxRate, 0)
-	) {
-		await logDomainAction(prisma, {
-			action: "TAX_RATE_CHANGED",
-			module: "Settings",
-			entityType: "app_setting",
-			entityId: 1,
-			entityLabel: "Tax Rate",
-			oldValue: { defaultTaxRate: toNumber(existing.defaultTaxRate, 0) },
-			newValue: { defaultTaxRate: toNumber(updated.defaultTaxRate, 0) },
-			details: "Default tax rate changed.",
-			isSuspicious: true,
-		});
-	}
-	return toPlain(updated);
+	return updateSettingsFromService(prisma, payload, { logDomainAction });
 };
 
 export const getCustomers = async (filters = {}) => {
 	const prisma = await getPrismaClient();
-	const search = normalizeText(filters.search);
-	const { page, pageSize, skip, take } = toPageInput(filters);
-	const where = withNotDeletedWhere(
-		search
-			? {
-					OR: [
-						...(Number.isInteger(Number(search)) && Number(search) > 0 ? [{ id: Number(search) }] : []),
-						{ name: { contains: search } },
-						{ phone: { contains: search } },
-						{ email: { contains: search } },
-						{ address: { contains: search } },
-					],
-				}
-			: {},
-	);
-
-	const [total, rows] = await Promise.all([
-		prisma.customer.count({ where }),
-		prisma.customer.findMany({
-			where,
-			skip,
-			take,
-			orderBy: sortObject(filters, ["name", "createdAt", "updatedAt"], "createdAt"),
-		}),
-	]);
-
-	const customerIds = rows.map((row) => row.id);
-	const placeholders = customerIds.map(() => "?").join(",");
-	const [repairStatsRows, invoiceStatsRows, legacySaleStatsRows] =
-		customerIds.length > 0
-			? await Promise.all([
-					prisma.$queryRawUnsafe(
-						`SELECT "customerId" as customerId,
-						        COUNT(*) as totalRepairs,
-						        MAX("receivedAt") as lastRepairAt
-						   FROM "RepairJob"
-						  WHERE "deletedAt" IS NULL
-						    AND "customerId" IN (${placeholders})
-						  GROUP BY "customerId";`,
-						...customerIds,
-					),
-					prisma.$queryRawUnsafe(
-						`SELECT "customerId" as customerId,
-						        COUNT(*) as totalInvoices,
-						        COALESCE(SUM(MIN(MAX(COALESCE("amountPaid", 0), 0), MAX(COALESCE("total", 0), 0))), 0) as totalSpent
-						   FROM "Invoice"
-						  WHERE "deletedAt" IS NULL
-						    AND "status" <> 'VOID'
-						    AND "customerId" IN (${placeholders})
-						  GROUP BY "customerId";`,
-						...customerIds,
-					),
-					prisma.$queryRawUnsafe(
-						`SELECT s."customerId" as customerId,
-						        COALESCE(SUM(COALESCE(s."finalAmount", 0)), 0) as totalSpent,
-						        MAX(s."paidAt") as lastSaleAt
-						   FROM "Sale" s
-						   LEFT JOIN "Invoice" i ON i."saleId" = s."id" AND i."deletedAt" IS NULL
-						  WHERE s."status" <> 'VOIDED'
-						    AND i."id" IS NULL
-						    AND s."customerId" IN (${placeholders})
-						  GROUP BY s."customerId";`,
-						...customerIds,
-					),
-				])
-			: [[], [], []];
-	const repairStatsByCustomerId = new Map(toPlain(repairStatsRows || []).map((row) => [toNumber(row.customerId), row]));
-	const invoiceStatsByCustomerId = new Map(
-		toPlain(invoiceStatsRows || []).map((row) => [toNumber(row.customerId), row]),
-	);
-	const legacySaleStatsByCustomerId = new Map(
-		toPlain(legacySaleStatsRows || []).map((row) => [toNumber(row.customerId), row]),
-	);
-
-	const mappedRows = rows.map((row) => {
-		const repairStats = repairStatsByCustomerId.get(row.id) || {};
-		const invoiceStats = invoiceStatsByCustomerId.get(row.id) || {};
-		const legacySaleStats = legacySaleStatsByCustomerId.get(row.id) || {};
-		const lastVisitCandidates = [repairStats.lastRepairAt, legacySaleStats.lastSaleAt].filter(Boolean);
-		const lastVisit = lastVisitCandidates.sort((a, b) => new Date(b).getTime() - new Date(a).getTime())[0];
-		return {
-			...row,
-			totalRepairs: toNumber(repairStats.totalRepairs, 0),
-			totalInvoices: toNumber(invoiceStats.totalInvoices, 0),
-			totalSpent: toNumber(invoiceStats.totalSpent, 0) + toNumber(legacySaleStats.totalSpent, 0),
-			lastVisit: lastVisit || null,
-		};
-	});
-	const outstandingDebtByCustomerId = await getOutstandingDebtByCustomerIds(
-		prisma,
-		mappedRows.map((row) => row.id),
-	);
-	const loyaltyByCustomerId = await getLoyaltyBalancesByCustomerIds(
-		prisma,
-		mappedRows.map((row) => row.id),
-	);
-	const rowsWithLoyalty = mappedRows.map((row) => ({
-		...row,
-		outstandingDebit: outstandingDebtByCustomerId.get(row.id) || 0,
-		loyaltyPoints: loyaltyByCustomerId.get(row.id) || 0,
-	}));
-	const computedSorters = {
-		lastVisit: (row) => (row.lastVisit ? new Date(row.lastVisit).getTime() : 0),
-		totalSpent: (row) => toNumber(row.totalSpent, 0),
-		outstandingDebit: (row) => toNumber(row.outstandingDebit, 0),
-		totalInvoices: (row) => toNumber(row.totalInvoices, 0),
-		totalRepairs: (row) => toNumber(row.totalRepairs, 0),
-	};
-	if (computedSorters[filters.sortBy]) {
-		const direction = filters.sortOrder === "asc" ? 1 : -1;
-		rowsWithLoyalty.sort(
-			(a, b) => (computedSorters[filters.sortBy](a) - computedSorters[filters.sortBy](b)) * direction,
-		);
-	}
-
-	return toListResult(rowsWithLoyalty, total, page, pageSize);
+	return customerService.getCustomers(prisma, filters);
 };
 
 export const getCustomerById = async (id) => {
 	const prisma = await getPrismaClient();
-	const customerId = toPositiveInteger(id, "Customer id");
-	const customer = await prisma.customer.findFirst({
-		where: {
-			id: customerId,
-			deletedAt: null,
-		},
-		include: {
-			repairs: {
-				where: {
-					deletedAt: null,
-				},
-				include: {
-					assignedTechnician: true,
-					invoice: true,
-				},
-				orderBy: {
-					receivedAt: "desc",
-				},
-			},
-			sales: {
-				include: {
-					items: {
-						include: {
-							inventoryItem: true,
-						},
-					},
-					invoice: true,
-				},
-				orderBy: {
-					paidAt: "desc",
-				},
-			},
-			invoices: {
-				where: {
-					deletedAt: null,
-					status: {
-						not: "VOID",
-					},
-				},
-				select: {
-					id: true,
-					total: true,
-					amountPaid: true,
-				},
-			},
-		},
-	});
-
-	if (!customer) {
-		throw new Error("Customer not found.");
-	}
-
-	const totalSpentFromInvoices = customer.invoices.reduce(
-		(sum, invoice) =>
-			sum + Math.min(Math.max(0, toNumber(invoice.amountPaid, 0)), Math.max(0, toNumber(invoice.total, 0))),
-		0,
-	);
-	const totalSpentFromLegacySales = customer.sales.reduce(
-		(sum, sale) => (sale.status !== "VOIDED" && !sale.invoice?.id ? sum + toNumber(sale.finalAmount, 0) : sum),
-		0,
-	);
-	const totalSpent = totalSpentFromInvoices + totalSpentFromLegacySales;
-	const lastVisit = customer.sales
-		.map((sale) => sale.paidAt)
-		.concat(customer.repairs.map((repair) => repair.receivedAt))
-		.filter(Boolean)
-		.sort((a, b) => new Date(b).getTime() - new Date(a).getTime())[0];
-	const loyaltyByCustomerId = await getLoyaltyBalancesByCustomerIds(prisma, [customer.id]);
-	const outstandingDebtByCustomerId = await getOutstandingDebtByCustomerIds(prisma, [customer.id]);
-
-	return toPlain({
-		...customer,
-		totalRepairs: customer.repairs.length,
-		totalInvoices: customer.invoices.length,
-		totalSpent,
-		lastVisit: lastVisit || null,
-		outstandingDebit: outstandingDebtByCustomerId.get(customer.id) || 0,
-		loyaltyPoints: loyaltyByCustomerId.get(customer.id) || 0,
-	});
+	return customerService.getCustomerById(prisma, id);
 };
 
 export const createCustomer = async (payload) => {
 	const prisma = await getPrismaClient();
-	const name = normalizeText(payload.name);
-	const phone = normalizeText(payload.phone);
-	if (!name) {
-		throw new Error("Customer name is required.");
-	}
-	if (!phone) {
-		throw new Error("Customer phone is required.");
-	}
-	await assertUniqueCustomerPhone(prisma, phone);
-
-	const customer = await prisma.customer.create({
-		data: {
-			name,
-			phone,
-			whatsappOptIn: payload.whatsappOptIn === undefined ? false : Boolean(payload.whatsappOptIn),
-			whatsappNumber: asNullableText(payload.whatsappNumber),
-			email: asNullableText(payload.email),
-			address: asNullableText(payload.address),
-		},
-	});
-	await logDomainAction(prisma, {
-		action: "CUSTOMER_CREATED",
-		module: "Customers",
-		entityType: "customer",
-		entityId: customer.id,
-		entityLabel: customer.name,
-		newValue: toPlain(customer),
-		details: `Customer "${customer.name}" created.`,
-	});
-	return toPlain(customer);
+	return customerService.createCustomer(prisma, payload);
 };
 
 export const updateCustomer = async (id, payload) => {
 	const prisma = await getPrismaClient();
-	const customerId = toPositiveInteger(id, "Customer id");
-	const existing = await prisma.customer.findFirst({
-		where: {
-			id: customerId,
-			deletedAt: null,
-		},
-	});
-	if (!existing) {
-		throw new Error("Customer not found.");
-	}
-	if (isDefaultWalkInCustomer(existing)) {
-		throw new Error("Default walk-in customer cannot be modified.");
-	}
-	const data = {};
-	if (payload.name !== undefined) {
-		const name = normalizeText(payload.name);
-		if (!name) {
-			throw new Error("Customer name cannot be empty.");
-		}
-		data.name = name;
-	}
-	if (payload.phone !== undefined) {
-		const phone = normalizeText(payload.phone);
-		if (!phone) {
-			throw new Error("Customer phone cannot be empty.");
-		}
-		const existingPhoneNormalized = normalizePhoneComparisonValue(existing.phone);
-		const nextPhoneNormalized = normalizePhoneComparisonValue(phone);
-		if (nextPhoneNormalized !== existingPhoneNormalized) {
-			await assertUniqueCustomerPhone(prisma, phone, {
-				excludeCustomerId: customerId,
-			});
-		}
-		data.phone = phone;
-	}
-	if (payload.whatsappOptIn !== undefined) {
-		data.whatsappOptIn = Boolean(payload.whatsappOptIn);
-	}
-	if (payload.whatsappNumber !== undefined) {
-		data.whatsappNumber = asNullableText(payload.whatsappNumber);
-	}
-	if (payload.email !== undefined) {
-		data.email = asNullableText(payload.email);
-	}
-	if (payload.address !== undefined) {
-		data.address = asNullableText(payload.address);
-	}
-
-	if (Object.keys(data).length < 1) {
-		throw new Error("No customer fields were provided for update.");
-	}
-
-	const customer = await prisma.customer.update({
-		where: { id: customerId },
-		data,
-	});
-	await logDomainAction(prisma, {
-		action: "CUSTOMER_UPDATED",
-		module: "Customers",
-		entityType: "customer",
-		entityId: customer.id,
-		entityLabel: customer.name,
-		oldValue: toPlain(existing),
-		newValue: toPlain(customer),
-		details: `Customer "${customer.name}" updated.`,
-	});
-	return toPlain(customer);
+	return customerService.updateCustomer(prisma, id, payload);
 };
 
 export const deleteCustomer = async (id) => {
 	const prisma = await getPrismaClient();
-	const customerId = toPositiveInteger(id, "Customer id");
-	const existing = await prisma.customer.findFirst({
-		where: {
-			id: customerId,
-			deletedAt: null,
-		},
-	});
-	if (!existing) {
-		throw new Error("Customer not found.");
-	}
-	if (isDefaultWalkInCustomer(existing)) {
-		throw new Error("Default walk-in customer cannot be deleted.");
-	}
-	const [repairCount, invoiceCount] = await Promise.all([
-		prisma.repairJob.count({
-			where: {
-				customerId,
-				deletedAt: null,
-			},
-		}),
-		prisma.invoice.count({
-			where: {
-				customerId,
-				deletedAt: null,
-			},
-		}),
-	]);
-	if (repairCount > 0 || invoiceCount > 0) {
-		throw new Error(
-			"Cannot delete customer with linked repair jobs or invoices. Delete linked repairs and invoices first.",
-		);
-	}
-	const customer = await prisma.customer.update({
-		where: { id: customerId },
-		data: { deletedAt: new Date() },
-	});
-	await logDomainAction(prisma, {
-		action: "CUSTOMER_DELETED",
-		module: "Customers",
-		entityType: "customer",
-		entityId: customer.id,
-		entityLabel: customer.name,
-		oldValue: toPlain(existing),
-		newValue: toPlain(customer),
-		details: `Customer "${customer.name}" soft deleted.`,
-		isSuspicious: true,
-	});
-	return { ok: true };
+	return customerService.deleteCustomer(prisma, id);
 };
 
 export const getTechnicians = async (filters = {}) => {
 	const prisma = await getPrismaClient();
-	const search = normalizeText(filters.search);
-	const { page, pageSize, skip, take } = toPageInput(filters);
-	const where = withNotDeletedWhere(
-		search
-			? {
-					OR: [{ name: { contains: search } }, { phone: { contains: search } }, { specialty: { contains: search } }],
-				}
-			: {},
-	);
-	const [total, rows] = await Promise.all([
-		prisma.technician.count({ where }),
-		prisma.technician.findMany({
-			where,
-			skip,
-			take,
-			orderBy: sortObject(filters, ["name", "createdAt"], "createdAt"),
-		}),
-	]);
-	return toListResult(rows, total, page, pageSize);
+	return technicianService.getTechnicians(prisma, filters);
 };
 
 export const createTechnician = async (payload) => {
 	const prisma = await getPrismaClient();
-	const name = normalizeText(payload.name);
-	const phone = normalizeText(payload.phone);
-	const specialty = normalizeText(payload.specialty);
-	if (!name || !phone || !specialty) {
-		throw new Error("Technician name, phone, and specialty are required.");
-	}
-	const technician = await prisma.technician.create({
-		data: {
-			name,
-			phone,
-			specialty,
-		},
-	});
-	await logDomainAction(prisma, {
-		action: "USER_CREATED",
-		module: "Repairs",
-		entityType: "technician",
-		entityId: technician.id,
-		entityLabel: technician.name,
-		newValue: toPlain(technician),
-		details: `Technician "${technician.name}" created.`,
-	});
-	return toPlain(technician);
+	return technicianService.createTechnician(prisma, payload);
 };
 
 export const updateTechnician = async (id, payload) => {
 	const prisma = await getPrismaClient();
-	const technicianId = toPositiveInteger(id, "Technician id");
-	const existing = await prisma.technician.findFirst({
-		where: {
-			id: technicianId,
-			deletedAt: null,
-		},
-	});
-	if (!existing) {
-		throw new Error("Technician not found.");
-	}
-	const technician = await prisma.technician.update({
-		where: { id: technicianId },
-		data: {
-			name: payload.name !== undefined ? normalizeText(payload.name) : undefined,
-			phone: payload.phone !== undefined ? normalizeText(payload.phone) : undefined,
-			specialty: payload.specialty !== undefined ? normalizeText(payload.specialty) : undefined,
-		},
-	});
-	await logDomainAction(prisma, {
-		action: "USER_UPDATED",
-		module: "Repairs",
-		entityType: "technician",
-		entityId: technician.id,
-		entityLabel: technician.name,
-		oldValue: toPlain(existing),
-		newValue: toPlain(technician),
-		details: `Technician "${technician.name}" updated.`,
-	});
-	return toPlain(technician);
+	return technicianService.updateTechnician(prisma, id, payload);
 };
 
 export const deleteTechnician = async (id) => {
 	const prisma = await getPrismaClient();
-	const technicianId = toPositiveInteger(id, "Technician id");
-	const existing = await prisma.technician.findFirst({
-		where: {
-			id: technicianId,
-			deletedAt: null,
-		},
-	});
-	if (!existing) {
-		throw new Error("Technician not found.");
-	}
-	const technician = await prisma.technician.update({
-		where: { id: technicianId },
-		data: { deletedAt: new Date() },
-	});
-	await logDomainAction(prisma, {
-		action: "USER_DELETED",
-		module: "Repairs",
-		entityType: "technician",
-		entityId: technician.id,
-		entityLabel: technician.name,
-		oldValue: toPlain(existing),
-		newValue: toPlain(technician),
-		details: `Technician "${technician.name}" soft deleted.`,
-		isSuspicious: true,
-	});
-	return { ok: true };
+	return technicianService.deleteTechnician(prisma, id);
 };
 
 export const getSuppliers = async (filters = {}) => {
 	const prisma = await getPrismaClient();
-	const search = normalizeText(filters.search);
-	const { page, pageSize, skip, take } = toPageInput(filters);
-	const where = withNotDeletedWhere(
-		search
-			? {
-					OR: [
-						{ name: { contains: search } },
-						{ contactPerson: { contains: search } },
-						{ phone: { contains: search } },
-					],
-				}
-			: {},
-	);
-
-	const [total, rows] = await Promise.all([
-		prisma.supplier.count({ where }),
-		prisma.supplier.findMany({
-			where,
-			skip,
-			take,
-			orderBy: sortObject(filters, ["name", "createdAt"], "createdAt"),
-		}),
-	]);
-	return toListResult(rows, total, page, pageSize);
+	return supplierService.getSuppliers(prisma, filters);
 };
 
 export const createSupplier = async (payload) => {
 	const prisma = await getPrismaClient();
-	const name = normalizeText(payload.name);
-	const contactPerson = normalizeText(payload.contactPerson);
-	const phone = normalizeText(payload.phone);
-	if (!name || !contactPerson || !phone) {
-		throw new Error("Supplier name, contact person, and phone are required.");
-	}
-
-	const supplier = await prisma.supplier.create({
-		data: {
-			name,
-			contactPerson,
-			phone,
-			email: asNullableText(payload.email),
-			address: asNullableText(payload.address),
-		},
-	});
-	await logDomainAction(prisma, {
-		action: "SUPPLIER_CREATED",
-		module: "Suppliers",
-		entityType: "supplier",
-		entityId: supplier.id,
-		entityLabel: supplier.name,
-		newValue: toPlain(supplier),
-		details: `Supplier "${supplier.name}" created.`,
-	});
-	return toPlain(supplier);
+	return supplierService.createSupplier(prisma, payload);
 };
 
 export const updateSupplier = async (id, payload) => {
 	const prisma = await getPrismaClient();
-	const supplierId = toPositiveInteger(id, "Supplier id");
-	const existing = await prisma.supplier.findFirst({
-		where: {
-			id: supplierId,
-			deletedAt: null,
-		},
-	});
-	if (!existing) {
-		throw new Error("Supplier not found.");
-	}
-	const supplier = await prisma.supplier.update({
-		where: { id: supplierId },
-		data: {
-			name: payload.name !== undefined ? normalizeText(payload.name) : undefined,
-			contactPerson: payload.contactPerson !== undefined ? normalizeText(payload.contactPerson) : undefined,
-			phone: payload.phone !== undefined ? normalizeText(payload.phone) : undefined,
-			email: payload.email !== undefined ? asNullableText(payload.email) : undefined,
-			address: payload.address !== undefined ? asNullableText(payload.address) : undefined,
-		},
-	});
-	await logDomainAction(prisma, {
-		action: "SUPPLIER_UPDATED",
-		module: "Suppliers",
-		entityType: "supplier",
-		entityId: supplier.id,
-		entityLabel: supplier.name,
-		oldValue: toPlain(existing),
-		newValue: toPlain(supplier),
-		details: `Supplier "${supplier.name}" updated.`,
-	});
-	return toPlain(supplier);
+	return supplierService.updateSupplier(prisma, id, payload);
 };
 
 export const deleteSupplier = async (id) => {
 	const prisma = await getPrismaClient();
-	const supplierId = toPositiveInteger(id, "Supplier id");
-	const existing = await prisma.supplier.findFirst({
-		where: {
-			id: supplierId,
-			deletedAt: null,
-		},
-	});
-	if (!existing) {
-		throw new Error("Supplier not found.");
-	}
-	const supplier = await prisma.supplier.update({
-		where: { id: supplierId },
-		data: { deletedAt: new Date() },
-	});
-	await logDomainAction(prisma, {
-		action: "SUPPLIER_DELETED",
-		module: "Suppliers",
-		entityType: "supplier",
-		entityId: supplier.id,
-		entityLabel: supplier.name,
-		oldValue: toPlain(existing),
-		newValue: toPlain(supplier),
-		details: `Supplier "${supplier.name}" soft deleted.`,
-		isSuspicious: true,
-	});
-	return { ok: true };
+	return supplierService.deleteSupplier(prisma, id);
 };
 
 export const getInventoryCategories = async () => {
 	const prisma = await getPrismaClient();
-	return getInventoryCategoryRows(prisma);
+	return categoryService.getInventoryCategories(prisma);
 };
 
 export const createInventoryCategory = async (payload) => {
 	const prisma = await getPrismaClient();
-	const categoryName = normalizeInventoryCategoryName(payload?.name);
-	const categoryKey = normalizeInventoryCategoryKey(payload?.name);
-
-	// Check if an active (non-deleted) category with the same key already exists.
-	const activeRows = await prisma.$queryRawUnsafe(
-		`SELECT id
-		 FROM "InventoryCategoryOption"
-		 WHERE "nameKey" = ?
-		   AND "deletedAt" IS NULL
-		 LIMIT 1;`,
-		categoryKey,
-	);
-	if (Array.isArray(activeRows) && activeRows.length > 0) {
-		throw new Error("Category already exists.");
-	}
-
-	// Check if a soft-deleted category with the same nameKey exists. If so,
-	// restore it instead of inserting a new row (the DB has a hard UNIQUE index
-	// on nameKey, so a second INSERT would violate the constraint).
-	const deletedRows = await prisma.$queryRawUnsafe(
-		`SELECT id
-		 FROM "InventoryCategoryOption"
-		 WHERE "nameKey" = ?
-		   AND "deletedAt" IS NOT NULL
-		 LIMIT 1;`,
-		categoryKey,
-	);
-	if (Array.isArray(deletedRows) && deletedRows.length > 0) {
-		const deletedId = deletedRows[0].id;
-		await prisma.$executeRawUnsafe(
-			`UPDATE "InventoryCategoryOption"
-			 SET "name"      = ?,
-			     "deletedAt" = NULL,
-			     "updatedAt" = CURRENT_TIMESTAMP
-			 WHERE id = ?;`,
-			categoryName,
-			deletedId,
-		);
-	} else {
-		await prisma.$executeRawUnsafe(
-			`INSERT INTO "InventoryCategoryOption" ("name", "nameKey", "createdAt", "updatedAt")
-			 VALUES (?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);`,
-			categoryName,
-			categoryKey,
-		);
-	}
-
-	const rows = await getInventoryCategoryRows(prisma);
-	const created = rows.find((row) => row.nameKey === categoryKey) || null;
-	if (created) {
-		await logDomainAction(prisma, {
-			action: "SETTINGS_CHANGED",
-			module: "Inventory",
-			entityType: "category",
-			entityId: created.id,
-			entityLabel: created.name,
-			newValue: created,
-			details: `Inventory category "${created.name}" created.`,
-		});
-	}
-	return created;
+	return categoryService.createInventoryCategory(prisma, payload);
 };
 
 export const updateInventoryCategory = async (id, payload) => {
 	const prisma = await getPrismaClient();
-	const categoryId = toPositiveInteger(id, "Category id");
-	const nextName = normalizeInventoryCategoryName(payload?.name);
-	const nextKey = normalizeInventoryCategoryKey(payload?.name);
-
-	const existingRows = await prisma.$queryRawUnsafe(
-		`SELECT id, name, nameKey
-		 FROM "InventoryCategoryOption"
-		 WHERE id = ?
-		   AND "deletedAt" IS NULL
-		 LIMIT 1;`,
-		categoryId,
-	);
-	const existing = Array.isArray(existingRows) ? existingRows[0] : null;
-	if (!existing) {
-		throw new Error("Category not found.");
-	}
-	const currentName = normalizeText(existing.name);
-	const currentKey = normalizeText(existing.nameKey);
-	if (currentKey === nextKey) {
-		if (currentName !== nextName) {
-			await prisma.$executeRawUnsafe(
-				`UPDATE "InventoryCategoryOption"
-				 SET "name" = ?,
-				     "updatedAt" = CURRENT_TIMESTAMP
-				 WHERE id = ?;`,
-				nextName,
-				categoryId,
-			);
-			await prisma.$executeRawUnsafe(
-				`UPDATE "InventoryItem"
-				 SET "category" = ?,
-				     "updatedAt" = CURRENT_TIMESTAMP
-				 WHERE TRIM(COALESCE("category", '')) = ?;`,
-				nextName,
-				currentName,
-			);
-			await prisma.$executeRawUnsafe(
-				`UPDATE "InventoryItemCategoryLink"
-				 SET "categoryName" = ?
-				 WHERE TRIM(COALESCE("categoryName", '')) = ?;`,
-				nextName,
-				currentName,
-			);
-		}
-		const rows = await getInventoryCategoryRows(prisma);
-		const updated = rows.find((row) => row.id === categoryId) || null;
-		if (updated) {
-			await logDomainAction(prisma, {
-				action: "SETTINGS_CHANGED",
-				module: "Inventory",
-				entityType: "category",
-				entityId: updated.id,
-				entityLabel: updated.name,
-				oldValue: { name: currentName, nameKey: currentKey },
-				newValue: updated,
-				details: `Inventory category renamed from "${currentName}" to "${updated.name}".`,
-			});
-		}
-		return updated;
-	}
-
-	const duplicateRows = await prisma.$queryRawUnsafe(
-		`SELECT id
-		 FROM "InventoryCategoryOption"
-		 WHERE "nameKey" = ?
-		   AND "deletedAt" IS NULL
-		 LIMIT 1;`,
-		nextKey,
-	);
-	if (Array.isArray(duplicateRows) && duplicateRows.length > 0) {
-		throw new Error("Another category with this name already exists.");
-	}
-
-	// If a soft-deleted row occupies the same nameKey, hard-delete it first.
-	// The DB has a unique index on nameKey so the UPDATE below would fail
-	// otherwise (SQLITE_CONSTRAINT_UNIQUE).
-	await prisma.$executeRawUnsafe(
-		`DELETE FROM "InventoryCategoryOption"
-		 WHERE "nameKey" = ?
-		   AND "deletedAt" IS NOT NULL;`,
-		nextKey,
-	);
-
-	await prisma.$transaction(async (tx) => {
-		await tx.$executeRawUnsafe(
-			`UPDATE "InventoryCategoryOption"
-			 SET "name" = ?,
-			     "nameKey" = ?,
-			     "updatedAt" = CURRENT_TIMESTAMP
-			 WHERE id = ?;`,
-			nextName,
-			nextKey,
-			categoryId,
-		);
-		await tx.$executeRawUnsafe(
-			`UPDATE "InventoryItem"
-			 SET "category" = ?,
-			     "updatedAt" = CURRENT_TIMESTAMP
-			 WHERE TRIM(COALESCE("category", '')) = ?;`,
-			nextName,
-			currentName,
-		);
-		await tx.$executeRawUnsafe(
-			`UPDATE "InventoryItemCategoryLink"
-			 SET "categoryName" = ?
-			 WHERE TRIM(COALESCE("categoryName", '')) = ?;`,
-			nextName,
-			currentName,
-		);
-	});
-
-	const rows = await getInventoryCategoryRows(prisma);
-	const updated = rows.find((row) => row.id === categoryId) || null;
-	if (updated) {
-		await logDomainAction(prisma, {
-			action: "SETTINGS_CHANGED",
-			module: "Inventory",
-			entityType: "category",
-			entityId: updated.id,
-			entityLabel: updated.name,
-			oldValue: { name: currentName, nameKey: currentKey },
-			newValue: updated,
-			details: `Inventory category renamed from "${currentName}" to "${updated.name}".`,
-		});
-	}
-	return updated;
+	return categoryService.updateInventoryCategory(prisma, id, payload);
 };
 
 export const deleteInventoryCategory = async (id) => {
 	const prisma = await getPrismaClient();
-	const categoryId = toPositiveInteger(id, "Category id");
-	const rows = await getInventoryCategoryRows(prisma);
-	const category = rows.find((row) => row.id === categoryId);
-	if (!category) {
-		throw new Error("Category not found.");
-	}
-	if (rows.length <= 1) {
-		throw new Error("At least one category is required.");
-	}
-	if (toNumber(category.itemCount, 0) > 0) {
-		throw new Error(
-			`Category "${category.name}" is in use by ${category.itemCount} item(s). Reassign those products before deleting this category.`,
-		);
-	}
-	await prisma.$executeRawUnsafe(
-		`UPDATE "InventoryCategoryOption"
-		 SET "deletedAt" = CURRENT_TIMESTAMP,
-		     "updatedAt" = CURRENT_TIMESTAMP
-		 WHERE id = ?;`,
-		categoryId,
-	);
-	await logDomainAction(prisma, {
-		action: "SETTINGS_CHANGED",
-		module: "Inventory",
-		entityType: "category",
-		entityId: categoryId,
-		entityLabel: category.name,
-		oldValue: category,
-		newValue: null,
-		details: `Inventory category "${category.name}" deleted.`,
-		isSuspicious: true,
-	});
-	return { ok: true };
+	return categoryService.deleteInventoryCategory(prisma, id);
 };
 
 export const getExpenseCategories = async () => {
 	const prisma = await getPrismaClient();
-	return getExpenseCategoryRows(prisma);
+	return categoryService.getExpenseCategories(prisma);
 };
 
 export const createExpenseCategory = async (payload) => {
 	const prisma = await getPrismaClient();
-	const categoryName = normalizeExpenseCategoryName(payload?.name);
-	const categoryKey = normalizeExpenseCategoryKey(payload?.name);
-
-	const activeRows = await prisma.$queryRawUnsafe(
-		`SELECT id
-		 FROM "ExpenseCategoryOption"
-		 WHERE "nameKey" = ?
-		   AND "deletedAt" IS NULL
-		 LIMIT 1;`,
-		categoryKey,
-	);
-	if (Array.isArray(activeRows) && activeRows.length > 0) {
-		throw new Error("Category already exists.");
-	}
-
-	const deletedRows = await prisma.$queryRawUnsafe(
-		`SELECT id
-		 FROM "ExpenseCategoryOption"
-		 WHERE "nameKey" = ?
-		   AND "deletedAt" IS NOT NULL
-		 LIMIT 1;`,
-		categoryKey,
-	);
-	if (Array.isArray(deletedRows) && deletedRows.length > 0) {
-		await prisma.$executeRawUnsafe(
-			`UPDATE "ExpenseCategoryOption"
-			 SET "name" = ?,
-			     "deletedAt" = NULL,
-			     "updatedAt" = CURRENT_TIMESTAMP
-			 WHERE id = ?;`,
-			categoryName,
-			deletedRows[0].id,
-		);
-	} else {
-		await prisma.$executeRawUnsafe(
-			`INSERT INTO "ExpenseCategoryOption" ("name", "nameKey", "createdAt", "updatedAt")
-			 VALUES (?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);`,
-			categoryName,
-			categoryKey,
-		);
-	}
-
-	const rows = await getExpenseCategoryRows(prisma);
-	const created = rows.find((row) => row.nameKey === categoryKey) || null;
-	if (created) {
-		await logDomainAction(prisma, {
-			action: "SETTINGS_CHANGED",
-			module: "Expenses",
-			entityType: "category",
-			entityId: created.id,
-			entityLabel: created.name,
-			newValue: created,
-			details: `Expense category "${created.name}" created.`,
-		});
-	}
-	return created;
+	return categoryService.createExpenseCategory(prisma, payload);
 };
 
 export const updateExpenseCategory = async (id, payload) => {
 	const prisma = await getPrismaClient();
-	const categoryId = toPositiveInteger(id, "Category id");
-	const nextName = normalizeExpenseCategoryName(payload?.name);
-	const nextKey = normalizeExpenseCategoryKey(payload?.name);
-
-	const existingRows = await prisma.$queryRawUnsafe(
-		`SELECT id, name, nameKey
-		 FROM "ExpenseCategoryOption"
-		 WHERE id = ?
-		   AND "deletedAt" IS NULL
-		 LIMIT 1;`,
-		categoryId,
-	);
-	const existing = Array.isArray(existingRows) ? existingRows[0] : null;
-	if (!existing) {
-		throw new Error("Category not found.");
-	}
-	const currentName = normalizeText(existing.name);
-	const currentKey = normalizeText(existing.nameKey);
-
-	if (currentKey === nextKey) {
-		if (currentName !== nextName) {
-			await prisma.$transaction(async (tx) => {
-				await tx.$executeRawUnsafe(
-					`UPDATE "ExpenseCategoryOption"
-					 SET "name" = ?,
-					     "updatedAt" = CURRENT_TIMESTAMP
-					 WHERE id = ?;`,
-					nextName,
-					categoryId,
-				);
-				await tx.$executeRawUnsafe(
-					`UPDATE "Expense"
-					 SET "category" = ?,
-					     "updatedAt" = CURRENT_TIMESTAMP
-					 WHERE TRIM(COALESCE("category", '')) = ?;`,
-					nextName,
-					currentName,
-				);
-			});
-		}
-		const rows = await getExpenseCategoryRows(prisma);
-		const updated = rows.find((row) => row.id === categoryId) || null;
-		if (updated) {
-			await logDomainAction(prisma, {
-				action: "SETTINGS_CHANGED",
-				module: "Expenses",
-				entityType: "category",
-				entityId: updated.id,
-				entityLabel: updated.name,
-				oldValue: { name: currentName, nameKey: currentKey },
-				newValue: updated,
-				details: `Expense category renamed from "${currentName}" to "${updated.name}".`,
-			});
-		}
-		return updated;
-	}
-
-	const duplicateRows = await prisma.$queryRawUnsafe(
-		`SELECT id
-		 FROM "ExpenseCategoryOption"
-		 WHERE "nameKey" = ?
-		   AND "deletedAt" IS NULL
-		 LIMIT 1;`,
-		nextKey,
-	);
-	if (Array.isArray(duplicateRows) && duplicateRows.length > 0) {
-		throw new Error("Another category with this name already exists.");
-	}
-
-	await prisma.$executeRawUnsafe(
-		`DELETE FROM "ExpenseCategoryOption"
-		 WHERE "nameKey" = ?
-		   AND "deletedAt" IS NOT NULL;`,
-		nextKey,
-	);
-
-	await prisma.$transaction(async (tx) => {
-		await tx.$executeRawUnsafe(
-			`UPDATE "ExpenseCategoryOption"
-			 SET "name" = ?,
-			     "nameKey" = ?,
-			     "updatedAt" = CURRENT_TIMESTAMP
-			 WHERE id = ?;`,
-			nextName,
-			nextKey,
-			categoryId,
-		);
-		await tx.$executeRawUnsafe(
-			`UPDATE "Expense"
-			 SET "category" = ?,
-			     "updatedAt" = CURRENT_TIMESTAMP
-			 WHERE TRIM(COALESCE("category", '')) = ?;`,
-			nextName,
-			currentName,
-		);
-	});
-
-	const rows = await getExpenseCategoryRows(prisma);
-	const updated = rows.find((row) => row.id === categoryId) || null;
-	if (updated) {
-		await logDomainAction(prisma, {
-			action: "SETTINGS_CHANGED",
-			module: "Expenses",
-			entityType: "category",
-			entityId: updated.id,
-			entityLabel: updated.name,
-			oldValue: { name: currentName, nameKey: currentKey },
-			newValue: updated,
-			details: `Expense category renamed from "${currentName}" to "${updated.name}".`,
-		});
-	}
-	return updated;
+	return categoryService.updateExpenseCategory(prisma, id, payload);
 };
 
 export const deleteExpenseCategory = async (id) => {
 	const prisma = await getPrismaClient();
-	const categoryId = toPositiveInteger(id, "Category id");
-	const rows = await getExpenseCategoryRows(prisma);
-	const category = rows.find((row) => row.id === categoryId);
-	if (!category) {
-		throw new Error("Category not found.");
-	}
-	if (rows.length <= 1) {
-		throw new Error("At least one category is required.");
-	}
-	if (toNumber(category.expenseCount, 0) > 0) {
-		throw new Error(
-			`Category "${category.name}" is in use by ${category.expenseCount} expense(s). Reassign those expenses before deleting this category.`,
-		);
-	}
-	await prisma.$executeRawUnsafe(
-		`UPDATE "ExpenseCategoryOption"
-		 SET "deletedAt" = CURRENT_TIMESTAMP,
-		     "updatedAt" = CURRENT_TIMESTAMP
-		 WHERE id = ?;`,
-		categoryId,
-	);
-	await logDomainAction(prisma, {
-		action: "SETTINGS_CHANGED",
-		module: "Expenses",
-		entityType: "category",
-		entityId: categoryId,
-		entityLabel: category.name,
-		oldValue: category,
-		newValue: null,
-		details: `Expense category "${category.name}" deleted.`,
-		isSuspicious: true,
-	});
-	return { ok: true };
-};
-
-const INVENTORY_SORT_COLUMNS = {
-	sku: `i."sku"`,
-	name: `i."name"`,
-	quantity: `i."quantity"`,
-	createdAt: `i."createdAt"`,
-	updatedAt: `i."updatedAt"`,
-};
-
-const resolveInventorySort = (filters = {}) => {
-	const requestedSortBy = normalizeText(filters.sortBy);
-	const sortColumn = INVENTORY_SORT_COLUMNS[requestedSortBy] || INVENTORY_SORT_COLUMNS.updatedAt;
-	const sortOrder = normalizeText(filters.sortOrder).toLowerCase() === "asc" ? "ASC" : "DESC";
-	return { sortColumn, sortOrder };
-};
-
-const resolveInventoryStockState = (value) => {
-	const normalized = normalizeText(value).toUpperCase();
-	if (normalized === "OUT" || normalized === "REFILL" || normalized === "LOW") {
-		return normalized;
-	}
-	return "";
-};
-
-const buildInventoryTypeFilterSql = (rawType) => {
-	const type = normalizeText(rawType).toUpperCase();
-	if (type === "FOR_SALE") {
-		return {
-			sql: `i."type" IN ('for_sale', 'both')`,
-			params: [],
-		};
-	}
-	if (type === "INTERNAL_USE") {
-		return {
-			sql: `i."type" IN ('internal_use', 'both')`,
-			params: [],
-		};
-	}
-	if (type === "BOTH") {
-		return {
-			sql: `i."type" = 'both'`,
-			params: [],
-		};
-	}
-	return {
-		sql: "",
-		params: [],
-	};
-};
-
-const buildInventoryFilterSql = (filters = {}, { includeStockState = true } = {}) => {
-	const params = [];
-	const whereClauses = [`i."deletedAt" IS NULL`];
-	const search = normalizeText(filters.search);
-	const categoryFilter = normalizeText(filters.category);
-	const typeFilter = buildInventoryTypeFilterSql(filters.type);
-	const stockState = resolveInventoryStockState(filters.stockState);
-
-	if (search) {
-		const pattern = `%${search}%`;
-		whereClauses.push(
-			`(
-				COALESCE(i."sku", '') LIKE ?
-				OR COALESCE(i."name", '') LIKE ?
-				OR COALESCE(i."brand", '') LIKE ?
-				OR COALESCE(i."model", '') LIKE ?
-			)`,
-		);
-		params.push(pattern, pattern, pattern, pattern);
-	}
-
-	if (categoryFilter) {
-		whereClauses.push(
-			`(
-				i."category" = ?
-				OR EXISTS (
-					SELECT 1
-					FROM "InventoryItemCategoryLink" l
-					WHERE l."inventoryItemId" = i.id
-					  AND l."categoryName" = ?
-				)
-			)`,
-		);
-		params.push(categoryFilter, categoryFilter);
-	}
-
-	if (typeFilter.sql) {
-		whereClauses.push(typeFilter.sql);
-		params.push(...typeFilter.params);
-	}
-
-	if (filters.supplierId) {
-		whereClauses.push(`i."supplierId" = ?`);
-		params.push(toPositiveInteger(filters.supplierId, "Supplier id"));
-	}
-
-	if (includeStockState) {
-		if (stockState === "OUT") {
-			whereClauses.push(`i."quantity" = 0`);
-		} else if (stockState === "REFILL") {
-			whereClauses.push(`i."quantity" <= i."minQuantity"`);
-		} else if (stockState === "LOW") {
-			whereClauses.push(`i."quantity" > 0 AND i."quantity" <= i."minQuantity"`);
-		}
-	}
-
-	return {
-		whereSql: whereClauses.length > 0 ? `WHERE ${whereClauses.join(" AND ")}` : "",
-		params,
-	};
-};
-
-const mapInventoryListRow = (row = {}) => {
-	const quantity = toNumber(row.quantity, 0);
-	const minQuantity = toNumber(row.minQuantity, 0);
-	const normalizedType = normalizeInventoryType(row.type, "BOTH");
-	let stockStatus = "OK";
-	if (quantity <= 0) {
-		stockStatus = "OUT";
-	} else if (quantity <= minQuantity) {
-		stockStatus = "LOW";
-	}
-
-	const supplierIdRaw = row.supplier_id;
-	const supplierId = supplierIdRaw === null || supplierIdRaw === undefined ? null : toNumber(supplierIdRaw, 0);
-	const supplier =
-		supplierId && supplierId > 0
-			? {
-					id: supplierId,
-					name: row.supplier_name || "",
-					contactPerson: row.supplier_contactPerson || "",
-					phone: row.supplier_phone || "",
-					email: row.supplier_email || null,
-					address: row.supplier_address || null,
-					deletedAt: row.supplier_deletedAt || null,
-					createdAt: row.supplier_createdAt || null,
-					updatedAt: row.supplier_updatedAt || null,
-				}
-			: null;
-
-	return {
-		id: toNumber(row.id, 0),
-		name: row.name || "",
-		sku: row.sku || "",
-		barcode: row.barcode || null,
-		imagePath: row.imagePath || null,
-		category: row.category || "",
-		type: normalizedType,
-		brand: row.brand || null,
-		model: row.model || null,
-		costPrice: row.costPrice,
-		sellPrice: row.sellPrice,
-		quantity,
-		minQuantity,
-		supplierId: supplierId && supplierId > 0 ? supplierId : null,
-		deletedAt: row.deletedAt || null,
-		createdAt: row.createdAt,
-		updatedAt: row.updatedAt,
-		lastPriceChangedAt: row.last_price_changed_at || null,
-		lastPriceChangedByName: row.last_price_changed_by_name || null,
-		lastPriceChangedByRole: row.last_price_changed_by_role || null,
-		stockStatus,
-		supplier,
-	};
+	return categoryService.deleteExpenseCategory(prisma, id);
 };
 
 export const getInventoryStockCounts = async (filters = {}) => {
 	const prisma = await getPrismaClient();
-	const { whereSql, params } = buildInventoryFilterSql(filters, {
-		includeStockState: false,
-	});
-	const rows = await prisma.$queryRawUnsafe(
-		`SELECT
-			 COALESCE(SUM(CASE WHEN i."quantity" <= i."minQuantity" THEN 1 ELSE 0 END), 0) as refillCount,
-			 COALESCE(SUM(CASE WHEN i."quantity" = 0 THEN 1 ELSE 0 END), 0) as outCount
-		 FROM "InventoryItem" i
-		 ${whereSql};`,
-		...params,
-	);
-
-	return {
-		refill: Math.max(0, toNumber(rows?.[0]?.refillCount, 0)),
-		out: Math.max(0, toNumber(rows?.[0]?.outCount, 0)),
-	};
+	return inventoryLookupService.getInventoryStockCounts(prisma, filters);
 };
 
 export const getInventory = async (filters = {}) => {
 	const prisma = await getPrismaClient();
-	const { page, pageSize, skip, take } = toPageInput(filters);
-	const { whereSql, params } = buildInventoryFilterSql(filters, {
-		includeStockState: true,
-	});
-	const { sortColumn, sortOrder } = resolveInventorySort(filters);
-
-	const [countRows, rows] = await Promise.all([
-		prisma.$queryRawUnsafe(
-			`SELECT COUNT(*) as total
-			 FROM "InventoryItem" i
-			 ${whereSql};`,
-			...params,
-		),
-		prisma.$queryRawUnsafe(
-			`SELECT
-				 i."id" as id,
-				 i."name" as name,
-				 i."sku" as sku,
-				 i."barcode" as barcode,
-				 i."imagePath" as imagePath,
-				 i."category" as category,
-				 i."type" as type,
-				 i."brand" as brand,
-				 i."model" as model,
-				 i."costPrice" as costPrice,
-				 i."sellPrice" as sellPrice,
-				 i."quantity" as quantity,
-				 i."minQuantity" as minQuantity,
-				 i."supplierId" as supplierId,
-				 i."deletedAt" as deletedAt,
-				 i."createdAt" as createdAt,
-				 i."updatedAt" as updatedAt,
-				 priceAudit."timestamp" as last_price_changed_at,
-				 priceAudit."user_name" as last_price_changed_by_name,
-				 priceAudit."user_role" as last_price_changed_by_role,
-				 s."id" as supplier_id,
-				 s."name" as supplier_name,
-				 s."contactPerson" as supplier_contactPerson,
-				 s."phone" as supplier_phone,
-				 s."email" as supplier_email,
-				 s."address" as supplier_address,
-				 s."deletedAt" as supplier_deletedAt,
-				 s."createdAt" as supplier_createdAt,
-				 s."updatedAt" as supplier_updatedAt
-			 FROM "InventoryItem" i
-			 LEFT JOIN "Supplier" s ON s."id" = i."supplierId"
-			 LEFT JOIN (
-			 	SELECT a.*
-			 	FROM "audit_logs" a
-			 	INNER JOIN (
-			 		SELECT "entity_id", MAX("id") as last_id
-			 		FROM "audit_logs"
-			 		WHERE "module" = 'Inventory'
-			 		  AND "entity_type" = 'product'
-			 		  AND "action" = 'PRICE_CHANGED'
-			 		GROUP BY "entity_id"
-			 	) latestPriceAudit ON latestPriceAudit.last_id = a."id"
-			 ) priceAudit ON priceAudit."entity_id" = i."id"
-			 ${whereSql}
-			 ORDER BY ${sortColumn} ${sortOrder}
-			 LIMIT ? OFFSET ?;`,
-			...params,
-			take,
-			skip,
-		),
-	]);
-
-	const mappedRows = toPlain(rows || []).map((row) => mapInventoryListRow(row));
-
-	const mappedRowsWithCategories = await attachInventoryCategories(prisma, mappedRows);
-	return toListResult(mappedRowsWithCategories, toNumber(countRows?.[0]?.total, 0), page, pageSize);
+	return inventoryLookupService.getInventory(prisma, filters);
 };
-
-const buildPosInventoryTypeFilterSql = buildInventoryTypeFilterSql;
 
 export const getPosInventoryProducts = async (filters = {}) => {
 	const prisma = await getPrismaClient();
-	const { page, pageSize, skip, take } = toPageInput(filters);
-	const search = normalizeText(filters.search);
-	const categoryFilter = normalizeText(filters.category);
-	const whereClauses = [`i."deletedAt" IS NULL`];
-	const params = [];
-	const typeFilter = buildPosInventoryTypeFilterSql(filters.type);
-
-	if (search) {
-		const pattern = `%${search}%`;
-		whereClauses.push(
-			`(
-				COALESCE(i."sku", '') LIKE ?
-				OR COALESCE(i."name", '') LIKE ?
-				OR COALESCE(i."brand", '') LIKE ?
-				OR COALESCE(i."model", '') LIKE ?
-				OR COALESCE(i."barcode", '') LIKE ?
-			)`,
-		);
-		params.push(pattern, pattern, pattern, pattern, pattern);
-	}
-
-	if (categoryFilter) {
-		whereClauses.push(
-			`(
-				i."category" = ?
-				OR EXISTS (
-					SELECT 1
-					FROM "InventoryItemCategoryLink" l
-					WHERE l."inventoryItemId" = i.id
-					  AND l."categoryName" = ?
-				)
-			)`,
-		);
-		params.push(categoryFilter, categoryFilter);
-	}
-
-	if (typeFilter.sql) {
-		whereClauses.push(typeFilter.sql);
-		params.push(...typeFilter.params);
-	}
-
-	const whereSql = `WHERE ${whereClauses.join(" AND ")}`;
-
-	const [countRows, rows] = await Promise.all([
-		prisma.$queryRawUnsafe(
-			`SELECT COUNT(*) as total
-			 FROM "InventoryItem" i
-			 ${whereSql};`,
-			...params,
-		),
-		prisma.$queryRawUnsafe(
-			`SELECT
-				 i."id" as id,
-				 i."name" as name,
-				 i."sku" as sku,
-				 i."barcode" as barcode,
-				 i."imagePath" as imagePath,
-				 i."category" as category,
-				 i."type" as type,
-				 i."brand" as brand,
-				 i."model" as model,
-				 i."costPrice" as costPrice,
-				 i."sellPrice" as sellPrice,
-				 i."quantity" as quantity,
-				 i."minQuantity" as minQuantity,
-				 i."supplierId" as supplierId,
-				 i."deletedAt" as deletedAt,
-				 i."createdAt" as createdAt,
-				 i."updatedAt" as updatedAt
-			 FROM "InventoryItem" i
-			 ${whereSql}
-			 ORDER BY i."updatedAt" DESC
-			 LIMIT ? OFFSET ?;`,
-			...params,
-			take,
-			skip,
-		),
-	]);
-
-	return toListResult(
-		toPlain(rows || []).map((row) => mapInventoryListRow(row)),
-		toNumber(countRows?.[0]?.total, 0),
-		page,
-		pageSize,
-	);
+	return inventoryLookupService.getPosInventoryProducts(prisma, filters);
 };
 
 export const getInventoryByCode = async (rawCode) => {
 	const prisma = await getPrismaClient();
-	const code = normalizeText(rawCode);
-	if (!code) {
-		return null;
-	}
-
-	const rows = await prisma.$queryRawUnsafe(
-		`SELECT
-			 i."id" as id,
-			 i."name" as name,
-			 i."sku" as sku,
-			 i."barcode" as barcode,
-			 i."imagePath" as imagePath,
-			 i."category" as category,
-			 i."type" as type,
-			 i."brand" as brand,
-			 i."model" as model,
-			 i."costPrice" as costPrice,
-			 i."sellPrice" as sellPrice,
-			 i."quantity" as quantity,
-			 i."minQuantity" as minQuantity,
-			 i."supplierId" as supplierId,
-			 i."deletedAt" as deletedAt,
-			 i."createdAt" as createdAt,
-			 i."updatedAt" as updatedAt
-		 FROM "InventoryItem" i
-		 WHERE i."deletedAt" IS NULL
-		   AND (
-				i."barcode" = ? COLLATE NOCASE
-				OR i."sku" = ? COLLATE NOCASE
-		   )
-		 ORDER BY
-			 CASE
-				WHEN i."barcode" = ? COLLATE NOCASE THEN 0
-				ELSE 1
-			 END,
-			 i."updatedAt" DESC
-		 LIMIT 1;`,
-		code,
-		code,
-		code,
-	);
-	const row = toPlain(rows || [])[0];
-	return row ? mapInventoryListRow(row) : null;
+	return inventoryLookupService.getInventoryByCode(prisma, rawCode);
 };
 
 export const getInventoryById = async (id) => {
@@ -9331,328 +6937,15 @@ export const getInventoryById = async (id) => {
 };
 
 export const createInventoryItem = async (payload) => {
-	const prisma = await getPrismaClient();
-	const name = normalizeText(payload.name);
-	if (!name) {
-		throw new Error("Inventory item name and SKU are required.");
-	}
-	const requestedSku = normalizeText(payload.sku);
-	const sku = requestedSku || (await resolveUniqueInventorySku(prisma, buildSkuFromName(name)));
-	if (!sku) {
-		throw new Error("Inventory item name and SKU are required.");
-	}
-	const inventoryType = normalizeInventoryType(payload.type, "BOTH");
-
-	const quantity = payload.quantity !== undefined ? toNonNegativeInteger(payload.quantity, "Quantity") : 1;
-	const minQuantity = toPositiveInteger(payload.minQuantity || 1, "Minimum quantity");
-	const imagePath = payload.imagePath ? await persistInventoryImage(payload.imagePath) : null;
-	const supplierId = payload.supplierId ? toPositiveInteger(payload.supplierId, "Supplier id") : null;
-	if (supplierId) {
-		const supplier = await prisma.supplier.findFirst({
-			where: {
-				id: supplierId,
-				deletedAt: null,
-			},
-		});
-		if (!supplier) {
-			throw new Error("Supplier not found.");
-		}
-	}
-	const categoryNames = await resolveInventoryCategoriesForWrite(prisma, payload.categories, payload.category, {
-		fallbackToDefault: true,
-	});
-	/* Pre-check for duplicate SKU / name before inserting */
-	const existingBySku = await prisma.inventoryItem.findFirst({
-		where: { sku, deletedAt: null },
-		select: { id: true },
-	});
-	if (existingBySku) {
-		throw new Error(`An inventory item with SKU "${sku}" already exists.`);
-	}
-	const existingByName = await prisma.inventoryItem.findFirst({
-		where: { name, deletedAt: null },
-		select: { id: true },
-	});
-	if (existingByName) {
-		throw new Error(`An inventory item with the name "${name}" already exists.`);
-	}
-
-	const item = await prisma.inventoryItem.create({
-		data: {
-			name,
-			sku,
-			barcode: asNullableText(payload.barcode),
-			imagePath,
-			category: categoryNames[0],
-			type: inventoryType,
-			brand: asNullableText(payload.brand),
-			model: asNullableText(payload.model),
-			costPrice: toNumber(payload.costPrice, 0),
-			sellPrice: toNumber(payload.sellPrice, 0),
-			quantity,
-			minQuantity,
-			supplierId,
-		},
-		include: {
-			supplier: true,
-		},
-	});
-	await syncInventoryItemCategoryLinks(prisma, item.id, categoryNames);
-	await logDomainAction(prisma, {
-		action: "PRODUCT_CREATED",
-		module: "Inventory",
-		entityType: "product",
-		entityId: item.id,
-		entityLabel: item.name,
-		newValue: toPlain(item),
-		details: `Product "${item.name}" created.`,
-	});
-
-	if (quantity > 0) {
-		await createStockAdjustment(prisma, {
-			inventoryItemId: item.id,
-			delta: quantity,
-			reason: "RECEIVED_SHIPMENT",
-			note: "Initial stock",
-		});
-		await logDomainAction(prisma, {
-			action: "STOCK_RECEIVED",
-			module: "Inventory",
-			entityType: "product",
-			entityId: item.id,
-			entityLabel: item.name,
-			newValue: {
-				delta: quantity,
-				reason: "RECEIVED_SHIPMENT",
-				quantity: item.quantity,
-			},
-			details: `Initial stock added (${quantity}).`,
-		});
-	}
-	await maybeLogLowStockAlert(
-		prisma,
-		item,
-		Math.max(0, quantity + 1),
-		quantity,
-		`Product "${item.name}" started at or below low-stock threshold.`,
-	);
-
-	const withCategories = await attachInventoryCategories(prisma, [item]);
-	return withCategories[0] || toPlain(item);
+	return inventoryCrudService.createInventoryItem(payload);
 };
 
 export const updateInventoryItem = async (id, payload) => {
-	const prisma = await getPrismaClient();
-	const inventoryId = toPositiveInteger(id, "Inventory item id");
-	const name = payload.name !== undefined ? normalizeText(payload.name) : undefined;
-	const sku = payload.sku !== undefined ? normalizeText(payload.sku) : undefined;
-	if (payload.name !== undefined && !name) {
-		throw new Error("Inventory item name cannot be empty.");
-	}
-	if (payload.sku !== undefined && !sku) {
-		throw new Error("Inventory item SKU cannot be empty.");
-	}
-
-	const quantity = payload.quantity !== undefined ? toNonNegativeInteger(payload.quantity, "Quantity") : undefined;
-	const inventoryType = payload.type !== undefined ? normalizeInventoryType(payload.type, "") : undefined;
-	if (payload.type !== undefined && !inventoryType) {
-		throw new Error("Invalid inventory type.");
-	}
-	const categoryNames =
-		payload.category !== undefined || payload.categories !== undefined
-			? await resolveInventoryCategoriesForWrite(prisma, payload.categories, payload.category, {
-					fallbackToDefault: false,
-				})
-			: undefined;
-
-	const item = await prisma.$transaction(async (tx) => {
-		const existing = await tx.inventoryItem.findFirst({
-			where: {
-				id: inventoryId,
-				deletedAt: null,
-			},
-		});
-		if (!existing) {
-			throw new Error("Inventory item not found.");
-		}
-		const existingCostPrice = toNumber(existing.costPrice, 0);
-		const existingSellPrice = toNumber(existing.sellPrice, 0);
-		const nextCostPrice = payload.costPrice !== undefined ? toNumber(payload.costPrice, 0) : existingCostPrice;
-		const nextSellPrice = payload.sellPrice !== undefined ? toNumber(payload.sellPrice, 0) : existingSellPrice;
-		const hasPriceChanged = existingCostPrice !== nextCostPrice || existingSellPrice !== nextSellPrice;
-		const priceChangeReason = hasPriceChanged
-			? normalizeText(payload.priceChangeReason) || DEFAULT_PRICE_CHANGE_REASON
-			: "";
-
-		let imagePath;
-		if (payload.imagePath !== undefined) {
-			const normalizedImagePath = asNullableText(payload.imagePath);
-			if (!normalizedImagePath) {
-				imagePath = null;
-				if (existing.imagePath) {
-					await deleteManagedInventoryImage(existing.imagePath);
-				}
-			} else {
-				imagePath = await persistInventoryImage(normalizedImagePath, existing.imagePath);
-			}
-		}
-		let nextSupplierId;
-		if (payload.supplierId === null) {
-			nextSupplierId = null;
-		} else if (payload.supplierId) {
-			nextSupplierId = toPositiveInteger(payload.supplierId, "Supplier id");
-			const supplier = await tx.supplier.findFirst({
-				where: {
-					id: nextSupplierId,
-					deletedAt: null,
-				},
-			});
-			if (!supplier) {
-				throw new Error("Supplier not found.");
-			}
-		}
-
-		/* Pre-check for duplicate SKU / name (exclude self) */
-		if (sku) {
-			const existingBySku = await tx.inventoryItem.findFirst({
-				where: { sku, id: { not: inventoryId }, deletedAt: null },
-				select: { id: true },
-			});
-			if (existingBySku) {
-				throw new Error(`An inventory item with SKU "${sku}" already exists.`);
-			}
-		}
-		if (name) {
-			const existingByName = await tx.inventoryItem.findFirst({
-				where: { name, id: { not: inventoryId }, deletedAt: null },
-				select: { id: true },
-			});
-			if (existingByName) {
-				throw new Error(`An inventory item with the name "${name}" already exists.`);
-			}
-		}
-
-		const updated = await tx.inventoryItem.update({
-			where: { id: inventoryId },
-			data: {
-				name,
-				sku,
-				barcode: payload.barcode !== undefined ? asNullableText(payload.barcode) : undefined,
-				imagePath: payload.imagePath !== undefined ? imagePath : undefined,
-				category: categoryNames ? categoryNames[0] : undefined,
-				type: inventoryType || undefined,
-				brand: payload.brand !== undefined ? asNullableText(payload.brand) : undefined,
-				model: payload.model !== undefined ? asNullableText(payload.model) : undefined,
-				costPrice: payload.costPrice !== undefined ? nextCostPrice : undefined,
-				sellPrice: payload.sellPrice !== undefined ? nextSellPrice : undefined,
-				quantity,
-				minQuantity:
-					payload.minQuantity !== undefined ? toPositiveInteger(payload.minQuantity, "Minimum quantity") : undefined,
-				supplierId: nextSupplierId,
-			},
-			include: {
-				supplier: true,
-			},
-		});
-		if (categoryNames) {
-			await syncInventoryItemCategoryLinks(tx, updated.id, categoryNames);
-		}
-
-		if (quantity !== undefined && quantity !== existing.quantity) {
-			await createStockAdjustment(tx, {
-				inventoryItemId: existing.id,
-				delta: quantity - existing.quantity,
-				reason: "MANUAL_CORRECTION",
-				note: "Adjusted via inventory item update",
-			});
-		}
-		await logDomainAction(tx, {
-			action: "PRODUCT_UPDATED",
-			module: "Inventory",
-			entityType: "product",
-			entityId: updated.id,
-			entityLabel: updated.name,
-			oldValue: toPlain(existing),
-			newValue: toPlain(updated),
-			details: `Product "${updated.name}" updated.`,
-		});
-		if (hasPriceChanged) {
-			const priceChangedToday = await auditActionCountForEntityToday(tx, "PRICE_CHANGED", "product", updated.id);
-			await logDomainAction(tx, {
-				action: "PRICE_CHANGED",
-				module: "Inventory",
-				entityType: "product",
-				entityId: updated.id,
-				entityLabel: updated.name,
-				oldValue: {
-					costPrice: toNumber(existing.costPrice, 0),
-					sellPrice: toNumber(existing.sellPrice, 0),
-				},
-				newValue: {
-					costPrice: toNumber(updated.costPrice, 0),
-					sellPrice: toNumber(updated.sellPrice, 0),
-					reason: priceChangeReason,
-				},
-				details: `Price changed for "${updated.name}". Reason: ${priceChangeReason}.`,
-				isSuspicious: priceChangedToday >= 1,
-			});
-		}
-		await maybeLogLowStockAlert(
-			tx,
-			updated,
-			existing.quantity,
-			updated.quantity,
-			`Product "${updated.name}" crossed low-stock threshold after update.`,
-		);
-
-		return updated;
-	});
-	const withCategories = await attachInventoryCategories(prisma, [item]);
-	return withCategories[0] || toPlain(item);
+	return inventoryCrudService.updateInventoryItem(id, payload);
 };
 
 export const deleteInventoryItem = async (id) => {
-	const prisma = await getPrismaClient();
-	const inventoryId = toPositiveInteger(id, "Inventory item id");
-	const existing = await prisma.inventoryItem.findFirst({
-		where: {
-			id: inventoryId,
-			deletedAt: null,
-		},
-	});
-	if (!existing) {
-		throw new Error("Inventory item not found.");
-	}
-	try {
-		await prisma.inventoryItem.update({
-			where: { id: inventoryId },
-			data: {
-				deletedAt: new Date(),
-			},
-		});
-	} catch (error) {
-		const isForeignKeyViolation =
-			Boolean(error) && typeof error === "object" && "code" in error && error.code === "P2003";
-		if (isForeignKeyViolation) {
-			throw new Error("Cannot delete this inventory item because it is already used in repairs or sales.");
-		}
-		throw error;
-	}
-	await logDomainAction(prisma, {
-		action: "PRODUCT_DELETED",
-		module: "Inventory",
-		entityType: "product",
-		entityId: existing.id,
-		entityLabel: existing.name,
-		oldValue: toPlain(existing),
-		newValue: { deletedAt: new Date().toISOString() },
-		details: `Product "${existing.name}" soft deleted.`,
-		isSuspicious: true,
-	});
-	if (existing?.imagePath) {
-		await deleteManagedInventoryImage(existing.imagePath);
-	}
-	return { ok: true };
+	return inventoryCrudService.deleteInventoryItem(id);
 };
 
 export const adjustInventoryStock = async (id, adjustment, reason, note = null, metadata = {}) => {
@@ -11482,112 +8775,17 @@ export const deleteRepairService = async (serviceId) => {
 
 export const getRepairServiceCatalog = async (filters = {}) => {
 	const prisma = await getPrismaClient();
-	const includeInactive = Boolean(filters.includeInactive);
-	const rows = await prisma.$queryRawUnsafe(
-		`SELECT * FROM "RepairServiceCatalog"
-		 ${includeInactive ? "" : `WHERE "isActive" = 1`}
-		 ORDER BY "sortOrder" ASC, "name" COLLATE NOCASE ASC, id ASC`,
-	);
-	return toPlain((rows || []).map(mapRepairServiceCatalogRow));
+	return repairServiceCatalogService.getRepairServiceCatalog(prisma, filters);
 };
 
 export const createRepairServiceCatalogItem = async (payload = {}) => {
 	const prisma = await getPrismaClient();
-	const name = normalizeText(payload.name);
-	if (!name) {
-		throw new Error("Service name is required.");
-	}
-	const defaultPrice = roundMoney(Math.max(0, toNumber(payload.defaultPrice ?? payload.price, 0)));
-	const defaultInternalCost = roundMoney(Math.max(0, toNumber(payload.defaultInternalCost ?? payload.internalCost, 0)));
-	const sortOrder = Math.max(0, Math.round(toNumber(payload.sortOrder, 0)));
-	const isActive = payload.isActive === undefined ? true : Boolean(payload.isActive);
-	const rows = await prisma.$queryRawUnsafe(
-		`INSERT INTO "RepairServiceCatalog"
-		 ("name", "defaultPrice", "defaultInternalCost", "description", "isActive", "sortOrder", "createdAt", "updatedAt")
-		 VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-		 RETURNING *`,
-		name,
-		defaultPrice,
-		defaultInternalCost,
-		asNullableText(payload.description ?? payload.notes),
-		isActive ? 1 : 0,
-		sortOrder,
-	);
-	await logDomainAction(prisma, {
-		action: "SERVICE_CATALOG_CREATED",
-		module: "Repairs",
-		entityType: "repair_service_catalog",
-		entityId: rows?.[0]?.id || null,
-		entityLabel: name,
-		newValue: { name, defaultPrice, defaultInternalCost, sortOrder, isActive },
-		details: `Repair service catalog item "${name}" created.`,
-	});
-	return toPlain(mapRepairServiceCatalogRow(rows?.[0] || {}));
+	return repairServiceCatalogService.createRepairServiceCatalogItem(prisma, payload);
 };
 
 export const updateRepairServiceCatalogItem = async (id, payload = {}) => {
 	const prisma = await getPrismaClient();
-	const parsedId = toPositiveInteger(id, "Service catalog id");
-	const existingRows = await prisma.$queryRawUnsafe(
-		`SELECT * FROM "RepairServiceCatalog" WHERE id = ? LIMIT 1`,
-		parsedId,
-	);
-	const existing = existingRows?.[0];
-	if (!existing) {
-		throw new Error("Service catalog item not found.");
-	}
-	const nextName = payload.name !== undefined ? normalizeText(payload.name) : normalizeText(existing.name);
-	if (!nextName) {
-		throw new Error("Service name is required.");
-	}
-	const nextDefaultPrice =
-		payload.defaultPrice !== undefined || payload.price !== undefined
-			? roundMoney(Math.max(0, toNumber(payload.defaultPrice ?? payload.price, 0)))
-			: roundMoney(existing.defaultPrice);
-	const nextDefaultInternalCost =
-		payload.defaultInternalCost !== undefined || payload.internalCost !== undefined
-			? roundMoney(Math.max(0, toNumber(payload.defaultInternalCost ?? payload.internalCost, 0)))
-			: roundMoney(existing.defaultInternalCost);
-	const nextDescription =
-		payload.description !== undefined || payload.notes !== undefined
-			? asNullableText(payload.description ?? payload.notes)
-			: existing.description;
-	const nextIsActive =
-		payload.isActive !== undefined ? toBoolean(payload.isActive, true) : toBoolean(existing.isActive, true);
-	const nextSortOrder =
-		payload.sortOrder !== undefined
-			? Math.max(0, Math.round(toNumber(payload.sortOrder, 0)))
-			: toNumber(existing.sortOrder, 0);
-	const rows = await prisma.$queryRawUnsafe(
-		`UPDATE "RepairServiceCatalog"
-		 SET "name" = ?,
-		     "defaultPrice" = ?,
-		     "defaultInternalCost" = ?,
-		     "description" = ?,
-		     "isActive" = ?,
-		     "sortOrder" = ?,
-		     "updatedAt" = CURRENT_TIMESTAMP
-		 WHERE id = ?
-		 RETURNING *`,
-		nextName,
-		nextDefaultPrice,
-		nextDefaultInternalCost,
-		nextDescription,
-		nextIsActive ? 1 : 0,
-		nextSortOrder,
-		parsedId,
-	);
-	await logDomainAction(prisma, {
-		action: "SERVICE_CATALOG_UPDATED",
-		module: "Repairs",
-		entityType: "repair_service_catalog",
-		entityId: parsedId,
-		entityLabel: nextName,
-		oldValue: mapRepairServiceCatalogRow(existing),
-		newValue: mapRepairServiceCatalogRow(rows?.[0] || {}),
-		details: `Repair service catalog item "${nextName}" updated.`,
-	});
-	return toPlain(mapRepairServiceCatalogRow(rows?.[0] || {}));
+	return repairServiceCatalogService.updateRepairServiceCatalogItem(prisma, id, payload);
 };
 
 export const deleteRepairPart = async (repairPartId) => {
@@ -15022,6 +12220,13 @@ const getOutstandingDebtByCustomerIds = async (prisma, customerIds = []) => {
 	return totals;
 };
 
+const customerService = createCustomerService({
+	defaultWalkInCustomerPhone: DEFAULT_WALK_IN_CUSTOMER_PHONE,
+	getOutstandingDebtByCustomerIds,
+	getLoyaltyBalancesByCustomerIds,
+	logDomainAction,
+});
+
 const getDebtByIdInternal = async (prisma, debtId) => {
 	const [debtRows, paymentRows] = await Promise.all([
 		prisma.$queryRawUnsafe(
@@ -15964,283 +13169,29 @@ export const markDebtAsPaid = async (debtIdValue, payload = {}) => {
 	return updated;
 };
 
-const buildAuditWhereClause = (filters = {}) => {
-	const { from, to } = toDateRange(filters);
-	const clauses = ["1 = 1"];
-	const params = [];
-
-	if (from) {
-		clauses.push(`datetime("timestamp") >= datetime(?)`);
-		params.push(toSqliteLocalTimestamp(from));
-	}
-	if (to) {
-		clauses.push(`datetime("timestamp") <= datetime(?)`);
-		params.push(toSqliteLocalTimestamp(to));
-	}
-	if (filters.userId) {
-		clauses.push(`"user_id" = ?`);
-		params.push(toPositiveInteger(filters.userId, "User id"));
-	}
-	if (filters.module) {
-		clauses.push(`UPPER("module") = ?`);
-		params.push(normalizeText(filters.module).toUpperCase());
-	}
-	if (filters.action) {
-		clauses.push(`UPPER("action") = ?`);
-		params.push(normalizeText(filters.action).toUpperCase());
-	}
-
-	const search = normalizeText(filters.search).toLowerCase();
-	if (search) {
-		clauses.push(
-			`(
-				LOWER(COALESCE("entity_label", '')) LIKE ?
-				OR LOWER(COALESCE("details", '')) LIKE ?
-				OR LOWER(COALESCE("user_name", '')) LIKE ?
-				OR LOWER(COALESCE("action", '')) LIKE ?
-			)`,
-		);
-		params.push(`%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`);
-	}
-
-	return {
-		whereSql: `WHERE ${clauses.join(" AND ")}`,
-		params,
-	};
-};
-
 export const getAuditLogs = async (filters = {}) => {
 	const prisma = await getPrismaClient();
-	const { page, pageSize, skip, take } = toPageInput(filters);
-	const { whereSql, params } = buildAuditWhereClause(filters);
-
-	const [countRows, rows] = await Promise.all([
-		prisma.$queryRawUnsafe(
-			`SELECT COUNT(*) AS total
-			 FROM "audit_logs"
-			 ${whereSql};`,
-			...params,
-		),
-		prisma.$queryRawUnsafe(
-			`SELECT *
-			 FROM "audit_logs"
-			 ${whereSql}
-			 ORDER BY id DESC
-			 LIMIT ? OFFSET ?;`,
-			...params,
-			take,
-			skip,
-		),
-	]);
-	return toListResult(
-		(rows || []).map((row) => mapAuditLogRow(row)),
-		toNumber(countRows?.[0]?.total, 0),
-		page,
-		pageSize,
-	);
+	return auditService.getAuditLogs(prisma, filters);
 };
 
 export const getAuditLogFilters = async () => {
 	const prisma = await getPrismaClient();
-	const [users, modules, actions] = await Promise.all([
-		prisma.$queryRawUnsafe(
-			`SELECT "user_id" as userId,
-			        MAX("user_name") as userName,
-			        MAX("user_role") as userRole
-			 FROM "audit_logs"
-			 GROUP BY "user_id"
-			 ORDER BY userName ASC;`,
-		),
-		prisma.$queryRawUnsafe(
-			`SELECT DISTINCT "module" as value
-			 FROM "audit_logs"
-			 ORDER BY value ASC;`,
-		),
-		prisma.$queryRawUnsafe(
-			`SELECT DISTINCT "action" as value
-			 FROM "audit_logs"
-			 ORDER BY value ASC;`,
-		),
-	]);
-	return {
-		users: (users || []).map((row) => ({
-			userId: toNumber(row.userId, SYSTEM_AUDIT_USER_ID),
-			userName: row.userName || SYSTEM_AUDIT_USER_NAME,
-			userRole: row.userRole || SYSTEM_AUDIT_USER_ROLE,
-		})),
-		modules: (modules || []).map((row) => row.value).filter(Boolean),
-		actions: (actions || []).map((row) => row.value).filter(Boolean),
-	};
+	return auditService.getAuditLogFilters(prisma);
 };
 
 export const getAuditLogSummary = async () => {
 	const prisma = await getPrismaClient();
-	const [todayRows, weekRows, mostActiveRows, lastLoginRows] = await Promise.all([
-		prisma.$queryRawUnsafe(
-			`SELECT COUNT(*) AS total
-			 FROM "audit_logs"
-			 WHERE DATE("timestamp") = DATE('now', 'localtime');`,
-		),
-		prisma.$queryRawUnsafe(
-			`SELECT COUNT(*) AS total
-			 FROM "audit_logs"
-			 WHERE datetime("timestamp") >= datetime('now', 'localtime', '-6 days');`,
-		),
-		prisma.$queryRawUnsafe(
-			`SELECT "user_id" as userId,
-			        "user_name" as userName,
-			        COUNT(*) as total
-			 FROM "audit_logs"
-			 WHERE DATE("timestamp") = DATE('now', 'localtime')
-			 GROUP BY "user_id", "user_name"
-			 ORDER BY total DESC
-			 LIMIT 1;`,
-		),
-		prisma.$queryRawUnsafe(
-			`SELECT "user_id" as userId,
-			        "user_name" as userName,
-			        MAX("timestamp") as lastLoginAt
-			 FROM "audit_logs"
-			 WHERE "action" = 'USER_LOGIN'
-			 GROUP BY "user_id", "user_name"
-			 ORDER BY userName ASC;`,
-		),
-	]);
-
-	return {
-		totalActionsToday: toNumber(todayRows?.[0]?.total, 0),
-		totalActionsWeek: toNumber(weekRows?.[0]?.total, 0),
-		mostActiveUserToday: mostActiveRows?.[0]
-			? {
-					userId: toNumber(mostActiveRows[0].userId, SYSTEM_AUDIT_USER_ID),
-					userName: mostActiveRows[0].userName || SYSTEM_AUDIT_USER_NAME,
-					totalActions: toNumber(mostActiveRows[0].total, 0),
-				}
-			: null,
-		lastLoginPerUser: (lastLoginRows || []).map((row) => ({
-			userId: toNumber(row.userId, SYSTEM_AUDIT_USER_ID),
-			userName: row.userName || SYSTEM_AUDIT_USER_NAME,
-			lastLoginAt: row.lastLoginAt || null,
-		})),
-	};
+	return auditService.getAuditLogSummary(prisma);
 };
 
 export const getCashierActivityDashboard = async () => {
 	const prisma = await getPrismaClient();
-	const users = await prisma.appUser.findMany({
-		where: {
-			role: {
-				in: ["ADMIN", "CASHIER", "TECHNICIAN"],
-			},
-		},
-		orderBy: [{ role: "asc" }, { username: "asc" }],
-	});
-	const earliestDate = toSqliteLocalTimestamp(subDays(startOfDay(new Date()), 45));
-	const logs = await prisma.$queryRawUnsafe(
-		`SELECT *
-		 FROM "audit_logs"
-		 WHERE datetime("timestamp") >= datetime(?)
-		 ORDER BY id DESC;`,
-		earliestDate,
-	);
-	const parsedLogs = (logs || []).map((row) => mapAuditLogRow(row));
-	const now = new Date();
-	const todayStart = startOfDay(now);
-	const weekStart = subDays(todayStart, 6);
-	const monthStart = startOfMonth(now);
-
-	const byUserId = new Map();
-	for (const user of users || []) {
-		byUserId.set(user.id, {
-			userId: user.id,
-			username: user.username,
-			displayName: user.displayName || null,
-			role: user.role,
-			salesToday: 0,
-			salesWeek: 0,
-			salesMonth: 0,
-			revenueHandled: 0,
-			discountCount: 0,
-			discountAmount: 0,
-			refundCount: 0,
-			repairJobsCreated: 0,
-			repairJobsCompleted: 0,
-			loginLogoutTimes: [],
-			suspiciousActions: [],
-		});
-	}
-
-	for (const log of parsedLogs) {
-		const row = byUserId.get(log.userId);
-		if (!row) {
-			continue;
-		}
-		const logDate = new Date(`${log.timestamp}`.replace(" ", "T"));
-		const isToday = logDate >= todayStart;
-		const isWeek = logDate >= weekStart;
-		const isMonth = logDate >= monthStart;
-		const nextValue = log.newValue || {};
-
-		if (log.action === "SALE_COMPLETED") {
-			if (isToday) {
-				row.salesToday += 1;
-			}
-			if (isWeek) {
-				row.salesWeek += 1;
-			}
-			if (isMonth) {
-				row.salesMonth += 1;
-			}
-			row.revenueHandled += toNumber(nextValue.finalAmount, 0);
-		}
-		if (log.action === "SALE_DISCOUNT_APPLIED") {
-			row.discountCount += 1;
-			row.discountAmount += toNumber(nextValue.discountAmount, 0);
-		}
-		if (log.action === "REFUND_ISSUED") {
-			row.refundCount += 1;
-		}
-		if (log.action === "JOB_CREATED") {
-			row.repairJobsCreated += 1;
-		}
-		if (log.action === "JOB_COMPLETED") {
-			row.repairJobsCompleted += 1;
-		}
-		if (log.action === "USER_LOGIN" || log.action === "USER_LOGOUT") {
-			row.loginLogoutTimes.push({
-				action: log.action,
-				timestamp: log.timestamp,
-			});
-		}
-		if (log.isSuspicious) {
-			row.suspiciousActions.push({
-				action: log.action,
-				timestamp: log.timestamp,
-				details: log.details,
-			});
-		}
-	}
-
-	return {
-		rows: [...byUserId.values()].map((row) => ({
-			...row,
-			revenueHandled: roundMoney(row.revenueHandled),
-			discountAmount: roundMoney(row.discountAmount),
-		})),
-	};
+	return auditService.getCashierActivityDashboard(prisma);
 };
 
 export const getAuditLogsForExport = async (filters = {}) => {
 	const prisma = await getPrismaClient();
-	const { whereSql, params } = buildAuditWhereClause(filters);
-	const rows = await prisma.$queryRawUnsafe(
-		`SELECT *
-		 FROM "audit_logs"
-		 ${whereSql}
-		 ORDER BY id DESC;`,
-		...params,
-	);
-	return (rows || []).map((row) => mapAuditLogRow(row));
+	return auditService.getAuditLogsForExport(prisma, filters);
 };
 
 export const getDashboardData = async () => {
