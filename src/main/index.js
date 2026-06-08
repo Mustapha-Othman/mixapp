@@ -1061,6 +1061,25 @@ const printRefundReceipt = async (refundId, context = {}) => {
 	});
 };
 
+const isTrustedMainWindowNavigation = (targetUrl) => {
+	try {
+		const parsedUrl = new URL(targetUrl);
+		if (parsedUrl.protocol === "file:") {
+			return true;
+		}
+		if (
+			typeof MAIN_WINDOW_VITE_DEV_SERVER_URL !== "undefined" &&
+			MAIN_WINDOW_VITE_DEV_SERVER_URL &&
+			parsedUrl.origin === new URL(MAIN_WINDOW_VITE_DEV_SERVER_URL).origin
+		) {
+			return true;
+		}
+		return false;
+	} catch {
+		return false;
+	}
+};
+
 const createWindow = () => {
 	let iconPath;
 
@@ -1087,6 +1106,13 @@ const createWindow = () => {
 			preload: path.join(__dirname, "preload.js"),
 			devTools: !app.isPackaged,
 		},
+	});
+
+	mainWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+	mainWindow.webContents.on("will-navigate", (event, targetUrl) => {
+		if (!isTrustedMainWindowNavigation(targetUrl)) {
+			event.preventDefault();
+		}
 	});
 
 	if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {

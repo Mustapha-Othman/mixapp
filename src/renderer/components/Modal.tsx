@@ -1,5 +1,5 @@
 import { X } from "lucide-react";
-import { type MouseEvent, type ReactNode, useEffect, useMemo, useRef } from "react";
+import { type MouseEvent, type ReactNode, useEffect, useId, useMemo, useRef } from "react";
 import { createTranslator } from "../../lib/lang";
 import { cn } from "../../lib/utils";
 import { useUiStore } from "../stores/uiStore";
@@ -15,10 +15,21 @@ type ModalProps = {
 	size?: string;
 };
 
+const modalStack: string[] = [];
+
 const isVisibleElement = (element: HTMLElement) => {
 	const rect = element.getBoundingClientRect();
 	return rect.width > 0 && rect.height > 0;
 };
+
+const focusableSelector = [
+	'a[href]',
+	'button:not([disabled])',
+	'textarea:not([disabled]):not([readonly])',
+	'input:not([type="hidden"]):not([disabled]):not([readonly])',
+	'select:not([disabled])',
+	'[tabindex]:not([tabindex="-1"])',
+].join(",");
 
 const isEditableElement = (
 	element: Element | null,
@@ -90,8 +101,16 @@ const focusFirstEditableControl = (container: HTMLElement) => {
 	target?.focus({ preventScroll: true });
 };
 
+const getFocusableElements = (container: HTMLElement) =>
+	Array.from(container.querySelectorAll<HTMLElement>(focusableSelector)).filter(
+		(element) => isVisibleElement(element) && !element.hasAttribute("disabled") && element.getAttribute("aria-hidden") !== "true",
+	);
+
 export default function Modal({ title, open, t, onClose, noClose = true, children, footer, size }: ModalProps) {
+	const modalId = useId();
 	const containerRef = useRef<HTMLDivElement>(null);
+	const titleId = `${modalId}-title`;
+	const previouslyFocusedRef = useRef<Element | null>(null);
 	const uiLanguage = useUiStore((state) => state.uiLanguage);
 	const fallbackTranslator = useMemo(() => createTranslator(uiLanguage), [uiLanguage]);
 	const translate = t || fallbackTranslator;
@@ -113,8 +132,51 @@ export default function Modal({ title, open, t, onClose, noClose = true, childre
 
 	useEffect(() => {
 		if (!open) return;
+		previouslyFocusedRef.current = document.activeElement;
+		modalStack.push(modalId);
+
+		return () => {
+			const stackIndex = modalStack.lastIndexOf(modalId);
+			if (stackIndex >= 0) {
+				modalStack.splice(stackIndex, 1);
+			}
+			const previousElement = previouslyFocusedRef.current;
+			if (previousElement instanceof HTMLElement && document.contains(previousElement)) {
+				previousElement.focus({ preventScroll: true });
+			}
+		};
+	}, [open, modalId]);
+
+	useEffect(() => {
+		if (!open) return;
 
 		const handleKeyDown = (e: KeyboardEvent) => {
+			if (modalStack.at(-1) !== modalId) {
+				return;
+			}
+			const container = containerRef.current;
+			if (!container) return;
+
+			if (e.key === "Tab") {
+				const focusableElements = getFocusableElements(container);
+				if (focusableElements.length < 1) {
+					e.preventDefault();
+					container.focus({ preventScroll: true });
+					return;
+				}
+				const firstElement = focusableElements[0];
+				const lastElement = focusableElements.at(-1);
+				const activeElement = document.activeElement;
+				if (e.shiftKey && activeElement === firstElement) {
+					e.preventDefault();
+					lastElement?.focus({ preventScroll: true });
+				} else if (!e.shiftKey && activeElement === lastElement) {
+					e.preventDefault();
+					firstElement.focus({ preventScroll: true });
+				}
+				return;
+			}
+
 			if (e.key === "Enter") {
 				const activeElement = document.activeElement;
 
@@ -129,9 +191,6 @@ export default function Modal({ title, open, t, onClose, noClose = true, childre
 						return;
 					}
 				}
-
-				const container = containerRef.current;
-				if (!container) return;
 
 				const buttons = Array.from(container.querySelectorAll("button"));
 
@@ -151,7 +210,7 @@ export default function Modal({ title, open, t, onClose, noClose = true, childre
 
 		window.addEventListener("keydown", handleKeyDown, true);
 		return () => window.removeEventListener("keydown", handleKeyDown, true);
-	}, [open]);
+	}, [open, modalId]);
 
 	const handleOverlayClick = (event: MouseEvent<HTMLDivElement>) => {
 		const target = event.target instanceof HTMLElement ? event.target.closest("button") : null;
@@ -175,6 +234,10 @@ export default function Modal({ title, open, t, onClose, noClose = true, childre
 		<div
 			ref={containerRef}
 			onClickCapture={handleOverlayClick}
+			role="dialog"
+			aria-modal="true"
+			aria-labelledby={titleId}
+			tabIndex={-1}
 			className="modal-overlay fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4"
 		>
 			<div
@@ -184,7 +247,9 @@ export default function Modal({ title, open, t, onClose, noClose = true, childre
 				)}
 			>
 				<div className="flex items-center justify-between border-[#2a2a35] border-b bg-(--white) px-5 py-3">
-					<h3 className="font-semibold text-2xl text-[#f1f1f3]">{title}</h3>
+					<h3 id={titleId} className="font-semibold text-2xl text-[#f1f1f3]">
+						{title}
+					</h3>
 					{noClose === true ? (
 						<button
 							type="button"
