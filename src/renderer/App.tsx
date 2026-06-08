@@ -14,23 +14,11 @@ import { format } from "date-fns";
 import {
 	AlertTriangle,
 	ArrowLeftToLine,
-	BarChart3,
-	ClipboardList,
-	FileText,
 	Globe,
 	GlobeX,
-	HandCoins,
 	Import,
 	Info,
-	Package,
-	ReceiptText,
 	RefreshCcw,
-	RotateCcw,
-	Settings2,
-	ShoppingCart,
-	Smartphone,
-	Users,
-	Wrench,
 } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
@@ -53,6 +41,14 @@ import type {
 	UnoLiteSystemApi,
 	UserRole,
 } from "../types/database";
+import {
+	NAV_ITEMS,
+	PAGE_PATHS,
+	PATH_PAGES,
+	ROLE_PAGE_ACCESS,
+	resolveRoutePath,
+	type PageKey,
+} from "./appRouteConfig";
 import AppDataEffects from "./components/AppDataEffects";
 import BootLoading from "./components/BootLoading";
 import TopBar from "./components/TopBar";
@@ -94,36 +90,7 @@ const SettingsPage = lazy(() => import("./pages/Settings"));
 
 ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, ArcElement, BarElement, Tooltip, Legend);
 
-type PageKey =
-	| "dashboard"
-	| "repairs"
-	| "repair-detail"
-	| "customers"
-	| "inventory"
-	| "purchase-orders"
-	| "pos"
-	| "invoices"
-	| "refunds"
-	| "expenses"
-	| "debts"
-	| "electronic-services"
-	| "reports"
-	| "settings"
-	| "about";
-
-export type TopLevelPageKey =
-	| "dashboard"
-	| "repairs"
-	| "inventory"
-	| "customers"
-	| "pos"
-	| "invoices"
-	| "expenses"
-	| "debts"
-	| "electronic-services"
-	| "reports"
-	| "settings"
-	| "about";
+export type { TopLevelPageKey } from "./appRouteConfig";
 
 type ToastType = "success" | "error" | "info";
 
@@ -257,145 +224,6 @@ const pinLoginSchema = z.object({
 });
 
 type PinLoginValues = z.infer<typeof pinLoginSchema>;
-
-const PAGE_PATHS: Record<PageKey, string> = {
-	dashboard: "/dashboard",
-	repairs: "/repairs",
-	"repair-detail": "/repair-detail",
-	customers: "/customers",
-	inventory: "/inventory",
-	"purchase-orders": "/purchase-orders",
-	pos: "/pos",
-	invoices: "/invoices",
-	refunds: "/refunds",
-	expenses: "/expenses",
-	debts: "/debts",
-	"electronic-services": "/electronic-services",
-	reports: "/reports",
-	settings: "/settings",
-	about: "/about",
-};
-
-const PATH_PAGES = Object.fromEntries(Object.entries(PAGE_PATHS).map(([page, path]) => [path, page])) as Record<
-	string,
-	PageKey
->;
-
-const resolveRoutePath = (pathname: string, hash: string) => {
-	if (pathname && pathname !== "/") {
-		return pathname;
-	}
-	if (hash.startsWith("#/")) {
-		const [hashPath] = hash.slice(1).split("?");
-		return hashPath || "/";
-	}
-	return pathname || "/";
-};
-
-const NAV_ITEMS: Array<{
-	key: PageKey;
-	labelKey: string;
-	icon: React.ReactNode;
-}> = [
-	{
-		key: "dashboard",
-		labelKey: "nav.dashboard",
-		icon: <BarChart3 className="h-6 w-6" />,
-	},
-	{
-		key: "repairs",
-		labelKey: "nav.repairs",
-		icon: <Wrench className="h-6 w-6" />,
-	},
-	{
-		key: "customers",
-		labelKey: "nav.customers",
-		icon: <Users className="h-6 w-6" />,
-	},
-	{
-		key: "inventory",
-		labelKey: "nav.inventory",
-		icon: <Package className="h-6 w-6" />,
-	},
-	{
-		key: "pos",
-		labelKey: "nav.pos",
-		icon: <ShoppingCart className="h-6 w-6" />,
-	},
-	{
-		key: "invoices",
-		labelKey: "nav.invoices",
-		icon: <ReceiptText className="h-6 w-6" />,
-	},
-	{
-		key: "refunds",
-		labelKey: "nav.refunds",
-		icon: <RotateCcw className="h-6 w-6" />,
-	},
-	{
-		key: "expenses",
-		labelKey: "nav.expenses",
-		icon: <ClipboardList className="h-6 w-6" />,
-	},
-	{
-		key: "debts",
-		labelKey: "nav.debts",
-		icon: <HandCoins className="h-6 w-6" />,
-	},
-	{
-		key: "electronic-services",
-		labelKey: "nav.electronicServices",
-		icon: <Smartphone className="h-6 w-6" />,
-	},
-	{
-		key: "reports",
-		labelKey: "nav.reports",
-		icon: <FileText className="h-6 w-6" />,
-	},
-	{
-		key: "settings",
-		labelKey: "nav.settings",
-		icon: <Settings2 className="h-6 w-6" />,
-	},
-	{
-		key: "about",
-		labelKey: "nav.about",
-		icon: <Info className="h-6 w-6" />,
-	},
-];
-
-const ROLE_PAGE_ACCESS: Record<UserRole, PageKey[]> = {
-	ADMIN: [
-		"dashboard",
-		"repairs",
-		"repair-detail",
-		"customers",
-		"inventory",
-		"purchase-orders",
-		"pos",
-		"invoices",
-		"refunds",
-		"expenses",
-		"debts",
-		"electronic-services",
-		"reports",
-		"settings",
-		"about",
-	],
-	CASHIER: [
-		"dashboard",
-		"customers",
-		"inventory",
-		"pos",
-		"invoices",
-		"refunds",
-		"debts",
-		"electronic-services",
-		"reports",
-		"about",
-	],
-	TECHNICIAN: ["dashboard", "repairs", "repair-detail", "customers", "inventory", "debts", "reports", "about"],
-};
 
 const isRoleAllowed = (role: UserRole | null | undefined, allowed: UserRole[]) =>
 	Boolean(role && allowed.includes(role));
