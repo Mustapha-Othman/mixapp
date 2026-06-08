@@ -1,8 +1,8 @@
+import { spawn } from "node:child_process";
 import crypto from "node:crypto";
 import fssync from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { spawn } from "node:child_process";
 
 import { app, BrowserWindow, dialog, net, shell } from "electron";
 
@@ -39,12 +39,14 @@ const ARABIC_ERROR_MESSAGES = {
 		"مسار بيانات المستخدم داخل مجلد تثبيت البرنامج. يجب نقل البيانات إلى مجلد بيانات المستخدم الآمن قبل التحديث.",
 	INSTALLER_LAUNCH_FAILED: "تعذر تشغيل مثبت التحديث. حاول تشغيل الملف يدوياً أو تواصل مع الدعم الفني.",
 	UNSUPPORTED_PLATFORM: "التحديث التلقائي متاح حالياً لإصداري ويندوز وماك فقط.",
-	DIRECT_INSTALLER_URL_REQUIRED: "رابط التحديث الحالي ليس رابط تنزيل مباشر لملف التثبيت المناسب للنظام. يرجى تحديث latest.json برابط مباشر.",
+	DIRECT_INSTALLER_URL_REQUIRED:
+		"رابط التحديث الحالي ليس رابط تنزيل مباشر لملف التثبيت المناسب للنظام. يرجى تحديث latest.json برابط مباشر.",
 };
 
 const getPlatformConfig = () => PLATFORM_CONFIG[process.platform] || null;
 const getCurrentUpdatePlatform = () => getPlatformConfig()?.platform || "unsupported";
-const getPrimaryManifestUrl = () => getPlatformConfig()?.manifestUrls[0] || `${UPDATE_BASE_URL}/unsupported/latest.json`;
+const getPrimaryManifestUrl = () =>
+	getPlatformConfig()?.manifestUrls[0] || `${UPDATE_BASE_URL}/unsupported/latest.json`;
 
 const initialStatus = () => ({
 	state: "idle",
@@ -158,7 +160,7 @@ const assertHttpsUrl = (urlValue) => {
 const assertDirectInstallerUrl = (urlValue) => {
 	const parsedUrl = new URL(assertHttpsUrl(urlValue));
 	const platformConfig = getPlatformConfig();
-	if (!platformConfig || !platformConfig.installerExtensions.some((extension) => parsedUrl.pathname.toLowerCase().endsWith(extension))) {
+	if (!platformConfig?.installerExtensions.some((extension) => parsedUrl.pathname.toLowerCase().endsWith(extension))) {
 		throw safeError("DIRECT_INSTALLER_URL_REQUIRED");
 	}
 	return parsedUrl.toString();

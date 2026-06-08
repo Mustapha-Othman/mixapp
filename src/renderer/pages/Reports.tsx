@@ -230,11 +230,7 @@ const flattenScalars = (value: JsonValue, prefix = "", output: Array<{ key: stri
 	return output;
 };
 
-const collectTables = (
-	value: JsonValue,
-	prefix = "",
-	output: Array<{ key: string; rows: Array<JsonRecord> }> = [],
-) => {
+const collectTables = (value: JsonValue, prefix = "", output: Array<{ key: string; rows: Array<JsonRecord> }> = []) => {
 	if (Array.isArray(value)) {
 		const rows = value.filter(
 			(row): row is JsonRecord => Boolean(row) && typeof row === "object" && !Array.isArray(row),
@@ -778,7 +774,8 @@ function ReportsPage() {
 
 	const formatMoney = useCallback((value: JsonValue) => money(toNumber(value, 0)), [money]);
 	const formatDate = useCallback(
-		(value: JsonValue) => formatHumanDateTime(typeof value === "string" ? value : valueLabel(value, ""), uiLanguage, "-"),
+		(value: JsonValue) =>
+			formatHumanDateTime(typeof value === "string" ? value : valueLabel(value, ""), uiLanguage, "-"),
 		[uiLanguage],
 	);
 
@@ -1660,7 +1657,7 @@ function ReportsPage() {
 							<div className="flex items-start justify-between gap-3">
 								<div className="min-w-0">
 									<p className="font-bold text-(--text) text-md">{metric.title}</p>
-									<p className="mt-2 font-semibold text-2xl text-(--text)">{formatMoney(metric.value)}</p>
+									<p className="mt-2 font-semibold text-(--text) text-2xl">{formatMoney(metric.value)}</p>
 								</div>
 								<span
 									className={cn(
@@ -1856,7 +1853,7 @@ function ReportsPage() {
 			<div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
 				<div>
 					<p className="font-semibold text-(--muted) text-sm">{t("nav.reports")}</p>
-					<h1 className="font-semibold text-2xl text-(--text)">{rp("title")}</h1>
+					<h1 className="font-semibold text-(--text) text-2xl">{rp("title")}</h1>
 					<p className="mt-1 max-w-3xl text-(--muted) text-sm">{rp("subtitle")}</p>
 				</div>
 				<button

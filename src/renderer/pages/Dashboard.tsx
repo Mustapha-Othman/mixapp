@@ -174,18 +174,17 @@ function DashboardPage() {
 		openCreateInventoryModal,
 		openCreateInvoiceModal,
 		openCreateCustomerModal,
-	} =
-		useAppActionsStore(
-			useShallow((state) => ({
-				money: state.actions.money,
-				safeDateLabel: state.actions.safeDateLabel,
-				api: state.actions.api,
-				openCreateRepairModal: state.actions.openCreateRepairModal,
-				openCreateInventoryModal: state.actions.openCreateInventoryModal,
-				openCreateInvoiceModal: state.actions.openCreateInvoiceModal,
-				openCreateCustomerModal: state.actions.openCreateCustomerModal,
-			})),
-		);
+	} = useAppActionsStore(
+		useShallow((state) => ({
+			money: state.actions.money,
+			safeDateLabel: state.actions.safeDateLabel,
+			api: state.actions.api,
+			openCreateRepairModal: state.actions.openCreateRepairModal,
+			openCreateInventoryModal: state.actions.openCreateInventoryModal,
+			openCreateInvoiceModal: state.actions.openCreateInvoiceModal,
+			openCreateCustomerModal: state.actions.openCreateCustomerModal,
+		})),
+	);
 	const [appConfig, setAppConfig] = useState<AppConfig | null>(null);
 	const [focusData, setFocusData] = useState<DashboardFocusData>(EMPTY_FOCUS_DATA);
 

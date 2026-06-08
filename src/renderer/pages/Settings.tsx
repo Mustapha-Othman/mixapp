@@ -17,7 +17,7 @@ import {
 	Trash2,
 	Upload,
 } from "lucide-react";
-import { memo, useEffect, useState } from "react";
+import { memo, useCallback, useEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { useShallow } from "zustand/react/shallow";
 import { cn } from "../../lib/utils";
@@ -358,11 +358,11 @@ function SettingsPage() {
 		}, t("license.toast.fileImported"));
 	};
 
-	const refreshUpdateStatus = async () => {
+	const refreshUpdateStatus = useCallback(async () => {
 		const status = await api.updates.getUpdateStatus();
 		setUpdateStatus(status);
 		return status;
-	};
+	}, [api]);
 
 	const checkForUpdates = () => {
 		void runTask(
@@ -700,7 +700,7 @@ function SettingsPage() {
 			removeStatusListener();
 			removeProgressListener();
 		};
-	}, [api]);
+	}, [api, refreshUpdateStatus]);
 
 	const persistStoreSettings = () => {
 		if (!isAdmin) {

@@ -1196,7 +1196,8 @@ function AppGlobalModals() {
 			nextErrors.personName = uiLanguage === "ar" ? "اسم الشخص مطلوب." : "Person name is required.";
 		}
 		if (toNumber(debtForm.totalAmount, 0) <= 0) {
-			nextErrors.totalAmount = uiLanguage === "ar" ? "المبلغ يجب أن يكون أكبر من صفر." : "Amount must be greater than zero.";
+			nextErrors.totalAmount =
+				uiLanguage === "ar" ? "المبلغ يجب أن يكون أكبر من صفر." : "Amount must be greater than zero.";
 		}
 		if (!debtForm.createdAt) {
 			nextErrors.createdAt = uiLanguage === "ar" ? "تاريخ الإنشاء مطلوب." : "Created date is required.";
@@ -3040,11 +3041,7 @@ function AppGlobalModals() {
 			) : null}
 
 			{isDebtModalOpen ? (
-				<Modal
-					title={uiLanguage === "ar" ? "إضافة دين" : "Add Debt"}
-					open={isDebtModalOpen}
-					onClose={closeDebtModal}
-				>
+				<Modal title={uiLanguage === "ar" ? "إضافة دين" : "Add Debt"} open={isDebtModalOpen} onClose={closeDebtModal}>
 					<div className="grid grid-cols-1 gap-2 md:grid-cols-2">
 						<label className="space-y-1 md:col-span-2">
 							<span className="text-[#9ca3af] text-[11px]">{uiLanguage === "ar" ? "عنوان الدين" : "Debt title"}</span>
@@ -3092,7 +3089,9 @@ function AppGlobalModals() {
 							{debtErrors.totalAmount ? <p className="text-[#ef4444] text-xs">{debtErrors.totalAmount}</p> : null}
 						</label>
 						<label className="space-y-1">
-							<span className="text-[#9ca3af] text-[11px]">{uiLanguage === "ar" ? "تاريخ الإنشاء" : "Created date"}</span>
+							<span className="text-[#9ca3af] text-[11px]">
+								{uiLanguage === "ar" ? "تاريخ الإنشاء" : "Created date"}
+							</span>
 							<input
 								type="date"
 								value={debtForm.createdAt}

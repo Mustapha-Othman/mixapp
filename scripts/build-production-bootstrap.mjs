@@ -79,10 +79,7 @@ const removeTemporaryFiles = async () => {
 };
 
 const removeBootstrapSidecars = async () => {
-	await Promise.all([
-		fs.rm(`${bootstrapPath}-shm`, { force: true }),
-		fs.rm(`${bootstrapPath}-wal`, { force: true }),
-	]);
+	await Promise.all([fs.rm(`${bootstrapPath}-shm`, { force: true }), fs.rm(`${bootstrapPath}-wal`, { force: true })]);
 };
 
 const resolveNodeCommand = () => {
@@ -101,18 +98,14 @@ const resolveNodeCommand = () => {
 
 const runPrismaPush = () => {
 	const nodeCommand = resolveNodeCommand();
-	const result = spawnSync(
-		nodeCommand,
-		[prismaCliPath, "db", "push", "--url", databaseUrl, "--accept-data-loss"],
-		{
-			cwd: projectRoot,
-			env: {
-				...process.env,
-				DATABASE_URL: databaseUrl,
-			},
-			stdio: "inherit",
+	const result = spawnSync(nodeCommand, [prismaCliPath, "db", "push", "--url", databaseUrl, "--accept-data-loss"], {
+		cwd: projectRoot,
+		env: {
+			...process.env,
+			DATABASE_URL: databaseUrl,
 		},
-	);
+		stdio: "inherit",
+	});
 	if (result.error) {
 		throw result.error;
 	}

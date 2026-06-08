@@ -24,10 +24,22 @@ const sorted = sortRepairsByDefaultQueue(rows);
 
 assertOrThrow(
 	JSON.stringify(statuses(sorted)) ===
-		JSON.stringify(["RECEIVED", "DIAGNOSING", "WAITING_PARTS", "IN_REPAIR", "IN_REPAIR", "READY", "DELIVERED", "CANCELLED"]),
+		JSON.stringify([
+			"RECEIVED",
+			"DIAGNOSING",
+			"WAITING_PARTS",
+			"IN_REPAIR",
+			"IN_REPAIR",
+			"READY",
+			"DELIVERED",
+			"CANCELLED",
+		]),
 	"Default repair queue status priority order is incorrect.",
 );
-assertOrThrow(sorted[3].id === 8 && sorted[4].id === 4, "Repairs with the same status should sort by newest date first.");
+assertOrThrow(
+	sorted[3].id === 8 && sorted[4].id === 4,
+	"Repairs with the same status should sort by newest date first.",
+);
 assertOrThrow(sorted.at(-1)?.status === "CANCELLED", "Cancelled/returned repairs should stay at the end.");
 
 console.log("Repair default sorting checks passed.");

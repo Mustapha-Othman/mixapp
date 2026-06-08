@@ -16,7 +16,7 @@ const cx = (...classes: Array<string | false | null | undefined>) => classes.fil
 
 function ToastStack({ toasts }: ToastStackProps) {
 	return (
-		<div className="fixed top-10 left-1/2 z-70 -translate-x-1/2 space-y-2">
+		<div className="pointer-events-none fixed top-10 left-1/2 z-70 -translate-x-1/2 space-y-2">
 			{toasts.map((toast) => (
 				<div
 					key={toast.id}

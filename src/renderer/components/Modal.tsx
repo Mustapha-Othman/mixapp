@@ -1,5 +1,5 @@
 import { X } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useRef } from "react";
+import { type MouseEvent, type ReactNode, useEffect, useMemo, useRef } from "react";
 import { createTranslator } from "../../lib/lang";
 import { cn } from "../../lib/utils";
 import { useUiStore } from "../stores/uiStore";
@@ -13,6 +13,81 @@ type ModalProps = {
 	t?: (key: string) => string;
 	footer?: ReactNode;
 	size?: string;
+};
+
+const isVisibleElement = (element: HTMLElement) => {
+	const rect = element.getBoundingClientRect();
+	return rect.width > 0 && rect.height > 0;
+};
+
+const isEditableElement = (
+	element: Element | null,
+): element is HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement => {
+	if (element instanceof HTMLInputElement) {
+		return !element.disabled && !element.readOnly && element.type !== "hidden";
+	}
+	if (element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement) {
+		return !element.disabled;
+	}
+	return false;
+};
+
+const isCancellationButton = (button: HTMLButtonElement) => {
+	const text = button.textContent?.toLowerCase() || "";
+	return ["cancel", "close", "clear", "back", "no", "إلغاء", "إغلاق", "مسح", "رجوع"].some((value) =>
+		text.includes(value),
+	);
+};
+
+const isPrimaryActionButton = (button: HTMLButtonElement) => {
+	if (button.disabled || !isVisibleElement(button) || isCancellationButton(button)) {
+		return false;
+	}
+	const text = button.textContent?.toLowerCase() || "";
+	const className = typeof button.className === "string" ? button.className : "";
+	if (button.type === "submit") {
+		return true;
+	}
+	if (
+		className.includes("bg-[#6366f1]") ||
+		className.includes("bg-main") ||
+		className.includes("bg-indigo") ||
+		className.includes("bg-blue") ||
+		className.includes("bg-green") ||
+		className.includes("bg-emerald")
+	) {
+		return true;
+	}
+	return [
+		"confirm",
+		"save",
+		"submit",
+		"create",
+		"update",
+		"add",
+		"ok",
+		"yes",
+		"تأكيد",
+		"حفظ",
+		"إنشاء",
+		"تحديث",
+		"إضافة",
+	].some((value) => text.includes(value));
+};
+
+const focusFirstEditableControl = (container: HTMLElement) => {
+	const activeElement = document.activeElement;
+	if (isEditableElement(activeElement) && container.contains(activeElement)) {
+		return;
+	}
+
+	const invalidSelector =
+		'input[aria-invalid="true"]:not([disabled]):not([readonly]), textarea[aria-invalid="true"]:not([disabled]):not([readonly]), select[aria-invalid="true"]:not([disabled])';
+	const fallbackSelector =
+		'input:not([type="hidden"]):not([disabled]):not([readonly]), textarea:not([disabled]):not([readonly]), select:not([disabled])';
+	const candidates = Array.from(container.querySelectorAll<HTMLElement>(`${invalidSelector}, ${fallbackSelector}`));
+	const target = candidates.find((element) => isVisibleElement(element) && isEditableElement(element));
+	target?.focus({ preventScroll: true });
 };
 
 export default function Modal({ title, open, t, onClose, noClose = true, children, footer, size }: ModalProps) {
@@ -60,47 +135,7 @@ export default function Modal({ title, open, t, onClose, noClose = true, childre
 
 				const buttons = Array.from(container.querySelectorAll("button"));
 
-				// Find candidates for submission
-				const candidates = buttons.filter((b) => {
-					if (b.disabled || b.offsetParent === null) return false;
-
-					const text = b.textContent?.toLowerCase() || "";
-					const className = b.className;
-
-					// Exclude close/cancel buttons
-					const isCancellation = ["cancel", "close", "clear", "back", "no", "إلغاء", "إغلاق", "مسح", "رجوع"].some((t) =>
-						text.includes(t),
-					);
-					if (isCancellation && !text.includes("confirm")) return false; // "confirm cancel" check
-
-					// Include if type/color/text matches
-					if (b.type === "submit") return true;
-					if (
-						className.includes("bg-[#6366f1]") ||
-						className.includes("bg-main") ||
-						className.includes("bg-indigo") ||
-						className.includes("bg-blue") ||
-						className.includes("bg-green")
-					)
-						return true;
-
-					const isConfirmation = [
-						"confirm",
-						"save",
-						"submit",
-						"create",
-						"update",
-						"add",
-						"ok",
-						"yes",
-						"تأكيد",
-						"حفظ",
-						"إنشاء",
-						"تحديث",
-						"إضافة",
-					].some((t) => text.includes(t));
-					return isConfirmation;
-				});
+				const candidates = buttons.filter(isPrimaryActionButton);
 
 				// Usually the primary action is the last button (right side)
 				const submitButton = candidates.pop();
@@ -108,6 +143,8 @@ export default function Modal({ title, open, t, onClose, noClose = true, childre
 				if (submitButton) {
 					e.preventDefault();
 					submitButton.click();
+					window.setTimeout(() => focusFirstEditableControl(container), 0);
+					window.setTimeout(() => focusFirstEditableControl(container), 150);
 				}
 			}
 		};
@@ -116,6 +153,20 @@ export default function Modal({ title, open, t, onClose, noClose = true, childre
 		return () => window.removeEventListener("keydown", handleKeyDown, true);
 	}, [open]);
 
+	const handleOverlayClick = (event: MouseEvent<HTMLDivElement>) => {
+		const target = event.target instanceof HTMLElement ? event.target.closest("button") : null;
+		if (!(target instanceof HTMLButtonElement) || !isPrimaryActionButton(target)) {
+			return;
+		}
+		const container = containerRef.current;
+		if (!container) {
+			return;
+		}
+		window.setTimeout(() => focusFirstEditableControl(container), 0);
+		window.setTimeout(() => focusFirstEditableControl(container), 150);
+		window.setTimeout(() => focusFirstEditableControl(container), 350);
+	};
+
 	if (!open) {
 		return null;
 	}
@@ -123,6 +174,7 @@ export default function Modal({ title, open, t, onClose, noClose = true, childre
 	return (
 		<div
 			ref={containerRef}
+			onClickCapture={handleOverlayClick}
 			className="modal-overlay fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4"
 		>
 			<div
@@ -131,7 +183,7 @@ export default function Modal({ title, open, t, onClose, noClose = true, childre
 					size,
 				)}
 			>
-				<div className="flex items-center justify-between border-[#2a2a35] border-b px-5 py-3 bg-(--white)">
+				<div className="flex items-center justify-between border-[#2a2a35] border-b bg-(--white) px-5 py-3">
 					<h3 className="font-semibold text-2xl text-[#f1f1f3]">{title}</h3>
 					{noClose === true ? (
 						<button
@@ -144,7 +196,7 @@ export default function Modal({ title, open, t, onClose, noClose = true, childre
 						</button>
 					) : null}
 				</div>
-				<div className="modal-scroll-area max-h-[80vh] overflow-auto p-5 bg-(--white)">{children}</div>
+				<div className="modal-scroll-area max-h-[80vh] overflow-auto bg-(--white) p-5">{children}</div>
 				{footer && <div className="modal-footer w-full rounded-b-xl bg-white p-5 dark:bg-main-black">{footer}</div>}
 			</div>
 		</div>

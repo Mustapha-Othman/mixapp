@@ -726,7 +726,7 @@ function RepairJobDetailPage() {
 		setRepairRefundAmountDraft("");
 		setRepairRefundReasonDraft("");
 	};
-	const handleOpenRepairRefundModal = () => {
+	const _handleOpenRepairRefundModal = () => {
 		if (!canIssueRefund) return;
 		const repairInvoice = selectedRepair.invoice;
 		if (!repairInvoice) {

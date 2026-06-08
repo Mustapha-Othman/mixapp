@@ -1491,7 +1491,10 @@ export type UnoLiteSystemApi = {
 		deleteService: (serviceId: number) => Promise<RepairJobService>;
 		listServiceCatalog: (filters?: RepairServiceCatalogFilters) => Promise<RepairServiceCatalogItem[]>;
 		createServiceCatalogItem: (data: RepairServiceCatalogInput) => Promise<RepairServiceCatalogItem>;
-		updateServiceCatalogItem: (id: number, data: Partial<RepairServiceCatalogInput>) => Promise<RepairServiceCatalogItem>;
+		updateServiceCatalogItem: (
+			id: number,
+			data: Partial<RepairServiceCatalogInput>,
+		) => Promise<RepairServiceCatalogItem>;
 		addPhoto: (payload: RepairPhotoInput) => Promise<RepairPhoto | CancelledResult>;
 		deletePhoto: (photoId: number) => Promise<{ ok: boolean }>;
 		refund: (

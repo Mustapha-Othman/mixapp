@@ -139,15 +139,15 @@ function TopBar({
 	const [now, setNow] = useState(() => new Date());
 	const todayText = useMemo(
 		() =>
-      new Intl.DateTimeFormat(uiLanguage === "ar" ? "ar-EG" : "en-EG", {
-        hour: "2-digit",
-        minute: "2-digit",
+			new Intl.DateTimeFormat(uiLanguage === "ar" ? "ar-EG" : "en-EG", {
+				hour: "2-digit",
+				minute: "2-digit",
 				weekday: "long",
 				day: "numeric",
 				month: "long",
-        year: "numeric",
+				year: "numeric",
 
-        numberingSystem: "sss"
+				numberingSystem: "sss",
 			}).format(now),
 		[now, uiLanguage],
 	);
@@ -329,7 +329,7 @@ function TopBar({
 									onClick={clearSearch}
 									aria-label={clearSearchLabel}
 									className={cx(
-										"absolute top-1/2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full  bg-(--danger) text-white transition hover:bg-(--danger)/70 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-main/60",
+										"absolute top-1/2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full bg-(--danger) text-white transition hover:bg-(--danger)/70 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-main/60",
 										isArabic ? "left-2" : "right-2",
 									)}
 								>

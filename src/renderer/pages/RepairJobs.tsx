@@ -1,4 +1,15 @@
-import { ClipboardList, Eye, FileText, PhoneCall, Plus, Printer, RefreshCw, SmartphoneCharging, Tag, Trash2, User, Wrench } from "lucide-react";
+import {
+	ClipboardList,
+	Eye,
+	FileText,
+	Plus,
+	Printer,
+	RefreshCw,
+	SmartphoneCharging,
+	Tag,
+	Trash2,
+	User,
+} from "lucide-react";
 import { memo, useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { cn, RepairStatus } from "../../lib/utils";
@@ -233,7 +244,7 @@ function RepairJobsPage() {
 					<div className="flex items-center gap-2">
 						<ClipboardList className="size-5 text-main" />
 						<h2 className="font-bold text-base">{t("nav.repairs")}</h2>
-						<span className="rounded border border-slate-200 px-2 py-0.5 text-[11px] dark:border-[#2a2a35] dark:text-slate-400 bg-main text-white">
+						<span className="rounded border border-slate-200 bg-main px-2 py-0.5 text-[11px] text-white dark:border-[#2a2a35] dark:text-slate-400">
 							{repairs.total} {labels.records}
 						</span>
 					</div>
@@ -249,8 +260,8 @@ function RepairJobsPage() {
 			</div>
 
 			{/* ── Filters ── */}
-			<div className="grids grid-cols-12s flex flex-wrap gap-2 rounded-md border border-slate-200 bg-white p-2 text-xs shadow-sm dark:border-[#2a2a35] dark:bg-[#17171c]">
-				<div
+			<div className="flex flex-wrap gap-2 rounded-md border border-slate-200 bg-white p-2 text-xs shadow-sm dark:border-[#2a2a35] dark:bg-[#17171c]">
+				<fieldset
 					aria-label={t("common.status")}
 					className="col-span-12 flex min-w-0 flex-wrap items-center gap-1 lg:col-span-4"
 				>
@@ -279,7 +290,7 @@ function RepairJobsPage() {
 							</button>
 						);
 					})}
-				</div>
+				</fieldset>
 				<select
 					aria-label={t("r.technician")}
 					value={repairQuery.technicianId}
@@ -352,8 +363,7 @@ function RepairJobsPage() {
 				</button>
 			</div>
 
-
-			{/* ── Ticket cards ── */}
+			{/* ── Tickets table ── */}
 			{repairs.rows.length === 0 ? (
 				<div className="flex h-56 flex-col items-center justify-center gap-3 rounded-md border border-slate-200 bg-white text-center text-slate-500 text-sm shadow-sm dark:border-[#2a2a35] dark:bg-[#17171c] dark:text-slate-400">
 					<ClipboardList className="size-10 text-slate-300 dark:text-slate-600" />
@@ -367,197 +377,217 @@ function RepairJobsPage() {
 					</button>
 				</div>
 			) : (
-				<div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-					{displayedRepairRows.map((repair: RepairJob) => {
-						const payment = getPaymentValues(repair, toNumber);
-						return (
-							// biome-ignore lint/a11y/useKeyWithClickEvents: dblclick to open detail
-							<div
-								key={repair.id}
-								onDoubleClick={() => openRepairDetail(repair.id)}
-								className="group relative flex overflow-hidden rounded-md border border-slate-200 bg-white shadow-sm transition-shadow hover:shadow-md dark:border-[#2a2a35] dark:bg-[#17171c]"
-							>
-
-
-								<div className="flex min-w-0 flex-1 flex-col gap-3 p-3">
-									{/* ── Card header: ticket # + status badge ── */}
-									<div className="flex items-start justify-between gap-2">
-										<div className="flex items-center gap-2">
-											<Tag className="size-5 shrink-0 text-main" />
-											<span className="font-bold text-main text-sm">{repair.ticketNumber}</span>
-										</div>
-										<span
-											className={cn(
-												"shrink-0 rounded border px-2 py-0.5 font-bold text-sm uppercase tracking-wide",
-												statusTone(repair.status),
-											)}
-										>
-											{RepairStatus(repair.status, t)}
-										</span>
-									</div>
-
-									{/* ── Customer + device ── */}
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-white">
-											<SmartphoneCharging className="size-5 shrink-0 text-slate-400 font-bold" />
-											<span className="truncate font-bold text-2xl">
-												{repair.deviceBrand} {repair.deviceModel}
-											</span>
-										</div>
-										<div className="flex items-center gap-1.5 text-xs">
-											<User className="size-5 shrink-0 text-slate-400" />
-											<span className="truncate font-bold">{repair.customer?.name || "—"}</span>
-										</div>
-
-									</div>
-
-									{/* ── Meta row: technician + received date ── */}
-									<div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400">
-										<span>
-											<span className="font-semibold text-slate-600 dark:text-slate-300">{labels.technician}: </span>
-											{repair.assignedTechnician?.name || "—"}
-										</span>
-										<span>
-											<span className="font-semibold text-slate-600 dark:text-slate-300">{t("r.received")}: </span>
-											{safeDateLabel(repair.receivedAt)}
-										</span>
-									</div>
-
-									{/* ── Payment row ── */}
-									<div className="flex items-center gap-2 rounded-lg border border-slate-100 bg-slate-50 px-3 py-2 text-xs dark:border-[#2a2a35] dark:bg-[#0f0f10]">
-										<span className="text-slate-500 dark:text-slate-400">{labels.paidDue}:</span>
-										<span className="font-semibold text-emerald-600 dark:text-emerald-300">{money(payment.paid)}</span>
-										<span className="text-slate-400">/</span>
-										<span
-											className={
-												payment.due > 0 ? "font-semibold text-rose-600 dark:text-rose-300" : "text-slate-400"
-											}
-										>
-											{money(payment.due)}
-										</span>
-									</div>
-
-									{/* ── Actions ── */}
-									{/* biome-ignore lint/a11y/useKeyWithClickEvents: onclick stop propagation */}
-									<div
-										className="flex flex-wrap justify-center items-center gap-1.5 border-slate-100 border-t pt-2 dark:border-[#2a2a35]"
-										onClick={(event) => event.stopPropagation()}
-									>
-										{/* Open / view */}
+				<div className="overflow-hidden rounded-md border border-slate-200 bg-white shadow-sm dark:border-[#2a2a35] dark:bg-[#17171c]">
+					<div className="overflow-x-auto">
+						<table className="w-full min-w-[1100px] border-collapse text-start text-xs">
+							<thead className="sticky top-0 z-10 border-slate-200 border-b bg-slate-50 text-slate-500 dark:border-[#2a2a35] dark:bg-[#101015] dark:text-slate-400">
+								<tr>
+									<th className="w-2 p-0" aria-label={t("common.status")} />
+									<th className="px-3 py-2 text-start font-bold">
 										<button
 											type="button"
-											onClick={() => openRepairDetail(repair.id)}
-											className="inline-flex items-center gap-1 rounded bg-main text-white border border-slate-200 px-2 py-2 text-sm! hover:bg-main/90 font-bold dark:border-[#2a2a35] dark:hover:bg-[#0f0f10]"
+											onClick={() => setSort(setRepairQuery, "ticketNumber")}
+											className="inline-flex items-center gap-1 rounded px-1 py-0.5 hover:bg-slate-100 dark:hover:bg-[#23232a]"
 										>
-											<Eye className="size-5" />
-											{labels.open}
+											<Tag className="size-3.5" />
+											{t("repair.code")}
 										</button>
-
-										{/* Quick status */}
-										<select
-											aria-label={labels.statusQuick}
-											value={getQuickStatusValue(repair)}
-											onChange={(event) => {
-												const nextStatus = event.target.value;
-												if (nextStatus === "CANCELLED") {
-													void cancelRepairFromTable(repair);
-													return;
-												}
-												if (!isRepairStatus(nextStatus)) {
-													return;
-												}
-												void runTask(async () => {
-													await api.repairs.updateStatus(repair.id, nextStatus);
-													await Promise.all([loadRepairs(), loadInvoices(), refreshBootstrap()]);
-												}, t("repairDetail.repairStatusUpdated"));
-											}}
-											className="rounded border border-slate-200 bg-white px-1 py-1 text-sm! dark:border-[#2a2a35] dark:bg-[#0f0f10]"
-										>
-											{quickStatusOptions.map((status: string) => (
-												<option key={status} value={status}>
-													{RepairStatus(status, t)}
-												</option>
-											))}
-										</select>
-
-										{/* Edit / print ticket */}
+									</th>
+									<th className="px-3 py-2 text-start font-bold">{labels.device}</th>
+									<th className="px-3 py-2 text-start font-bold">{t("common.status")}</th>
+									<th className="px-3 py-2 text-start font-bold">{labels.technician}</th>
+									<th className="px-3 py-2 text-start font-bold">
 										<button
 											type="button"
-											onClick={() => openEditRepairModal(repair)}
-											className="inline-flex items-center rounded border border-slate-200 p-2 hover:bg-slate-50 dark:border-[#2a2a35] dark:hover:bg-[#0f0f10] text-sm"
-											title={t("r.actions")}
+											onClick={() => setSort(setRepairQuery, "receivedAt")}
+											className="inline-flex items-center gap-1 rounded px-1 py-0.5 hover:bg-slate-100 dark:hover:bg-[#23232a]"
 										>
-											<FileText className="size-5" />
+											{t("r.received")}
 										</button>
-										<button
-											type="button"
-											onClick={() =>
-												void runTask(
-													() => api.repairs.generateTicketPdf(repair.id).then(() => undefined),
-													t("repairJobs.repairTicketExported"),
-												)
-											}
-											className="inline-flex items-center rounded border border-slate-200 p-2 hover:bg-slate-50 dark:border-[#2a2a35] dark:hover:bg-[#0f0f10]"
-											title="Print"
+									</th>
+									<th className="px-3 py-2 text-start font-bold">{labels.paidDue}</th>
+									<th className="px-3 py-2 text-start font-bold">{labels.statusQuick}</th>
+									<th className="px-3 py-2 text-center font-bold">{t("r.actions")}</th>
+								</tr>
+							</thead>
+							<tbody className="divide-y divide-slate-100 dark:divide-[#2a2a35]">
+								{displayedRepairRows.map((repair: RepairJob) => {
+									const payment = getPaymentValues(repair, toNumber);
+									return (
+										<tr
+											key={repair.id}
+											onDoubleClick={() => openRepairDetail(repair.id)}
+											className="group align-middle transition-colors hover:bg-slate-50 dark:hover:bg-[#101015]"
 										>
-											<Printer className="size-5" />
-										</button>
-
-										{/* Cancel / refund */}
-										<button
-											type="button"
-											title={labels.cancelRefund}
-											onClick={() => void cancelRepairFromTable(repair)}
-											className="inline-flex items-center gap-1 rounded border border-rose-200 px-2 py-2 font-semibold text-rose-700 text-sm! hover:bg-rose-50 dark:border-rose-500/30 dark:text-rose-300 dark:hover:bg-rose-500/10"
-										>
-											{labels.cancelRefund}
-										</button>
-
-										{/* Delete */}
-										<button
-											type="button"
-											onClick={() => {
-												const invoicePaidAmount = toNumber(repair.invoice?.amountPaid, 0);
-												if (
-													!window.confirm(`${t("repairJobs.deleteRepairTicketConfirm")}\n${repair.ticketNumber}`)
-												) {
-													return;
-												}
-												void runTask(
-													async () => {
-														await api.repairs.delete(repair.id);
-														if (selectedRepairId === repair.id) {
-															setSelectedRepairId(null);
-															setSelectedRepair(null);
-															setPage("repairs");
+											<td className={cn("p-0", statusStripe(repair.status))} />
+											<td className="whitespace-nowrap px-3 py-2">
+												<button
+													type="button"
+													onClick={() => openRepairDetail(repair.id)}
+													className="inline-flex items-center gap-2 font-black text-main hover:underline"
+												>
+													<Tag className="size-4" />
+													{repair.ticketNumber}
+												</button>
+											</td>
+											<td className="min-w-[260px] px-3 py-2">
+												<div className="flex min-w-0 items-start gap-2">
+													<SmartphoneCharging className="mt-0.5 size-4 shrink-0 text-slate-400" />
+													<div className="min-w-0">
+														<p className="truncate font-black text-slate-900 text-sm dark:text-slate-100">
+															{repair.deviceBrand} {repair.deviceModel}
+														</p>
+														<p className="mt-0.5 flex min-w-0 items-center gap-1 truncate text-slate-500 dark:text-slate-400">
+															<User className="size-3.5 shrink-0" />
+															<span className="truncate">{repair.customer?.name || "—"}</span>
+														</p>
+													</div>
+												</div>
+											</td>
+											<td className="whitespace-nowrap px-3 py-2">
+												<span
+													className={cn(
+														"inline-flex rounded border px-2 py-1 font-bold text-[11px]",
+														statusTone(repair.status),
+													)}
+												>
+													{RepairStatus(repair.status, t)}
+												</span>
+											</td>
+											<td className="whitespace-nowrap px-3 py-2 text-slate-600 dark:text-slate-300">
+												{repair.assignedTechnician?.name || "—"}
+											</td>
+											<td className="whitespace-nowrap px-3 py-2 text-slate-600 dark:text-slate-300">
+												{safeDateLabel(repair.receivedAt)}
+											</td>
+											<td className="whitespace-nowrap px-3 py-2">
+												<div className="inline-flex items-center gap-1 rounded border border-slate-100 bg-slate-50 px-2 py-1 dark:border-[#2a2a35] dark:bg-[#0f0f10]">
+													<span className="font-bold text-emerald-600 dark:text-emerald-300">
+														{money(payment.paid)}
+													</span>
+													<span className="text-slate-400">/</span>
+													<span
+														className={
+															payment.due > 0
+																? "font-bold text-rose-600 dark:text-rose-300"
+																: "font-bold text-slate-400"
 														}
-														await Promise.all([
-															loadRepairs(),
-															loadInvoices(),
-															loadInventory(200),
-															refreshLowStock(),
-															refreshBootstrap(),
-														]);
-													},
-													repair.invoice
-														? invoicePaidAmount > 0
-															? t("repairJobs.repairCancelledWithRefund")
-															: t("repairJobs.repairCancelledWithVoidInvoice")
-														: t("repairJobs.repairDeleted"),
-												);
-											}}
-											className="inline-flex items-center rounded border border-rose-900 bg-rose-600 p-2 text-white hover:bg-rose-500 dark:border-rose-500/30 dark:text-rose-300 dark:hover:bg-rose-500/10"
-											title="Delete"
-										>
-											<Trash2 className="size-5" />
-										</button>
-									</div>
-                </div>
-                {/* Status stripe */}
-								<div className={cn("w-2 shrink-0 self-stretch", statusStripe(repair.status))} />
-							</div>
-						);
-					})}
+													>
+														{money(payment.due)}
+													</span>
+												</div>
+											</td>
+											<td className="whitespace-nowrap px-3 py-2">
+												<select
+													aria-label={labels.statusQuick}
+													value={getQuickStatusValue(repair)}
+													onChange={(event) => {
+														const nextStatus = event.target.value;
+														if (nextStatus === "CANCELLED") {
+															void cancelRepairFromTable(repair);
+															return;
+														}
+														if (!isRepairStatus(nextStatus)) {
+															return;
+														}
+														void runTask(async () => {
+															await api.repairs.updateStatus(repair.id, nextStatus);
+															await Promise.all([loadRepairs(), loadInvoices(), refreshBootstrap()]);
+														}, t("repairDetail.repairStatusUpdated"));
+													}}
+													className="h-8 rounded border border-slate-200 bg-white px-2 text-xs dark:border-[#2a2a35] dark:bg-[#0f0f10]"
+												>
+													{quickStatusOptions.map((status: string) => (
+														<option key={status} value={status}>
+															{RepairStatus(status, t)}
+														</option>
+													))}
+												</select>
+											</td>
+											<td className="px-3 py-2">
+												<div className="flex items-center justify-center gap-1">
+													<button
+														type="button"
+														onClick={() => openRepairDetail(repair.id)}
+														className="inline-flex size-8 items-center justify-center rounded bg-main text-white hover:bg-main/90"
+														title={labels.open}
+													>
+														<Eye className="size-4" />
+													</button>
+													<button
+														type="button"
+														onClick={() => openEditRepairModal(repair)}
+														className="inline-flex size-8 items-center justify-center rounded border border-slate-200 hover:bg-slate-50 dark:border-[#2a2a35] dark:hover:bg-[#0f0f10]"
+														title={t("r.actions")}
+													>
+														<FileText className="size-4" />
+													</button>
+													<button
+														type="button"
+														onClick={() =>
+															void runTask(
+																() => api.repairs.generateTicketPdf(repair.id).then(() => undefined),
+																t("repairJobs.repairTicketExported"),
+															)
+														}
+														className="inline-flex size-8 items-center justify-center rounded border border-slate-200 hover:bg-slate-50 dark:border-[#2a2a35] dark:hover:bg-[#0f0f10]"
+														title="Print"
+													>
+														<Printer className="size-4" />
+													</button>
+													<button
+														type="button"
+														title={labels.cancelRefund}
+														onClick={() => void cancelRepairFromTable(repair)}
+														className="inline-flex size-8 items-center justify-center rounded border border-rose-200 text-rose-700 hover:bg-rose-50 dark:border-rose-500/30 dark:text-rose-300 dark:hover:bg-rose-500/10"
+													>
+														<RefreshCw className="size-4" />
+													</button>
+													<button
+														type="button"
+														onClick={() => {
+															const invoicePaidAmount = toNumber(repair.invoice?.amountPaid, 0);
+															if (
+																!window.confirm(`${t("repairJobs.deleteRepairTicketConfirm")}\n${repair.ticketNumber}`)
+															) {
+																return;
+															}
+															void runTask(
+																async () => {
+																	await api.repairs.delete(repair.id);
+																	if (selectedRepairId === repair.id) {
+																		setSelectedRepairId(null);
+																		setSelectedRepair(null);
+																		setPage("repairs");
+																	}
+																	await Promise.all([
+																		loadRepairs(),
+																		loadInvoices(),
+																		loadInventory(200),
+																		refreshLowStock(),
+																		refreshBootstrap(),
+																	]);
+																},
+																repair.invoice
+																	? invoicePaidAmount > 0
+																		? t("repairJobs.repairCancelledWithRefund")
+																		: t("repairJobs.repairCancelledWithVoidInvoice")
+																	: t("repairJobs.repairDeleted"),
+															);
+														}}
+														className="inline-flex size-8 items-center justify-center rounded bg-rose-600 text-white hover:bg-rose-500"
+														title="Delete"
+													>
+														<Trash2 className="size-4" />
+													</button>
+												</div>
+											</td>
+										</tr>
+									);
+								})}
+							</tbody>
+						</table>
+					</div>
 				</div>
 			)}
 

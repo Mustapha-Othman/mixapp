@@ -181,19 +181,17 @@ nav[aria-label="Primary"] button:active {
 
 .modal-overlay {
 	isolation: isolate;
+	pointer-events: auto;
 }
 
 .modal-panel {
-	contain: layout paint;
+	pointer-events: auto;
 	box-shadow: 0 18px 40px rgb(0 0 0 / 0.28);
 }
 
 .modal-scroll-area {
-	contain: layout paint;
 	overscroll-behavior: contain;
 	scroll-behavior: auto !important;
-	will-change: scroll-position;
-	transform: translateZ(0);
 }
 
 .modal-scroll-area * {
