@@ -3084,8 +3084,23 @@ const findOrCreateWalkInCustomer = async (prisma) => {
 
 const createStockAdjustment = async (prisma, payload) => {
 	const auditUser = resolveAuditUser(payload);
+	const inventoryItemId = toPositiveInteger(payload.inventoryItemId, "Inventory item id");
+	const delta = toNumber(payload.delta, 0);
+	let quantityBefore = payload.quantityBefore ?? null;
+	let quantityAfter = payload.quantityAfter ?? null;
+	if (quantityBefore === null || quantityAfter === null) {
+		const item = await prisma.inventoryItem.findUnique({
+			where: { id: inventoryItemId },
+			select: { quantity: true },
+		});
+		if (item) {
+			const currentQuantity = toNumber(item.quantity, 0);
+			quantityAfter = quantityAfter ?? currentQuantity;
+			quantityBefore = quantityBefore ?? currentQuantity - delta;
+		}
+	}
 	const unitCost = roundMoney(payload.unitCost ?? 0);
-	const totalCost = roundMoney(payload.totalCost ?? Math.abs(toNumber(payload.delta, 0)) * unitCost);
+	const totalCost = roundMoney(payload.totalCost ?? Math.abs(delta) * unitCost);
 	const rows = await prisma.$queryRawUnsafe(
 		`INSERT INTO "StockAdjustmentLog"
 		 ("inventoryItemId", "delta", "reason", "note", "relatedRepairJobId", "relatedSaleId",
@@ -3093,14 +3108,14 @@ const createStockAdjustment = async (prisma, payload) => {
 		  "referenceType", "referenceId", "userId", "userName", "createdAt")
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
 		 RETURNING *;`,
-		toPositiveInteger(payload.inventoryItemId, "Inventory item id"),
-		toNumber(payload.delta, 0),
+		inventoryItemId,
+		delta,
 		normalizeText(payload.reason),
 		asNullableText(payload.note),
 		payload.relatedRepairJobId || null,
 		payload.relatedSaleId || null,
-		payload.quantityBefore ?? null,
-		payload.quantityAfter ?? null,
+		quantityBefore,
+		quantityAfter,
 		unitCost,
 		totalCost,
 		asNullableText(payload.referenceType),
