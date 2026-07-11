@@ -43,7 +43,9 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          # electron, @electron/rebuild, and node-gyp no longer support Node 20.
+          # Pin the minimum compatible release so native Windows builds stay reproducible.
+          node-version: '22.22.2'
 
       - name: Install dependencies
         run: |
