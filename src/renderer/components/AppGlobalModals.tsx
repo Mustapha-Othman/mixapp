@@ -2333,6 +2333,7 @@ function AppGlobalModals() {
 					title={editingInventoryId ? t("inventory.editInventoryItem") : t("inventory.addInventoryItem")}
 					open={isInventoryModalOpen}
 					onClose={closeInventoryModal}
+					submitOnEnter={false}
 					t={t}
 					footer={
 						<button

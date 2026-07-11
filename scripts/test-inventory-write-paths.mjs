@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
+import Database from "better-sqlite3";
 import { app } from "electron";
 import { createTestDiagnostics } from "./test-infra-diagnostics.mjs";
 
@@ -173,6 +174,30 @@ const run = async () => {
 	diagnostics.log("database:initialize:start");
 	await initializeDatabase();
 	diagnostics.log("database:initialize:done");
+	diagnostics.log("database:legacy-duplicate-barcode-repair:start");
+	await closeDatabase();
+	const legacyDatabase = new Database(testDbPath);
+	legacyDatabase.exec(`
+		DROP TRIGGER IF EXISTS "InventoryItem_barcode_unique_insert";
+		DROP TRIGGER IF EXISTS "InventoryItem_barcode_unique_update";
+		DROP INDEX IF EXISTS "InventoryItem_barcode_nocase_key";
+		DROP INDEX IF EXISTS "InventoryItem_barcode_key";
+		INSERT INTO "InventoryItem"
+			("name", "sku", "barcode", "category", "type", "costPrice", "sellPrice", "quantity", "minQuantity", "createdAt", "updatedAt")
+		VALUES
+			('Legacy Barcode Original', 'LEGACY-BAR-ORIGINAL', ' LEGACY-DUP-BAR ', 'Other', 'BOTH', 1, 2, 1, 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+			('Legacy Barcode Duplicate', 'LEGACY-BAR-DUPLICATE', 'legacy-dup-bar', 'Other', 'BOTH', 1, 2, 1, 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
+	`);
+	legacyDatabase.close();
+	await initializeDatabase();
+	const repairedLegacyBarcodeItems = rowsOf(
+		await getInventory({ search: "Legacy Barcode", page: 1, pageSize: 20 }),
+	);
+	const repairedLegacyOriginal = repairedLegacyBarcodeItems.find((item) => item.sku === "LEGACY-BAR-ORIGINAL");
+	const repairedLegacyDuplicate = repairedLegacyBarcodeItems.find((item) => item.sku === "LEGACY-BAR-DUPLICATE");
+	assert.equal(repairedLegacyOriginal?.barcode, "LEGACY-DUP-BAR");
+	assert.equal(repairedLegacyDuplicate?.barcode, null);
+	diagnostics.log("database:legacy-duplicate-barcode-repair:done");
 	diagnostics.log("test-actor:resolve:start");
 	const adminUser = (await getAuthUsers()).find((user) => user.username === "admin");
 	assert.ok(adminUser?.id, "Default admin user should exist for audit attribution and PIN-protected returns.");
@@ -238,6 +263,17 @@ const run = async () => {
 			"Duplicate SKU validation should remain intact.",
 		);
 		await assert.rejects(
+			() =>
+				createItem(token, {
+					name: `Duplicate Barcode Probe ${token}`,
+					sku: `DUP-BAR-${token}`,
+					barcode: generatedSkuItem.barcode.toLowerCase(),
+					category: categoryA.name,
+				}),
+			/barcode .* already exists/i,
+			"Duplicate barcode validation should reject case-insensitive matches.",
+		);
+		await assert.rejects(
 			() => createInventoryItem({ name: "", sku: "", category: categoryA.name }),
 			/name and SKU are required/i,
 			"Required-name validation should remain intact.",
@@ -267,6 +303,18 @@ const run = async () => {
 		await assertInventorySearchFinds(updatedItem.id, "UpdatedBrand", "Updated item should be searchable by brand.");
 		assert.equal((await getInventoryByCode(`UPDATED-BAR-${token}`)).id, updatedItem.id);
 		await assertAudit({ action: "PRODUCT_UPDATED", module: "Inventory", search: updatedItem.name, entityId: updatedItem.id });
+
+		const barcodeCollisionItem = await createItem(token, {
+			name: `Barcode Collision ${token}`,
+			sku: `BAR-COLLISION-${token}`,
+			barcode: `COLLISION-${token}`,
+			category: categoryA.name,
+		});
+		await assert.rejects(
+			() => updateInventoryItem(barcodeCollisionItem.id, { barcode: updatedItem.barcode.toLowerCase() }),
+			/barcode .* already exists/i,
+			"Updating an item should not allow another item's barcode.",
+		);
 
 		const disabledItem = await createItem(token, {
 			name: `Disabled Inventory ${token}`,

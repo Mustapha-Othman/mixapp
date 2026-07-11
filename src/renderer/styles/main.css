@@ -877,9 +877,7 @@ html[data-theme="dark"] .settings-status-badge.is-inactive {
     white-space: nowrap !important;
   }
   .barcode-center-print-root {
-    display: flex !important;
-    flex-wrap: wrap !important;
-    align-content: flex-start !important;
+    display: block !important;
     gap: 0 !important;
     padding: 0 !important;
   }
@@ -890,7 +888,7 @@ html[data-theme="dark"] .settings-status-badge.is-inactive {
     align-items: center !important;
     justify-content: center !important;
     overflow: hidden !important;
-    border: 0.25pt dashed #bbb !important;
+    border: 0 !important;
     padding: 1.2mm !important;
     page-break-inside: avoid !important;
     break-inside: avoid !important;
@@ -898,6 +896,10 @@ html[data-theme="dark"] .settings-status-badge.is-inactive {
     font-size: 7pt !important;
     line-height: 1.15 !important;
     text-align: center !important;
+  }
+  .barcode-center-print-label:not(:last-child) {
+    break-after: page !important;
+    page-break-after: always !important;
   }
   .barcode-center-print-label svg {
     display: block !important;

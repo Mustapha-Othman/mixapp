@@ -19,6 +19,25 @@ import { attachInventoryCategories } from "./inventoryLookupService.js";
 
 const DEFAULT_PRICE_CHANGE_REASON = "تغير سعر";
 
+const assertUniqueInventoryBarcode = async (prisma, barcode, excludedInventoryItemId = null) => {
+	if (!barcode) {
+		return;
+	}
+	const duplicateRows = await prisma.$queryRawUnsafe(
+		`SELECT "id"
+		 FROM "InventoryItem"
+		 WHERE TRIM(COALESCE("barcode", '')) = ? COLLATE NOCASE
+		   AND (? IS NULL OR "id" <> ?)
+		 LIMIT 1;`,
+		barcode,
+		excludedInventoryItemId,
+		excludedInventoryItemId,
+	);
+	if (Array.isArray(duplicateRows) && duplicateRows.length > 0) {
+		throw new Error(`An inventory item with barcode "${barcode}" already exists.`);
+	}
+};
+
 const syncInventoryItemCategoryLinks = async (prisma, inventoryItemId, categories = []) => {
 	const itemId = toPositiveInteger(inventoryItemId, "Inventory item id");
 	const normalizedCategories = normalizeInventoryCategoryValues(categories);
@@ -75,6 +94,7 @@ export const createInventoryCrudService = ({
 			throw new Error("Inventory item name and SKU are required.");
 		}
 		const inventoryType = normalizeInventoryType(payload.type, "BOTH");
+		const barcode = asNullableText(payload.barcode);
 
 		const quantity = payload.quantity !== undefined ? toNonNegativeInteger(payload.quantity, "Quantity") : 1;
 		const minQuantity = toPositiveInteger(payload.minQuantity || 1, "Minimum quantity");
@@ -109,12 +129,13 @@ export const createInventoryCrudService = ({
 		if (existingByName) {
 			throw new Error(`An inventory item with the name "${name}" already exists.`);
 		}
+		await assertUniqueInventoryBarcode(prisma, barcode);
 
 		const item = await prisma.inventoryItem.create({
 			data: {
 				name,
 				sku,
-				barcode: asNullableText(payload.barcode),
+				barcode,
 				imagePath,
 				category: categoryNames[0],
 				type: inventoryType,
@@ -180,6 +201,7 @@ export const createInventoryCrudService = ({
 		const inventoryId = toPositiveInteger(id, "Inventory item id");
 		const name = payload.name !== undefined ? normalizeText(payload.name) : undefined;
 		const sku = payload.sku !== undefined ? normalizeText(payload.sku) : undefined;
+		const barcode = payload.barcode !== undefined ? asNullableText(payload.barcode) : undefined;
 		if (payload.name !== undefined && !name) {
 			throw new Error("Inventory item name cannot be empty.");
 		}
@@ -265,13 +287,16 @@ export const createInventoryCrudService = ({
 					throw new Error(`An inventory item with the name "${name}" already exists.`);
 				}
 			}
+			if (barcode) {
+				await assertUniqueInventoryBarcode(tx, barcode, inventoryId);
+			}
 
 			const updated = await tx.inventoryItem.update({
 				where: { id: inventoryId },
 				data: {
 					name,
 					sku,
-					barcode: payload.barcode !== undefined ? asNullableText(payload.barcode) : undefined,
+					barcode,
 					imagePath: payload.imagePath !== undefined ? imagePath : undefined,
 					category: categoryNames ? categoryNames[0] : undefined,
 					type: inventoryType || undefined,

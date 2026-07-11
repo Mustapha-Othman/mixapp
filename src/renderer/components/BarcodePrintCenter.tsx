@@ -61,6 +61,8 @@ type Props = {
 const STORAGE_KEY = "unolite.barcode-print-center.settings.v1";
 const SAVED_KEY = "unolite.barcode-print-center.templates.v1";
 const PAGE_SIZE = 100;
+const MIN_LABEL_SIZE_MM = 10;
+const MAX_LABEL_SIZE_MM = 300;
 
 const PRESETS: Record<Exclude<LabelPreset, "CUSTOM">, { widthMm: number; heightMm: number }> = {
 	SMALL: { widthMm: 35, heightMm: 20 },
@@ -115,7 +117,47 @@ const readJson = <T,>(key: string, fallback: T): T => {
 	}
 };
 
+const reconcilePresetWithDimensions = (settings: PrintCenterSettings): PrintCenterSettings => {
+	if (settings.preset === "CUSTOM") return settings;
+	const preset = PRESETS[settings.preset];
+	if (!preset || preset.widthMm !== settings.widthMm || preset.heightMm !== settings.heightMm) {
+		return { ...settings, preset: "CUSTOM" };
+	}
+	return settings;
+};
+
 const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+const clampLabelMeasurement = (value: number, fallback: number) => {
+	if (!Number.isFinite(value)) return fallback;
+	return Math.min(MAX_LABEL_SIZE_MM, Math.max(MIN_LABEL_SIZE_MM, value));
+};
+const getPrintableSettings = (settings: PrintCenterSettings): PrintCenterSettings => {
+	const widthMm = clampLabelMeasurement(settings.widthMm, DEFAULT_SETTINGS.widthMm);
+	const heightMm = clampLabelMeasurement(settings.heightMm, DEFAULT_SETTINGS.heightMm);
+	const maxMarginMm = Math.max(0, Math.min(widthMm, heightMm) / 4);
+	const marginMm = Number.isFinite(settings.marginMm) ? Math.min(maxMarginMm, Math.max(0, settings.marginMm)) : 0;
+	return { ...settings, widthMm, heightMm, marginMm };
+};
+const createPrintPageStyle = (settings: PrintCenterSettings) => {
+	const style = document.createElement("style");
+	style.dataset.barcodePrintPage = "true";
+	style.textContent = `
+		@page {
+			size: ${settings.widthMm}mm ${settings.heightMm}mm;
+			margin: 0;
+		}
+		@media print {
+			html,
+			body,
+			.print-only-content.barcode-center-print-root {
+				width: ${settings.widthMm}mm !important;
+				min-width: ${settings.widthMm}mm !important;
+				max-width: ${settings.widthMm}mm !important;
+			}
+		}
+	`;
+	return style;
+};
 const text = (item: InventoryItem, key: "category" | "brand") => `${item[key] || ""}`.trim();
 const categories = (item: InventoryItem) =>
 	Array.isArray(item.categories) && item.categories.length > 0 ? item.categories.join(" | ") : `${item.category || ""}`;
@@ -197,7 +239,9 @@ export default function BarcodePrintCenter({
 	uiLanguage,
 }: Props) {
 	const localText = useCallback((en: string, ar: string) => (uiLanguage === "ar" ? ar : en), [uiLanguage]);
-	const [settings, setSettings] = useState(() => readJson(STORAGE_KEY, DEFAULT_SETTINGS));
+	const [settings, setSettings] = useState(() =>
+		reconcilePresetWithDimensions(readJson(STORAGE_KEY, DEFAULT_SETTINGS)),
+	);
 	const [items, setItems] = useState<InventoryItem[]>([]);
 	const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
 	const [customCopies, setCustomCopies] = useState<Record<number, number>>({});
@@ -306,18 +350,21 @@ export default function BarcodePrintCenter({
 	const print = async () => {
 		if (printing || labelCount < 1) return;
 		setPrinting(true);
+		const printSettings = getPrintableSettings(settings);
 		const wrapper = document.createElement("div");
 		wrapper.className = "print-only-content barcode-center-print-root";
+		const printPageStyle = createPrintPageStyle(printSettings);
 		try {
 			let generated = 0;
 			for (const item of filteredItems) {
 				for (let copy = 0; copy < copiesFor(item); copy += 1) {
-					const label = await buildLabel(item, settings, money, shopName);
+					const label = await buildLabel(item, printSettings, money, shopName);
 					if (label) wrapper.appendChild(label);
 					generated += 1;
 					if (generated % 100 === 0) await nextFrame();
 				}
 			}
+			document.head.appendChild(printPageStyle);
 			document.body.appendChild(wrapper);
 			await api.inventory.barcodePrinted({
 				inventoryItemId: initialItem?.id || null,
@@ -327,13 +374,16 @@ export default function BarcodePrintCenter({
 			});
 			const cleanup = () => {
 				wrapper.remove();
+				printPageStyle.remove();
 				setPrinting(false);
 				window.removeEventListener("afterprint", cleanup);
 			};
 			window.addEventListener("afterprint", cleanup);
+			await nextFrame();
 			window.print();
 		} catch {
 			wrapper.remove();
+			printPageStyle.remove();
 			setPrinting(false);
 		}
 	};
@@ -401,22 +451,38 @@ export default function BarcodePrintCenter({
 						<Field
 							label={localText("Width (mm)", "العرض (مم)")}
 							type="number"
+							min={MIN_LABEL_SIZE_MM}
+							max={MAX_LABEL_SIZE_MM}
+							step={0.1}
 							value={settings.widthMm}
-							onChange={(value) => update("widthMm", Number(value))}
+							onChange={(value) =>
+								setSettings((current) => ({ ...current, preset: "CUSTOM", widthMm: Number(value) }))
+							}
 						/>
 						<Field
 							label={localText("Height (mm)", "الارتفاع (مم)")}
 							type="number"
+							min={MIN_LABEL_SIZE_MM}
+							max={MAX_LABEL_SIZE_MM}
+							step={0.1}
 							value={settings.heightMm}
-							onChange={(value) => update("heightMm", Number(value))}
+							onChange={(value) =>
+								setSettings((current) => ({ ...current, preset: "CUSTOM", heightMm: Number(value) }))
+							}
 						/>
 						<Field
 							label={localText("Inner margin (mm)", "الهامش الداخلي (مم)")}
 							type="number"
+							min={0}
+							step={0.1}
 							value={settings.marginMm}
 							onChange={(value) => update("marginMm", Number(value))}
 						/>
-						<Select label="DPI" value={`${settings.dpi}`} onChange={(value) => update("dpi", Number(value))}>
+						<Select
+							label={localText("Printer DPI (reference)", "دقة الطابعة DPI (مرجعية)")}
+							value={`${settings.dpi}`}
+							onChange={(value) => update("dpi", Number(value))}
+						>
 							<option value="203">203 DPI</option>
 							<option value="300">300 DPI</option>
 							<option value="600">600 DPI</option>
@@ -686,6 +752,12 @@ export default function BarcodePrintCenter({
 							</span>
 							<span>{loading ? localText("Loading...", "تحميل...") : localText("Ready", "جاهز")}</span>
 						</div>
+						<p className="mt-2 text-slate-500 text-xs dark:text-[#9ca3af]">
+							{localText(
+								"For best results, keep print scale at 100% and printer margins disabled.",
+								"لأفضل نتيجة، اجعل مقياس الطباعة 100% وألغِ هوامش الطابعة.",
+							)}
+						</p>
 					</section>
 					<section className="space-y-2 rounded-lg border border-slate-200 p-3 dark:border-[#2a2a35]">
 						<div className="flex gap-2">
@@ -703,7 +775,7 @@ export default function BarcodePrintCenter({
 							<div key={name} className="flex items-center gap-2">
 								<button
 									type="button"
-									onClick={() => setSettings(value)}
+									onClick={() => setSettings(reconcilePresetWithDimensions(value))}
 									className="flex-1 truncate text-start text-main"
 								>
 									{name}
@@ -768,19 +840,53 @@ function Field({
 	value,
 	onChange,
 	type = "text",
+	min,
+	max,
+	step,
 }: {
 	label: string;
 	value: string | number;
 	onChange: (value: string) => void;
 	type?: string;
+	min?: number;
+	max?: number;
+	step?: number;
 }) {
+	const [numberDraft, setNumberDraft] = useState(() => `${value}`);
+	const isNumberInputFocusedRef = useRef(false);
+
+	useEffect(() => {
+		if (type === "number" && !isNumberInputFocusedRef.current) {
+			setNumberDraft(`${value}`);
+		}
+	}, [type, value]);
+
 	return (
 		<label className="space-y-1">
 			<span className="block font-bold text-xs">{label}</span>
 			<input
 				type={type}
-				value={value}
-				onChange={(event) => onChange(event.target.value)}
+				min={min}
+				max={max}
+				step={step}
+				value={type === "number" ? numberDraft : value}
+				onFocus={() => {
+					if (type === "number") isNumberInputFocusedRef.current = true;
+				}}
+				onBlur={() => {
+					if (type !== "number") return;
+					isNumberInputFocusedRef.current = false;
+					if (!numberDraft.trim()) setNumberDraft(`${value}`);
+				}}
+				onChange={(event) => {
+					const nextValue = event.target.value;
+					if (type === "number") {
+						setNumberDraft(nextValue);
+						if (nextValue.trim()) onChange(nextValue);
+						return;
+					}
+					onChange(nextValue);
+				}}
 				className="w-full rounded border border-slate-200 bg-white px-2 py-2 dark:border-[#2a2a35] dark:bg-[#111116]"
 			/>
 		</label>

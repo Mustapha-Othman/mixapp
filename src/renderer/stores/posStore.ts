@@ -256,6 +256,14 @@ export const usePosStore = create<PosStoreState>((set) => ({
 		set((state) => {
 			const nextCart = withUpdater(nextValue, state.cart);
 			writeStoredCart(nextCart);
+			if (nextCart.length < 1) {
+				return {
+					cart: nextCart,
+					cashTendered: "",
+					splitPayments: [],
+					posDebitPaidAmount: "",
+				};
+			}
 			return { cart: nextCart };
 		}),
 	triggerPosProductsRefresh: () => set((state) => ({ posProductsRefreshKey: state.posProductsRefreshKey + 1 })),

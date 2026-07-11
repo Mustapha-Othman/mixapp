@@ -2274,6 +2274,83 @@ const ensureInventoryCategorySchema = async (prisma) => {
 	await prisma.$executeRawUnsafe(
 		`CREATE INDEX IF NOT EXISTS "InventoryItem_barcode_idx" ON "InventoryItem"("barcode");`,
 	);
+	await prisma.$executeRawUnsafe(`DROP TRIGGER IF EXISTS "InventoryItem_barcode_unique_insert";`);
+	await prisma.$executeRawUnsafe(`DROP TRIGGER IF EXISTS "InventoryItem_barcode_unique_update";`);
+	const duplicateBarcodeRows = await prisma.$queryRawUnsafe(`
+		SELECT COUNT(*) AS "count"
+		FROM (
+			SELECT ROW_NUMBER() OVER (
+				PARTITION BY TRIM("barcode") COLLATE NOCASE
+				ORDER BY CASE WHEN "deletedAt" IS NULL THEN 0 ELSE 1 END, "id"
+			) AS "duplicatePosition"
+			FROM "InventoryItem"
+			WHERE "barcode" IS NOT NULL AND TRIM("barcode") <> ''
+		)
+		WHERE "duplicatePosition" > 1;
+	`);
+	const repairedDuplicateBarcodeCount = Number(duplicateBarcodeRows?.[0]?.count || 0);
+	await prisma.$executeRawUnsafe(`
+		UPDATE "InventoryItem"
+		SET "barcode" = NULL
+		WHERE "id" IN (
+			SELECT "id"
+			FROM (
+				SELECT
+					"id",
+					ROW_NUMBER() OVER (
+						PARTITION BY TRIM("barcode") COLLATE NOCASE
+						ORDER BY CASE WHEN "deletedAt" IS NULL THEN 0 ELSE 1 END, "id"
+					) AS "duplicatePosition"
+				FROM "InventoryItem"
+				WHERE "barcode" IS NOT NULL AND TRIM("barcode") <> ''
+			)
+			WHERE "duplicatePosition" > 1
+		);
+	`);
+	await prisma.$executeRawUnsafe(`
+		UPDATE "InventoryItem"
+		SET "barcode" = CASE WHEN TRIM("barcode") = '' THEN NULL ELSE TRIM("barcode") END
+		WHERE "barcode" IS NOT NULL;
+	`);
+	await prisma.$executeRawUnsafe(
+		`CREATE UNIQUE INDEX IF NOT EXISTS "InventoryItem_barcode_nocase_key"
+		 ON "InventoryItem"("barcode" COLLATE NOCASE)
+		 WHERE "barcode" IS NOT NULL AND TRIM("barcode") <> '';`,
+	);
+	if (repairedDuplicateBarcodeCount > 0) {
+		console.warn(
+			`Cleared duplicate barcodes from ${repairedDuplicateBarcodeCount} inventory item(s) while preserving the original item.`,
+		);
+	}
+	await prisma.$executeRawUnsafe(`
+		CREATE TRIGGER IF NOT EXISTS "InventoryItem_barcode_unique_insert"
+		BEFORE INSERT ON "InventoryItem"
+		WHEN NEW."barcode" IS NOT NULL
+		 AND TRIM(NEW."barcode") <> ''
+		 AND EXISTS (
+			SELECT 1
+			FROM "InventoryItem"
+			WHERE TRIM(COALESCE("barcode", '')) = TRIM(NEW."barcode") COLLATE NOCASE
+		 )
+		BEGIN
+			SELECT RAISE(ABORT, 'An inventory item with this barcode already exists.');
+		END;
+	`);
+	await prisma.$executeRawUnsafe(`
+		CREATE TRIGGER IF NOT EXISTS "InventoryItem_barcode_unique_update"
+		BEFORE UPDATE OF "barcode" ON "InventoryItem"
+		WHEN NEW."barcode" IS NOT NULL
+		 AND TRIM(NEW."barcode") <> ''
+		 AND EXISTS (
+			SELECT 1
+			FROM "InventoryItem"
+			WHERE "id" <> OLD."id"
+			  AND TRIM(COALESCE("barcode", '')) = TRIM(NEW."barcode") COLLATE NOCASE
+		 )
+		BEGIN
+			SELECT RAISE(ABORT, 'An inventory item with this barcode already exists.');
+		END;
+	`);
 	await prisma.$executeRawUnsafe(
 		`CREATE INDEX IF NOT EXISTS "InventoryItem_updatedAt_idx" ON "InventoryItem"("updatedAt");`,
 	);

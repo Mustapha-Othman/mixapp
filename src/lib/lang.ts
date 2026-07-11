@@ -3747,6 +3747,10 @@ export const UI_TRANSLATIONS: TranslationNode = {
 			en: 'An inventory item with the name "{name}" already exists.',
 			ar: 'يوجد صنف بالفعل بالاسم "{name}".',
 		},
+		inventoryDuplicateBarcode: {
+			en: 'An inventory item with barcode "{barcode}" already exists.',
+			ar: 'يوجد منتج آخر بنفس الباركود "{barcode}". استخدم باركود مختلفًا.',
+		},
 		inventoryDuplicateDetails: {
 			en: 'An inventory item with these details already exists (SKU: "{sku}").',
 			ar: 'يوجد صنف بالفعل بنفس التفاصيل (SKU: "{sku}").',
@@ -4409,6 +4413,15 @@ const resolveErrorMessage = (message: string): ErrorResolution => {
 			type: "validation",
 			field: "name",
 			values: { name: match[1] },
+		};
+	}
+
+	match = normalizedMessage.match(/^An inventory item with barcode "(.+)" already exists\.$/i);
+	if (match) {
+		return {
+			key: "validation.inventoryDuplicateBarcode",
+			type: "validation",
+			values: { barcode: match[1] },
 		};
 	}
 

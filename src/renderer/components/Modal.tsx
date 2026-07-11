@@ -13,6 +13,7 @@ type ModalProps = {
 	t?: (key: string) => string;
 	footer?: ReactNode;
 	size?: string;
+	submitOnEnter?: boolean;
 };
 
 const modalStack: string[] = [];
@@ -106,7 +107,17 @@ const getFocusableElements = (container: HTMLElement) =>
 		(element) => isVisibleElement(element) && !element.hasAttribute("disabled") && element.getAttribute("aria-hidden") !== "true",
 	);
 
-export default function Modal({ title, open, t, onClose, noClose = true, children, footer, size }: ModalProps) {
+export default function Modal({
+	title,
+	open,
+	t,
+	onClose,
+	noClose = true,
+	children,
+	footer,
+	size,
+	submitOnEnter = true,
+}: ModalProps) {
 	const modalId = useId();
 	const containerRef = useRef<HTMLDivElement>(null);
 	const titleId = `${modalId}-title`;
@@ -177,7 +188,7 @@ export default function Modal({ title, open, t, onClose, noClose = true, childre
 				return;
 			}
 
-			if (e.key === "Enter") {
+			if (e.key === "Enter" && submitOnEnter) {
 				const activeElement = document.activeElement;
 
 				// Don't trigger if we're in a textarea or already on a button/link
@@ -210,7 +221,7 @@ export default function Modal({ title, open, t, onClose, noClose = true, childre
 
 		window.addEventListener("keydown", handleKeyDown, true);
 		return () => window.removeEventListener("keydown", handleKeyDown, true);
-	}, [open, modalId]);
+	}, [open, modalId, submitOnEnter]);
 
 	const handleOverlayClick = (event: MouseEvent<HTMLDivElement>) => {
 		const target = event.target instanceof HTMLElement ? event.target.closest("button") : null;

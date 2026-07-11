@@ -163,7 +163,7 @@ model InventoryItem {
   id               Int                  @id @default(autoincrement())
   name             String
   sku              String               @unique
-  barcode          String?
+  barcode          String?              @unique
   imagePath        String?
   category         String
   type             InventoryType
