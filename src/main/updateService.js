@@ -1,4 +1,3 @@
-import { spawn } from "node:child_process";
 import crypto from "node:crypto";
 import fssync from "node:fs";
 import fs from "node:fs/promises";
@@ -527,18 +526,13 @@ export const createUpdateService = ({ backupDatabaseTo }) => {
 			const backupPath = await ensureUpdateBackup({ backupDatabaseTo });
 			setStatus({ state: "ready-to-install", backupPath, error: null });
 			try {
-				if (process.platform === "win32") {
-					const child = spawn(status.downloadedFilePath, [], {
-						detached: true,
-						stdio: "ignore",
-						windowsHide: false,
-					});
-					child.unref();
-				} else {
-					const openError = await shell.openPath(status.downloadedFilePath);
-					if (openError) {
-						throw new Error(openError);
-					}
+				// Use the operating-system shell on Windows so NSIS can request UAC
+				// elevation normally. child_process.spawn reports launch failures via
+				// an asynchronous `error` event, which escaped this try/catch and caused
+				// an uncaught main-process exception instead of a recoverable update error.
+				const openError = await shell.openPath(status.downloadedFilePath);
+				if (openError) {
+					throw new Error(openError);
 				}
 			} catch (error) {
 				throw safeError("INSTALLER_LAUNCH_FAILED", null, error instanceof Error ? error.message : `${error ?? ""}`);

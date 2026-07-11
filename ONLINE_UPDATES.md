@@ -131,7 +131,7 @@ The updater is manifest-based. To move hosting later:
 ## Safety Model
 
 - Renderer never downloads or executes installers directly.
-- Main process fetches `latest.json`, downloads the installer, verifies optional SHA-256, creates a pre-install backup, launches the NSIS installer, and quits the app.
+- Main process fetches `latest.json`, downloads the installer, verifies optional SHA-256, creates a pre-install backup, launches the NSIS installer through the Windows shell so UAC can run normally, and quits the app only after the shell accepts the launch.
 - Installation is not silent by default.
 - User data remains in `app.getPath("userData")`, outside the installation directory.
 - Runtime database, settings, license files, uploads, product images, repair images, and update backups are not stored in the application installation folder.
