@@ -259,7 +259,7 @@ table {
 }
 
 .appbg {
-  @apply dark:bg-black! bg-gray-100! dark:bg-[url('/img/darkbg.png')] bg-[url('/img/lightbg.png')] bg-cover bg-center bg-no-repeat;
+  @apply dark:bg-black! bg-gray-100! dark:bg-[url('../../../public/img/darkbg.webp')] bg-[url('../../../public/img/lightbg.webp')] bg-cover bg-center bg-no-repeat;
 }
 
 /* Settings readability: labels large, fields/body text medium */

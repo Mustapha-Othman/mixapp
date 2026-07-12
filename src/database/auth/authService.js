@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { normalizeUsername, toNumber, toPlain } from "../utils.js";
+import { normalizeUsername, toPlain } from "../utils.js";
 
 const sanitizeAuthUser = (user) => {
 	if (!user) {
@@ -13,12 +13,9 @@ export const createAuthUserHelpers = ({
 	hashAlgorithm,
 	hashIterations,
 	hashBytes,
-	loginLockThreshold,
-	loginLockMinutes,
 	systemAuditUserId,
 	systemAuditUserName,
 	normalizePinText,
-	createAccountLockedError,
 }) => {
 	const hashUserPassword = (password) => {
 		const normalizedPassword = `${password ?? ""}`;
@@ -77,35 +74,7 @@ export const createAuthUserHelpers = ({
 			throw new Error("Invalid username or PIN.");
 		}
 
-		const lockExpiry = user.lockedUntil ? new Date(user.lockedUntil) : null;
-		if (lockExpiry && lockExpiry.getTime() > Date.now()) {
-			await logDomainAction(prisma, {
-				action: "USER_LOCKED",
-				module: "Auth",
-				userId: user.id,
-				userName: user.username,
-				userRole: user.role,
-				entityType: "app_user",
-				entityId: user.id,
-				entityLabel: user.username,
-				newValue: { lockedUntil: lockExpiry.toISOString() },
-				details: `Account is locked until ${lockExpiry.toLocaleString()}.`,
-				isSuspicious: true,
-			});
-			throw createAccountLockedError(lockExpiry);
-		}
-
 		if (!verifyUserPassword(credential, user.passwordHash)) {
-			const failedLoginAttempts = toNumber(user.failedLoginAttempts, 0) + 1;
-			const shouldLock = failedLoginAttempts >= loginLockThreshold;
-			const lockedUntil = shouldLock ? new Date(Date.now() + loginLockMinutes * 60 * 1000) : null;
-			await prisma.appUser.update({
-				where: { id: user.id },
-				data: {
-					failedLoginAttempts,
-					lockedUntil,
-				},
-			});
 			await logDomainAction(prisma, {
 				action: "USER_LOGIN_FAILED",
 				module: "Auth",
@@ -115,38 +84,10 @@ export const createAuthUserHelpers = ({
 				entityType: "app_user",
 				entityId: user.id,
 				entityLabel: user.username,
-				newValue: {
-					failedLoginAttempts,
-					lockedUntil: lockedUntil ? lockedUntil.toISOString() : null,
-				},
-				details: shouldLock
-					? `Login failed. Account locked after ${failedLoginAttempts} attempts.`
-					: `Login failed (${failedLoginAttempts}/${loginLockThreshold}).`,
-				isSuspicious: failedLoginAttempts >= loginLockThreshold,
+				newValue: { username },
+				details: "Invalid username or PIN.",
+				isSuspicious: true,
 			});
-			if (shouldLock) {
-				await logDomainAction(prisma, {
-					action: "USER_LOCKED",
-					module: "Auth",
-					userId: user.id,
-					userName: user.username,
-					userRole: user.role,
-					entityType: "app_user",
-					entityId: user.id,
-					entityLabel: user.username,
-					oldValue: {
-						failedLoginAttempts: toNumber(user.failedLoginAttempts, 0),
-						lockedUntil: user.lockedUntil ? new Date(user.lockedUntil).toISOString() : null,
-					},
-					newValue: {
-						failedLoginAttempts,
-						lockedUntil: lockedUntil ? lockedUntil.toISOString() : null,
-					},
-					details: `Account locked for ${loginLockMinutes} minutes after repeated failures.`,
-					isSuspicious: true,
-				});
-				throw createAccountLockedError(lockedUntil);
-			}
 			throw new Error("Invalid username or PIN.");
 		}
 

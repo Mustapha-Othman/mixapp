@@ -77,7 +77,7 @@ const LOYALTY_EARN_POINTS = 1;
 const LOYALTY_REDEEM_VALUE = 0.1;
 const DEFAULT_PRICE_CHANGE_REASON = "تغير سعر";
 const DEFAULT_INVENTORY_CATEGORIES = ["اكسيسوري", "قطع غيار", "مستلزمات", "أجهزة"];
-const CURRENT_DATABASE_SCHEMA_VERSION = 4;
+const CURRENT_DATABASE_SCHEMA_VERSION = 5;
 const MIGRATION_REPORTS_TABLE = "migration_reports";
 const SCHEMA_MIGRATIONS_TABLE = "schema_migrations";
 const REQUIRED_RUNTIME_TABLES = [
@@ -150,7 +150,7 @@ const REQUIRED_RUNTIME_COLUMNS = {
 		"userName",
 	],
 	PurchaseOrder: ["amountPaid", "paymentStatus", "is_paid", "paid_at"],
-	Debt: ["cancelled_at", "paid_at", "updated_at"],
+	Debt: ["cancelled_at", "paid_at", "updated_at", "invoice_id"],
 	audit_logs: ["prev_hash", "entry_hash"],
 };
 
@@ -189,10 +189,6 @@ const WHATSAPP_MESSAGE_STATUS = {
 const DEFAULT_WHATSAPP_STATUS_TEMPLATE =
 	"Hello {customerName}, your repair ticket {ticketNumber} status is now {status}. {shopName}";
 
-const LOGIN_LOCK_THRESHOLD = 3;
-const LOGIN_LOCK_MINUTES = 15;
-const createAccountLockedError = (lockedUntil) =>
-	new Error(`validation.accountTemporarilyLocked:${lockedUntil.toISOString()}`);
 const SYSTEM_AUDIT_USER_ID = 0;
 const SYSTEM_AUDIT_USER_NAME = "System";
 const SYSTEM_AUDIT_USER_ROLE = "SYSTEM";
@@ -2585,6 +2581,24 @@ const ensureDebtReminderSchema = async (prisma) => {
 			`ALTER TABLE "Debt" ADD COLUMN "updated_at" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP;`,
 		);
 	}
+	if (!(await hasColumn(prisma, "Debt", "invoice_id"))) {
+		await prisma.$executeRawUnsafe(`ALTER TABLE "Debt" ADD COLUMN "invoice_id" INTEGER;`);
+	}
+	await prisma.$executeRawUnsafe(
+		`UPDATE "Debt"
+		 SET "invoice_id" = (
+		   SELECT i.id
+		   FROM "Invoice" i
+		   WHERE "Debt"."notes" LIKE ('%invoiceId=' || i.id || '%')
+		      OR "Debt"."notes" LIKE ('%Invoice: #' || i."invoiceNumber" || '%')
+		   ORDER BY i.id DESC
+		   LIMIT 1
+		 )
+		 WHERE "invoice_id" IS NULL
+		   AND "debt_type" = 'OWED_TO_ME'
+		   AND COALESCE("notes", '') <> '';`,
+	);
+	await prisma.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "Debt_invoice_id_idx" ON "Debt"("invoice_id");`);
 	await prisma.$executeRawUnsafe(
 		`CREATE INDEX IF NOT EXISTS "Debt_status_due_date_idx" ON "Debt"("status", "due_date");`,
 	);
@@ -2607,12 +2621,14 @@ const ensurePerformanceIndexes = async (prisma) => {
 		`CREATE INDEX IF NOT EXISTS "Sale_paidAt_idx" ON "Sale"("paidAt");`,
 		`CREATE INDEX IF NOT EXISTS "Sale_customerId_idx" ON "Sale"("customerId");`,
 		`CREATE INDEX IF NOT EXISTS "Sale_status_idx" ON "Sale"("status");`,
+		`CREATE INDEX IF NOT EXISTS "Sale_status_paidAt_idx" ON "Sale"("status", "paidAt");`,
 		`CREATE INDEX IF NOT EXISTS "SaleItem_saleId_idx" ON "SaleItem"("saleId");`,
 		`CREATE INDEX IF NOT EXISTS "SaleItem_inventoryItemId_idx" ON "SaleItem"("inventoryItemId");`,
 		`CREATE INDEX IF NOT EXISTS "SalePayment_saleId_idx" ON "SalePayment"("saleId");`,
 		`CREATE INDEX IF NOT EXISTS "SalePayment_createdAt_idx" ON "SalePayment"("createdAt");`,
 		`CREATE INDEX IF NOT EXISTS "Invoice_deletedAt_createdAt_idx" ON "Invoice"("deletedAt", "createdAt");`,
 		`CREATE INDEX IF NOT EXISTS "Invoice_deletedAt_status_idx" ON "Invoice"("deletedAt", "status");`,
+		`CREATE INDEX IF NOT EXISTS "Invoice_deletedAt_status_createdAt_idx" ON "Invoice"("deletedAt", "status", "createdAt");`,
 		`CREATE INDEX IF NOT EXISTS "Invoice_customerId_idx" ON "Invoice"("customerId");`,
 		`CREATE INDEX IF NOT EXISTS "Invoice_saleId_idx" ON "Invoice"("saleId");`,
 		`CREATE INDEX IF NOT EXISTS "Invoice_repairJobId_idx" ON "Invoice"("repairJobId");`,
@@ -2623,6 +2639,9 @@ const ensurePerformanceIndexes = async (prisma) => {
 		`CREATE INDEX IF NOT EXISTS "InventoryItem_sku_idx" ON "InventoryItem"("sku");`,
 		`CREATE INDEX IF NOT EXISTS "InventoryItemCategoryLink_item_category_idx" ON "InventoryItemCategoryLink"("inventoryItemId", "categoryName");`,
 		`CREATE INDEX IF NOT EXISTS "audit_logs_inventory_price_idx" ON "audit_logs"("module", "entity_type", "action", "entity_id", "id");`,
+		`CREATE INDEX IF NOT EXISTS "audit_logs_action_timestamp_idx" ON "audit_logs"("action", "timestamp");`,
+		`CREATE INDEX IF NOT EXISTS "audit_logs_user_id_timestamp_idx" ON "audit_logs"("user_id", "timestamp");`,
+		`CREATE INDEX IF NOT EXISTS "audit_logs_module_action_timestamp_idx" ON "audit_logs"("module", "action", "timestamp");`,
 	];
 	for (const statement of statements) {
 		await prisma.$executeRawUnsafe(statement);
@@ -2855,7 +2874,7 @@ const runDatabaseRepair = async (prisma) => {
 			"linkedDebtsCreated",
 			`INSERT INTO "Debt" (
 				 "title", "person_name", "debt_type", "total_amount", "remaining_amount",
-				 "created_at", "due_date", "status", "notes", "updated_at"
+				 "created_at", "due_date", "status", "notes", "updated_at", "invoice_id"
 			 )
 			 SELECT
 			   'Invoice ' || i."invoiceNumber",
@@ -2869,7 +2888,8 @@ const runDatabaseRepair = async (prisma) => {
 			   'Invoice: #' || i."invoiceNumber" || ' | AUTO_DEBT|invoiceId=' || i.id ||
 			     CASE WHEN i."saleId" IS NOT NULL THEN '|saleId=' || i."saleId" ELSE '' END ||
 			     '|customerId=' || i."customerId",
-			   CURRENT_TIMESTAMP
+			   CURRENT_TIMESTAMP,
+			   i.id
 			 FROM "Invoice" i
 			 LEFT JOIN "Customer" c ON c.id = i."customerId"
 			 WHERE COALESCE(i."amountDue", 0) > 0.01
@@ -2877,7 +2897,7 @@ const runDatabaseRepair = async (prisma) => {
 			   AND NOT EXISTS (
 				 SELECT 1 FROM "Debt" d
 				 WHERE d."debt_type" = 'OWED_TO_ME'
-				   AND d."notes" LIKE ('%AUTO_DEBT|invoiceId=' || i.id || '%')
+				   AND d."invoice_id" = i.id
 			   );`,
 		);
 
@@ -2949,7 +2969,7 @@ const runDatabaseRepair = async (prisma) => {
 			 FROM "DebtPayment" dp
 			 JOIN "Debt" d ON d.id = dp."debt_id"
 			 WHERE d."debt_type" = 'OWED_TO_ME'
-			   AND COALESCE(d."notes", '') NOT LIKE '%AUTO_DEBT|invoiceId=%';`,
+			   AND d."invoice_id" IS NULL;`,
 		);
 	});
 
@@ -3843,7 +3863,7 @@ const getIncomeReportInternal = async (prisma, dateRange = {}) => {
 				    SELECT dp.payment_amount as amount
 				    FROM "DebtPayment" dp
 				    JOIN "Debt" d ON d.id = dp.debt_id
-				    JOIN "Invoice" inv ON (d.notes LIKE '%Invoice: #' || inv.invoiceNumber || '%' OR d.notes LIKE '%invoiceId=' || inv.id || '%')
+				    JOIN "Invoice" inv ON d."invoice_id" = inv.id
 				    WHERE d.debt_type = 'OWED_TO_ME'
 				      AND inv.saleId IS NOT NULL
 				      ${from ? "AND dp.payment_date >= ?" : ""}
@@ -3869,7 +3889,7 @@ const getIncomeReportInternal = async (prisma, dateRange = {}) => {
 				    SELECT dp.payment_amount as amount
 				    FROM "DebtPayment" dp
 				    JOIN "Debt" d ON d.id = dp.debt_id
-				    JOIN "Invoice" inv ON (d.notes LIKE '%Invoice: #' || inv.invoiceNumber || '%' OR d.notes LIKE '%invoiceId=' || inv.id || '%')
+				    JOIN "Invoice" inv ON d."invoice_id" = inv.id
 				    WHERE d.debt_type = 'OWED_TO_ME'
 				      AND inv.saleId IS NULL
 				      ${from ? "AND dp.payment_date >= ?" : ""}
@@ -3899,7 +3919,7 @@ const getIncomeReportInternal = async (prisma, dateRange = {}) => {
 			 FROM (
 			    SELECT rj.id, rj.deposit as amount FROM "RepairJob" rj WHERE rj.deposit > 0 ${from ? "AND rj.receivedAt >= ?" : ""} ${to ? "AND rj.receivedAt <= ?" : ""}
 			    UNION ALL
-			    SELECT rj.id, dp.payment_amount FROM "DebtPayment" dp JOIN "Debt" d ON d.id = dp.debt_id JOIN "Invoice" inv ON (d.notes LIKE '%Invoice: #' || inv.invoiceNumber || '%' OR d.notes LIKE '%invoiceId=' || inv.id || '%') JOIN "RepairJob" rj ON rj.id = inv.repairJobId WHERE d.debt_type = 'OWED_TO_ME' AND inv.saleId IS NULL ${from ? "AND dp.payment_date >= ?" : ""} ${to ? "AND dp.payment_date <= ?" : ""}
+			    SELECT rj.id, dp.payment_amount FROM "DebtPayment" dp JOIN "Debt" d ON d.id = dp.debt_id JOIN "Invoice" inv ON d."invoice_id" = inv.id JOIN "RepairJob" rj ON rj.id = inv.repairJobId WHERE d.debt_type = 'OWED_TO_ME' AND inv.saleId IS NULL ${from ? "AND dp.payment_date >= ?" : ""} ${to ? "AND dp.payment_date <= ?" : ""}
 			    UNION ALL
 			    SELECT rj.id, (rj."finalCost" - rj."deposit") FROM "RepairJob" rj LEFT JOIN "Invoice" inv ON inv."repairJobId" = rj.id WHERE rj.status = 'DELIVERED' AND (inv.id IS NULL OR inv.status = 'PAID') AND (rj."finalCost" - rj."deposit") > 0 ${from ? "AND rj.deliveredAt >= ?" : ""} ${to ? "AND rj.deliveredAt <= ?" : ""}
 			 ) combined
@@ -3935,7 +3955,7 @@ const getIncomeReportInternal = async (prisma, dateRange = {}) => {
 			    FROM "SaleItem" si
 			    JOIN "Sale" s ON s.id = si."saleId"
 			    JOIN "Invoice" inv ON inv."saleId" = s.id
-			    JOIN "Debt" d ON (d.notes LIKE '%Invoice: #' || inv.invoiceNumber || '%' OR d.notes LIKE '%invoiceId=' || inv.id || '%')
+			    JOIN "Debt" d ON d."invoice_id" = inv.id
 			    JOIN "DebtPayment" dp ON dp.debt_id = d.id
 			    WHERE s.status = 'COMPLETED' AND s."finalAmount" > 0
 			 ) combined
@@ -4004,7 +4024,7 @@ const getIncomeReportInternal = async (prisma, dateRange = {}) => {
 		        SELECT DATE(dp.payment_date) as day, dp.payment_amount as amount
 		        FROM "DebtPayment" dp
 		        JOIN "Debt" d ON d.id = dp.debt_id
-		        JOIN "Invoice" inv ON (d.notes LIKE '%Invoice: #' || inv.invoiceNumber || '%' OR d.notes LIKE '%invoiceId=' || inv.id || '%')
+		        JOIN "Invoice" inv ON d."invoice_id" = inv.id
 		        WHERE d.debt_type = 'OWED_TO_ME'
 		          AND inv.saleId IS NOT NULL
 		          AND datetime(dp.payment_date) >= datetime(?) AND datetime(dp.payment_date) <= datetime(?)
@@ -4024,7 +4044,7 @@ const getIncomeReportInternal = async (prisma, dateRange = {}) => {
 		        SELECT DATE(dp.payment_date) as day, dp.payment_amount as amount
 		        FROM "DebtPayment" dp
 		        JOIN "Debt" d ON d.id = dp.debt_id
-		        JOIN "Invoice" inv ON (d.notes LIKE '%Invoice: #' || inv.invoiceNumber || '%' OR d.notes LIKE '%invoiceId=' || inv.id || '%')
+		        JOIN "Invoice" inv ON d."invoice_id" = inv.id
 		        WHERE d.debt_type = 'OWED_TO_ME'
 		          AND inv.saleId IS NULL
 		          AND datetime(dp.payment_date) >= datetime(?) AND datetime(dp.payment_date) <= datetime(?)
@@ -4169,7 +4189,7 @@ const getProfitLossInternal = async (prisma, dateRange = {}) => {
 		    SELECT strftime('%Y-%m', dp.payment_date) as period, dp.payment_amount as revenue, 0 as cogs, 0 as expenses
 		    FROM "DebtPayment" dp
 		    JOIN "Debt" d ON d.id = dp.debt_id
-		    JOIN "Invoice" inv ON (d.notes LIKE '%Invoice: #' || inv.invoiceNumber || '%' OR d.notes LIKE '%invoiceId=' || inv.id || '%')
+		    JOIN "Invoice" inv ON d."invoice_id" = inv.id
 		    WHERE d.debt_type = 'OWED_TO_ME'
 		      AND inv.saleId IS NULL
 		      ${from ? "AND dp.payment_date >= ?" : ""} ${to ? "AND dp.payment_date <= ?" : ""}
@@ -4202,7 +4222,7 @@ const getProfitLossInternal = async (prisma, dateRange = {}) => {
 		    SELECT strftime('%Y-%m', dp.payment_date) as period, dp.payment_amount as revenue, 0 as cogs, 0 as expenses
 		    FROM "DebtPayment" dp
 		    JOIN "Debt" d ON d.id = dp.debt_id
-		    JOIN "Invoice" inv ON (d.notes LIKE '%Invoice: #' || inv.invoiceNumber || '%' OR d.notes LIKE '%invoiceId=' || inv.id || '%')
+		    JOIN "Invoice" inv ON d."invoice_id" = inv.id
 		    WHERE d.debt_type = 'OWED_TO_ME'
 		      AND inv.saleId IS NOT NULL
 		      ${from ? "AND dp.payment_date >= ?" : ""} ${to ? "AND dp.payment_date <= ?" : ""}
@@ -4277,7 +4297,7 @@ const getProfitLossInternal = async (prisma, dateRange = {}) => {
 		           0 as expenses
 		    FROM "DebtPayment" dp
 		    JOIN "Debt" d ON d.id = dp.debt_id
-		    JOIN "Invoice" inv ON (d.notes LIKE '%Invoice: #' || inv.invoiceNumber || '%' OR d.notes LIKE '%invoiceId=' || inv.id || '%')
+		    JOIN "Invoice" inv ON d."invoice_id" = inv.id
 		    JOIN "Sale" s ON s.id = inv.saleId
 		    WHERE d.debt_type = 'OWED_TO_ME' AND s.status = 'COMPLETED'
 		      ${from ? "AND dp.payment_date >= ?" : ""} ${to ? "AND dp.payment_date <= ?" : ""}
@@ -4488,7 +4508,7 @@ const backfillLinkedDebtSalePayments = async (prisma) => {
 				 FROM "DebtPayment" dp
 				 JOIN "Debt" d ON d.id = dp.debt_id
 				 JOIN "Invoice" i
-				   ON d.notes LIKE ('%AUTO_DEBT|invoiceId=' || i.id || '%')
+				   ON d."invoice_id" = i.id
 				  AND i."saleId" IS NOT NULL
 				 JOIN "Sale" s ON s.id = i."saleId"
 				 WHERE COALESCE(dp.payment_amount, 0) > 0;`,
@@ -5067,12 +5087,9 @@ const authUserService = createAuthUserHelpers({
 	hashAlgorithm: USER_PASSWORD_HASH_ALGO,
 	hashIterations: USER_PASSWORD_HASH_ITERATIONS,
 	hashBytes: USER_PASSWORD_HASH_BYTES,
-	loginLockThreshold: LOGIN_LOCK_THRESHOLD,
-	loginLockMinutes: LOGIN_LOCK_MINUTES,
 	systemAuditUserId: SYSTEM_AUDIT_USER_ID,
 	systemAuditUserName: SYSTEM_AUDIT_USER_NAME,
 	normalizePinText,
-	createAccountLockedError,
 });
 
 const userService = createUserService({
@@ -9269,9 +9286,9 @@ export const createSale = async (payload) => {
 			await tx.$executeRawUnsafe(
 				`INSERT INTO "Debt" (
 					 "title", "person_name", "debt_type", "total_amount", "remaining_amount",
-					 "created_at", "due_date", "status", "notes", "updated_at"
+					 "created_at", "due_date", "status", "notes", "updated_at", "invoice_id"
 				 )
-				 VALUES (?, ?, 'OWED_TO_ME', ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`,
+				 VALUES (?, ?, 'OWED_TO_ME', ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?)`,
 				`Invoice ${invoiceNumber} - ${saleNumber}`,
 				normalizeText(customer?.name) || `Customer #${customerId}`,
 				amountDue,
@@ -9280,6 +9297,7 @@ export const createSale = async (payload) => {
 				dueDate.toISOString(),
 				appliedPaidAmount > 0 ? "PARTIAL" : "OPEN",
 				`Invoice: #${invoiceNumber} | AUTO_DEBT|invoiceId=${createdInvoice.id}|saleId=${createdSale.id}|customerId=${customerId}`,
+				createdInvoice.id,
 			);
 		}
 
@@ -11626,11 +11644,11 @@ export const refundRepairPayment = async (id, payload = {}) => {
 				     "notes" = COALESCE("notes", '') || ?
 				 WHERE "debt_type" = 'OWED_TO_ME'
 				   AND "status" NOT IN ('PAID', 'CANCELLED')
-				   AND "notes" LIKE ?`,
+				   AND "invoice_id" = ?`,
 				Math.max(0, nextAmountDue),
 				nextAmountDue > 0 ? (nextAmountPaid > 0 ? "PARTIAL" : "OPEN") : "PAID",
 				`\n[Adjusted by repair return for invoice ${updatedInvoice.id}]`,
-				`%AUTO_DEBT|invoiceId=${updatedInvoice.id}%`,
+				updatedInvoice.id,
 			);
 		}
 
@@ -12106,8 +12124,8 @@ const mapDebtRow = (row = {}) => ({
 	cancelledAt: row.cancelled_at || null,
 	paidAt: row.paid_at || null,
 	updatedAt: row.updated_at || null,
-	isLinkedInvoiceDebt: Boolean(parseDebtInvoiceLink(row.notes)?.invoiceId),
-	linkedInvoiceId: parseDebtInvoiceLink(row.notes)?.invoiceId || null,
+	isLinkedInvoiceDebt: Boolean(toNumber(row.invoice_id, 0) || parseDebtInvoiceLink(row.notes)?.invoiceId),
+	linkedInvoiceId: toNumber(row.invoice_id, 0) || parseDebtInvoiceLink(row.notes)?.invoiceId || null,
 	linkedSaleId: parseDebtInvoiceLink(row.notes)?.saleId || null,
 	linkedCustomerId: parseDebtInvoiceLink(row.notes)?.customerId || null,
 });
@@ -12607,10 +12625,8 @@ const settleInvoiceLinkedDebts = async (tx, invoiceId, reason = "Invoice fully r
 	const debts = await tx.$queryRawUnsafe(
 		`SELECT id, title FROM "Debt"
 		 WHERE "status" NOT IN ('PAID', 'CANCELLED')
-		   AND ("notes" LIKE ? OR "notes" LIKE ? OR "notes" LIKE ?)`,
-		`%invoiceId=${invoiceId}%`,
-		`%|invoiceId=${invoiceId}|%`,
-		`%invoiceId=${invoiceId}|%`,
+		   AND "invoice_id" = ?`,
+		invoiceId,
 	);
 
 	if (debts && Array.isArray(debts) && debts.length > 0) {
@@ -12646,10 +12662,10 @@ const findLinkedDebtForInvoice = async (tx, invoiceId) => {
 	const debtRows = await tx.$queryRawUnsafe(
 		`SELECT *
 		 FROM "Debt"
-		 WHERE notes LIKE ?
+		 WHERE "invoice_id" = ?
 		 ORDER BY id DESC
 		 LIMIT 1`,
-		`%AUTO_DEBT|invoiceId=${invoiceId}%`,
+		invoiceId,
 	);
 	return debtRows?.[0] ? mapDebtRow(debtRows[0]) : null;
 };
@@ -12673,9 +12689,9 @@ const createLinkedDebtForInvoice = async (tx, invoice, remainingAmount, effectiv
 	await tx.$executeRawUnsafe(
 		`INSERT INTO "Debt" (
 			 "title", "person_name", "debt_type", "total_amount", "remaining_amount",
-			 "created_at", "due_date", "status", "notes", "updated_at"
+			 "created_at", "due_date", "status", "notes", "updated_at", "invoice_id"
 		 )
-		 VALUES (?, ?, 'OWED_TO_ME', ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`,
+		 VALUES (?, ?, 'OWED_TO_ME', ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?)`,
 		`Invoice ${invoice.invoiceNumber}`,
 		normalizeText(customer?.name) || `Customer #${customerId}`,
 		amount,
@@ -12686,6 +12702,7 @@ const createLinkedDebtForInvoice = async (tx, invoice, remainingAmount, effectiv
 		`Invoice: #${invoice.invoiceNumber} | AUTO_DEBT|invoiceId=${invoiceId}${
 			invoice.saleId ? `|saleId=${invoice.saleId}` : ""
 		}|customerId=${customerId}`,
+		invoiceId,
 	);
 	return findLinkedDebtForInvoice(tx, invoiceId);
 };
@@ -13167,9 +13184,8 @@ export const getReportExportPayload = async (type, dateRange) => {
 
 export const getBootstrapData = async () => {
 	const prisma = await getPrismaClient();
-	const [settings, dashboard, lowStockItems, inventoryCategories, expenseCategories] = await Promise.all([
+	const [settings, lowStockItems, inventoryCategories, expenseCategories] = await Promise.all([
 		getSettings(),
-		buildDashboardOverview(prisma),
 		getLowStockItems(),
 		getInventoryCategoryNames(prisma),
 		getExpenseCategoryNames(prisma),
@@ -13177,7 +13193,6 @@ export const getBootstrapData = async () => {
 
 	return {
 		settings,
-		dashboard,
 		lowStockCount: lowStockItems.length,
 		setupRequired: !settings?.firstLaunchCompleted,
 		enums: {

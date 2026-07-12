@@ -29,6 +29,7 @@
 		"test:inventory:write-paths": "./node_modules/.bin/electron scripts/test-inventory-write-paths.mjs",
 		"test:stock-movement:invariants": "./node_modules/.bin/electron scripts/test-stock-movement-invariants.mjs",
 		"test:inventory:readonly-parity": "./node_modules/.bin/electron scripts/test-inventory-readonly-parity.mjs",
+		"test:performance:audit": "./node_modules/.bin/electron scripts/test-audit-performance.mjs",
 		"test:extracted-domains:smoke": "./node_modules/.bin/electron scripts/test-extracted-domains-smoke.mjs",
 		"license:keys": "node scripts/license/generate-keypair.mjs",
 		"license:issue": "node scripts/license/issue-license.mjs",
@@ -36,6 +37,9 @@
 		"typecheck": "tsc --noEmit",
 		"publish": "electron-forge publish",
 		"lint": "biome lint .",
+		"perf:benchmark": "ELECTRON_RUN_AS_NODE=1 electron scripts/benchmark-performance.mjs",
+		"perf:benchmark:large": "PERF_ROWS=100000 ELECTRON_RUN_AS_NODE=1 electron scripts/benchmark-performance.mjs",
+		"perf:budget": "node scripts/check-performance-budget.mjs",
 		"lint:fix": "biome lint --write .",
 		"format": "biome format --write .",
 		"rebuild:native": "electron-rebuild -f -w better-sqlite3"
@@ -69,7 +73,7 @@
 		"electron-forge-maker-nsis": "26.15.6",
 		"prisma": "^7.8.0",
 		"tailwindcss": "^4.3.2",
-		"typescript": "^6.0.3",
+		"typescript": "^7.0.2",
 		"vite": "^8.1.4"
 	},
 	"dependencies": {

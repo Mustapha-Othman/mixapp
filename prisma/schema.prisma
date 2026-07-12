@@ -338,6 +338,7 @@ model Sale {
   @@index([customerId])
   @@index([status])
   @@index([paidAt])
+  @@index([status, paidAt])
 }
 
 model SaleItem {
@@ -381,10 +382,12 @@ model Invoice {
   customer       Customer      @relation(fields: [customerId], references: [id], onDelete: Cascade)
   repairJob      RepairJob?    @relation(fields: [repairJobId], references: [id], onDelete: SetNull)
   sale           Sale?         @relation(fields: [saleId], references: [id], onDelete: SetNull)
+  debts          Debt[]
 
   @@index([customerId])
   @@index([status])
   @@index([createdAt])
+  @@index([deletedAt, status, createdAt])
 }
 
 model Expense {
@@ -401,6 +404,7 @@ model Expense {
 
   @@index([paidAt])
   @@index([category])
+  @@index([deletedAt, paidAt])
 }
 
 model StockAdjustmentLog {
@@ -754,10 +758,13 @@ model Debt {
   cancelledAt     DateTime?     @map("cancelled_at")
   paidAt          DateTime?     @map("paid_at")
   updatedAt       DateTime      @updatedAt @map("updated_at")
+  invoiceId       Int?          @map("invoice_id")
+  invoice         Invoice?      @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
   payments        DebtPayment[]
 
   @@index([status, dueDate])
   @@index([personName])
+  @@index([invoiceId])
 }
 
 model DebtPayment {
@@ -1006,6 +1013,9 @@ model AuditLog {
   @@index([userId])
   @@index([module])
   @@index([action])
+  @@index([action, timestamp])
+  @@index([userId, timestamp])
+  @@index([module, action, timestamp])
   @@map("audit_logs")
 }
 

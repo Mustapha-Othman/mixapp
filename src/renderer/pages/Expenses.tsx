@@ -1,4 +1,10 @@
-import type { TooltipItem } from "chart.js";
+import {
+	ArcElement,
+	Chart as ChartJS,
+	Legend,
+	Tooltip,
+	type TooltipItem,
+} from "chart.js";
 import { BarChart3, CalendarRange, Eye, Pencil, PlusCircle, RotateCcw, Trash2 } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { Doughnut } from "react-chartjs-2";
@@ -26,6 +32,8 @@ type ExpenseEditForm = {
 };
 
 const chartColors = ["#2563eb", "#16a34a", "#f59e0b", "#dc2626", "#0891b2", "#7c3aed", "#db2777", "#475569"];
+
+ChartJS.register(ArcElement, Tooltip, Legend);
 
 const inputClass =
 	"h-9 w-full rounded-md border border-slate-200 bg-white px-2 text-sm font-semibold text-slate-900 outline-none focus:border-blue-500 dark:border-[#2a2a35] dark:bg-[#0f0f10] dark:text-white";

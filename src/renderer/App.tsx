@@ -1,15 +1,4 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import {
-	ArcElement,
-	BarElement,
-	CategoryScale,
-	Chart as ChartJS,
-	Legend,
-	LinearScale,
-	LineElement,
-	PointElement,
-	Tooltip,
-} from "chart.js";
 import { format } from "date-fns";
 import {
 	AlertTriangle,
@@ -69,8 +58,6 @@ import { useOperationsStore } from "./stores/operationsStore";
 import { usePosStore } from "./stores/posStore";
 import { useRepairStore } from "./stores/repairStore";
 import { useUiStore } from "./stores/uiStore";
-import { translateExpenseCategory } from "./utils/expenseCategoryLabel";
-
 const AppGlobalModals = lazy(() => import("./components/AppGlobalModals"));
 const AppRepairModal = lazy(() => import("./components/AppRepairModal"));
 const AboutPage = lazy(() => import("./pages/About"));
@@ -87,8 +74,6 @@ const RepairJobsPage = lazy(() => import("./pages/RepairJobs"));
 const ReportsPage = lazy(() => import("./pages/Reports"));
 const SalesPage = lazy(() => import("./pages/Sales"));
 const SettingsPage = lazy(() => import("./pages/Settings"));
-
-ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, ArcElement, BarElement, Tooltip, Legend);
 
 export type { TopLevelPageKey } from "./appRouteConfig";
 
@@ -258,26 +243,6 @@ const HOUR_IN_MS = 60 * 60 * 1000;
 const DAY_IN_MS = 24 * HOUR_IN_MS;
 const INACTIVITY_WARNING_MS = 30 * 1000;
 
-const parseAccountLockUntil = (error: unknown) => {
-	const message = error instanceof Error ? error.message : `${error ?? ""}`;
-	const match = message.match(/validation\.accountTemporarilyLocked:([^\s]+)/);
-	if (!match) {
-		return null;
-	}
-	const lockedUntil = new Date(match[1]);
-	return Number.isNaN(lockedUntil.getTime()) ? null : lockedUntil;
-};
-
-const formatCountdown = (remainingMs: number) => {
-	const totalSeconds = Math.max(0, Math.ceil(remainingMs / 1000));
-	const hours = Math.floor(totalSeconds / 3600);
-	const minutes = Math.floor((totalSeconds % 3600) / 60);
-	const seconds = totalSeconds % 60;
-	const paddedMinutes = `${minutes}`.padStart(2, "0");
-	const paddedSeconds = `${seconds}`.padStart(2, "0");
-	return hours > 0 ? `${hours}:${paddedMinutes}:${paddedSeconds}` : `${minutes}:${paddedSeconds}`;
-};
-
 const asValidDate = (value: string | null | undefined) => {
 	if (!value) {
 		return null;
@@ -422,6 +387,8 @@ export default function App() {
 	const actionFunctionRefs = useRef<AppActionFunctions>({} as AppActionFunctions);
 	const topSearchDebounceRef = useRef<number | null>(null);
 	const activeTasksRef = useRef(0);
+	const inFlightRequestsRef = useRef(new Map<string, Promise<unknown>>());
+	const staleDomainsRef = useRef(new Set<string>());
 	const [sessionAutoLockEnabled, setSessionAutoLockEnabled] = useState(false);
 	const [sessionLockMinutes, setSessionLockMinutes] = useState(10);
 	const [isSessionLocked, setIsSessionLocked] = useState(false);
@@ -430,15 +397,11 @@ export default function App() {
 	const [activationCode, setActivationCode] = useState("");
 	const [activationEndpoint, setActivationEndpoint] = useState("");
 	const [lastChallengeText, setLastChallengeText] = useState("");
-	const [loginLock, setLoginLock] = useState<{ username: string; lockedUntil: Date } | null>(null);
-	const [loginLockNow, setLoginLockNow] = useState(() => Date.now());
-
 	const {
 		register: registerLoginField,
 		handleSubmit: handleLoginSubmit,
 		formState: { errors: loginErrors },
 		reset: resetLoginForm,
-		watch: watchLoginField,
 	} = useForm<PinLoginValues>({
 		resolver: zodResolver(pinLoginSchema),
 		defaultValues: {
@@ -446,27 +409,6 @@ export default function App() {
 			pin: "",
 		},
 	});
-	const loginUsername = watchLoginField("username").trim().toLowerCase();
-	const loginLockRemainingMs =
-		loginLock && loginLock.username === loginUsername ? loginLock.lockedUntil.getTime() - loginLockNow : 0;
-	const isLoginAccountLocked = loginLockRemainingMs > 0;
-
-	useEffect(() => {
-		if (!loginLock) {
-			return;
-		}
-		const updateLoginLockNow = () => {
-			const now = Date.now();
-			setLoginLockNow(now);
-			if (loginLock.lockedUntil.getTime() <= now) {
-				setLoginLock(null);
-			}
-		};
-		updateLoginLockNow();
-		const intervalId = window.setInterval(updateLoginLockNow, 1000);
-		return () => window.clearInterval(intervalId);
-	}, [loginLock]);
-
 	const {
 		register: registerUnlockField,
 		handleSubmit: handleUnlockSubmit,
@@ -527,6 +469,22 @@ export default function App() {
 		(Object.keys(requestVersionRef.current) as RequestKey[]).forEach((key) => {
 			requestVersionRef.current[key] += 1;
 		});
+		inFlightRequestsRef.current.clear();
+	};
+
+	const runDedupedRequest = <T,>(key: RequestKey, signature: string, task: () => Promise<T>): Promise<T> => {
+		const requestKey = `${key}:${signature}`;
+		const existing = inFlightRequestsRef.current.get(requestKey) as Promise<T> | undefined;
+		if (existing) {
+			return existing;
+		}
+		const request = task().finally(() => {
+			if (inFlightRequestsRef.current.get(requestKey) === request) {
+				inFlightRequestsRef.current.delete(requestKey);
+			}
+		});
+		inFlightRequestsRef.current.set(requestKey, request);
+		return request;
 	};
 	const { setSelectedRepairId, selectedRepair, setSelectedRepair } = useRepairStore(
 		useShallow((state) => ({
@@ -536,11 +494,10 @@ export default function App() {
 		})),
 	);
 
-	const { bootstrap, dashboard, expenses, lowStockCount } = useOperationsStore(
+	const { bootstrap, dashboard, lowStockCount } = useOperationsStore(
 		useShallow((state) => ({
 			bootstrap: state.bootstrap,
 			dashboard: state.dashboard,
-			expenses: state.expenses,
 			lowStockCount: state.lowStockItems.length,
 		})),
 	);
@@ -1340,18 +1297,15 @@ export default function App() {
 	);
 
 	const refreshBootstrap = async (role: UserRole | null = currentUserRole) => {
-		const requestVersion = beginRequest("bootstrap");
-		const [payload, appConfig, dashboardPayload] = await Promise.all([
-			api.bootstrap(),
-			api.appConfig.get().catch(() => null),
-			api.dashboard.getOverview().catch(() => null),
-		]);
-		if (!isLatestRequest("bootstrap", requestVersion)) {
-			return;
-		}
-		useOperationsStore.getState().setBootstrap(payload);
-		useOperationsStore.getState().setDashboard(dashboardPayload || payload.dashboard);
-		setSettingsForm({
+		return runDedupedRequest("bootstrap", `${role || "anonymous"}`, async () => {
+			const requestVersion = beginRequest("bootstrap");
+			const [payload, appConfig] = await Promise.all([api.bootstrap(), api.appConfig.get().catch(() => null)]);
+			if (!isLatestRequest("bootstrap", requestVersion)) {
+				return;
+			}
+			useOperationsStore.getState().setBootstrap(payload);
+			useOperationsStore.getState().setDashboard(payload.dashboard);
+			setSettingsForm({
 			shopName: payload.settings.shopName || "",
 			address: payload.settings.address || "",
 			phone: payload.settings.phone || "",
@@ -1368,109 +1322,118 @@ export default function App() {
 			whatsappAccessToken: payload.settings.whatsappAccessToken || "",
 			whatsappStatusTemplate: payload.settings.whatsappStatusTemplate || "",
 			firstLaunchCompleted: payload.settings.firstLaunchCompleted,
-		});
-		setSessionAutoLockEnabled(appConfig ? Boolean(appConfig.sessionAutoLockEnabled) : false);
-		setSessionLockMinutes(appConfig ? Math.max(1, toNumber(appConfig.sessionLockMinutes, 10)) : 10);
-		setPosTaxEnabled(appConfig ? Boolean(appConfig.taxEnabled) : true);
-		setPosTaxRate(
+			});
+			setSessionAutoLockEnabled(appConfig ? Boolean(appConfig.sessionAutoLockEnabled) : false);
+			setSessionLockMinutes(appConfig ? Math.max(1, toNumber(appConfig.sessionLockMinutes, 10)) : 10);
+			setPosTaxEnabled(appConfig ? Boolean(appConfig.taxEnabled) : true);
+			setPosTaxRate(
 			`${
 				appConfig
 					? toNumber(appConfig.taxRate, toNumber(payload.settings.defaultTaxRate, 0))
 					: toNumber(payload.settings.defaultTaxRate, 0)
 			}`,
-		);
-		setRuntimeAppConfig(appConfig || null);
-		setIsSetupWizardOpen(role === "ADMIN" && payload.setupRequired);
+			);
+			setRuntimeAppConfig(appConfig || null);
+			setIsSetupWizardOpen(role === "ADMIN" && payload.setupRequired);
+		});
 	};
 
 	const refreshLowStock = async () => {
-		const requestVersion = beginRequest("lowStock");
-		const rows = await api.inventory.getLowStock();
-		if (!isLatestRequest("lowStock", requestVersion)) {
-			return;
-		}
-		useOperationsStore.getState().setLowStockItems(rows);
+		return runDedupedRequest("lowStock", "all", async () => {
+			const requestVersion = beginRequest("lowStock");
+			const rows = await api.inventory.getLowStock();
+			if (isLatestRequest("lowStock", requestVersion)) {
+				useOperationsStore.getState().setLowStockItems(rows);
+			}
+		});
 	};
 
 	const loadCustomers = async () => {
-		const requestVersion = beginRequest("customers");
 		const customerQuery = useCustomerStore.getState().customerQuery;
-		const result = await api.customers.getAll(customerQuery as Filters);
-		if (!isLatestRequest("customers", requestVersion)) {
-			return;
-		}
-		useCustomerStore.getState().setCustomers(result);
+		return runDedupedRequest("customers", JSON.stringify(customerQuery), async () => {
+			const requestVersion = beginRequest("customers");
+			const result = await api.customers.getAll(customerQuery as Filters);
+			if (isLatestRequest("customers", requestVersion)) {
+				useCustomerStore.getState().setCustomers(result);
+			}
+		});
 	};
 
 	const loadRepairs = async () => {
-		const requestVersion = beginRequest("repairs");
 		const repairQuery = useRepairStore.getState().repairQuery;
-		const result = await api.repairs.getAll(repairQuery as Filters);
-		if (!isLatestRequest("repairs", requestVersion)) {
-			return;
-		}
-		useRepairStore.getState().setRepairs(result);
+		return runDedupedRequest("repairs", JSON.stringify(repairQuery), async () => {
+			const requestVersion = beginRequest("repairs");
+			const result = await api.repairs.getAll(repairQuery as Filters);
+			if (isLatestRequest("repairs", requestVersion)) {
+				useRepairStore.getState().setRepairs(result);
+			}
+		});
 	};
 
 	const loadInventory = async (pageSizeOverride?: number) => {
-		const requestVersion = beginRequest("inventory");
 		const inventoryQuery = useInventoryStore.getState().inventoryQuery;
-		const result = await api.inventory.getAll({
+		const query = {
 			...inventoryQuery,
 			...(pageRef.current === "pos" ? { stockState: "" } : {}),
 			...(pageSizeOverride ? { pageSize: pageSizeOverride } : {}),
+		};
+		return runDedupedRequest("inventory", JSON.stringify(query), async () => {
+			const requestVersion = beginRequest("inventory");
+			const result = await api.inventory.getAll(query);
+			if (isLatestRequest("inventory", requestVersion)) {
+				useInventoryStore.getState().setInventory(result);
+			}
 		});
-		if (!isLatestRequest("inventory", requestVersion)) {
-			return;
-		}
-		useInventoryStore.getState().setInventory(result);
 	};
 
 	const loadSales = async () => {
-		const requestVersion = beginRequest("sales");
 		const salesQuery = useOperationsStore.getState().salesQuery;
-		const result = await api.sales.getAll(salesQuery as Filters);
-		if (!isLatestRequest("sales", requestVersion)) {
-			return;
-		}
-		useOperationsStore.getState().setSales(result);
+		return runDedupedRequest("sales", JSON.stringify(salesQuery), async () => {
+			const requestVersion = beginRequest("sales");
+			const result = await api.sales.getAll(salesQuery as Filters);
+			if (isLatestRequest("sales", requestVersion)) {
+				useOperationsStore.getState().setSales(result);
+			}
+		});
 	};
 
 	const loadInvoices = async () => {
-		const requestVersion = beginRequest("invoices");
 		const invoiceQuery = useOperationsStore.getState().invoiceQuery;
-		const result = await api.invoices.getAll(invoiceQuery as Filters);
-		if (!isLatestRequest("invoices", requestVersion)) {
-			return;
-		}
-		useOperationsStore.getState().setInvoices(result);
+		return runDedupedRequest("invoices", JSON.stringify(invoiceQuery), async () => {
+			const requestVersion = beginRequest("invoices");
+			const result = await api.invoices.getAll(invoiceQuery as Filters);
+			if (isLatestRequest("invoices", requestVersion)) {
+				useOperationsStore.getState().setInvoices(result);
+			}
+		});
 	};
 
 	const loadExpenses = async () => {
-		const requestVersion = beginRequest("expenses");
 		const expenseQuery = useOperationsStore.getState().expenseQuery;
-		const result = await api.expenses.getAll(expenseQuery as Filters);
-		if (!isLatestRequest("expenses", requestVersion)) {
-			return;
-		}
-		useOperationsStore.getState().setExpenses(result);
+		return runDedupedRequest("expenses", JSON.stringify(expenseQuery), async () => {
+			const requestVersion = beginRequest("expenses");
+			const result = await api.expenses.getAll(expenseQuery as Filters);
+			if (isLatestRequest("expenses", requestVersion)) {
+				useOperationsStore.getState().setExpenses(result);
+			}
+		});
 	};
 
 	const loadSettingsLists = async () => {
-		const requestVersion = beginRequest("settingsLists");
-		const [supplierResult, technicianResult] = await Promise.all([
-			api.suppliers.getAll({ page: 1, pageSize: 200 }),
-			api.technicians.getAll({ page: 1, pageSize: 200 }),
-		]);
-		if (!isLatestRequest("settingsLists", requestVersion)) {
-			return;
-		}
-		useOperationsStore.getState().setSuppliers(supplierResult);
-		useOperationsStore.getState().setTechnicians(technicianResult);
+		return runDedupedRequest("settingsLists", "all", async () => {
+			const requestVersion = beginRequest("settingsLists");
+			const [supplierResult, technicianResult] = await Promise.all([
+				api.suppliers.getAll({ page: 1, pageSize: 200 }),
+				api.technicians.getAll({ page: 1, pageSize: 200 }),
+			]);
+			if (isLatestRequest("settingsLists", requestVersion)) {
+				useOperationsStore.getState().setSuppliers(supplierResult);
+				useOperationsStore.getState().setTechnicians(technicianResult);
+			}
+		});
 	};
 
 	const loadReports = async (force = false) => {
-		const requestVersion = beginRequest("reports");
 		const { reportTab, reportRange } = useOperationsStore.getState();
 		if (pageRef.current !== "reports") {
 			useOperationsStore.getState().setReportData({});
@@ -1488,7 +1451,9 @@ export default function App() {
 			startDate: reportRange.from,
 			endDate: reportRange.to,
 		};
-		const report =
+		return runDedupedRequest("reports", JSON.stringify({ reportTab, reportPayload }), async () => {
+			const requestVersion = beginRequest("reports");
+			const report =
 			reportTab === "daily-sales-summary"
 				? await api.reports.getDailySalesSummary(reportPayload)
 				: reportTab === "weekly-report"
@@ -1532,23 +1497,24 @@ export default function App() {
 																							: reportTab === "inventory"
 																								? await api.reports.getInventoryValuation(reportPayload)
 																								: await api.reports.getRepairJobsFinancial(reportPayload);
-		if (!isLatestRequest("reports", requestVersion)) {
-			return;
-		}
-		useOperationsStore.getState().setReportData(report);
+			if (isLatestRequest("reports", requestVersion)) {
+				useOperationsStore.getState().setReportData(report);
+			}
+		});
 	};
 
 	const loadAuthUsers = async (role: UserRole | null = currentUserRole) => {
-		const requestVersion = beginRequest("authUsers");
 		if (role !== "ADMIN") {
 			setAuthUsers([]);
 			return;
 		}
-		const users = await api.auth.users.getAll();
-		if (!isLatestRequest("authUsers", requestVersion)) {
-			return;
-		}
-		setAuthUsers(users);
+		return runDedupedRequest("authUsers", "admin", async () => {
+			const requestVersion = beginRequest("authUsers");
+			const users = await api.auth.users.getAll();
+			if (isLatestRequest("authUsers", requestVersion)) {
+				setAuthUsers(users);
+			}
+		});
 	};
 
 	const clearAuthenticatedData = () => {
@@ -1597,46 +1563,27 @@ export default function App() {
 		} else if (role === "CASHIER") {
 			useOperationsStore.getState().setReportTab("daily-sales-summary");
 		}
-		const requests: Array<Promise<unknown>> = [refreshLowStock(), loadCustomers(), loadInvoices(), loadSettingsLists()];
-		if (isRoleAllowed(role, ["ADMIN", "TECHNICIAN"])) {
-			requests.push(loadRepairs());
-		} else {
+		if (!isRoleAllowed(role, ["ADMIN", "TECHNICIAN"])) {
 			useRepairStore.getState().resetRepairStore();
 		}
-		if (isRoleAllowed(role, ["ADMIN", "CASHIER"])) {
-			requests.push(loadSales());
-		} else {
+		if (!isRoleAllowed(role, ["ADMIN", "CASHIER"])) {
 			useOperationsStore.getState().setSales(emptyResult());
 		}
-		if (role === "ADMIN") {
-			requests.push(loadExpenses(), loadAuthUsers(role));
-		} else {
+		if (role !== "ADMIN") {
 			useOperationsStore.getState().setExpenses(emptyResult());
 			setAuthUsers([]);
 		}
 		useOperationsStore.getState().setReportData({});
-		await Promise.all(requests);
+		await refreshLowStock();
 	};
 
 	const submitLogin = handleLoginSubmit((values) => {
 		void runTask(async () => {
-			let session: Awaited<ReturnType<typeof api.auth.loginPin>>;
-			try {
-				session = await api.auth.loginPin(values.username.trim(), values.pin.trim());
-			} catch (error) {
-				const lockedUntil = parseAccountLockUntil(error);
-				if (lockedUntil) {
-					setLoginLock({
-						username: values.username.trim().toLowerCase(),
-						lockedUntil,
-					});
-				}
-				throw error;
-			}
+			const loginStartedAt = performance.now();
+			const session = await api.auth.loginPin(values.username.trim(), values.pin.trim());
 			if (!session.authenticated || !session.user) {
 				throw new Error("validation.loginFailed");
 			}
-			setLoginLock(null);
 			setAuthSession(session);
 			setIsSessionLocked(false);
 			resetUnlockForm();
@@ -1646,6 +1593,10 @@ export default function App() {
 				await loadAuthenticatedData(session.user.role);
 			} finally {
 				setIsBootLoading(false);
+				if (import.meta.env.DEV) {
+					const durationMs = Math.round((performance.now() - loginStartedAt) * 10) / 10;
+					console.info(`[performance] login dashboard-ready: ${durationMs}ms`);
+				}
 			}
 		}, t("auth.signedIn"));
 	});
@@ -1686,33 +1637,37 @@ export default function App() {
 	}, []);
 
 	const loadRepairDetail = async (repairId: number) => {
-		const requestVersion = beginRequest("repairDetail");
-		const detail = await api.repairs.getById(repairId);
-		if (!isLatestRequest("repairDetail", requestVersion)) {
-			return;
-		}
-		setSelectedRepair(detail);
-		setDiagnosisDraft(detail.diagnosis || "");
-		setNotesDraft(detail.internalNotes || "");
-		setLaborCostDraft(`${toNumber(detail.laborCost, 0)}`);
+		return runDedupedRequest("repairDetail", `${repairId}`, async () => {
+			const requestVersion = beginRequest("repairDetail");
+			const detail = await api.repairs.getById(repairId);
+			if (!isLatestRequest("repairDetail", requestVersion)) {
+				return;
+			}
+			setSelectedRepair(detail);
+			setDiagnosisDraft(detail.diagnosis || "");
+			setNotesDraft(detail.internalNotes || "");
+			setLaborCostDraft(`${toNumber(detail.laborCost, 0)}`);
+		});
 	};
 
 	const loadCustomerDetail = async (customerId: number) => {
-		const requestVersion = beginRequest("customerDetail");
-		const detail = await api.customers.getById(customerId);
-		if (!isLatestRequest("customerDetail", requestVersion)) {
-			return;
-		}
-		useCustomerStore.getState().setSelectedCustomer(detail);
+		return runDedupedRequest("customerDetail", `${customerId}`, async () => {
+			const requestVersion = beginRequest("customerDetail");
+			const detail = await api.customers.getById(customerId);
+			if (isLatestRequest("customerDetail", requestVersion)) {
+				useCustomerStore.getState().setSelectedCustomer(detail);
+			}
+		});
 	};
 
 	const loadInvoiceDetail = async (invoiceId: number) => {
-		const requestVersion = beginRequest("invoiceDetail");
-		const detail = await api.invoices.getById(invoiceId);
-		if (!isLatestRequest("invoiceDetail", requestVersion)) {
-			return;
-		}
-		useOperationsStore.getState().setSelectedInvoice(detail);
+		return runDedupedRequest("invoiceDetail", `${invoiceId}`, async () => {
+			const requestVersion = beginRequest("invoiceDetail");
+			const detail = await api.invoices.getById(invoiceId);
+			if (isLatestRequest("invoiceDetail", requestVersion)) {
+				useOperationsStore.getState().setSelectedInvoice(detail);
+			}
+		});
 	};
 
 	const dataRefreshRef = useRef({
@@ -1773,7 +1728,9 @@ export default function App() {
 				}
 			}
 			if (domains.has("inventory")) {
-				addTask(dataRefreshRef.current.loadInventory(activePage === "pos" ? 500 : undefined));
+				if (["inventory", "purchase-orders", "repair-detail", "pos"].includes(activePage)) {
+					addTask(dataRefreshRef.current.loadInventory(activePage === "pos" ? 500 : undefined));
+				}
 				addTask(dataRefreshRef.current.refreshLowStock());
 				usePosStore.getState().triggerPosProductsRefresh();
 			}
@@ -1790,13 +1747,17 @@ export default function App() {
 			if (domains.has("expenses") && canViewExpenses && activePage === "expenses") {
 				addTask(dataRefreshRef.current.loadExpenses());
 			}
-			if (domains.has("suppliers") || domains.has("purchaseOrders")) {
+			if ((domains.has("suppliers") || domains.has("purchaseOrders")) && activePage === "settings") {
 				addTask(dataRefreshRef.current.loadSettingsLists());
 			}
 			if (domains.has("dashboard") || domains.has("suppliers")) {
-				addTask(dataRefreshRef.current.refreshBootstrap());
+				if (activePage === "dashboard") {
+					addTask(dataRefreshRef.current.refreshBootstrap());
+				} else {
+					staleDomainsRef.current.add("dashboard");
+				}
 			}
-			if (domains.has("reports") && canViewReports) {
+			if (domains.has("reports") && canViewReports && activePage === "reports") {
 				addTask(dataRefreshRef.current.loadReports(true));
 			}
 
@@ -1813,6 +1774,15 @@ export default function App() {
 		}
 		return api.onDataChanged(handleDataChanged);
 	}, [api, handleDataChanged]);
+
+	useEffect(() => {
+		if (!authSession.authenticated || isSessionLocked || page !== "dashboard") {
+			return;
+		}
+		if (staleDomainsRef.current.delete("dashboard")) {
+			void dataRefreshRef.current.refreshBootstrap();
+		}
+	}, [authSession.authenticated, isSessionLocked, page]);
 
 	const refreshLicenseStatus = async () => {
 		const status = await api.license.getStatus();
@@ -2406,11 +2376,6 @@ export default function App() {
 						<p className="text-[#6b7280] text-sm uppercase tracking-[0.2em]">{t("app.title")}</p>
 						<h1 className="mt-1 font-bold text-xl">{t("auth.pinLogin")}</h1>
 					</div>
-					{isLoginAccountLocked ? (
-						<p className="rounded-md border border-[#ef4444]/50 bg-[#ef4444]/10 px-3 py-2 font-bold text-red-600 text-sm dark:text-[#fca5a5]">
-							{t("auth.accountLockedCountdown").replace("{time}", formatCountdown(loginLockRemainingMs))}
-						</p>
-					) : null}
 					<label className="space-y-1">
 						<span className="text-[#9ca3af] text-md">{t("auth.username")}</span>
 						<input
@@ -2442,8 +2407,7 @@ export default function App() {
 					<div className="mt-4 flex w-full justify-end">
 						<button
 							type="submit"
-							disabled={isLoginAccountLocked}
-							className="w-fit rounded-md bg-main px-3 py-2 font-medium text-lg! text-white disabled:cursor-not-allowed disabled:opacity-50"
+							className="w-fit rounded-md bg-main px-3 py-2 font-medium text-lg! text-white"
 						>
 							{t("auth.unlockPos")}
 						</button>
@@ -2640,73 +2604,6 @@ export default function App() {
 		}
 		return "text-[#ef4444] font-semibold";
 	};
-
-	const chartLabelColor = uiTheme === "light" ? "#141924" : "#f1f1f3";
-	const chartMutedColor = uiTheme === "light" ? "#5f6a82" : "#6b7280";
-	const chartSubtleColor = uiTheme === "light" ? "#74809a" : "#9ca3af";
-	const chartGridColor = uiTheme === "light" ? "#d7dce8" : "#2a2a35";
-
-	const chartLineData = useMemo(() => {
-		const revenueChart = dashboard?.revenueChart || [];
-		return {
-			labels: revenueChart.map((item) => item.date.slice(5)),
-			datasets: [
-				{
-					label: t("dashboard.income"),
-					data: revenueChart.map((item) => item.income),
-					borderColor: "#6366f1",
-					backgroundColor: "rgba(99,102,241,0.24)",
-					tension: 0.35,
-					fill: true,
-				},
-				{
-					label: t("dashboard.expenses"),
-					data: revenueChart.map((item) => item.expenses),
-					borderColor: "#ef4444",
-					backgroundColor: "rgba(239,68,68,0.16)",
-					tension: 0.35,
-					fill: true,
-				},
-			],
-		};
-	}, [dashboard, t]);
-
-	const topSellingChartData = useMemo(() => {
-		const topSellingItems = dashboard?.topSellingItems || [];
-		return {
-			labels: topSellingItems.map((item) => item.name),
-			datasets: [
-				{
-					label: t("dashboard.revenue"),
-					data: topSellingItems.map((item) => item.revenue),
-					backgroundColor: "rgba(99,102,241,0.7)",
-					borderColor: "#6366f1",
-					borderWidth: 1,
-				},
-			],
-		};
-	}, [dashboard, t]);
-
-	const expensesByCategory = useMemo(() => {
-		const summaryCategories = expenses.summary?.categories || [];
-		return summaryCategories.reduce<Record<string, number>>((acc, item) => {
-			acc[item.category] = toNumber(item.total, 0);
-			return acc;
-		}, {});
-	}, [expenses.summary?.categories]);
-
-	const expenseDonutData = useMemo(
-		() => ({
-			labels: Object.keys(expensesByCategory).map((category) => translateExpenseCategory(category, t)),
-			datasets: [
-				{
-					data: Object.values(expensesByCategory),
-					backgroundColor: ["#6366f1", "#22c55e", "#f59e0b", "#ef4444", "#06b6d4", "#8b5cf6"],
-				},
-			],
-		}),
-		[expensesByCategory, t],
-	);
 
 	const cartSubtotal = useMemo(() => cart.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0), [cart]);
 	const cartProfit = useMemo(
@@ -3273,37 +3170,21 @@ export default function App() {
 			cartFinal,
 			cartSubtotal,
 			cartProfit,
-			chartGridColor,
-			chartLabelColor,
-			chartLineData,
-			chartMutedColor,
-			chartSubtleColor,
 			computedDiscount,
 			computedTax,
 			currentUser,
-			expenseDonutData,
-			expensesByCategory,
 			isAdmin,
 			t,
-			topSellingChartData,
 		}),
 		[
 			cartFinal,
 			cartSubtotal,
 			cartProfit,
-			chartGridColor,
-			chartLabelColor,
-			chartLineData,
-			chartMutedColor,
-			chartSubtleColor,
 			computedDiscount,
 			computedTax,
 			currentUser,
-			expenseDonutData,
-			expensesByCategory,
 			isAdmin,
 			t,
-			topSellingChartData,
 		],
 	);
 
@@ -3415,6 +3296,7 @@ export default function App() {
 				loadSales={loadSales}
 				loadInvoices={loadInvoices}
 				loadExpenses={loadExpenses}
+				loadSettingsLists={loadSettingsLists}
 				loadReports={loadReports}
 				loadAuthUsers={loadAuthUsers}
 				loadRepairDetail={loadRepairDetail}

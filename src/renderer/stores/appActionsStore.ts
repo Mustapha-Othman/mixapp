@@ -21,11 +21,6 @@ type PageKey =
 	| "about";
 type StateSetter<T> = (value: T | ((previous: T) => T)) => void;
 type SortableQuery = { sortBy: string; sortOrder: SortOrder };
-type JsonPrimitive = string | number | boolean | null;
-type JsonValue = JsonPrimitive | JsonValue[] | { [key: string]: JsonValue };
-type ChartData = { labels: string[]; datasets: Array<{ [key: string]: JsonValue }> };
-type ExpenseCategoryTotals = Record<string, number>;
-
 export type AppActions = {
 	addToast: (type: ToastType, message: string) => void;
 	addProductByBarcode: (rawCode: string) => void;
@@ -34,11 +29,6 @@ export type AppActions = {
 	cartFinal: number;
 	cartSubtotal: number;
 	cartProfit: number;
-	chartGridColor: string;
-	chartLabelColor: string;
-	chartLineData: ChartData;
-	chartMutedColor: string;
-	chartSubtleColor: string;
 	clearCart: (requireConfirmation?: boolean) => void;
 	changeMyPassword: () => void;
 	closeInventoryModal: () => void;
@@ -47,8 +37,6 @@ export type AppActions = {
 	createUserAccount: () => void;
 	currentUser: AuthUser | null;
 	deleteUserAccount: (user: AuthUser) => void;
-	expenseDonutData: ChartData;
-	expensesByCategory: ExpenseCategoryTotals;
 	exportReport: (formatType: "pdf" | "csv") => void;
 	finalizeSale: () => void;
 	quickFinalizeSale: (options?: { print?: boolean }) => void;
@@ -92,7 +80,6 @@ export type AppActions = {
 	toggleUserActivation: (user: AuthUser) => void;
 	toggleSelectedRepairPinVisibility: () => void;
 	toNumber: (value: unknown, fallback?: number) => number;
-	topSellingChartData: ChartData;
 	updateCartQuantity: (inventoryItemId: number, quantity: number) => void;
 	updateCartItemDiscount: (inventoryItemId: number, discountMode: "fixed" | "percent", discountValue: number) => void;
 	updateCartUnitPrice: (inventoryItemId: number, unitPrice: number) => void;
@@ -104,18 +91,10 @@ export type AppActionFunctions = Omit<
 	| "cartFinal"
 	| "cartSubtotal"
 	| "cartProfit"
-	| "chartGridColor"
-	| "chartLabelColor"
-	| "chartLineData"
-	| "chartMutedColor"
-	| "chartSubtleColor"
 	| "computedDiscount"
 	| "computedTax"
 	| "currentUser"
-	| "expenseDonutData"
-	| "expensesByCategory"
 	| "isAdmin"
-	| "topSellingChartData"
 >;
 
 const unavailableApi = new Proxy(
@@ -168,11 +147,6 @@ const defaultActions: AppActions = {
 	cartFinal: 0,
 	cartSubtotal: 0,
 	cartProfit: 0,
-	chartGridColor: "#2a2a35",
-	chartLabelColor: "#f1f1f3",
-	chartLineData: { labels: [], datasets: [] },
-	chartMutedColor: "#6b7280",
-	chartSubtleColor: "#9ca3af",
 	clearCart: noop,
 	changeMyPassword: noop,
 	closeInventoryModal: noop,
@@ -181,8 +155,6 @@ const defaultActions: AppActions = {
 	createUserAccount: noop,
 	currentUser: null,
 	deleteUserAccount: noop,
-	expenseDonutData: { labels: [], datasets: [{ data: [] }] },
-	expensesByCategory: {},
 	exportReport: noop,
 	finalizeSale: noop,
 	quickFinalizeSale: noop,
@@ -232,7 +204,6 @@ const defaultActions: AppActions = {
 	toggleUserActivation: noop,
 	toggleSelectedRepairPinVisibility: noop,
 	toNumber: (value, fallback = 0) => Number(value ?? fallback) || fallback,
-	topSellingChartData: { labels: [], datasets: [] },
 	updateCartQuantity: noop,
 	updateCartItemDiscount: noop,
 	updateCartUnitPrice: noop,

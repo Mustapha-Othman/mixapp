@@ -389,26 +389,35 @@ export const createAuditService = ({
 	};
 
 	const getAuditLogSummary = async (prisma) => {
+		const now = new Date();
+		const todayStart = toSqliteLocalTimestamp(startOfDay(now));
+		const tomorrowStart = toSqliteLocalTimestamp(startOfDay(new Date(now.getTime() + 24 * 60 * 60 * 1000)));
+		const weekStart = toSqliteLocalTimestamp(subDays(startOfDay(now), 6));
 		const [todayRows, weekRows, mostActiveRows, lastLoginRows] = await Promise.all([
 			prisma.$queryRawUnsafe(
 				`SELECT COUNT(*) AS total
 				 FROM "audit_logs"
-				 WHERE DATE("timestamp") = DATE('now', 'localtime');`,
+				 WHERE "timestamp" >= ? AND "timestamp" < ?;`,
+				todayStart,
+				tomorrowStart,
 			),
 			prisma.$queryRawUnsafe(
 				`SELECT COUNT(*) AS total
 				 FROM "audit_logs"
-				 WHERE datetime("timestamp") >= datetime('now', 'localtime', '-6 days');`,
+				 WHERE "timestamp" >= ?;`,
+				weekStart,
 			),
 			prisma.$queryRawUnsafe(
 				`SELECT "user_id" as userId,
 				        "user_name" as userName,
 				        COUNT(*) as total
 				 FROM "audit_logs"
-				 WHERE DATE("timestamp") = DATE('now', 'localtime')
+				 WHERE "timestamp" >= ? AND "timestamp" < ?
 				 GROUP BY "user_id", "user_name"
 				 ORDER BY total DESC
 				 LIMIT 1;`,
+				todayStart,
+				tomorrowStart,
 			),
 			prisma.$queryRawUnsafe(
 				`SELECT "user_id" as userId,
@@ -449,35 +458,68 @@ export const createAuditService = ({
 			orderBy: [{ role: "asc" }, { username: "asc" }],
 		});
 		const earliestDate = toSqliteLocalTimestamp(subDays(startOfDay(new Date()), 45));
-		const logs = await prisma.$queryRawUnsafe(
-			`SELECT *
-			 FROM "audit_logs"
-			 WHERE datetime("timestamp") >= datetime(?)
-			 ORDER BY id DESC;`,
-			earliestDate,
-		);
-		const parsedLogs = (logs || []).map((row) => mapAuditLogRow(row));
 		const now = new Date();
 		const todayStart = startOfDay(now);
 		const weekStart = subDays(todayStart, 6);
 		const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+		const [activityRows, detailLogs] = await Promise.all([
+			prisma.$queryRawUnsafe(
+				`SELECT "user_id" as userId,
+				        SUM(CASE WHEN action = 'SALE_COMPLETED' AND "timestamp" >= ? THEN 1 ELSE 0 END) as salesToday,
+				        SUM(CASE WHEN action = 'SALE_COMPLETED' AND "timestamp" >= ? THEN 1 ELSE 0 END) as salesWeek,
+				        SUM(CASE WHEN action = 'SALE_COMPLETED' AND "timestamp" >= ? THEN 1 ELSE 0 END) as salesMonth,
+				        SUM(CASE WHEN action = 'SALE_COMPLETED' THEN COALESCE(json_extract(new_value, '$.finalAmount'), 0) ELSE 0 END) as revenueHandled,
+				        SUM(CASE WHEN action = 'SALE_DISCOUNT_APPLIED' THEN 1 ELSE 0 END) as discountCount,
+				        SUM(CASE WHEN action = 'SALE_DISCOUNT_APPLIED' THEN COALESCE(json_extract(new_value, '$.discountAmount'), 0) ELSE 0 END) as discountAmount,
+				        SUM(CASE WHEN action = 'REFUND_ISSUED' THEN 1 ELSE 0 END) as refundCount,
+				        SUM(CASE WHEN action = 'JOB_CREATED' THEN 1 ELSE 0 END) as repairJobsCreated,
+				        SUM(CASE WHEN action = 'JOB_COMPLETED' THEN 1 ELSE 0 END) as repairJobsCompleted
+				 FROM "audit_logs"
+				 WHERE "timestamp" >= ?
+				 GROUP BY "user_id";`,
+				toSqliteLocalTimestamp(todayStart),
+				toSqliteLocalTimestamp(weekStart),
+				toSqliteLocalTimestamp(monthStart),
+				earliestDate,
+			),
+			prisma.$queryRawUnsafe(
+				`SELECT *
+				 FROM "audit_logs"
+				 WHERE "timestamp" >= ?
+				   AND (
+				     action IN ('USER_LOGIN', 'USER_LOGOUT')
+				     OR details LIKE ?
+				     OR UPPER(action) LIKE '%FAILED%'
+				     OR UPPER(action) LIKE '%DELETE%'
+				     OR UPPER(action) LIKE '%CANCELLED%'
+				     OR UPPER(action) LIKE '%BACKUP_RESTORED%'
+				     OR UPPER(action) LIKE '%OVERRIDE%'
+				   )
+				 ORDER BY id DESC;`,
+				earliestDate,
+				`%${auditDeletedTag}%`,
+			),
+		]);
+		const parsedLogs = (detailLogs || []).map((row) => mapAuditLogRow(row));
+		const activityByUserId = new Map((activityRows || []).map((row) => [toNumber(row.userId), row]));
 
 		const byUserId = new Map();
 		for (const user of users || []) {
+			const activity = activityByUserId.get(user.id) || {};
 			byUserId.set(user.id, {
 				userId: user.id,
 				username: user.username,
 				displayName: user.displayName || null,
 				role: user.role,
-				salesToday: 0,
-				salesWeek: 0,
-				salesMonth: 0,
-				revenueHandled: 0,
-				discountCount: 0,
-				discountAmount: 0,
-				refundCount: 0,
-				repairJobsCreated: 0,
-				repairJobsCompleted: 0,
+				salesToday: toNumber(activity.salesToday),
+				salesWeek: toNumber(activity.salesWeek),
+				salesMonth: toNumber(activity.salesMonth),
+				revenueHandled: toNumber(activity.revenueHandled),
+				discountCount: toNumber(activity.discountCount),
+				discountAmount: toNumber(activity.discountAmount),
+				refundCount: toNumber(activity.refundCount),
+				repairJobsCreated: toNumber(activity.repairJobsCreated),
+				repairJobsCompleted: toNumber(activity.repairJobsCompleted),
 				loginLogoutTimes: [],
 				suspiciousActions: [],
 			});
@@ -487,37 +529,6 @@ export const createAuditService = ({
 			const row = byUserId.get(log.userId);
 			if (!row) {
 				continue;
-			}
-			const logDate = new Date(`${log.timestamp}`.replace(" ", "T"));
-			const isToday = logDate >= todayStart;
-			const isWeek = logDate >= weekStart;
-			const isMonth = logDate >= monthStart;
-			const nextValue = log.newValue || {};
-
-			if (log.action === "SALE_COMPLETED") {
-				if (isToday) {
-					row.salesToday += 1;
-				}
-				if (isWeek) {
-					row.salesWeek += 1;
-				}
-				if (isMonth) {
-					row.salesMonth += 1;
-				}
-				row.revenueHandled += toNumber(nextValue.finalAmount, 0);
-			}
-			if (log.action === "SALE_DISCOUNT_APPLIED") {
-				row.discountCount += 1;
-				row.discountAmount += toNumber(nextValue.discountAmount, 0);
-			}
-			if (log.action === "REFUND_ISSUED") {
-				row.refundCount += 1;
-			}
-			if (log.action === "JOB_CREATED") {
-				row.repairJobsCreated += 1;
-			}
-			if (log.action === "JOB_COMPLETED") {
-				row.repairJobsCompleted += 1;
 			}
 			if (log.action === "USER_LOGIN" || log.action === "USER_LOGOUT") {
 				row.loginLogoutTimes.push({

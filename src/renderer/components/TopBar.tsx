@@ -2,6 +2,7 @@ import { CalendarDays, Globe2, Lock, LogOut, MoonIcon, RefreshCw, Search, Sun, U
 import type { ReactNode, RefObject } from "react";
 import { memo, useEffect, useMemo, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
+import appLogo from "../../../public/icons/png/256x256.png";
 import { useLang } from "../hooks/useLang";
 import { useUiStore } from "../stores/uiStore";
 
@@ -174,7 +175,7 @@ function TopBar({
 			<header className="border-(--border) border-b bg-(--surface)/95 shadow-sm">
 				<div className="flex min-h-14.5 items-center justify-between gap-3 px-5 py-2">
 					<div className="flex min-w-51.25 items-center gap-3">
-						<img src="icons/png/256x256.png" alt="Logo" className="h-10 w-10 shrink-0 rounded-lg" />
+						<img src={appLogo} alt="Logo" className="h-10 w-10 shrink-0 rounded-lg" />
 						<div className="min-w-0">
 							<p className="truncate font-bold text-(--text) text-sm!">{t("app.title")}</p>
 							<p className="truncate text-(--muted) text-[11px]! leading-4">{t("brand.subtitle")}</p>

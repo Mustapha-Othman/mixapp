@@ -20,6 +20,7 @@ type AppDataEffectsProps = {
 	loadSales: () => Promise<void>;
 	loadInvoices: () => Promise<void>;
 	loadExpenses: () => Promise<void>;
+	loadSettingsLists: () => Promise<void>;
 	loadReports: (force?: boolean) => Promise<void>;
 	loadAuthUsers: (role?: UserRole | null) => Promise<void>;
 	loadRepairDetail: (repairId: number) => Promise<void>;
@@ -41,6 +42,7 @@ function AppDataEffects({
 	loadSales,
 	loadInvoices,
 	loadExpenses,
+	loadSettingsLists,
 	loadReports,
 	loadAuthUsers,
 	loadRepairDetail,
@@ -76,6 +78,7 @@ function AppDataEffects({
 		loadSales,
 		loadInvoices,
 		loadExpenses,
+		loadSettingsLists,
 		loadReports,
 		loadAuthUsers,
 		loadRepairDetail,
@@ -89,6 +92,7 @@ function AppDataEffects({
 		loadSales,
 		loadInvoices,
 		loadExpenses,
+		loadSettingsLists,
 		loadReports,
 		loadAuthUsers,
 		loadRepairDetail,
@@ -117,11 +121,11 @@ function AppDataEffects({
 		if (
 			isBootLoading ||
 			!isAuthenticated ||
-			(page !== "inventory" && page !== "purchase-orders" && page !== "repair-detail")
+			(page !== "inventory" && page !== "purchase-orders" && page !== "repair-detail" && page !== "pos")
 		) {
 			return;
 		}
-		void loadersRef.current.loadInventory();
+		void loadersRef.current.loadInventory(page === "pos" ? 500 : undefined);
 	}, [inventoryQuery, isBootLoading, isAuthenticated, page]);
 
 	useEffect(() => {
@@ -153,6 +157,7 @@ function AppDataEffects({
 			return;
 		}
 		void loadersRef.current.loadAuthUsers("ADMIN");
+		void loadersRef.current.loadSettingsLists();
 	}, [page, isBootLoading, isAuthenticated, isAdmin]);
 
 	useEffect(() => {

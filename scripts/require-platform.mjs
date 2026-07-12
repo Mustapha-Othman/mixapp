@@ -19,3 +19,18 @@ if (process.platform !== expected) {
 	);
 	process.exit(1);
 }
+
+if (process.platform === "darwin" && process.arch === "x64" && process.version === "v24.17.0") {
+	console.error(
+		[
+			"Node.js 24.17.0 on macOS x64 cannot reliably extract the Electron runtime archive.",
+			"Electron Forge can remain stuck at 'Copying files' without reporting an error.",
+			"",
+			"Switch to the project Node.js version, then retry:",
+			"  nvm install",
+			"  nvm use",
+			"  yarn build:mac",
+		].join("\n"),
+	);
+	process.exit(1);
+}

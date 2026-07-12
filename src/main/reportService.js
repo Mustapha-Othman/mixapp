@@ -3762,7 +3762,7 @@ export class ReportService {
 			    SELECT rj.id, dp.payment_amount as revenue
 			    FROM "DebtPayment" dp
 			    JOIN "Debt" d ON d.id = dp.debt_id
-			    JOIN "Invoice" inv ON (d.notes LIKE '%Invoice: #' || inv.invoiceNumber || '%' OR d.notes LIKE '%invoiceId=' || inv.id || '%')
+			    JOIN "Invoice" inv ON d."invoice_id" = inv.id
 			    JOIN "RepairJob" rj ON rj.id = inv.repairJobId
 			    WHERE d.debt_type = 'OWED_TO_ME'
 			      AND inv.saleId IS NULL
@@ -3781,7 +3781,7 @@ export class ReportService {
 			      AND NOT EXISTS (
 			          SELECT 1 FROM "Debt" d2
 			          JOIN "DebtPayment" dp2 ON dp2.debt_id = d2.id
-			          WHERE (d2.notes LIKE '%Invoice: #' || inv.invoiceNumber || '%' OR d2.notes LIKE '%invoiceId=' || inv.id || '%')
+			          WHERE d2."invoice_id" = inv.id
 			      )
 			      AND datetime(rj.deliveredAt) >= datetime(?) AND datetime(rj.deliveredAt) <= datetime(?)
 			 ) combined
@@ -4194,7 +4194,7 @@ export class ReportService {
 			        SELECT rj.id as repairJobId, dp.payment_amount as amount, dp.payment_date
 			        FROM "DebtPayment" dp
 			        JOIN "Debt" d ON d.id = dp.debt_id
-			        JOIN "Invoice" inv ON (d.notes LIKE '%Invoice: #' || inv.invoiceNumber || '%' OR d.notes LIKE '%invoiceId=' || inv.id || '%')
+			        JOIN "Invoice" inv ON d."invoice_id" = inv.id
 			        JOIN "RepairJob" rj ON rj.id = inv.repairJobId
 			        WHERE inv.saleId IS NULL
 			        UNION ALL
@@ -4206,7 +4206,7 @@ export class ReportService {
 			          AND NOT EXISTS (
 			              SELECT 1 FROM "Debt" d2
 			              JOIN "DebtPayment" dp2 ON dp2.debt_id = d2.id
-			              WHERE (d2.notes LIKE '%Invoice: #' || inv.invoiceNumber || '%' OR d2.notes LIKE '%invoiceId=' || inv.id || '%')
+			              WHERE d2."invoice_id" = inv.id
 			          )
 			    ) CombinedPayment ON CombinedPayment.repairJobId = rj.id
 			    WHERE rj."deletedAt" IS NULL
@@ -4230,7 +4230,7 @@ export class ReportService {
 			        SELECT rj.id as repairJobId, dp.payment_amount as amount, dp.payment_date
 			        FROM "DebtPayment" dp
 			        JOIN "Debt" d ON d.id = dp.debt_id
-			        JOIN "Invoice" inv ON (d.notes LIKE '%Invoice: #' || inv.invoiceNumber || '%' OR d.notes LIKE '%invoiceId=' || inv.id || '%')
+			        JOIN "Invoice" inv ON d."invoice_id" = inv.id
 			        JOIN "RepairJob" rj ON rj.id = inv.repairJobId
 			        WHERE inv.saleId IS NULL
 			        UNION ALL
@@ -4242,7 +4242,7 @@ export class ReportService {
 			          AND NOT EXISTS (
 			              SELECT 1 FROM "Debt" d2
 			              JOIN "DebtPayment" dp2 ON dp2.debt_id = d2.id
-			              WHERE (d2.notes LIKE '%Invoice: #' || inv.invoiceNumber || '%' OR d2.notes LIKE '%invoiceId=' || inv.id || '%')
+			              WHERE d2."invoice_id" = inv.id
 			          )
 			    ) CombinedPayment ON CombinedPayment.repairJobId = rj.id
 			    WHERE rj."deletedAt" IS NULL

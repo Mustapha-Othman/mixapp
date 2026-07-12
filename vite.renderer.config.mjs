@@ -9,6 +9,7 @@ export default defineConfig(({ mode }) => {
 	const env = loadEnv(mode, process.cwd(), "");
 
 	return {
+		publicDir: false,
 		plugins: [react(), tailwindcss()],
 		define: {
 			// Make PDF_FOOTER available in renderer as import.meta.env.PDF_FOOTER

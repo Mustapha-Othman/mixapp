@@ -3,10 +3,26 @@ import crypto from "node:crypto";
 import fssync from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { performance } from "node:perf_hooks";
 import { pathToFileURL } from "node:url";
 import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol } from "electron";
 
 import Papa from "papaparse";
+
+const APP_MODULE_STARTED_AT = performance.now();
+const IPC_WARNING_MS = 200;
+const REPORT_WARNING_MS = 1000;
+
+const shouldLogPerformance = () => !app.isPackaged || process.env.UNOLITESYSTEM_PERF_LOG === "1";
+
+const logPerformanceDuration = (label, startedAt, warningThresholdMs = IPC_WARNING_MS) => {
+	if (!shouldLogPerformance()) {
+		return;
+	}
+	const durationMs = Math.round((performance.now() - startedAt) * 10) / 10;
+	const method = durationMs >= warningThresholdMs ? "warn" : "info";
+	console[method](`[performance] ${label}: ${durationMs}ms`);
+};
 import {
 	addDebtPayment,
 	addRepairPart,
@@ -1122,6 +1138,9 @@ const createWindow = () => {
 	}
 
 	mainWindow.maximize();
+	mainWindow.webContents.once("did-finish-load", () => {
+		logPerformanceDuration("startup window-loaded", APP_MODULE_STARTED_AT, 2500);
+	});
 	return mainWindow;
 };
 
@@ -1201,8 +1220,10 @@ const registerHandlers = () => {
 		{ authRequired = true, roles = [], licenseRequired = true, features = [] } = {},
 	) => {
 		ipcMain.handle(channel, async (_event, payload) => {
+			const startedAt = performance.now();
 			const actorUsername = typeof payload?.username === "string" ? payload.username.trim() : null;
-			return runWithAuditContext(
+			try {
+				return await runWithAuditContext(
 				{
 					user: currentSessionUser || null,
 					sessionId: currentSessionId || null,
@@ -1267,7 +1288,14 @@ const registerHandlers = () => {
 						throw new Error(errorMessage || "validation.operationFailedFriendly");
 					}
 				},
-			);
+				);
+			} finally {
+				logPerformanceDuration(
+					`ipc ${channel}`,
+					startedAt,
+					channel.startsWith("api:reports:") ? REPORT_WARNING_MS : IPC_WARNING_MS,
+				);
+			}
 		});
 	};
 
@@ -1533,7 +1561,22 @@ const registerHandlers = () => {
 	register("api:auth:users:update", (payload) => updateAuthUser(payload.id, payload.data), { roles: ADMIN_ONLY });
 	register("api:auth:users:delete", (payload, { user }) => deleteAuthUser(payload.id, user?.id), { roles: ADMIN_ONLY });
 
-	register("api:bootstrap", () => getBootstrapData(), { roles: ALL_ROLES });
+	register(
+		"api:bootstrap",
+		async (_payload, context) => {
+			const [bootstrap, dashboard] = await Promise.all([
+				getBootstrapData(),
+				reportService.getFinancialDashboard(
+					{},
+					{
+						user: context?.user || null,
+					},
+				),
+			]);
+			return { ...bootstrap, dashboard };
+		},
+		{ roles: ALL_ROLES },
+	);
 	register(
 		"api:dashboard:getOverview",
 		(_payload, context) =>

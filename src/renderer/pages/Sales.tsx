@@ -5,11 +5,9 @@ import {
 	AlertTriangle,
 	Banknote,
 	Barcode,
-	CalendarDays,
 	Camera,
 	Check,
 	CreditCard,
-	FileText,
 	Grid,
 	List,
 	PackageOpen,
@@ -17,14 +15,11 @@ import {
 	PlusCircle,
 	Receipt,
 	RefreshCcw,
-	ScanLine,
 	ShoppingCart,
 	Smartphone,
 	Trash2,
 	User,
 	UserPlus,
-	Wifi,
-	X,
 } from "lucide-react";
 import {
 	memo,
@@ -76,7 +71,12 @@ const HID_SCANNER_MIN_LENGTH = 4;
 const HID_SCANNER_MAX_LENGTH = 64;
 const POS_PRODUCT_VIEW_MODE_KEY = "unoliteSystem.pos.productViewMode";
 const POS_PRODUCTS_PAGE_SIZE = 32;
-const POS_SHOW_ALL_PAGE_SIZE = 100;
+const POS_PRODUCTS_LARGE_PAGE_SIZE = 100;
+
+const createSplitPaymentClientId = () =>
+	typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+		? crypto.randomUUID()
+		: `split-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
 const isWalkInCustomer = (customer: Customer | null | undefined) =>
 	`${customer?.phone || ""}`.trim().toUpperCase() === "WALK-IN" ||
@@ -108,6 +108,16 @@ const normalizeDigits = (str: string): string =>
 		.replace(/[\u0660-\u0669]/g, (c) => String(c.charCodeAt(0) - 0x0660))
 		.replace(/[\u06f0-\u06f9]/g, (c) => String(c.charCodeAt(0) - 0x06f0));
 
+const getCartItemDiscountAmount = (item: CartItem) => {
+	const lineSubtotal = Math.max(0, item.quantity * item.unitPrice);
+	const rawDiscount = Math.max(0, Number(item.discountValue || 0));
+	const discount = item.discountMode === "percent" ? lineSubtotal * (Math.min(100, rawDiscount) / 100) : rawDiscount;
+	return Math.min(lineSubtotal, discount);
+};
+
+const getCartItemNetTotal = (item: CartItem) =>
+	Math.max(0, item.quantity * item.unitPrice - getCartItemDiscountAmount(item));
+
 const PRODUCT_SKELETON_KEYS = Array.from({ length: 8 }, (_, index) => `product-skeleton-${index + 1}`);
 
 const useDebouncedValue = <T,>(value: T, delayMs: number) => {
@@ -136,6 +146,7 @@ function SalesPage() {
 	const { t, uiLanguage } = useLang();
 	const barcodeCanvasRef = useRef<HTMLCanvasElement | null>(null);
 	const debitPaidAmountInputRef = useRef<HTMLInputElement | null>(null);
+	const posCustomerSearchInputRef = useRef<HTMLInputElement | null>(null);
 	const [labelItem, setLabelItem] = useState<InventoryItem | null>(null);
 	const [posProductViewMode, setPosProductViewMode] = useState<"grid" | "list">(() => {
 		if (typeof window === "undefined") {
@@ -146,8 +157,10 @@ function SalesPage() {
 	const [isPosCustomerMenuOpen, setIsPosCustomerMenuOpen] = useState(false);
 	const [posCustomerSearch, setPosCustomerSearch] = useState("");
 	const [posProductsPage, setPosProductsPage] = useState(1);
-	const [showAllPosProducts, setShowAllPosProducts] = useState(false);
+	const [posProductsPageSize, setPosProductsPageSize] = useState<32 | 100>(POS_PRODUCTS_PAGE_SIZE);
 	const [isPosProductsLoading, setIsPosProductsLoading] = useState(false);
+	const [posProductsError, setPosProductsError] = useState(false);
+	const [posProductsRetryKey, setPosProductsRetryKey] = useState(0);
 	const [focusedProductIndex, setFocusedProductIndex] = useState(0);
 	const [posProducts, setPosProducts] = useState<ApiListResult<InventoryItem>>({
 		rows: [],
@@ -259,7 +272,10 @@ function SalesPage() {
 		})),
 	);
 	const debouncedPosProductSearch = useDebouncedValue(posProductSearch.trim().toLowerCase(), 180);
-	const cartInventoryItemIds = useMemo(() => new Set(cart.map((item: CartItem) => item.inventoryItemId)), [cart]);
+	const cartQuantityByInventoryItemId = useMemo(
+		() => new Map(cart.map((item: CartItem) => [item.inventoryItemId, item.quantity])),
+		[cart],
+	);
 	const categoryTabs = useMemo(
 		() => [
 			{ label: t("sales.all"), value: "" },
@@ -296,13 +312,11 @@ function SalesPage() {
 		setPosCategoryFilter("");
 	}, [bootstrap?.enums?.inventoryCategory, posCategoryFilter, setPosCategoryFilter]);
 
-	const posProductsTotalPages = showAllPosProducts ? 1 : Math.max(1, Number(posProducts.totalPages || 1));
+	const posProductsTotalPages = Math.max(1, Number(posProducts.totalPages || 1));
 	const visiblePosProducts = posProducts.rows;
 	const posProductsTotal = Math.max(0, Number(posProducts.total || 0));
-	const posProductsCurrentPage = showAllPosProducts ? 1 : Math.max(1, Number(posProducts.page || posProductsPage || 1));
-	const posProductsCurrentPageSize = showAllPosProducts
-		? POS_SHOW_ALL_PAGE_SIZE
-		: Math.max(1, Number(posProducts.pageSize || POS_PRODUCTS_PAGE_SIZE));
+	const posProductsCurrentPage = Math.max(1, Number(posProducts.page || posProductsPage || 1));
+	const posProductsCurrentPageSize = Math.max(1, Number(posProducts.pageSize || posProductsPageSize));
 	const posVisibleStartIndex =
 		posProductsTotal > 0 && visiblePosProducts.length > 0
 			? (posProductsCurrentPage - 1) * posProductsCurrentPageSize + 1
@@ -317,6 +331,7 @@ function SalesPage() {
 		() => customers.rows.find((customer: Customer) => `${customer.id}` === posCustomerId) || walkInCustomer || null,
 		[customers.rows, posCustomerId, walkInCustomer],
 	);
+	const isSelectedPosCustomerWalkIn = !selectedPosCustomer || isWalkInCustomer(selectedPosCustomer);
 	useEffect(() => {
 		if (!posCustomerId && walkInCustomer?.id) {
 			setPosCustomerId(`${walkInCustomer.id}`);
@@ -381,16 +396,22 @@ function SalesPage() {
 			currentUser: state.actions.currentUser,
 		})),
 	);
+	const currencyLabel = useMemo(
+		() => money(0).replace(/[0-9٠-٩۰-۹.,٬٫\s-]/g, "") || t("sales.fixedDiscount"),
+		[money, t],
+	);
 
 	useEffect(() => {
 		void posProductsRefreshKey;
+		void posProductsRetryKey;
 		let active = true;
 		const requestId = posProductsRequestRef.current + 1;
 		posProductsRequestRef.current = requestId;
-		const requestPage = showAllPosProducts ? 1 : posProductsPage;
-		const requestPageSize = showAllPosProducts ? POS_SHOW_ALL_PAGE_SIZE : POS_PRODUCTS_PAGE_SIZE;
+		const requestPage = posProductsPage;
+		const requestPageSize = posProductsPageSize;
 
 		setIsPosProductsLoading(true);
+		setPosProductsError(false);
 		void api.inventory
 			.getPosProducts({
 				page: requestPage,
@@ -416,6 +437,7 @@ function SalesPage() {
 					pageSize: requestPageSize,
 					totalPages: 1,
 				});
+				setPosProductsError(true);
 			})
 			.finally(() => {
 				if (!active || requestId !== posProductsRequestRef.current) {
@@ -433,13 +455,23 @@ function SalesPage() {
 		posCategoryFilter,
 		posTypeFilter,
 		posProductsPage,
-		showAllPosProducts,
+		posProductsPageSize,
 		posProductsRefreshKey,
+		posProductsRetryKey,
 	]);
 
 	useEffect(() => {
 		window.localStorage.setItem(POS_PRODUCT_VIEW_MODE_KEY, posProductViewMode);
 	}, [posProductViewMode]);
+
+	useEffect(() => {
+		if (!splitPayments.some((payment) => !payment.clientId)) {
+			return;
+		}
+		setSplitPayments((current) =>
+			current.map((payment) => (payment.clientId ? payment : { ...payment, clientId: createSplitPaymentClientId() })),
+		);
+	}, [setSplitPayments, splitPayments]);
 
 	/* Render barcode when label modal opens (same logic as Inventory page) */
 	useEffect(() => {
@@ -473,11 +505,23 @@ function SalesPage() {
 	}, [visiblePosProducts]);
 
 	useEffect(() => {
-		if (showAllPosProducts) {
+		setPosProductsPage((prev) => Math.min(prev, posProductsTotalPages));
+	}, [posProductsTotalPages]);
+
+	useEffect(() => {
+		if (!isPosCustomerMenuOpen) {
 			return;
 		}
-		setPosProductsPage((prev) => Math.min(prev, posProductsTotalPages));
-	}, [showAllPosProducts, posProductsTotalPages]);
+		requestAnimationFrame(() => posCustomerSearchInputRef.current?.focus());
+		const closeOnEscape = (event: KeyboardEvent) => {
+			if (event.key === "Escape") {
+				event.preventDefault();
+				setIsPosCustomerMenuOpen(false);
+			}
+		};
+		window.addEventListener("keydown", closeOnEscape);
+		return () => window.removeEventListener("keydown", closeOnEscape);
+	}, [isPosCustomerMenuOpen]);
 
 	useEffect(() => {
 		if (!isPosScannerModalOpen) {
@@ -612,6 +656,7 @@ function SalesPage() {
 		() => splitPayments.reduce((sum, payment) => sum + (Number.isFinite(payment.amount) ? payment.amount : 0), 0),
 		[splitPayments],
 	);
+	const splitOverpayment = useMemo(() => Math.max(0, splitTotal - cartFinal), [cartFinal, splitTotal]);
 	const cashChange = useMemo(() => Math.max(0, Number(cashTendered || 0) - cartFinal), [cashTendered, cartFinal]);
 	const canViewProfit = currentUser?.role === "ADMIN";
 	const paidNow = useMemo(() => {
@@ -818,280 +863,12 @@ function SalesPage() {
 
 	return (
 		<div
-			className="min-h-[calc(100vh-7rem)] animate-page space-y-3 rounded-xl py-0 text-(--text) shadow-inner"
+			className="min-h-[calc(100vh-7rem)] animate-page rounded-xl py-0 text-(--text) shadow-inner"
 			dir={uiLanguage === "ar" ? "rtl" : "ltr"}
 		>
-			<section className="rounded-lg border border-(--border) bg-(--surface) px-3 py-2 shadow-sm">
-				<div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-					<div className="min-w-0">
-						<div className="flex flex-wrap items-center gap-2 text-(--subtle) text-sm">
-							<span className="inline-flex items-center gap-1 rounded-md border border-(--border) px-2 py-1">
-								<FileText className="size-4" />
-								{text("Draft sale", "بيع جديد")}
-							</span>
-							<span className="inline-flex items-center gap-1 rounded-md border border-(--border) px-2 py-1">
-								<CalendarDays className="size-4" />
-								{new Date().toLocaleDateString(uiLanguage === "ar" ? "ar-EG" : undefined)}
-							</span>
-							<span className="inline-flex items-center gap-1 rounded-md border border-(--border) px-2 py-1">
-								<Wifi className="size-4 text-(--success)" />
-								{text("Local database", "قاعدة بيانات محلية")}
-							</span>
-						</div>
-						<h2 className="mt-1 truncate font-bold text-xl">{text("POS Terminal", "واجهة الكاشير")}</h2>
-						<p className="text-(--muted) text-xs">
-							{text(
-								"Search, add items, review payment, then finalize with the existing accounting flow.",
-								"ابحث، أضف المنتجات، راجع الدفع، ثم أتم البيع بنفس منطق الحسابات الحالي.",
-							)}
-						</p>
-						<div className="mt-2 flex flex-wrap items-center gap-1.5 text-(--muted) text-xs">
-							<span>{text("Shortcuts", "الاختصارات")}:</span>
-							<span className="inline-flex items-center gap-1">
-								<Kbd>F2</Kbd>
-								{text("Search", "بحث")}
-							</span>
-							<span className="inline-flex items-center gap-1">
-								<Kbd>F3</Kbd>
-								{text("Scanner", "ماسح")}
-							</span>
-							<span className="inline-flex items-center gap-1">
-								<Kbd>F4</Kbd>
-								{text("Sell", "بيع")}
-							</span>
-							<span className="inline-flex items-center gap-1">
-								<Kbd>F5</Kbd>
-								{text("Resume", "استئناف")}
-							</span>
-							<span className="inline-flex items-center gap-1">
-								<Kbd>F6</Kbd>
-								{text("Customer", "عميل")}
-							</span>
-							<span className="inline-flex items-center gap-1">
-								<Kbd>F8</Kbd>
-								{text("Debit", "آجل")}
-							</span>
-							<span className="inline-flex items-center gap-1">
-								<Kbd>Ctrl</Kbd>
-								<Kbd>Enter</Kbd>
-								{text("Sell & print", "بيع وطباعة")}
-							</span>
-						</div>
-					</div>
-					<div className="flex flex-wrap items-center gap-2">
-						<div className="rounded-md border border-(--border) px-2.5 py-1.5">
-							<p className="text-(--muted) text-xs">{text("Cashier", "الكاشير")}</p>
-							<p className="max-w-44 truncate font-semibold text-sm">
-								{currentUser?.displayName || currentUser?.username || text("Active user", "المستخدم الحالي")}
-							</p>
-						</div>
-						<button
-							type="button"
-							onClick={focusSearchInput}
-							className="inline-flex items-center gap-2 rounded-md bg-(--primary) px-3 py-1.5 font-semibold text-sm text-white"
-						>
-							<ScanLine className="size-4" />
-							{text("Focus search", "بحث سريع")}
-							<Kbd>F2</Kbd>
-						</button>
-						<button
-							type="button"
-							onClick={() => {
-								clearCart(true);
-								focusSearchInput();
-							}}
-							disabled={cart.length < 1}
-							className="inline-flex items-center gap-2 rounded-md border border-(--border) px-3 py-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-45"
-						>
-							<RefreshCcw className="size-4" />
-							{text("New invoice", "فاتورة جديدة")}
-						</button>
-					</div>
-				</div>
-			</section>
-
-			<div className="flex flex-col gap-3 xl:flex-row">
+			<div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(420px,460px)]">
 				<main className="flex min-w-0 flex-1 flex-col gap-3">
-					<section className="order-1 grid gap-3 lg:grid-cols-[minmax(0,1.2fr)_minmax(280px,0.8fr)]">
-						<div className="rounded-lg border border-(--border) bg-(--surface) p-3">
-							<div className="mb-5 flex flex-col gap-2">
-								<div className="flex flex-wrap items-center justify-between gap-2">
-									<div className="min-w-0">
-										<p className="font-semibold text-sm">{text("Product filters", "فلاتر المنتجات")}</p>
-										<p className="truncate text-(--muted) text-xs">
-											{text(
-												"Use the top search bar for name, barcode, IMEI or serial. Press Enter to add the highlighted product.",
-												"استخدم بحث الشريط العلوي للاسم أو الباركود أو IMEI أو السيريال. اضغط Enter لإضافة المنتج المحدد.",
-											)}
-										</p>
-									</div>
-								</div>
-							</div>
-
-							{/* {isPosBarcodeMode ? (
-								<input
-									id="pos-barcode-input"
-									aria-label={t("sales.scanBarcodeThenPressEnter")}
-									value={posBarcodeInput}
-									onChange={(event) => setPosBarcodeInput(event.target.value)}
-									onKeyDown={(event) => {
-										if (event.key !== "Enter") {
-											return;
-										}
-										event.preventDefault();
-										addProductByBarcode(normalizeDigits(posBarcodeInput));
-										setPosBarcodeInput("");
-										focusSearchInput();
-									}}
-									placeholder={t("sales.scanBarcodeThenPressEnter")}
-									className="mt-3 w-full rounded-lg border border-(--border) bg-(--bg) px-3 py-2 text-sm outline-none focus:border-(--primary)"
-								/>
-							) : null} */}
-
-							<div className="mb-3 flex flex-wrap gap-2">
-								{typeTabs.map((tab) => (
-									<button
-										key={tab.value || "sales.all"}
-										type="button"
-										onClick={() => setPosTypeFilter(tab.value)}
-										className={cn(
-											"rounded-md border px-3 py-1.5 text-sm",
-											posTypeFilter === tab.value
-												? "border-(--primary) bg-(--primary) text-white"
-												: "border-(--border) text-(--subtle)",
-										)}
-									>
-										{tab.label}
-									</button>
-								))}
-							</div>
-							<div className="flex gap-2 overflow-x-scroll pb-1">
-								{categoryTabs.map((tab) => (
-									<button
-										key={tab.value || "ALL"}
-										type="button"
-										onClick={() => setPosCategoryFilter(tab.value)}
-										className={cn(
-											"shrink-0 rounded-md border px-3 py-1.5 text-sm",
-											posCategoryFilter === tab.value
-												? "border-(--primary) bg-[color-mix(in_srgb,var(--primary)_16%,transparent)] text-(--primary)"
-												: "border-(--border) text-(--subtle)",
-										)}
-									>
-										{tab.label}
-									</button>
-								))}
-							</div>
-						</div>
-
-						<div className="rounded-lg border border-(--border) bg-(--surface) p-4">
-							<div className="mb-3 flex items-center justify-between gap-2">
-								<div>
-									<p className="font-semibold text-sm">{text("Customer", "العميل")}</p>
-									<p className="text-(--muted) text-xs">
-										{text("Walk-in is used when no customer is selected.", "يتم استخدام عميل مباشر عند عدم الاختيار.")}
-									</p>
-								</div>
-								<button
-									type="button"
-									onClick={openCreateCustomerModal}
-									className="rounded-md border border-(--border) p-2 text-(--primary)"
-									title={text("Create customer", "إنشاء عميل")}
-								>
-									<UserPlus className="size-4" />
-								</button>
-							</div>
-							<div className="relative">
-								<button
-									type="button"
-									onClick={() => setIsPosCustomerMenuOpen((prev) => !prev)}
-									className="flex w-full items-center justify-between gap-2 rounded-lg border border-(--border) bg-(--bg) px-3 py-2 text-start text-sm"
-								>
-									<span className="min-w-0 truncate">
-										{selectedPosCustomer
-											? `${selectedPosCustomer?.name} (${selectedPosCustomer?.phone})`
-											: t("sales.walkInCustomer")}
-									</span>
-									<User className="size-4 shrink-0 text-(--muted)" />
-								</button>
-								{isPosCustomerMenuOpen ? (
-									<div className="absolute inset-x-0 top-[calc(100%+6px)] z-40 rounded-lg border border-(--border) bg-(--surface) p-2 shadow-xl">
-										<input
-											aria-label={t("sales.searchCustomerByNameOrPhone")}
-											value={posCustomerSearch}
-											onChange={(event) => setPosCustomerSearch(event.target.value)}
-											placeholder={t("sales.searchCustomerByNameOrPhone")}
-											className="mb-2 w-full rounded-md border border-(--border) bg-(--bg) px-3 py-2 text-sm outline-none focus:border-(--primary)"
-										/>
-										<div className="max-h-52 overflow-auto">
-											<button
-												type="button"
-												onClick={() => {
-													if (posDebitEnabled) {
-														addToast(
-															"error",
-															text(
-																"Credit sale requires a saved customer with a phone number.",
-																"البيع الآجل يتطلب اختيار عميل مسجل برقم هاتف.",
-															),
-														);
-														return;
-													}
-													setPosCustomerId(walkInCustomer?.id ? `${walkInCustomer.id}` : "");
-													setPosCustomerSearch("");
-													setIsPosCustomerMenuOpen(false);
-												}}
-												className={cn(
-													"block w-full rounded-md px-2 py-2 text-start text-sm",
-													selectedPosCustomer && isWalkInCustomer(selectedPosCustomer)
-														? "bg-(--primary) text-white"
-														: "text-(--subtle) hover:bg-(--bg)",
-												)}
-											>
-												{t("sales.walkInCustomer")}
-											</button>
-											{filteredPosCustomers.map((customer: Customer) => (
-												<button
-													key={customer.id}
-													type="button"
-													onClick={() => {
-														setPosCustomerId(`${customer.id}`);
-														setPosCustomerSearch("");
-														setIsPosCustomerMenuOpen(false);
-													}}
-													className={cn(
-														"block w-full rounded-md px-2 py-2 text-start text-sm",
-														`${customer.id}` === posCustomerId
-															? "bg-(--primary) text-white"
-															: "text-(--subtle) hover:bg-(--bg)",
-													)}
-												>
-													{customer.name} ({customer.phone})
-												</button>
-											))}
-											{filteredPosCustomers.length < 1 ? (
-												<p className="px-2 py-3 text-(--muted) text-sm">{t("sales.noCustomerMatches")}</p>
-											) : null}
-										</div>
-									</div>
-								) : null}
-							</div>
-							<div className="mt-3 grid grid-cols-2 gap-2 text-sm">
-								<div className="rounded-md border border-(--border) bg-(--bg) p-2">
-									<p className="text-(--muted) text-xs">{text("Status", "الحالة")}</p>
-									<p className="font-semibold">
-										{selectedPosCustomer ? text("Saved customer", "عميل مسجل") : t("sales.walkInCustomer")}
-									</p>
-								</div>
-								<div className="rounded-md border border-(--border) bg-(--bg) p-2">
-									<p className="text-(--muted) text-xs">{text("Open debt", "مديونية مفتوحة")}</p>
-									<p className="font-semibold">{selectedPosCustomer ? money(selectedCustomerDebt) : "-"}</p>
-								</div>
-							</div>
-						</div>
-					</section>
-
-					<section className="order-2 rounded-lg border border-(--border) bg-(--surface)">
+					<section className="rounded-lg border border-(--border) bg-(--surface)">
 						<div className="flex flex-wrap items-center justify-between gap-2 border-(--border) border-b px-4 py-3">
 							<div>
 								<h3 className="flex items-center gap-2 font-bold text-lg">
@@ -1125,6 +902,7 @@ function SalesPage() {
 								) : null}
 								<button
 									type="button"
+									aria-pressed={isPosBarcodeMode}
 									onClick={() => {
 										setIsPosBarcodeMode((prev: boolean) => !prev);
 										window.setTimeout(() => {
@@ -1156,16 +934,22 @@ function SalesPage() {
 								<button
 									type="button"
 									onClick={() => {
-										setShowAllPosProducts((prev) => !prev);
+										setPosProductsPageSize((current) =>
+											current === POS_PRODUCTS_PAGE_SIZE ? POS_PRODUCTS_LARGE_PAGE_SIZE : POS_PRODUCTS_PAGE_SIZE,
+										);
 										setPosProductsPage(1);
 									}}
 									className="rounded-md border border-(--border) px-3 py-2 text-sm"
 								>
-									{showAllPosProducts ? t("sales.showPagedProducts") : t("sales.showAllProducts")}
+									{posProductsPageSize === POS_PRODUCTS_PAGE_SIZE
+										? t("sales.itemsPerPage100")
+										: t("sales.itemsPerPage32")}
 								</button>
 								<div className="flex overflow-hidden rounded-md border border-(--border)">
 									<button
 										type="button"
+										aria-label={t("sales.gridView")}
+										aria-pressed={posProductViewMode === "grid"}
 										onClick={() => setPosProductViewMode("grid")}
 										className={cn(
 											"px-3 py-2",
@@ -1177,6 +961,8 @@ function SalesPage() {
 									</button>
 									<button
 										type="button"
+										aria-label={t("sales.listView")}
+										aria-pressed={posProductViewMode === "list"}
 										onClick={() => setPosProductViewMode("list")}
 										className={cn(
 											"border-(--border) border-s px-3 py-2",
@@ -1189,11 +975,93 @@ function SalesPage() {
 								</div>
 							</div>
 						</div>
+						<div className="space-y-2 border-(--border) border-b bg-(--bg)/30 px-4 py-3">
+							<div className="flex flex-wrap items-center gap-2">
+								{typeTabs.map((tab) => (
+									<button
+										key={tab.value || "sales.all"}
+										type="button"
+										aria-pressed={posTypeFilter === tab.value}
+										onClick={() => setPosTypeFilter(tab.value)}
+										className={cn(
+											"min-h-10 rounded-md border px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-(--primary) focus-visible:ring-2",
+											posTypeFilter === tab.value
+												? "border-(--primary) bg-(--primary) text-white"
+												: "border-(--border) text-(--subtle) hover:border-(--primary)",
+										)}
+									>
+										{tab.label}
+									</button>
+								))}
+								<details className="ms-auto text-(--muted) text-xs">
+									<summary className="cursor-pointer rounded-md px-2 py-1.5 hover:bg-(--surface)">
+										{t("sales.keyboardShortcuts")}
+									</summary>
+									<div className="mt-2 flex flex-wrap justify-end gap-2 rounded-md border border-(--border) bg-(--surface) p-2">
+										<span>
+											<Kbd>F2</Kbd> {text("Search", "بحث")}
+										</span>
+										<span>
+											<Kbd>F3</Kbd> {text("Scanner", "ماسح")}
+										</span>
+										<span>
+											<Kbd>F4</Kbd> {text("Sell", "بيع")}
+										</span>
+										<span>
+											<Kbd>F5</Kbd> {text("Resume", "استئناف")}
+										</span>
+										<span>
+											<Kbd>F6</Kbd> {text("Customer", "عميل")}
+										</span>
+										<span>
+											<Kbd>F8</Kbd> {text("Debit", "آجل")}
+										</span>
+										<span>
+											<Kbd>Ctrl</Kbd> + <Kbd>Enter</Kbd> {text("Sell & print", "بيع وطباعة")}
+										</span>
+									</div>
+								</details>
+							</div>
+							<div className="flex gap-2 overflow-x-auto pb-1">
+								{categoryTabs.map((tab) => (
+									<button
+										key={tab.value || "ALL"}
+										type="button"
+										aria-pressed={posCategoryFilter === tab.value}
+										onClick={() => setPosCategoryFilter(tab.value)}
+										className={cn(
+											"min-h-10 shrink-0 rounded-md border px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-(--primary) focus-visible:ring-2",
+											posCategoryFilter === tab.value
+												? "border-(--primary) bg-[color-mix(in_srgb,var(--primary)_16%,transparent)] text-(--primary)"
+												: "border-(--border) text-(--subtle) hover:border-(--primary)",
+										)}
+									>
+										{tab.label}
+									</button>
+								))}
+							</div>
+						</div>
 						{isPosProductsLoading ? (
 							<div className="grid gap-3 p-4 md:grid-cols-2 xl:grid-cols-4">
 								{PRODUCT_SKELETON_KEYS.map((skeletonKey) => (
 									<div key={skeletonKey} className="h-36 animate-pulse rounded-lg border border-(--border) bg-(--bg)" />
 								))}
+							</div>
+						) : posProductsError ? (
+							<div className="flex min-h-64 flex-col items-center justify-center gap-3 p-8 text-center">
+								<AlertTriangle className="size-12 text-(--danger)" />
+								<div>
+									<p className="font-semibold">{t("sales.productsLoadFailed")}</p>
+									<p className="mt-1 text-(--muted) text-sm">{t("sales.productsLoadFailedHint")}</p>
+								</div>
+								<button
+									type="button"
+									onClick={() => setPosProductsRetryKey((current) => current + 1)}
+									className="inline-flex min-h-11 items-center gap-2 rounded-md bg-(--primary) px-4 py-2 font-semibold text-sm text-white focus-visible:outline-none focus-visible:ring-(--primary) focus-visible:ring-2"
+								>
+									<RefreshCcw className="size-4" />
+									{t("sales.retryProducts")}
+								</button>
 							</div>
 						) : visiblePosProducts.length < 1 ? (
 							<div className="flex min-h-64 flex-col items-center justify-center gap-2 p-8 text-center text-(--muted)">
@@ -1209,13 +1077,15 @@ function SalesPage() {
 						) : (
 							<div
 								className={cn(
-									"max-h-[80vh] overflow-auto p-3",
-									posProductViewMode === "grid" ? "grid gap-3 sm:grid-cols-2 xl:grid-cols-5" : "grid grid-cols-2 gap-2",
+									"max-h-[calc(100vh-18rem)] overflow-auto p-3",
+									posProductViewMode === "grid"
+										? "grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-3"
+										: "grid grid-cols-1 gap-2",
 								)}
 							>
 								{visiblePosProducts.map((item: InventoryItem, index: number) => {
 									const isOutOfStock = item.quantity <= 0;
-									const isInCart = cartInventoryItemIds.has(item.id);
+									const quantityInCart = cartQuantityByInventoryItemId.get(item.id) || 0;
 									const isFocused = index === focusedProductIndex;
 									return (
 										<button
@@ -1249,9 +1119,9 @@ function SalesPage() {
 														<PackageOpen className="size-8" />
 													</div>
 												)}
-												{isInCart ? (
-													<span className="absolute inset-e-2 top-2 rounded-full bg-(--success) p-1 text-white">
-														<Check className="size-3" />
+												{quantityInCart > 0 ? (
+													<span className="absolute inset-e-2 top-2 inline-flex min-h-6 min-w-6 items-center justify-center gap-1 rounded-full bg-(--success) px-1.5 font-bold text-white text-xs">
+														<Check className="size-3" /> {quantityInCart}
 													</span>
 												) : null}
 											</div>
@@ -1279,195 +1149,127 @@ function SalesPage() {
 								})}
 							</div>
 						)}
-						{!showAllPosProducts && posProductsTotalPages > 1 ? (
+						{posProductsTotalPages > 1 ? (
 							<div className="border-(--border) border-t px-4 py-3">
 								<Pager page={posProductsPage} totalPages={posProductsTotalPages} onPageChange={setPosProductsPage} />
 							</div>
 						) : null}
 					</section>
-
-					<section className="hidden">
-						<div className="flex items-center justify-between gap-2 border-(--border) border-b px-3 py-2">
-							<div>
-								<h3 className="flex items-center gap-2 font-bold text-base">
-									<ShoppingCart className="size-4 text-(--primary)" />
-									{text("Invoice items", "بنود الفاتورة")}
-								</h3>
-								<p className="text-(--muted) text-xs">
-									{cart.length} {t("sales.items")}
-								</p>
-							</div>
-							<button
-								type="button"
-								onClick={() => clearCart(true)}
-								disabled={cart.length < 1}
-								className="rounded-md border border-(--border) px-2.5 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-45"
-							>
-								{t("common.clear")}
-							</button>
-						</div>
-						{cart.length < 1 ? (
-							<div className="flex min-h-44 flex-col items-center justify-center gap-2 p-5 text-center text-(--muted)">
-								<Receipt className="size-10" />
-								<p className="font-semibold">{t("sales.cartEmpty")}</p>
-								<p className="max-w-md text-sm">
-									{text("Use search or scanner to add the first product.", "استخدم البحث أو الماسح لإضافة أول منتج.")}
-								</p>
-							</div>
-						) : (
-							<div className="max-h-[32vh] overflow-auto">
-								<table className="w-full min-w-190 text-xs">
-									<thead className="bg-(--bg) text-(--muted) text-xs">
-										<tr>
-											<th className="px-3 py-2 text-start">{text("Product", "المنتج")}</th>
-											<th className="px-2 py-2 text-center">{t("inventory.quantity")}</th>
-											<th className="px-2 py-2 text-end">{t("common.sell")}</th>
-											<th className="px-2 py-2 text-center">{t("sales.discount")}</th>
-											<th className="px-2 py-2 text-end">{t("common.total")}</th>
-											<th className="px-2 py-2 text-center">{t("common.delete")}</th>
-										</tr>
-									</thead>
-									<tbody className="divide-y divide-(--border)">
-										{cart.map((item: CartItem) => {
-											const availableQuantity = Number(item.available);
-											const maxAvailableQuantity = Number.isFinite(availableQuantity)
-												? Math.max(1, availableQuantity)
-												: Number.MAX_SAFE_INTEGER;
-											const canDecreaseQuantity = item.quantity > 1;
-											const canIncreaseQuantity = item.quantity < maxAvailableQuantity;
-											const isLowOrExceeded = Number.isFinite(availableQuantity) && item.quantity >= availableQuantity;
-											return (
-												<tr key={item.inventoryItemId}>
-													<td className="px-3 py-1.5">
-														<div className="flex min-w-0 items-center gap-2">
-															{item.imagePath ? (
-																<img
-																	src={toFileImageSrc(item.imagePath) || undefined}
-																	alt={item.name}
-																	loading="lazy"
-																	decoding="async"
-																	className="size-8 rounded border border-(--border) object-cover"
-																/>
-															) : (
-																<div className="flex size-8 items-center justify-center rounded border border-(--border) border-dashed text-(--muted)">
-																	<PackageOpen className="size-4" />
-																</div>
-															)}
-															<div className="min-w-0">
-																<p className="truncate font-semibold">{item.name}</p>
-																<p className="truncate text-(--muted) text-xs">{item.sku}</p>
-																{isLowOrExceeded ? (
-																	<p className="mt-0.5 inline-flex items-center gap-1 rounded-full bg-[color-mix(in_srgb,var(--warning)_18%,transparent)] px-1.5 py-0.5 text-(--warning) text-[10px]">
-																		<AlertTriangle className="size-3" />
-																		{text("Stock limit", "حد المخزون")}
-																	</p>
-																) : null}
-															</div>
-														</div>
-													</td>
-													<td className="px-2 py-1.5">
-														<div className="mx-auto grid w-28 grid-cols-[28px_1fr_28px] overflow-hidden rounded-md border border-(--border)">
-															<button
-																type="button"
-																aria-label={`${item.name} ${t("sales.decreaseQuantity")}`}
-																onClick={() => updateCartQuantity(item.inventoryItemId, item.quantity - 1)}
-																disabled={!canDecreaseQuantity}
-																className="bg-(--bg) disabled:opacity-35"
-															>
-																-
-															</button>
-															<input
-																aria-label={`${item.name} ${t("inventory.quantity")}`}
-																type="number"
-																min={1}
-																max={Number.isFinite(availableQuantity) ? maxAvailableQuantity : undefined}
-																value={item.quantity}
-																onChange={(event) =>
-																	updateCartQuantity(item.inventoryItemId, Number(event.target.value))
-																}
-																className="min-w-0 border-(--border) border-x bg-(--surface) px-1 py-1 text-center outline-none"
-															/>
-															<button
-																type="button"
-																aria-label={`${item.name} ${t("sales.increaseQuantity")}`}
-																onClick={() => updateCartQuantity(item.inventoryItemId, item.quantity + 1)}
-																disabled={!canIncreaseQuantity}
-																className="bg-(--bg) disabled:opacity-35"
-															>
-																+
-															</button>
-														</div>
-													</td>
-													<td className="px-2 py-1.5 text-end">
-														<input
-															aria-label={`${item.name} ${t("common.sell")}`}
-															type="number"
-															min={0}
-															step="0.01"
-															value={item.unitPrice}
-															onChange={(event) =>
-																updateCartUnitPrice(item.inventoryItemId, Number(event.target.value))
-															}
-															className="w-24 rounded-md border border-(--border) bg-(--bg) px-2 py-1 text-end outline-none focus:border-(--primary)"
-														/>
-													</td>
-													<td className="px-2 py-1.5">
-														<div className="mx-auto grid w-32 grid-cols-[48px_1fr] overflow-hidden rounded-md border border-(--border)">
-															<select
-																aria-label={`${item.name} ${t("sales.discount")} ${t("common.type")}`}
-																value={item.discountMode}
-																onChange={(event) =>
-																	updateCartItemDiscount(
-																		item.inventoryItemId,
-																		event.target.value as "fixed" | "percent",
-																		item.discountValue,
-																	)
-																}
-																className="border-(--border) border-e bg-(--bg) px-1 outline-none"
-															>
-																<option value="percent">%</option>
-																<option value="fixed">$</option>
-															</select>
-															<input
-																aria-label={`${item.name} ${t("sales.discount")} ${t("common.amount")}`}
-																type="number"
-																min={0}
-																value={item.discountValue}
-																onChange={(event) =>
-																	updateCartItemDiscount(
-																		item.inventoryItemId,
-																		item.discountMode,
-																		Number(event.target.value),
-																	)
-																}
-																className="min-w-0 bg-(--surface) px-2 py-1 outline-none"
-															/>
-														</div>
-													</td>
-													<td className="px-2 py-1.5 text-end font-bold text-(--success)">
-														{money(item.quantity * item.unitPrice)}
-													</td>
-													<td className="px-2 py-1.5 text-center">
-														<button
-															type="button"
-															onClick={() => removeFromCart(item.inventoryItemId)}
-															className="rounded-md border border-(--border) p-1.5 text-(--danger)"
-															title={t("common.delete")}
-														>
-															<Trash2 className="size-4" />
-														</button>
-													</td>
-												</tr>
-											);
-										})}
-									</tbody>
-								</table>
-							</div>
-						)}
-					</section>
 				</main>
 
-				<aside className="space-y-3 xl:sticky xl:top-20 xl:max-h-[calc(100vh-6rem)] xl:w-107.5 xl:min-w-130! xl:self-start xl:overflow-auto xl:pb-2">
+				<aside className="space-y-3 lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:self-start lg:overflow-auto lg:pb-2">
+					<section className="rounded-lg border border-(--border) bg-(--surface) p-3 shadow-sm">
+						<div className="flex items-center justify-between gap-2">
+							<div className="min-w-0">
+								<p className="font-semibold text-sm">{text("Customer", "العميل")}</p>
+								<p className="truncate text-(--muted) text-xs">
+									{isSelectedPosCustomerWalkIn
+										? t("sales.walkInCustomer")
+										: `${selectedPosCustomer?.name} (${selectedPosCustomer?.phone})`}
+								</p>
+							</div>
+							<div className="flex items-center gap-2">
+								<button
+									type="button"
+									onClick={openCreateCustomerModal}
+									className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-md border border-(--border) text-(--primary) focus-visible:outline-none focus-visible:ring-(--primary) focus-visible:ring-2"
+									title={text("Create customer", "إنشاء عميل")}
+									aria-label={text("Create customer", "إنشاء عميل")}
+								>
+									<UserPlus className="size-4" />
+								</button>
+								<button
+									type="button"
+									aria-expanded={isPosCustomerMenuOpen}
+									aria-controls="pos-customer-options"
+									onClick={() => setIsPosCustomerMenuOpen((prev) => !prev)}
+									className="inline-flex min-h-10 items-center gap-2 rounded-md border border-(--border) px-3 text-sm focus-visible:outline-none focus-visible:ring-(--primary) focus-visible:ring-2"
+								>
+									<User className="size-4 text-(--primary)" />
+									{text("Change", "تغيير")}
+									<Kbd>F6</Kbd>
+								</button>
+							</div>
+						</div>
+						{isPosCustomerMenuOpen ? (
+							<div id="pos-customer-options" className="mt-3 rounded-md border border-(--border) bg-(--bg) p-2">
+								<input
+									ref={posCustomerSearchInputRef}
+									aria-label={t("sales.searchCustomerByNameOrPhone")}
+									value={posCustomerSearch}
+									onChange={(event) => setPosCustomerSearch(event.target.value)}
+									placeholder={t("sales.searchCustomerByNameOrPhone")}
+									className="mb-2 min-h-11 w-full rounded-md border border-(--border) bg-(--surface) px-3 py-2 text-sm outline-none focus:border-(--primary) focus:ring-(--primary)/20 focus:ring-2"
+								/>
+								<div className="max-h-52 space-y-1 overflow-auto" role="listbox">
+									<button
+										type="button"
+										role="option"
+										aria-selected={isSelectedPosCustomerWalkIn}
+										onClick={() => {
+											if (posDebitEnabled) {
+												addToast(
+													"error",
+													text(
+														"Credit sale requires a saved customer with a phone number.",
+														"البيع الآجل يتطلب اختيار عميل مسجل برقم هاتف.",
+													),
+												);
+												return;
+											}
+											setPosCustomerId(walkInCustomer?.id ? `${walkInCustomer.id}` : "");
+											setPosCustomerSearch("");
+											setIsPosCustomerMenuOpen(false);
+										}}
+										className={cn(
+											"block min-h-10 w-full rounded-md px-2 py-2 text-start text-sm focus-visible:outline-none focus-visible:ring-(--primary) focus-visible:ring-2",
+											isSelectedPosCustomerWalkIn
+												? "bg-(--primary) text-white"
+												: "text-(--subtle) hover:bg-(--surface)",
+										)}
+									>
+										{t("sales.walkInCustomer")}
+									</button>
+									{filteredPosCustomers.map((customer: Customer) => (
+										<button
+											key={customer.id}
+											type="button"
+											role="option"
+											aria-selected={`${customer.id}` === posCustomerId}
+											onClick={() => {
+												setPosCustomerId(`${customer.id}`);
+												setPosCustomerSearch("");
+												setIsPosCustomerMenuOpen(false);
+											}}
+											className={cn(
+												"block min-h-10 w-full rounded-md px-2 py-2 text-start text-sm focus-visible:outline-none focus-visible:ring-(--primary) focus-visible:ring-2",
+												`${customer.id}` === posCustomerId
+													? "bg-(--primary) text-white"
+													: "text-(--subtle) hover:bg-(--surface)",
+											)}
+										>
+											{customer.name} ({customer.phone})
+										</button>
+									))}
+									{filteredPosCustomers.length < 1 ? (
+										<p className="px-2 py-3 text-(--muted) text-sm">{t("sales.noCustomerMatches")}</p>
+									) : null}
+								</div>
+							</div>
+						) : null}
+						<div className="mt-3 grid grid-cols-2 gap-2 text-sm">
+							<div className="rounded-md border border-(--border) bg-(--bg) p-2">
+								<p className="text-(--muted) text-xs">{text("Status", "الحالة")}</p>
+								<p className="font-semibold">
+									{isSelectedPosCustomerWalkIn ? t("sales.walkInCustomer") : text("Saved customer", "عميل مسجل")}
+								</p>
+							</div>
+							<div className="rounded-md border border-(--border) bg-(--bg) p-2">
+								<p className="text-(--muted) text-xs">{text("Open debt", "مديونية مفتوحة")}</p>
+								<p className="font-semibold">{isSelectedPosCustomerWalkIn ? "-" : money(selectedCustomerDebt)}</p>
+							</div>
+						</div>
+					</section>
 					<section className="rounded-lg border border-(--border) bg-(--surface) shadow-sm">
 						<div className="flex items-center justify-between gap-2 border-(--border) border-b px-3 py-2">
 							<h3 className="flex items-center gap-2 font-bold text-base">
@@ -1493,23 +1295,25 @@ function SalesPage() {
 									const maxAvailableQuantity = Number.isFinite(availableQuantity)
 										? Math.max(1, availableQuantity)
 										: Number.MAX_SAFE_INTEGER;
+									const lineNetTotal = getCartItemNetTotal(item);
+									const hasLineDiscount = getCartItemDiscountAmount(item) > 0;
 									return (
 										<div
 											key={item.inventoryItemId}
-											className="flex gap-2 border-(--border) border-b px-3 py-2 last:border-b-0"
+											className="grid grid-cols-[minmax(0,1fr)_auto_auto] gap-2 border-(--border) border-b px-3 py-3 last:border-b-0"
 										>
 											<div className="min-w-0 flex-1">
 												<p className="truncate font-semibold text-sm">{item.name}</p>
 												<p className="truncate text-(--muted) text-[11px]">{item.sku}</p>
-												<div className="mt-1 flex gap-1">
+												<div className="mt-2 grid grid-cols-[minmax(76px,0.8fr)_minmax(104px,1fr)_minmax(104px,1fr)] gap-2">
 													<input
 														aria-label={`${item.name} ${t("common.sell")}`}
 														type="number"
 														min={0}
-														step="1.0"
+														step="0.01"
 														value={item.unitPrice}
 														onChange={(event) => updateCartUnitPrice(item.inventoryItemId, Number(event.target.value))}
-														className="max-w-20 rounded border border-(--border) bg-(--bg) px-1 py-0 text-sm! outline-none"
+														className="min-h-10 min-w-0 rounded border border-(--border) bg-(--bg) px-2 py-1 text-sm! outline-none focus:border-(--primary)"
 													/>
 													<div className="grid grid-cols-[44px_1fr] overflow-hidden rounded border border-(--border)">
 														<select
@@ -1525,7 +1329,7 @@ function SalesPage() {
 															className="max-w-10 border-(--border) border-e bg-(--bg) px-1 text-sm! outline-none"
 														>
 															<option value="percent">%</option>
-															<option value="fixed">$</option>
+															<option value="fixed">{currencyLabel}</option>
 														</select>
 														<input
 															aria-label={`${item.name} ${t("sales.discount")} ${t("common.amount")}`}
@@ -1545,15 +1349,16 @@ function SalesPage() {
 													<div className="grid grid-cols-[24px_1fr_24px] overflow-hidden rounded border border-(--border) text-xs">
 														<button
 															type="button"
+															aria-label={`${item.name} ${t("sales.decreaseQuantity")}`}
 															onClick={() => updateCartQuantity(item.inventoryItemId, item.quantity - 1)}
 															disabled={item.quantity <= 1}
-															className="bg-(--danger) text-sm! text-white disabled:opacity-35"
+															className="bg-(--bg) font-bold text-(--text) text-sm! hover:bg-(--border) disabled:opacity-35"
 														>
 															-
 														</button>
 														<input
 															aria-label={`${item.name} ${t("inventory.quantity")}`}
-															// type="number"
+															type="number"
 															min={1}
 															max={Number.isFinite(availableQuantity) ? maxAvailableQuantity : undefined}
 															value={item.quantity}
@@ -1562,32 +1367,33 @@ function SalesPage() {
 														/>
 														<button
 															type="button"
+															aria-label={`${item.name} ${t("sales.increaseQuantity")}`}
 															onClick={() => updateCartQuantity(item.inventoryItemId, item.quantity + 1)}
 															disabled={item.quantity >= maxAvailableQuantity}
-															className="bg-(--success) text-sm! text-white disabled:opacity-35"
+															className="bg-(--bg) font-bold text-(--text) text-sm! hover:bg-(--border) disabled:opacity-35"
 														>
 															+
 														</button>
 													</div>
 												</div>
 											</div>
-											{/* <div className="grid content-center gap-1">
-
-												<p className="text-center text-[10px] text-(--muted)">
-													{t("inventory.quantity")}
-												</p>
-											</div> */}
-											<p className="flex items-center justify-center text-end font-bold text-(--success) text-md">
-												{money(item.quantity * item.unitPrice)}
-											</p>
+											<div className="flex flex-col items-end justify-center text-end">
+												<p className="font-bold text-(--success) text-md">{money(lineNetTotal)}</p>
+												{hasLineDiscount ? (
+													<p className="text-(--muted) text-[10px] line-through">
+														{money(item.quantity * item.unitPrice)}
+													</p>
+												) : null}
+											</div>
 											<div className="flex items-center justify-center">
 												<button
 													type="button"
+													aria-label={`${t("common.delete")} ${item.name}`}
 													onClick={() => removeFromCart(item.inventoryItemId)}
-													className="flex items-center rounded border border-rose-900 bg-rose-500 p-1 text-white hover:bg-rose-600"
+													className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-md border border-(--danger) text-(--danger) hover:bg-[color-mix(in_srgb,var(--danger)_12%,transparent)] focus-visible:outline-none focus-visible:ring-(--danger) focus-visible:ring-2"
 													title={t("common.delete")}
 												>
-													<X className="size-6 stroke-3" />
+													<Trash2 className="size-4" />
 												</button>
 											</div>
 										</div>
@@ -1651,9 +1457,10 @@ function SalesPage() {
 									<button
 										key={option.method}
 										type="button"
+										aria-pressed={posPaymentMethod === option.method}
 										onClick={() => setPosPaymentMethod(option.method as "CASH" | "CARD" | "MOBILE" | "OTHER")}
 										className={cn(
-											"flex items-center justify-start gap-2 rounded-lg border px-2 py-2 font-semibold text-sm",
+											"flex min-h-11 items-center justify-start gap-2 rounded-lg border px-2 py-2 font-semibold text-sm focus-visible:outline-none focus-visible:ring-(--primary) focus-visible:ring-2",
 											posPaymentMethod === option.method
 												? "border-(--primary) bg-(--primary) text-white"
 												: "border-(--border) text-(--subtle)",
@@ -1780,10 +1587,7 @@ function SalesPage() {
 						{posPaymentMethod === "OTHER" ? (
 							<div className="mt-3 space-y-2 rounded-lg border border-(--border) bg-(--bg) p-3">
 								{splitPayments.map((payment, index) => (
-									<div
-										key={`${payment.method}-${payment.reference}-${payment.amount}`}
-										className="grid grid-cols-[1fr_1fr_1fr_36px] gap-1"
-									>
+									<div key={payment.clientId} className="grid grid-cols-[1fr_1fr_1fr_36px] gap-1">
 										<select
 											aria-label={`${t("sales.payment")} ${index + 1} ${t("common.type")}`}
 											value={payment.method}
@@ -1845,7 +1649,12 @@ function SalesPage() {
 								<div className="flex items-center justify-between gap-2">
 									<button
 										type="button"
-										onClick={() => setSplitPayments((prev) => [...prev, { method: "CASH", amount: 0, reference: "" }])}
+										onClick={() =>
+											setSplitPayments((prev) => [
+												...prev,
+												{ clientId: createSplitPaymentClientId(), method: "CASH", amount: 0, reference: "" },
+											])
+										}
 										className="inline-flex items-center gap-1 rounded-md border border-(--border) px-2 py-1 text-sm"
 									>
 										<PlusCircle className="size-4" />
@@ -1854,6 +1663,18 @@ function SalesPage() {
 									<p className="text-sm">
 										{t("sales.splitTotal")}: <strong>{money(splitTotal)}</strong>
 									</p>
+								</div>
+								<div className="grid grid-cols-2 gap-2 text-sm">
+									<div className="rounded-md border border-(--border) bg-(--surface) px-2 py-1.5">
+										<span className="text-(--muted)">{t("sales.splitRemaining")}: </span>
+										<strong className={amountRemaining > 0 ? "text-(--danger)" : "text-(--success)"}>
+											{money(amountRemaining)}
+										</strong>
+									</div>
+									<div className="rounded-md border border-(--border) bg-(--surface) px-2 py-1.5">
+										<span className="text-(--muted)">{t("sales.splitOverpayment")}: </span>
+										<strong>{money(splitOverpayment)}</strong>
+									</div>
 								</div>
 							</div>
 						) : null}
@@ -1952,7 +1773,6 @@ function SalesPage() {
 							title={text("F4", "F4")}
 							className="rounded-lg bg-(--success) px-3 py-2 font-bold text-sm text-white disabled:cursor-not-allowed disabled:opacity-45"
 						>
-							{/* {t("sales.finalize")} */}
 							<span className="inline-flex items-center justify-center gap-2">
 								{text("Sales", "بيع")}
 								<Kbd>F4</Kbd>

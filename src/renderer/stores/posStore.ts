@@ -68,6 +68,7 @@ const writeStoredCartNow = (cart: CartItem[]) => {
 };
 
 export type SplitPayment = {
+	clientId?: string;
 	method: PaymentMethod;
 	amount: number;
 	reference: string;
