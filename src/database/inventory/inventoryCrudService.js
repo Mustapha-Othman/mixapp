@@ -1,21 +1,22 @@
 import {
+	normalizeInventoryCategoryValues,
+	resolveInventoryCategoriesForWrite,
+} from "../catalogs/categoryService.js";
+import {
 	asNullableText,
+	normalizeDigitsToAscii,
 	normalizeText,
 	toNonNegativeInteger,
 	toNumber,
 	toPlain,
 	toPositiveInteger,
 } from "../utils.js";
-import {
-	normalizeInventoryCategoryValues,
-	resolveInventoryCategoriesForWrite,
-} from "../catalogs/categoryService.js";
+import { attachInventoryCategories } from "./inventoryLookupService.js";
 import {
 	buildSkuFromName,
 	normalizeInventoryType,
 	resolveUniqueInventorySku,
 } from "./inventoryValidation.js";
-import { attachInventoryCategories } from "./inventoryLookupService.js";
 
 const DEFAULT_PRICE_CHANGE_REASON = "تغير سعر";
 
@@ -94,7 +95,7 @@ export const createInventoryCrudService = ({
 			throw new Error("Inventory item name and SKU are required.");
 		}
 		const inventoryType = normalizeInventoryType(payload.type, "BOTH");
-		const barcode = asNullableText(payload.barcode);
+		const barcode = asNullableText(normalizeDigitsToAscii(payload.barcode));
 
 		const quantity = payload.quantity !== undefined ? toNonNegativeInteger(payload.quantity, "Quantity") : 1;
 		const minQuantity = toPositiveInteger(payload.minQuantity || 1, "Minimum quantity");
@@ -201,7 +202,8 @@ export const createInventoryCrudService = ({
 		const inventoryId = toPositiveInteger(id, "Inventory item id");
 		const name = payload.name !== undefined ? normalizeText(payload.name) : undefined;
 		const sku = payload.sku !== undefined ? normalizeText(payload.sku) : undefined;
-		const barcode = payload.barcode !== undefined ? asNullableText(payload.barcode) : undefined;
+		const barcode =
+			payload.barcode !== undefined ? asNullableText(normalizeDigitsToAscii(payload.barcode)) : undefined;
 		if (payload.name !== undefined && !name) {
 			throw new Error("Inventory item name cannot be empty.");
 		}

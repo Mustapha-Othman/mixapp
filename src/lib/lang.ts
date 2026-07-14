@@ -687,6 +687,19 @@ export const UI_TRANSLATIONS: TranslationNode = {
 		invoiceDeleted: { en: "Invoice deleted.", ar: "تم حذف الفاتورة." },
 		invoiceDetail: { en: "Invoice Detail", ar: "تفاصيل الفاتورة" },
 		invoiceNumber: { en: "Invoice #", ar: "فاتورة #" },
+		invoiceNotes: { en: "Invoice notes", ar: "ملاحظات الفاتورة" },
+		invoiceNotesPlaceholder: {
+			en: "Write any notes that should appear on this invoice",
+			ar: "اكتب أي ملاحظات تريد ظهورها في الفاتورة",
+		},
+		invoiceNotFoundForBarcode: {
+			en: "No invoice matches this barcode.",
+			ar: "لا توجد فاتورة مطابقة لهذا الباركود.",
+		},
+		invoiceOpenedFromBarcode: {
+			en: "Invoice opened from barcode.",
+			ar: "تم فتح الفاتورة من الباركود.",
+		},
 		invoicePdfGenerated: {
 			en: "Invoice PDF generated.",
 			ar: "تم إنشاء فاتورة PDF.",
@@ -705,6 +718,11 @@ export const UI_TRANSLATIONS: TranslationNode = {
 		reprint: { en: "Reprint", ar: "إعادة الطباعة" },
 		repairOptional: { en: "Repair (optional)", ar: "صيانة (اختياري)" },
 		repairType: { en: "Repair", ar: "صيانة" },
+		scanBarcodeHint: {
+			en: "Scan this barcode on the invoices page to open the invoice.",
+			ar: "امسح هذا الباركود من صفحة الفواتير لفتح الفاتورة.",
+		},
+		scanBarcodeTitle: { en: "Quick invoice lookup", ar: "استرجاع الفاتورة بسرعة" },
 		saleOptional: { en: "Sale (optional)", ar: "البيع (اختياري)" },
 		saleType: { en: "Sale", ar: "بيع" },
 		refundAmountPrompt: {

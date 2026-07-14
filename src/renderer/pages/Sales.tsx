@@ -5,8 +5,10 @@ import {
 	AlertTriangle,
 	Banknote,
 	Barcode,
+	Calculator,
 	Camera,
 	Check,
+	Copy,
 	CreditCard,
 	Grid,
 	List,
@@ -27,6 +29,7 @@ import {
 	useCallback,
 	useEffect,
 	useMemo,
+	useReducer,
 	useRef,
 	useState,
 } from "react";
@@ -41,6 +44,17 @@ import { useCustomerStore } from "../stores/customerStore";
 import { useOperationsStore } from "../stores/operationsStore";
 import { type CartItem, usePosStore } from "../stores/posStore";
 import { toFileImageSrc } from "../utils/fileImageSrc";
+import {
+	canUseVisibleProductAfterBarcodeMiss,
+	normalizeBarcodeCode,
+	normalizeBarcodeDigits,
+} from "../utils/posBarcode";
+import {
+	formatCalculatorDisplay,
+	INITIAL_POS_CALCULATOR_STATE,
+	posCalculatorReducer,
+	type PosCalculatorAction,
+} from "../utils/posCalculator";
 
 const SCANNER_FORMATS = [
 	BarcodeFormat.CODE_128,
@@ -73,6 +87,35 @@ const POS_PRODUCT_VIEW_MODE_KEY = "unoliteSystem.pos.productViewMode";
 const POS_PRODUCTS_PAGE_SIZE = 32;
 const POS_PRODUCTS_LARGE_PAGE_SIZE = 100;
 
+const CALCULATOR_KEYS: Array<{
+	label: string;
+	ariaLabelEn: string;
+	ariaLabelAr: string;
+	action: PosCalculatorAction;
+	tone?: "danger" | "operator" | "equals";
+	wide?: boolean;
+}> = [
+	{ label: "C", ariaLabelEn: "Clear calculator", ariaLabelAr: "مسح الحاسبة", action: { type: "clear" }, tone: "danger" },
+	{ label: "⌫", ariaLabelEn: "Backspace", ariaLabelAr: "حذف الرقم الأخير", action: { type: "backspace" } },
+	{ label: "%", ariaLabelEn: "Percent", ariaLabelAr: "نسبة مئوية", action: { type: "percent" }, tone: "operator" },
+	{ label: "÷", ariaLabelEn: "Divide", ariaLabelAr: "قسمة", action: { type: "operator", operator: "÷" }, tone: "operator" },
+	{ label: "7", ariaLabelEn: "Seven", ariaLabelAr: "سبعة", action: { type: "digit", digit: "7" } },
+	{ label: "8", ariaLabelEn: "Eight", ariaLabelAr: "ثمانية", action: { type: "digit", digit: "8" } },
+	{ label: "9", ariaLabelEn: "Nine", ariaLabelAr: "تسعة", action: { type: "digit", digit: "9" } },
+	{ label: "×", ariaLabelEn: "Multiply", ariaLabelAr: "ضرب", action: { type: "operator", operator: "×" }, tone: "operator" },
+	{ label: "4", ariaLabelEn: "Four", ariaLabelAr: "أربعة", action: { type: "digit", digit: "4" } },
+	{ label: "5", ariaLabelEn: "Five", ariaLabelAr: "خمسة", action: { type: "digit", digit: "5" } },
+	{ label: "6", ariaLabelEn: "Six", ariaLabelAr: "ستة", action: { type: "digit", digit: "6" } },
+	{ label: "−", ariaLabelEn: "Subtract", ariaLabelAr: "طرح", action: { type: "operator", operator: "−" }, tone: "operator" },
+	{ label: "1", ariaLabelEn: "One", ariaLabelAr: "واحد", action: { type: "digit", digit: "1" } },
+	{ label: "2", ariaLabelEn: "Two", ariaLabelAr: "اثنان", action: { type: "digit", digit: "2" } },
+	{ label: "3", ariaLabelEn: "Three", ariaLabelAr: "ثلاثة", action: { type: "digit", digit: "3" } },
+	{ label: "+", ariaLabelEn: "Add", ariaLabelAr: "جمع", action: { type: "operator", operator: "+" }, tone: "operator" },
+	{ label: "0", ariaLabelEn: "Zero", ariaLabelAr: "صفر", action: { type: "digit", digit: "0" }, wide: true },
+	{ label: ".", ariaLabelEn: "Decimal point", ariaLabelAr: "علامة عشرية", action: { type: "decimal" } },
+	{ label: "=", ariaLabelEn: "Equals", ariaLabelAr: "يساوي", action: { type: "equals" }, tone: "equals" },
+];
+
 const createSplitPaymentClientId = () =>
 	typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
 		? crypto.randomUUID()
@@ -94,19 +137,6 @@ const getDefaultDebitDueDate = () => {
 	date.setDate(date.getDate() + 7);
 	return formatDateInputValue(date);
 };
-
-/**
- * Normalize Arabic-Indic and Extended Arabic-Indic digits to ASCII digits.
- * This ensures barcode values are always standard ASCII regardless of the
- * active OS keyboard/input language (e.g. Arabic layout on Windows/macOS).
- *
- * Arabic-Indic:          \u0660–\u0669  (٠١٢٣٤٥٦٧٨٩)
- * Extended Arabic-Indic: \u06F0–\u06F9  (۰۱۲۳۴۵۶۷۸۹)
- */
-const normalizeDigits = (str: string): string =>
-	str
-		.replace(/[\u0660-\u0669]/g, (c) => String(c.charCodeAt(0) - 0x0660))
-		.replace(/[\u06f0-\u06f9]/g, (c) => String(c.charCodeAt(0) - 0x06f0));
 
 const getCartItemDiscountAmount = (item: CartItem) => {
 	const lineSubtotal = Math.max(0, item.quantity * item.unitPrice);
@@ -155,6 +185,8 @@ function SalesPage() {
 		return window.localStorage.getItem(POS_PRODUCT_VIEW_MODE_KEY) === "list" ? "list" : "grid";
 	});
 	const [isPosCustomerMenuOpen, setIsPosCustomerMenuOpen] = useState(false);
+	const [isPosCalculatorOpen, setIsPosCalculatorOpen] = useState(false);
+	const [calculatorState, dispatchCalculator] = useReducer(posCalculatorReducer, INITIAL_POS_CALCULATOR_STATE);
 	const [posCustomerSearch, setPosCustomerSearch] = useState("");
 	const [posProductsPage, setPosProductsPage] = useState(1);
 	const [posProductsPageSize, setPosProductsPageSize] = useState<32 | 100>(POS_PRODUCTS_PAGE_SIZE);
@@ -169,6 +201,7 @@ function SalesPage() {
 		pageSize: POS_PRODUCTS_PAGE_SIZE,
 		totalPages: 1,
 	});
+	const [loadedPosProductSearch, setLoadedPosProductSearch] = useState("");
 	const posProductsRequestRef = useRef(0);
 	const scannerVideoRef = useRef<HTMLVideoElement | null>(null);
 	const scannerControlsRef = useRef<IScannerControls | null>(null);
@@ -409,6 +442,7 @@ function SalesPage() {
 		posProductsRequestRef.current = requestId;
 		const requestPage = posProductsPage;
 		const requestPageSize = posProductsPageSize;
+		const requestSearch = debouncedPosProductSearch;
 
 		setIsPosProductsLoading(true);
 		setPosProductsError(false);
@@ -425,6 +459,7 @@ function SalesPage() {
 					return;
 				}
 				setPosProducts(result);
+				setLoadedPosProductSearch(requestSearch);
 			})
 			.catch(() => {
 				if (!active || requestId !== posProductsRequestRef.current) {
@@ -561,13 +596,16 @@ function SalesPage() {
 					if (scannerStableHitsRef.current < 2) {
 						return;
 					}
-					addProductByBarcode(scannedCode);
 					scannerControlsRef.current?.stop();
 					scannerControlsRef.current = null;
 					scannerLastCodeRef.current = "";
 					scannerStableHitsRef.current = 0;
 					setIsPosScannerModalOpen(false);
-					addToast("success", t("sales.barcodeScanned"));
+					void addProductByBarcode(scannedCode).then((result) => {
+						if (result === "added") {
+							addToast("success", t("sales.barcodeScanned"));
+						}
+					});
 					return;
 				}
 				if (error && !SCANNER_IGNORED_ERRORS.has(error.name)) {
@@ -606,7 +644,7 @@ function SalesPage() {
 			if (event.defaultPrevented) {
 				return;
 			}
-			if (isPosScannerModalOpen || event.ctrlKey || event.metaKey || event.altKey) {
+			if (isPosScannerModalOpen || isPosCalculatorOpen || event.ctrlKey || event.metaKey || event.altKey) {
 				return;
 			}
 
@@ -625,13 +663,13 @@ function SalesPage() {
 
 			if (event.key === "Enter" || event.key === "Tab") {
 				// Normalize Arabic-Indic digits to ASCII before product lookup
-				const scannedCode = normalizeDigits(hidScannerBufferRef.current.trim());
+				const scannedCode = normalizeBarcodeCode(hidScannerBufferRef.current);
 				hidScannerBufferRef.current = "";
 				if (scannedCode.length < HID_SCANNER_MIN_LENGTH) {
 					return;
 				}
 				event.preventDefault();
-				addProductByBarcode(scannedCode);
+				void addProductByBarcode(scannedCode);
 				return;
 			}
 
@@ -639,7 +677,7 @@ function SalesPage() {
 				return;
 			}
 			// Normalize each character before buffering so Arabic digits become ASCII
-			hidScannerBufferRef.current += normalizeDigits(event.key);
+			hidScannerBufferRef.current += normalizeBarcodeDigits(event.key);
 			if (hidScannerBufferRef.current.length > HID_SCANNER_MAX_LENGTH) {
 				hidScannerBufferRef.current = hidScannerBufferRef.current.slice(-HID_SCANNER_MAX_LENGTH);
 			}
@@ -650,7 +688,48 @@ function SalesPage() {
 			window.removeEventListener("keydown", onWindowKeyDown, true);
 			hidScannerBufferRef.current = "";
 		};
-	}, [addProductByBarcode, isPosScannerModalOpen]);
+	}, [addProductByBarcode, isPosCalculatorOpen, isPosScannerModalOpen]);
+
+	useEffect(() => {
+		if (!isPosCalculatorOpen) {
+			return;
+		}
+		const onCalculatorKeyDown = (event: KeyboardEvent) => {
+			if (event.ctrlKey || event.metaKey || event.altKey) {
+				return;
+			}
+			let action: PosCalculatorAction | null = null;
+			const normalizedKey = normalizeBarcodeDigits(event.key);
+			if (/^\d$/.test(normalizedKey)) {
+				action = { type: "digit", digit: normalizedKey };
+			} else if ([".", ",", "٫"].includes(event.key)) {
+				action = { type: "decimal" };
+			} else if (event.key === "+") {
+				action = { type: "operator", operator: "+" };
+			} else if (event.key === "-" || event.key === "−") {
+				action = { type: "operator", operator: "−" };
+			} else if (event.key === "*" || event.key.toLowerCase() === "x" || event.key === "×") {
+				action = { type: "operator", operator: "×" };
+			} else if (event.key === "/" || event.key === "÷") {
+				action = { type: "operator", operator: "÷" };
+			} else if (event.key === "%") {
+				action = { type: "percent" };
+			} else if (event.key === "Enter" || event.key === "=") {
+				action = { type: "equals" };
+			} else if (event.key === "Backspace") {
+				action = { type: "backspace" };
+			} else if (event.key === "Delete" || event.key.toLowerCase() === "c") {
+				action = { type: "clear" };
+			}
+			if (!action) {
+				return;
+			}
+			event.preventDefault();
+			dispatchCalculator(action);
+		};
+		window.addEventListener("keydown", onCalculatorKeyDown);
+		return () => window.removeEventListener("keydown", onCalculatorKeyDown);
+	}, [isPosCalculatorOpen]);
 
 	const splitTotal = useMemo(
 		() => splitPayments.reduce((sum, payment) => sum + (Number.isFinite(payment.amount) ? payment.amount : 0), 0),
@@ -681,6 +760,19 @@ function SalesPage() {
 		return Boolean(posCustomerId && phone && phone.toUpperCase() !== "WALK-IN");
 	}, [posCustomerId, selectedPosCustomer]);
 	const text = useCallback((en: string, ar: string) => (uiLanguage === "ar" ? ar : en), [uiLanguage]);
+	const copyCalculatorResult = useCallback(() => {
+		if (calculatorState.hasError) {
+			return;
+		}
+		const copyTask = navigator.clipboard?.writeText(calculatorState.display);
+		if (!copyTask) {
+			addToast("error", text("Could not copy the calculator result.", "تعذر نسخ نتيجة الحاسبة."));
+			return;
+		}
+		void copyTask
+			.then(() => addToast("success", text("Calculator result copied.", "تم نسخ نتيجة الحاسبة.")))
+			.catch(() => addToast("error", text("Could not copy the calculator result.", "تعذر نسخ نتيجة الحاسبة.")));
+	}, [addToast, calculatorState.display, calculatorState.hasError, text]);
 	const paymentOptions = useMemo(
 		() => [
 			{
@@ -747,12 +839,40 @@ function SalesPage() {
 	);
 	const handleProductSearchKeyDown = useCallback(
 		(event: KeyboardEvent | ReactKeyboardEvent<HTMLInputElement>) => {
-			if (event.key === "Enter" && visiblePosProducts.length < 1) {
-				const rawSearch = normalizeDigits(posProductSearch.trim());
+			if (event.defaultPrevented) {
+				return;
+			}
+			if (event.key === "Enter") {
+				const inputValue = event.target instanceof HTMLInputElement ? event.target.value : posProductSearch;
+				const rawSearch = normalizeBarcodeCode(inputValue);
 				if (rawSearch) {
 					event.preventDefault();
-					addProductByBarcode(rawSearch);
-					focusSearchInput();
+					const canUseVisibleProduct =
+						visiblePosProducts.length > 0 &&
+						canUseVisibleProductAfterBarcodeMiss(rawSearch, loadedPosProductSearch);
+					void addProductByBarcode(rawSearch, {
+						silentNotFound: canUseVisibleProduct,
+					}).then((result) => {
+						if (result === "added") {
+							focusSearchInput();
+							return;
+						}
+						if (result !== "not-found" || !canUseVisibleProduct) {
+							return;
+						}
+						const item = visiblePosProducts[focusedProductIndex];
+						if (item && item.quantity > 0) {
+							addProductToInvoice(item);
+						}
+					});
+					return;
+				}
+				if (visiblePosProducts.length > 0) {
+					event.preventDefault();
+					const item = visiblePosProducts[focusedProductIndex];
+					if (item && item.quantity > 0) {
+						addProductToInvoice(item);
+					}
 				}
 				return;
 			}
@@ -769,19 +889,13 @@ function SalesPage() {
 				setFocusedProductIndex((prev) => Math.max(prev - 1, 0));
 				return;
 			}
-			if (event.key === "Enter") {
-				event.preventDefault();
-				const item = visiblePosProducts[focusedProductIndex];
-				if (item && item.quantity > 0) {
-					addProductToInvoice(item);
-				}
-			}
 		},
 		[
 			addProductByBarcode,
 			addProductToInvoice,
 			focusSearchInput,
 			focusedProductIndex,
+			loadedPosProductSearch,
 			posProductSearch,
 			visiblePosProducts,
 		],
@@ -892,7 +1006,7 @@ function SalesPage() {
 												return;
 											}
 											event.preventDefault();
-											addProductByBarcode(normalizeDigits(posBarcodeInput));
+											void addProductByBarcode(normalizeBarcodeCode(posBarcodeInput));
 											setPosBarcodeInput("");
 											focusSearchInput();
 										}}
@@ -929,6 +1043,16 @@ function SalesPage() {
 								>
 									<Camera className="size-4" />
 									{text("Camera", "كاميرا")}
+								</button>
+								<button
+									type="button"
+									aria-haspopup="dialog"
+									aria-expanded={isPosCalculatorOpen}
+									onClick={() => setIsPosCalculatorOpen(true)}
+									className="inline-flex items-center gap-2 rounded-md border border-(--border) px-3 py-2 text-sm"
+								>
+									<Calculator className="size-4" />
+									{text("Calculator", "الحاسبة")}
 								</button>
 
 								<button
@@ -1781,6 +1905,74 @@ function SalesPage() {
 					</section>
 				</aside>
 			</div>
+
+			<Modal
+				title={text("Calculator", "الآلة الحاسبة")}
+				open={isPosCalculatorOpen}
+				onClose={() => setIsPosCalculatorOpen(false)}
+				size="max-w-sm"
+				submitOnEnter={false}
+				closeOnEscape
+				closeVariant="icon"
+			>
+				<div className="space-y-3">
+					<div
+						className="flex min-h-28 flex-col items-end justify-end rounded-lg border border-(--border) bg-(--bg) px-4 py-3 text-end tabular-nums"
+						dir="ltr"
+						aria-live="polite"
+					>
+						<p className="min-h-5 max-w-full truncate text-(--muted) text-sm">
+							{calculatorState.expression || "\u00A0"}
+						</p>
+						<p
+							className={cn(
+								"max-w-full truncate font-bold text-4xl",
+								calculatorState.hasError ? "text-(--danger)" : "text-(--text)",
+							)}
+						>
+							{calculatorState.hasError
+								? text("Error", "خطأ")
+								: formatCalculatorDisplay(calculatorState.display)}
+						</p>
+					</div>
+
+					<div className="grid grid-cols-4 gap-2" dir="ltr">
+						{CALCULATOR_KEYS.map((key) => (
+							<button
+								key={key.label}
+								type="button"
+								// biome-ignore lint/a11y/noAutofocus: opening a modal must move focus inside it
+								autoFocus={key.label === "C"}
+								aria-label={text(key.ariaLabelEn, key.ariaLabelAr)}
+								onClick={() => dispatchCalculator(key.action)}
+								className={cn(
+									"min-h-12 rounded-md border border-(--border) bg-(--surface) font-semibold text-lg tabular-nums hover:bg-(--bg) focus-visible:outline-none focus-visible:ring-(--primary) focus-visible:ring-2",
+									key.wide && "col-span-2",
+									key.tone === "danger" && "text-(--danger)",
+									key.tone === "operator" && "text-(--primary)",
+									key.tone === "equals" &&
+										"border-(--primary) bg-(--primary) text-white hover:bg-(--primary) hover:opacity-90",
+								)}
+							>
+								{key.label}
+							</button>
+						))}
+					</div>
+
+					<button
+						type="button"
+						onClick={copyCalculatorResult}
+						disabled={calculatorState.hasError}
+						className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-md border border-(--border) bg-(--surface) px-3 font-semibold text-sm hover:bg-(--bg) focus-visible:outline-none focus-visible:ring-(--primary) focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-50"
+					>
+						<Copy className="size-4" />
+						{text("Copy result", "نسخ النتيجة")}
+					</button>
+					<p className="text-pretty text-center text-(--muted) text-xs">
+						{text("Press Esc to close", "Esc للإغلاق")}
+					</p>
+				</div>
+			</Modal>
 
 			<Modal
 				title={t("sales.webcamBarcodeScanner")}

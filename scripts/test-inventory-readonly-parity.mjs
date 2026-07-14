@@ -43,6 +43,8 @@ const loadDatabaseFacade = async () => {
 const byName = (rows, name) => rows.find((row) => row.name === name);
 const ids = (rows) => rows.map((row) => row.id);
 const names = (rows) => rows.map((row) => row.name);
+const toArabicIndicDigits = (value) =>
+	`${value}`.replace(/\d/g, (digit) => String.fromCharCode(0x0660 + Number(digit)));
 
 const assertIncludesOnly = (rows, expectedIds, message) => {
 	assert.deepEqual(new Set(ids(rows)), new Set(expectedIds), message);
@@ -331,12 +333,24 @@ const run = async () => {
 		"POS search should find inventory by barcode.",
 	);
 	assertIncludesOnly(
+		(
+			await getPosInventoryProducts({
+				search: toArabicIndicDigits(items.echoShared.barcode),
+				page: 1,
+				pageSize: 10,
+			})
+		).rows,
+		[items.echoShared.id],
+		"POS search should normalize Arabic-Indic barcode digits.",
+	);
+	assertIncludesOnly(
 		(await getPosInventoryProducts({ category: categories.shared.name, page: 1, pageSize: 10 })).rows,
 		[items.alphaPhone.id, items.charlieCable.id, items.echoShared.id],
 		"POS category filter should include linked category attachments.",
 	);
 
 	assert.equal((await getInventoryByCode(items.alphaPhone.barcode)).id, items.alphaPhone.id);
+	assert.equal((await getInventoryByCode(toArabicIndicDigits(items.alphaPhone.barcode))).id, items.alphaPhone.id);
 	assert.equal((await getInventoryByCode(items.bravoBattery.sku.toLowerCase())).id, items.bravoBattery.id);
 	assert.equal(await getInventoryByCode(`missing-${token}`), null);
 

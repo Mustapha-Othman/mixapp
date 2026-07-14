@@ -21,9 +21,11 @@ type PageKey =
 	| "about";
 type StateSetter<T> = (value: T | ((previous: T) => T)) => void;
 type SortableQuery = { sortBy: string; sortOrder: SortOrder };
+export type BarcodeAddResult = "added" | "not-found" | "out-of-stock";
+export type BarcodeAddOptions = { silentNotFound?: boolean };
 export type AppActions = {
 	addToast: (type: ToastType, message: string) => void;
-	addProductByBarcode: (rawCode: string) => void;
+	addProductByBarcode: (rawCode: string, options?: BarcodeAddOptions) => Promise<BarcodeAddResult>;
 	addProductToCart: (item: InventoryItem) => void;
 	api: UnoLiteSystemApi;
 	cartFinal: number;
@@ -108,6 +110,7 @@ const unavailableApi = new Proxy(
 
 const noop = () => undefined;
 const noopAsync = async () => undefined;
+const noopBarcodeLookup = async (): Promise<BarcodeAddResult> => "not-found";
 
 const shallowEqualActions = (left: AppActions, right: AppActions) => {
 	if (left === right) {
@@ -141,7 +144,7 @@ const mergeActionPatch = (current: AppActions, patch: Partial<AppActions>): AppA
 
 const defaultActions: AppActions = {
 	addToast: noop,
-	addProductByBarcode: noop,
+	addProductByBarcode: noopBarcodeLookup,
 	addProductToCart: noop,
 	api: unavailableApi,
 	cartFinal: 0,

@@ -93,6 +93,8 @@ const defaultAdminPin = process.env.UNOLITESYSTEM_DEFAULT_ADMIN_PIN || "1234";
 const roundMoney = (value) => Math.round(Number(value || 0) * 100) / 100;
 const rowsOf = (result) => (Array.isArray(result?.rows) ? result.rows : []);
 const namesOf = (rows) => rows.map((row) => row.name);
+const toArabicIndicDigits = (value) =>
+	`${value}`.replace(/\d/g, (digit) => String.fromCharCode(0x0660 + Number(digit)));
 
 const assertRecentTimestamp = (value, message) => {
 	assert.ok(value, message);
@@ -186,7 +188,8 @@ const run = async () => {
 			("name", "sku", "barcode", "category", "type", "costPrice", "sellPrice", "quantity", "minQuantity", "createdAt", "updatedAt")
 		VALUES
 			('Legacy Barcode Original', 'LEGACY-BAR-ORIGINAL', ' LEGACY-DUP-BAR ', 'Other', 'BOTH', 1, 2, 1, 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
-			('Legacy Barcode Duplicate', 'LEGACY-BAR-DUPLICATE', 'legacy-dup-bar', 'Other', 'BOTH', 1, 2, 1, 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
+			('Legacy Barcode Duplicate', 'LEGACY-BAR-DUPLICATE', 'legacy-dup-bar', 'Other', 'BOTH', 1, 2, 1, 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+			('Legacy Arabic Barcode', 'LEGACY-ARABIC-BAR', 'LEGACY-١٢٣٤٥', 'Other', 'BOTH', 1, 2, 1, 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 	`);
 	legacyDatabase.close();
 	await initializeDatabase();
@@ -197,6 +200,13 @@ const run = async () => {
 	const repairedLegacyDuplicate = repairedLegacyBarcodeItems.find((item) => item.sku === "LEGACY-BAR-DUPLICATE");
 	assert.equal(repairedLegacyOriginal?.barcode, "LEGACY-DUP-BAR");
 	assert.equal(repairedLegacyDuplicate?.barcode, null);
+	assert.equal((await getInventoryByCode("LEGACY-12345"))?.sku, "LEGACY-ARABIC-BAR");
+	assert.ok(
+		rowsOf(await getPosInventoryProducts({ search: "LEGACY-12345", page: 1, pageSize: 20 })).some(
+			(item) => item.sku === "LEGACY-ARABIC-BAR",
+		),
+		"Legacy Arabic-digit barcodes should remain searchable after an online update.",
+	);
 	diagnostics.log("database:legacy-duplicate-barcode-repair:done");
 	diagnostics.log("test-actor:resolve:start");
 	const adminUser = (await getAuthUsers()).find((user) => user.username === "admin");
@@ -247,6 +257,13 @@ const run = async () => {
 		assert.equal(generatedSkuItem.supplier?.id, supplierA.id);
 		assert.equal((await getInventoryByCode(generatedSkuItem.sku)).id, generatedSkuItem.id);
 		assert.equal((await getInventoryByCode(generatedSkuItem.barcode)).id, generatedSkuItem.id);
+		const localizedBarcode = `AR-${toArabicIndicDigits(token)}`;
+		const normalizedBarcodeItem = await createItem(`${token}-localized-barcode`, {
+			barcode: localizedBarcode,
+			category: categoryA.name,
+		});
+		assert.equal(normalizedBarcodeItem.barcode, `AR-${token}`);
+		assert.equal((await getInventoryByCode(localizedBarcode)).id, normalizedBarcodeItem.id);
 		await assertInventorySearchFinds(generatedSkuItem.id, generatedSkuItem.sku, "Created item should be searchable by SKU.");
 		assert.equal((await latestStockLog(generatedSkuItem.id, "RECEIVED_SHIPMENT")).delta, 4);
 		await assertAudit({ action: "PRODUCT_CREATED", module: "Inventory", search: generatedSkuItem.name, entityId: generatedSkuItem.id });

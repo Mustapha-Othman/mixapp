@@ -28,6 +28,7 @@ import { useRepairStore } from "../stores/repairStore";
 import { useUiStore } from "../stores/uiStore";
 import { toFileImageSrc } from "../utils/fileImageSrc";
 import { translateInventoryType } from "../utils/inventoryTypeLabel";
+import { normalizeBarcodeCode } from "../utils/posBarcode";
 import ComboBox from "./ComboBox";
 import ExpenseCategoryPicker from "./ExpenseCategoryPicker";
 import Modal from "./Modal";
@@ -357,6 +358,7 @@ function AppGlobalModals() {
 		setIsSupplierModalOpen,
 		isSetupWizardOpen,
 		setIsSetupWizardOpen,
+		isLoading,
 		uiTheme,
 		setUiTheme,
 		setUiLanguage,
@@ -378,6 +380,7 @@ function AppGlobalModals() {
 			setIsSupplierModalOpen: state.setIsSupplierModalOpen,
 			isSetupWizardOpen: state.isSetupWizardOpen,
 			setIsSetupWizardOpen: state.setIsSetupWizardOpen,
+			isLoading: state.isLoading,
 			uiTheme: state.uiTheme,
 			setUiTheme: state.setUiTheme,
 			setUiLanguage: state.setUiLanguage,
@@ -639,6 +642,8 @@ function AppGlobalModals() {
 	const inventoryCropDragRef = useRef<InventoryCropDragState | null>(null);
 	const currentCostPrice = parsePriceInputValue(inventoryForm.costPrice);
 	const currentSellPrice = parsePriceInputValue(inventoryForm.sellPrice);
+	const currentUnitMargin = currentSellPrice - currentCostPrice;
+	const currentMarginRate = currentCostPrice > 0 ? (currentUnitMargin / currentCostPrice) * 100 : null;
 	const hasInventoryPriceChanged =
 		Boolean(editingInventoryId) &&
 		Boolean(inventoryInitialPrices) &&
@@ -852,7 +857,7 @@ function AppGlobalModals() {
 
 	const applyScannedInventoryBarcode = useCallback(
 		(scannedCode: string) => {
-			const normalizedCode = `${scannedCode || ""}`.trim();
+			const normalizedCode = normalizeBarcodeCode(scannedCode);
 			if (!normalizedCode) {
 				return;
 			}
@@ -1437,7 +1442,7 @@ function AppGlobalModals() {
 					...inventoryForm,
 					sku: resolvedSku,
 					type: normalizeInventoryType(`${inventoryForm.type ?? ""}`),
-					barcode: inventoryForm.barcode.trim() || null,
+					barcode: normalizeBarcodeCode(inventoryForm.barcode) || null,
 					name: inventoryForm.name.trim(),
 					imagePath: inventoryForm.imagePath.trim() || null,
 					category: categories[0] || "",
@@ -2336,23 +2341,34 @@ function AppGlobalModals() {
 					submitOnEnter={false}
 					t={t}
 					footer={
-						<button
-							type="button"
-							onClick={submitInventoryForm}
-							className="w-full rounded-md bg-main px-3 py-2 font-medium text-sm text-white md:col-span-2"
-						>
-							{editingInventoryId ? t("inventory.updateItem") : t("inventory.createItem")}
-						</button>
+						<div className="flex w-full items-center justify-end gap-2">
+							<button
+								type="button"
+								onClick={closeInventoryModal}
+								disabled={isLoading}
+								className="min-h-10 rounded-md border border-slate-200 px-4 py-2 font-bold text-slate-700 text-sm hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-main/60 disabled:cursor-not-allowed disabled:opacity-50 dark:border-[#2a2a35] dark:text-slate-200 dark:hover:bg-[#20212a]"
+							>
+								{t("common.cancel")}
+							</button>
+							<button
+								type="button"
+								onClick={submitInventoryForm}
+								disabled={isLoading}
+								className="min-h-10 rounded-md bg-main px-5 py-2 font-black text-sm text-white hover:bg-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-main/60 disabled:cursor-not-allowed disabled:opacity-50"
+							>
+								{editingInventoryId ? t("inventory.updateItem") : t("inventory.createItem")}
+							</button>
+						</div>
 					}
 				>
 					<div className="space-y-4">
-						<div className="rounded-lg border border-slate-200 bg-slate-50 p-3 dark:border-[#2a2a35] dark:bg-[#111114]">
+						<section className="rounded-lg bg-slate-50 p-3 dark:bg-[#111114]">
 							<div className="mb-3 flex items-center justify-between gap-3">
 								<div>
-									<p className="font-black text-slate-500 text-xs uppercase dark:text-[#9ca3af]">
-										{t("inventory.addInventoryItem")}
+									<p className="font-black text-slate-800 text-sm dark:text-slate-100">
+										{uiLanguage === "ar" ? "بيانات الصنف الأساسية" : "Basic product information"}
 									</p>
-									<p className="font-semibold text-slate-500 text-sm dark:text-[#9ca3af]">
+									<p className="mt-0.5 font-semibold text-slate-500 text-xs dark:text-[#9ca3af]">
 										{uiLanguage === "ar"
 											? "ابدأ بالبيانات المطلوبة للحفظ ثم أكمل التفاصيل الاختيارية."
 											: "Start with required save fields, then complete optional details."}
@@ -2367,6 +2383,7 @@ function AppGlobalModals() {
 									</span>
 									<input
 										aria-label={t("common.name")}
+										aria-invalid={Boolean(inventoryErrors.name)}
 										value={inventoryForm.name}
 										onChange={(event) => {
 											const nextName = event.target.value;
@@ -2377,7 +2394,10 @@ function AppGlobalModals() {
 											}));
 										}}
 										placeholder={t("common.name")}
-										className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 font-semibold text-sm outline-none focus:border-main focus:ring-2 focus:ring-main/20 dark:border-[#2a2a35] dark:bg-[#0f0f10]"
+										className={cn(
+											"w-full rounded-md border border-slate-200 bg-white px-3 py-2 font-semibold text-sm outline-none focus:border-main focus:ring-2 focus:ring-main/20 dark:border-[#2a2a35] dark:bg-[#0f0f10]",
+											inventoryErrors.name && "border-rose-500 focus:border-rose-500 focus:ring-rose-500/20",
+										)}
 									/>
 									{inventoryErrors.name ? <p className="text-[#ef4444] text-xs">{inventoryErrors.name}</p> : null}
 								</label>
@@ -2385,6 +2405,7 @@ function AppGlobalModals() {
 									<span className="font-bold text-slate-600 text-xs dark:text-[#9ca3af]">{t("common.sku")}</span>
 									<input
 										aria-label={t("common.sku")}
+										aria-invalid={Boolean(inventoryErrors.sku)}
 										value={inventoryForm.sku}
 										onChange={(event) => {
 											const nextSku = event.target.value;
@@ -2392,459 +2413,489 @@ function AppGlobalModals() {
 											setInventoryForm((prev) => ({ ...prev, sku: nextSku }));
 										}}
 										placeholder={t("common.sku")}
-										className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 font-semibold text-sm outline-none focus:border-main focus:ring-2 focus:ring-main/20 dark:border-[#2a2a35] dark:bg-[#0f0f10]"
+										className={cn(
+											"w-full rounded-md border border-slate-200 bg-white px-3 py-2 font-semibold text-sm outline-none focus:border-main focus:ring-2 focus:ring-main/20 dark:border-[#2a2a35] dark:bg-[#0f0f10]",
+											inventoryErrors.sku && "border-rose-500 focus:border-rose-500 focus:ring-rose-500/20",
+										)}
 									/>
 									{inventoryErrors.sku ? <p className="text-[#ef4444] text-xs">{inventoryErrors.sku}</p> : null}
 								</label>
-								<label className="space-y-1">
-									<span className="font-bold text-slate-600 text-xs dark:text-[#9ca3af]">
-										{t("inventory.quantity")}
-										<span className="text-[#ef4444]"> *</span>
-									</span>
-									<input
-										aria-label={t("inventory.quantity")}
-										type="number"
-										value={inventoryForm.quantity}
-										onChange={(event) =>
-											setInventoryForm((prev) => ({
-												...prev,
-												quantity: event.target.value,
-											}))
-										}
-										placeholder={t("inventory.quantity")}
-										className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 font-semibold text-sm outline-none focus:border-main focus:ring-2 focus:ring-main/20 dark:border-[#2a2a35] dark:bg-[#0f0f10]"
-									/>
-									{inventoryErrors.quantity ? (
-										<p className="text-[#ef4444] text-xs">{inventoryErrors.quantity}</p>
-									) : null}
-								</label>
+								<div className="rounded-md border border-slate-200 bg-white p-3 dark:border-[#2a2a35] dark:bg-[#15161a]">
+									<p className="mb-2 font-black text-slate-700 text-xs dark:text-slate-200">
+										{uiLanguage === "ar" ? "مستويات المخزون" : "Stock levels"}
+									</p>
+									<div className="grid grid-cols-2 gap-2">
+										<label className="space-y-1">
+											<span className="font-bold text-slate-600 text-xs dark:text-[#9ca3af]">
+												{t("inventory.quantity")} <span className="text-[#ef4444]">*</span>
+											</span>
+											<input
+												aria-label={t("inventory.quantity")}
+												aria-invalid={Boolean(inventoryErrors.quantity)}
+												type="number"
+												min="0"
+												value={inventoryForm.quantity}
+												onChange={(event) => setInventoryForm((prev) => ({ ...prev, quantity: event.target.value }))}
+												className={cn(
+													"w-full rounded-md border border-slate-200 bg-white px-3 py-2 font-semibold text-sm outline-none focus:border-main focus:ring-2 focus:ring-main/20 dark:border-[#2a2a35] dark:bg-[#0f0f10]",
+													inventoryErrors.quantity && "border-rose-500 focus:border-rose-500 focus:ring-rose-500/20",
+												)}
+											/>
+											{inventoryErrors.quantity ? (
+												<p className="text-[#ef4444] text-xs">{inventoryErrors.quantity}</p>
+											) : null}
+										</label>
+										<label className="space-y-1">
+											<span className="font-bold text-slate-600 text-xs dark:text-[#9ca3af]">
+												{t("inventory.minQuantity")} <span className="text-[#ef4444]">*</span>
+											</span>
+											<input
+												aria-label={t("inventory.minQuantity")}
+												aria-invalid={Boolean(inventoryErrors.minQuantity)}
+												type="number"
+												min="1"
+												value={inventoryForm.minQuantity}
+												onChange={(event) => setInventoryForm((prev) => ({ ...prev, minQuantity: event.target.value }))}
+												className={cn(
+													"w-full rounded-md border border-slate-200 bg-white px-3 py-2 font-semibold text-sm outline-none focus:border-main focus:ring-2 focus:ring-main/20 dark:border-[#2a2a35] dark:bg-[#0f0f10]",
+													inventoryErrors.minQuantity && "border-rose-500 focus:border-rose-500 focus:ring-rose-500/20",
+												)}
+											/>
+											{inventoryErrors.minQuantity ? (
+												<p className="text-[#ef4444] text-xs">{inventoryErrors.minQuantity}</p>
+											) : null}
+										</label>
+									</div>
+								</div>
 
-								<label className="space-y-1">
-									<span className="font-bold text-slate-600 text-xs dark:text-[#9ca3af]">
-										{t("inventory.minQuantity")}
-										<span className="text-[#ef4444]"> *</span>
-									</span>
-									<input
-										aria-label={t("inventory.minQuantity")}
-										type="number"
-										value={inventoryForm.minQuantity}
-										onChange={(event) =>
+								<div className="rounded-md border border-slate-200 bg-white p-3 dark:border-[#2a2a35] dark:bg-[#15161a]">
+									<p className="mb-2 font-black text-slate-700 text-xs dark:text-slate-200">
+										{uiLanguage === "ar" ? "التسعير" : "Pricing"}
+									</p>
+									<div className="grid grid-cols-2 gap-2">
+										<label className="space-y-1">
+											<span className="font-bold text-slate-600 text-xs dark:text-[#9ca3af]">
+												{t("inventory.costPrice")}
+											</span>
+											<input
+												aria-label={t("inventory.costPrice")}
+												type="number"
+												min="0"
+												step="0.01"
+												value={inventoryForm.costPrice}
+												onChange={(event) => setInventoryForm((prev) => ({ ...prev, costPrice: event.target.value }))}
+												className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 font-semibold text-sm outline-none focus:border-main focus:ring-2 focus:ring-main/20 dark:border-[#2a2a35] dark:bg-[#0f0f10]"
+											/>
+										</label>
+										<label className="space-y-1">
+											<span className="font-bold text-slate-600 text-xs dark:text-[#9ca3af]">
+												{t("inventory.retailPrice")}
+											</span>
+											<input
+												aria-label={t("inventory.retailPrice")}
+												type="number"
+												min="0"
+												step="0.01"
+												value={inventoryForm.sellPrice}
+												onChange={(event) => setInventoryForm((prev) => ({ ...prev, sellPrice: event.target.value }))}
+												className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 font-semibold text-sm outline-none focus:border-main focus:ring-2 focus:ring-main/20 dark:border-[#2a2a35] dark:bg-[#0f0f10]"
+											/>
+										</label>
+									</div>
+									<div
+										className={cn(
+											"mt-2 flex items-center justify-between rounded-md px-3 py-2 font-bold text-xs",
+											currentUnitMargin < 0
+												? "bg-rose-50 text-rose-700 dark:bg-rose-950/30 dark:text-rose-300"
+												: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-300",
+										)}
+									>
+										<span>{uiLanguage === "ar" ? "هامش الوحدة المتوقع" : "Expected unit margin"}</span>
+										<span dir="ltr">
+											{money(currentUnitMargin)}
+											{currentMarginRate === null ? "" : ` (${currentMarginRate.toFixed(1)}%)`}
+										</span>
+									</div>
+								</div>
+							</div>
+						</section>
+
+						<section className="rounded-lg border border-slate-200 bg-white p-3 dark:border-[#2a2a35] dark:bg-[#15161a]">
+							<div className="mb-3">
+								<p className="font-black text-slate-800 text-sm dark:text-slate-100">
+									{uiLanguage === "ar" ? "التصنيف والتوريد" : "Classification and supply"}
+								</p>
+								<p className="mt-0.5 font-semibold text-slate-500 text-xs dark:text-slate-400">
+									{uiLanguage === "ar"
+										? "بيانات اختيارية تساعد في البحث والتقارير."
+										: "Optional details for faster search and clearer reporting."}
+								</p>
+							</div>
+							<div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+								<label className="space-y-1" htmlFor="categories">
+									<span className="font-bold text-slate-600 text-xs dark:text-[#9ca3af]">{t("common.category")}</span>
+									<Select
+										id="categories"
+										inputId="inventory-categories-select"
+										aria-label={t("common.category")}
+										isMulti
+										unstyled
+										closeMenuOnSelect={false}
+										hideSelectedOptions={false}
+										menuPosition="fixed"
+										placeholder={t("inventory.autoDefaultCategory")}
+										options={(bootstrap?.enums.inventoryCategory || []).map((category) => ({
+											value: category as InventoryCategory,
+											label: category,
+										}))}
+										value={(Array.isArray(inventoryForm.categories) && inventoryForm.categories.length > 0
+											? inventoryForm.categories
+											: inventoryForm.category
+												? [inventoryForm.category]
+												: []
+										).map((category) => ({
+											value: category as InventoryCategory,
+											label: category,
+										}))}
+										onChange={(
+											selectedOptions: MultiValue<{
+												value: InventoryCategory;
+												label: string;
+											}>,
+										) => {
+											const nextCategories = selectedOptions.map((option) => option.value as InventoryCategory);
 											setInventoryForm((prev) => ({
 												...prev,
-												minQuantity: event.target.value,
-											}))
-										}
-										placeholder={t("inventory.minQuantity")}
-										className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 font-semibold text-sm outline-none focus:border-main focus:ring-2 focus:ring-main/20 dark:border-[#2a2a35] dark:bg-[#0f0f10]"
+												category: (nextCategories[0] || "") as InventoryCategory,
+												categories: nextCategories,
+											}));
+										}}
+										noOptionsMessage={() => t("validation.noInventoryCategoriesConfigured")}
+										menuPortalTarget={typeof document !== "undefined" ? document.body : null}
+										styles={{
+											menuPortal: (base) => ({ ...base, zIndex: 20000 }),
+											menu: (base) => ({ ...base, zIndex: 20000 }),
+										}}
+										classNames={{
+											control: (state) =>
+												cn(
+													"min-h-11! w-full rounded-md border px-2 py-1 text-md! transition-colors",
+													"border-[#2a2a35] bg-[#0f0f10] text-[#f1f1f3]",
+													"light:border-[#d7dce8] light:bg-white light:text-[#141924]",
+													state.isFocused ? "border-main ring-1 ring-main" : "",
+												),
+											valueContainer: () => "gap-1",
+											placeholder: () => "text-[#6b7280] light:text-[#74809a]",
+											input: () => "text-[#f1f1f3]! text-md! light:text-[#141924]!",
+											indicatorsContainer: () => "gap-1",
+											indicatorSeparator: () => "mx-1 my-1 w-px bg-[#2a2a35] light:bg-[#d7dce8]",
+											dropdownIndicator: (state) =>
+												cn(
+													"p-1 text-[#9ca3af] light:text-[#74809a]",
+													state.isFocused ? "text-[#f1f1f3] light:text-[#141924]" : "",
+												),
+											clearIndicator: () =>
+												"p-1 text-[#9ca3af] light:text-[#74809a] hover:text-[#f1f1f3] light:hover:text-[#141924]",
+											menuPortal: () => "z-20000",
+											menu: () =>
+												"mt-1 rounded-md border border-[#2a2a35] bg-[#111114] shadow-xl light:border-[#d7dce8] light:bg-white",
+											menuList: () => "max-h-56 overflow-auto py-1 text-sm!",
+											option: (state) =>
+												cn(
+													"cursor-pointer px-3 py-2 text-sm text-[#f1f1f3] light:text-[#141924]",
+													state.isFocused ? "bg-[#1f2937] light:bg-[#eef3ff]" : "",
+													state.isSelected ? "bg-[#374151] light:bg-[#dfe9ff]" : "",
+												),
+											noOptionsMessage: () => "px-3 py-2 text-sm text-[#9ca3af] light:text-[#74809a]",
+											multiValue: () => "rounded bg-[#1f2937] px-1 light:bg-[#e8edf9]",
+											multiValueLabel: () => "text-sm text-[#f1f1f3] light:text-[#141924]",
+											multiValueRemove: () =>
+												"cursor-pointer rounded text-[#f1f1f3] hover:bg-[#374151] light:text-[#141924] light:hover:bg-[#d7e2f7]",
+										}}
 									/>
-									{inventoryErrors.minQuantity ? (
-										<p className="text-[#ef4444] text-xs">{inventoryErrors.minQuantity}</p>
-									) : null}
 								</label>
 								<label className="space-y-1">
-									<span className="font-bold text-slate-600 text-xs dark:text-[#9ca3af]">
-										{t("inventory.costPrice")}
-									</span>
-									<input
-										aria-label={t("inventory.costPrice")}
-										type="number"
-										step="0.01"
-										value={inventoryForm.costPrice}
+									<span className="font-bold text-slate-600 text-xs dark:text-[#9ca3af]">{t("common.type")}</span>
+									<select
+										aria-label={t("common.type")}
+										value={normalizeInventoryType(`${inventoryForm.type ?? ""}`)}
 										onChange={(event) =>
 											setInventoryForm((prev) => ({
 												...prev,
-												costPrice: event.target.value,
+												type: normalizeInventoryType(event.target.value),
 											}))
 										}
-										placeholder={t("inventory.costPrice")}
-										className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 font-semibold text-sm outline-none focus:border-main focus:ring-2 focus:ring-main/20 dark:border-[#2a2a35] dark:bg-[#0f0f10]"
-									/>
+										className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 font-semibold text-sm! dark:border-[#2a2a35] dark:bg-[#0f0f10]"
+									>
+										{(bootstrap?.enums.inventoryType || []).map((type) => (
+											<option key={type} value={type}>
+												{translateInventoryType(type, t)}
+											</option>
+										))}
+									</select>
 								</label>
 								<label className="space-y-1">
-									<span className="font-bold text-slate-600 text-xs dark:text-[#9ca3af]">
-										{t("inventory.retailPrice")}
-									</span>
+									<span className="font-bold text-slate-600 text-xs dark:text-[#9ca3af]">{t("common.brand")}</span>
 									<input
-										aria-label={t("inventory.retailPrice")}
-										type="number"
-										step="0.01"
-										value={inventoryForm.sellPrice}
+										aria-label={t("common.brand")}
+										value={inventoryForm.brand}
 										onChange={(event) =>
 											setInventoryForm((prev) => ({
 												...prev,
-												sellPrice: event.target.value,
+												brand: event.target.value,
 											}))
 										}
-										placeholder={t("inventory.retailPrice")}
-										className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 font-semibold text-sm outline-none focus:border-main focus:ring-2 focus:ring-main/20 dark:border-[#2a2a35] dark:bg-[#0f0f10]"
+										placeholder={t("common.brand")}
+										className="h-10 w-full rounded-md border border-slate-200 bg-white px-3 py-2 font-semibold text-sm outline-none focus:border-main focus:ring-2 focus:ring-main/20 dark:border-[#2a2a35] dark:bg-[#0f0f10]"
+									/>
+								</label>
+								{/** biome-ignore lint/a11y/noLabelWithoutControl: <combobox> */}
+								<label className="space-y-1">
+									<span className="font-bold text-slate-600 text-xs dark:text-[#9ca3af]">{t("common.supplier")}</span>
+									<ComboBox
+										ariaLabel={t("common.supplier")}
+										value={inventoryForm.supplierId}
+										onChange={(value) =>
+											setInventoryForm((prev) => ({
+												...prev,
+												supplierId: value,
+											}))
+										}
+										options={suppliers.rows.map((supplier) => ({
+											value: `${supplier.id}`,
+											label: supplier.name,
+											searchText: `${supplier.name} ${supplier.phone || ""} ${supplier.contactPerson || ""}`,
+										}))}
+										placeholder={t("inventory.supplierOptional")}
+										allowCustomValue={false}
+										emptyText={t("inventory.supplierOptional")}
+										className="h-10 py-2 text-sm!"
 									/>
 								</label>
 							</div>
-						</div>
+						</section>
 
-						<div className="grid grid-cols-1 gap-3 rounded-lg border border-slate-200 bg-white p-3 md:grid-cols-2 dark:border-[#2a2a35] dark:bg-[#15161a]">
-							<label className="space-y-1" htmlFor="categories">
-								<span className="font-bold text-slate-600 text-xs dark:text-[#9ca3af]">{t("common.category")}</span>
-								<Select
-									id="categories"
-									inputId="inventory-categories-select"
-									aria-label={t("common.category")}
-									isMulti
-									unstyled
-									closeMenuOnSelect={false}
-									hideSelectedOptions={false}
-									menuPosition="fixed"
-									placeholder={t("inventory.autoDefaultCategory")}
-									options={(bootstrap?.enums.inventoryCategory || []).map((category) => ({
-										value: category as InventoryCategory,
-										label: category,
-									}))}
-									value={(Array.isArray(inventoryForm.categories) && inventoryForm.categories.length > 0
-										? inventoryForm.categories
-										: inventoryForm.category
-											? [inventoryForm.category]
-											: []
-									).map((category) => ({
-										value: category as InventoryCategory,
-										label: category,
-									}))}
-									onChange={(
-										selectedOptions: MultiValue<{
-											value: InventoryCategory;
-											label: string;
-										}>,
-									) => {
-										const nextCategories = selectedOptions.map((option) => option.value as InventoryCategory);
-										setInventoryForm((prev) => ({
-											...prev,
-											category: (nextCategories[0] || "") as InventoryCategory,
-											categories: nextCategories,
-										}));
-									}}
-									noOptionsMessage={() => t("validation.noInventoryCategoriesConfigured")}
-									menuPortalTarget={typeof document !== "undefined" ? document.body : null}
-									styles={{
-										menuPortal: (base) => ({ ...base, zIndex: 20000 }),
-										menu: (base) => ({ ...base, zIndex: 20000 }),
-									}}
-									classNames={{
-										control: (state) =>
-											cn(
-												"min-h-11! w-full rounded-md border px-2 py-1 text-md! transition-colors",
-												"border-[#2a2a35] bg-[#0f0f10] text-[#f1f1f3]",
-												"light:border-[#d7dce8] light:bg-white light:text-[#141924]",
-												state.isFocused ? "border-main ring-1 ring-main" : "",
-											),
-										valueContainer: () => "gap-1",
-										placeholder: () => "text-[#6b7280] light:text-[#74809a]",
-										input: () => "text-[#f1f1f3]! text-md! light:text-[#141924]!",
-										indicatorsContainer: () => "gap-1",
-										indicatorSeparator: () => "mx-1 my-1 w-px bg-[#2a2a35] light:bg-[#d7dce8]",
-										dropdownIndicator: (state) =>
-											cn(
-												"p-1 text-[#9ca3af] light:text-[#74809a]",
-												state.isFocused ? "text-[#f1f1f3] light:text-[#141924]" : "",
-											),
-										clearIndicator: () =>
-											"p-1 text-[#9ca3af] light:text-[#74809a] hover:text-[#f1f1f3] light:hover:text-[#141924]",
-										menuPortal: () => "z-20000",
-										menu: () =>
-											"mt-1 rounded-md border border-[#2a2a35] bg-[#111114] shadow-xl light:border-[#d7dce8] light:bg-white",
-										menuList: () => "max-h-56 overflow-auto py-1 text-sm!",
-										option: (state) =>
-											cn(
-												"cursor-pointer px-3 py-2 text-sm text-[#f1f1f3] light:text-[#141924]",
-												state.isFocused ? "bg-[#1f2937] light:bg-[#eef3ff]" : "",
-												state.isSelected ? "bg-[#374151] light:bg-[#dfe9ff]" : "",
-											),
-										noOptionsMessage: () => "px-3 py-2 text-sm text-[#9ca3af] light:text-[#74809a]",
-										multiValue: () => "rounded bg-[#1f2937] px-1 light:bg-[#e8edf9]",
-										multiValueLabel: () => "text-sm text-[#f1f1f3] light:text-[#141924]",
-										multiValueRemove: () =>
-											"cursor-pointer rounded text-[#f1f1f3] hover:bg-[#374151] light:text-[#141924] light:hover:bg-[#d7e2f7]",
-									}}
-								/>
-							</label>
-							<label className="space-y-1">
-								<span className="font-bold text-slate-600 text-xs dark:text-[#9ca3af]">{t("common.type")}</span>
-								<select
-									aria-label={t("common.type")}
-									value={normalizeInventoryType(`${inventoryForm.type ?? ""}`)}
-									onChange={(event) =>
-										setInventoryForm((prev) => ({
-											...prev,
-											type: normalizeInventoryType(event.target.value),
-										}))
-									}
-									className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 font-semibold text-sm! dark:border-[#2a2a35] dark:bg-[#0f0f10]"
-								>
-									{(bootstrap?.enums.inventoryType || []).map((type) => (
-										<option key={type} value={type}>
-											{translateInventoryType(type, t)}
-										</option>
-									))}
-								</select>
-							</label>
-							<label className="space-y-1">
-								<span className="font-bold text-slate-600 text-xs dark:text-[#9ca3af]">{t("common.brand")}</span>
-								<input
-									aria-label={t("common.brand")}
-									value={inventoryForm.brand}
-									onChange={(event) =>
-										setInventoryForm((prev) => ({
-											...prev,
-											brand: event.target.value,
-										}))
-									}
-									placeholder={t("common.brand")}
-									className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 font-semibold text-sm dark:border-[#2a2a35] dark:bg-[#0f0f10]"
-								/>
-							</label>
-							<label className="space-y-1">
-								<span className="font-bold text-slate-600 text-xs dark:text-[#9ca3af]">{t("inventory.model")}</span>
-								<input
-									aria-label={t("inventory.model")}
-									value={inventoryForm.model}
-									onChange={(event) =>
-										setInventoryForm((prev) => ({
-											...prev,
-											model: event.target.value,
-										}))
-									}
-									placeholder={t("inventory.model")}
-									className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 font-semibold text-sm dark:border-[#2a2a35] dark:bg-[#0f0f10]"
-								/>
-							</label>
-							{/** biome-ignore lint/a11y/noLabelWithoutControl: <combobox> */}
-							<label className="space-y-1 md:col-span-2">
-								<span className="font-bold text-slate-600 text-xs dark:text-[#9ca3af]">{t("common.supplier")}</span>
-								<ComboBox
-									value={inventoryForm.supplierId}
-									onChange={(value) =>
-										setInventoryForm((prev) => ({
-											...prev,
-											supplierId: value,
-										}))
-									}
-									options={suppliers.rows.map((supplier) => ({
-										value: `${supplier.id}`,
-										label: supplier.name,
-										searchText: `${supplier.name} ${supplier.phone || ""} ${supplier.contactPerson || ""}`,
-									}))}
-									placeholder={t("inventory.supplierOptional")}
-									allowCustomValue={false}
-									emptyText={t("inventory.supplierOptional")}
-								/>
-							</label>
-						</div>
-
-						<div className="rounded-lg border border-slate-200 bg-white p-3 dark:border-[#2a2a35] dark:bg-[#15161a]">
-							<p className="mb-3 font-black text-slate-700 text-sm dark:text-[#f1f1f3]">
-								{uiLanguage === "ar" ? "الباركود والصورة" : "Barcode and media"}
-							</p>
-							<div className="space-y-2">
-								<div className="space-y-1">
-									<p className="text-[#9ca3af] text-[11px]">{t("inventory.barcode")}</p>
-									<div className="flex flex-wrap items-center gap-2">
-										<input
-											aria-label={t("inventory.barcodeOptional")}
-											value={inventoryForm.barcode}
-											onChange={(event) =>
-												setInventoryForm((prev) => ({
-													...prev,
-													barcode: event.target.value,
-												}))
-											}
-											placeholder={t("inventory.barcodeOptional")}
-											className="min-w-55 flex-1 rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
-										/>
-										<button
-											type="button"
-											onClick={() => setIsInventoryScannerOpen(true)}
-											className="rounded-md border border-[#2a2a35] px-3 py-2 text-xs"
-										>
-											{t("sales.openBarcodeScanner")}
-										</button>
-										{isInventoryScannerOpen ? (
+						<details className="group rounded-lg border border-slate-200 bg-white p-3 dark:border-[#2a2a35] dark:bg-[#15161a]">
+							<summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-main/60 [&::-webkit-details-marker]:hidden">
+								<div>
+									<p className="font-black text-slate-700 text-sm dark:text-[#f1f1f3]">
+										{uiLanguage === "ar" ? "الباركود والصورة" : "Barcode and media"}
+									</p>
+									<p className="mt-0.5 font-semibold text-slate-500 text-xs dark:text-slate-400">
+										{uiLanguage === "ar"
+											? "تفاصيل اختيارية يمكنك إضافتها الآن أو لاحقًا."
+											: "Optional details you can add now or later."}
+									</p>
+								</div>
+								<span className="rounded-full bg-slate-100 px-2 py-1 font-bold text-[11px] text-slate-500 group-open:bg-main/10 group-open:text-main dark:bg-[#20212a]">
+									{uiLanguage === "ar" ? "اختياري" : "Optional"}
+								</span>
+							</summary>
+							<div className="mt-3">
+								<div className="space-y-2">
+									<div className="space-y-1">
+										<p className="text-[#9ca3af] text-[11px]">{t("inventory.barcode")}</p>
+										<div className="flex flex-wrap items-center gap-2">
+											<input
+												aria-label={t("inventory.barcodeOptional")}
+												value={inventoryForm.barcode}
+												onChange={(event) =>
+													setInventoryForm((prev) => ({
+														...prev,
+														barcode: normalizeDigitsToAscii(event.target.value),
+													}))
+												}
+												placeholder={t("inventory.barcodeOptional")}
+												className="min-w-55 flex-1 rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
+											/>
 											<button
 												type="button"
-												onClick={() => setIsInventoryScannerOpen(false)}
-												className="rounded-md border border-[#ef4444]/50 px-3 py-2 text-[#ef4444] text-xs"
+												onClick={() => setIsInventoryScannerOpen(true)}
+												className="rounded-md border border-[#2a2a35] px-3 py-2 text-xs"
 											>
-												{t("inventory.stopScanner")}
+												{t("sales.openBarcodeScanner")}
 											</button>
-										) : null}
-									</div>
-								</div>
-								{isInventoryScannerOpen ? (
-									<div className="rounded-md border border-[#2a2a35] bg-[#0f0f10] p-2">
-										<p className="mb-2 text-[#9ca3af] text-xs">{t("inventory.placeBarcodeInsideGreenFrame")}</p>
-										<div className="relative overflow-hidden rounded-md border border-[#2a2a35] bg-black">
-											<video
-												ref={inventoryScannerVideoRef}
-												autoPlay
-												muted
-												playsInline
-												className="h-44 w-full object-cover"
-											/>
-											<div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-												<div className="h-20 w-[78%] rounded-md border-2 border-[#22c55e]/70 shadow-[0_0_0_9999px_rgba(0,0,0,0.28)]" />
-											</div>
+											{isInventoryScannerOpen ? (
+												<button
+													type="button"
+													onClick={() => setIsInventoryScannerOpen(false)}
+													className="rounded-md border border-[#ef4444]/50 px-3 py-2 text-[#ef4444] text-xs"
+												>
+													{t("inventory.stopScanner")}
+												</button>
+											) : null}
 										</div>
 									</div>
-								) : null}
-							</div>
-
-							<div className="rounded-md border border-[#2a2a35] bg-[#0f0f10] p-2 md:col-span-2">
-								<div className="space-y-1">
-									<p className="text-[#9ca3af] text-[11px]">{t("inventory.imageFilePath")}</p>
-									<div className="flex flex-wrap items-center gap-2">
-										<input
-											aria-label={t("inventory.imageFilePath")}
-											value={inventoryForm.imagePath}
-											onChange={(event) =>
-												setInventoryForm((prev) => ({
-													...prev,
-													imagePath: event.target.value,
-												}))
-											}
-											placeholder={t("inventory.imageFilePath")}
-											className="min-w-55 flex-1 rounded-md border border-[#2a2a35] bg-main-black px-3 py-2 text-sm"
-										/>
-										<button
-											type="button"
-											onClick={pickInventoryImage}
-											className="rounded-md border border-[#2a2a35] px-3 py-2 text-xs"
-										>
-											{t("inventory.chooseImage")}
-										</button>
-										<button
-											type="button"
-											onClick={() => {
-												setInventoryCapturedImageDataUrl(null);
-												setIsInventoryImageCameraOpen((prev) => !prev);
-											}}
-											className="rounded-md border border-[#2a2a35] px-3 py-2 text-xs"
-										>
-											{isInventoryImageCameraOpen ? t("inventory.closeWebcam") : t("inventory.useWebcam")}
-										</button>
-										<button
-											type="button"
-											onClick={() => setInventoryForm((prev) => ({ ...prev, imagePath: "" }))}
-											className="rounded-md border border-[#ef4444]/50 px-3 py-2 text-[#ef4444] text-xs"
-										>
-											{t("common.remove")}
-										</button>
-									</div>
-								</div>
-								{isInventoryImageCameraOpen ? (
-									<div className="mt-2 rounded-md border border-[#2a2a35] bg-[#0b0b0c] p-2">
-										<p className="mb-2 text-[#9ca3af] text-xs">{t("inventory.webcamCaptureOptionalAdjustCrop")}</p>
-										<div className="relative overflow-hidden rounded-md border border-[#2a2a35] bg-black">
-											<video
-												ref={inventoryImageVideoRef}
-												autoPlay
-												muted
-												playsInline
-												className="h-44 w-full object-cover"
-											/>
-											<div ref={inventoryImageCropContainerRef} className="absolute inset-0">
-												<div
-													onPointerDown={(event) => {
-														event.preventDefault();
-														beginInventoryCropDrag("move", event.clientX, event.clientY);
-													}}
-													className="absolute cursor-move border-2 border-[#22c55e] bg-transparent shadow-[0_0_0_9999px_rgba(0,0,0,0.35)]"
-													style={{
-														left: `${inventoryImageCrop.x}%`,
-														top: `${inventoryImageCrop.y}%`,
-														width: `${inventoryImageCrop.width}%`,
-														height: `${inventoryImageCrop.height}%`,
-													}}
-												>
-													<div className="pointer-events-none absolute inset-0 border border-white/35" />
-													<button
-														type="button"
-														aria-label={t("inventory.resizeCrop")}
-														onPointerDown={(event) => {
-															event.preventDefault();
-															event.stopPropagation();
-															beginInventoryCropDrag("resize-se", event.clientX, event.clientY);
-														}}
-														className="absolute -right-1 -bottom-1 h-4 w-4 cursor-se-resize rounded-sm border border-white bg-[#22c55e]"
-													/>
+									{isInventoryScannerOpen ? (
+										<div className="rounded-md border border-[#2a2a35] bg-[#0f0f10] p-2">
+											<p className="mb-2 text-[#9ca3af] text-xs">{t("inventory.placeBarcodeInsideGreenFrame")}</p>
+											<div className="relative overflow-hidden rounded-md border border-[#2a2a35] bg-black">
+												<video
+													ref={inventoryScannerVideoRef}
+													autoPlay
+													muted
+													playsInline
+													className="h-44 w-full object-cover"
+												/>
+												<div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+													<div className="h-20 w-[78%] rounded-md border-2 border-[#22c55e]/70 shadow-[0_0_0_9999px_rgba(0,0,0,0.28)]" />
 												</div>
 											</div>
 										</div>
-										<p className="mt-2 text-[#9ca3af] text-[11px]">{t("inventory.dragFrameToMove")}</p>
-										<div className="mt-2 flex items-center gap-2">
+									) : null}
+								</div>
+
+								<div className="rounded-md border border-[#2a2a35] bg-[#0f0f10] p-2 md:col-span-2">
+									<div className="space-y-1">
+										<p className="text-[#9ca3af] text-[11px]">{t("inventory.imageFilePath")}</p>
+										<div className="flex flex-wrap items-center gap-2">
+											<input
+												aria-label={t("inventory.imageFilePath")}
+												value={inventoryForm.imagePath}
+												onChange={(event) =>
+													setInventoryForm((prev) => ({
+														...prev,
+														imagePath: event.target.value,
+													}))
+												}
+												placeholder={t("inventory.imageFilePath")}
+												className="min-w-55 flex-1 rounded-md border border-[#2a2a35] bg-main-black px-3 py-2 text-sm"
+											/>
 											<button
 												type="button"
-												onClick={captureInventoryImage}
-												disabled={isCapturingInventoryImage}
-												className="rounded-md bg-[#22c55e] px-3 py-2 font-semibold text-black text-xs disabled:opacity-60"
+												onClick={pickInventoryImage}
+												className="rounded-md border border-[#2a2a35] px-3 py-2 text-xs"
 											>
-												{t("inventory.capturePhoto")}
+												{t("inventory.chooseImage")}
 											</button>
 											<button
 												type="button"
-												onClick={() => setIsInventoryImageCameraOpen(false)}
+												onClick={() => {
+													setInventoryCapturedImageDataUrl(null);
+													setIsInventoryImageCameraOpen((prev) => !prev);
+												}}
 												className="rounded-md border border-[#2a2a35] px-3 py-2 text-xs"
 											>
-												{t("inventory.cancelCamera")}
+												{isInventoryImageCameraOpen ? t("inventory.closeWebcam") : t("inventory.useWebcam")}
 											</button>
 											<button
 												type="button"
-												onClick={() => setInventoryImageCrop(DEFAULT_INVENTORY_IMAGE_CROP)}
-												className="rounded-md border border-[#2a2a35] px-3 py-2 text-xs"
+												onClick={() => setInventoryForm((prev) => ({ ...prev, imagePath: "" }))}
+												className="rounded-md border border-[#ef4444]/50 px-3 py-2 text-[#ef4444] text-xs"
 											>
-												{t("inventory.resetCrop")}
+												{t("common.remove")}
 											</button>
 										</div>
 									</div>
-								) : null}
-								{!isInventoryImageCameraOpen && inventoryCapturedImageDataUrl ? (
-									<div className="mt-2 rounded-md border border-[#2a2a35] bg-[#0b0b0c] p-2">
-										<p className="mb-2 text-[#9ca3af] text-xs">{t("inventory.capturedImagePreview")}</p>
-										<img
-											src={inventoryCapturedImageDataUrl}
-											alt={t("inventory.capturedProduct")}
-											className="h-44 w-full rounded-md border border-[#2a2a35] object-cover"
-										/>
-										<div className="mt-2 flex items-center gap-2">
-											<button
-												type="button"
-												onClick={retakeCapturedInventoryImage}
-												className="rounded-md border border-[#2a2a35] px-3 py-2 text-xs"
-											>
-												{t("inventory.retake")}
-											</button>
-											<button
-												type="button"
-												onClick={saveCapturedInventoryImage}
-												disabled={isCapturingInventoryImage}
-												className="rounded-md bg-[#22c55e] px-3 py-2 font-semibold text-black text-xs disabled:opacity-60"
-											>
-												{isCapturingInventoryImage ? t("common.saving") : t("inventory.savePhoto")}
-											</button>
+									{isInventoryImageCameraOpen ? (
+										<div className="mt-2 rounded-md border border-[#2a2a35] bg-[#0b0b0c] p-2">
+											<p className="mb-2 text-[#9ca3af] text-xs">{t("inventory.webcamCaptureOptionalAdjustCrop")}</p>
+											<div className="relative overflow-hidden rounded-md border border-[#2a2a35] bg-black">
+												<video
+													ref={inventoryImageVideoRef}
+													autoPlay
+													muted
+													playsInline
+													className="h-44 w-full object-cover"
+												/>
+												<div ref={inventoryImageCropContainerRef} className="absolute inset-0">
+													<div
+														onPointerDown={(event) => {
+															event.preventDefault();
+															beginInventoryCropDrag("move", event.clientX, event.clientY);
+														}}
+														className="absolute cursor-move border-2 border-[#22c55e] bg-transparent shadow-[0_0_0_9999px_rgba(0,0,0,0.35)]"
+														style={{
+															left: `${inventoryImageCrop.x}%`,
+															top: `${inventoryImageCrop.y}%`,
+															width: `${inventoryImageCrop.width}%`,
+															height: `${inventoryImageCrop.height}%`,
+														}}
+													>
+														<div className="pointer-events-none absolute inset-0 border border-white/35" />
+														<button
+															type="button"
+															aria-label={t("inventory.resizeCrop")}
+															onPointerDown={(event) => {
+																event.preventDefault();
+																event.stopPropagation();
+																beginInventoryCropDrag("resize-se", event.clientX, event.clientY);
+															}}
+															className="absolute -right-1 -bottom-1 h-4 w-4 cursor-se-resize rounded-sm border border-white bg-[#22c55e]"
+														/>
+													</div>
+												</div>
+											</div>
+											<p className="mt-2 text-[#9ca3af] text-[11px]">{t("inventory.dragFrameToMove")}</p>
+											<div className="mt-2 flex items-center gap-2">
+												<button
+													type="button"
+													onClick={captureInventoryImage}
+													disabled={isCapturingInventoryImage}
+													className="rounded-md bg-[#22c55e] px-3 py-2 font-semibold text-black text-xs disabled:opacity-60"
+												>
+													{t("inventory.capturePhoto")}
+												</button>
+												<button
+													type="button"
+													onClick={() => setIsInventoryImageCameraOpen(false)}
+													className="rounded-md border border-[#2a2a35] px-3 py-2 text-xs"
+												>
+													{t("inventory.cancelCamera")}
+												</button>
+												<button
+													type="button"
+													onClick={() => setInventoryImageCrop(DEFAULT_INVENTORY_IMAGE_CROP)}
+													className="rounded-md border border-[#2a2a35] px-3 py-2 text-xs"
+												>
+													{t("inventory.resetCrop")}
+												</button>
+											</div>
 										</div>
+									) : null}
+									{!isInventoryImageCameraOpen && inventoryCapturedImageDataUrl ? (
+										<div className="mt-2 rounded-md border border-[#2a2a35] bg-[#0b0b0c] p-2">
+											<p className="mb-2 text-[#9ca3af] text-xs">{t("inventory.capturedImagePreview")}</p>
+											<img
+												src={inventoryCapturedImageDataUrl}
+												alt={t("inventory.capturedProduct")}
+												className="h-44 w-full rounded-md border border-[#2a2a35] object-cover"
+											/>
+											<div className="mt-2 flex items-center gap-2">
+												<button
+													type="button"
+													onClick={retakeCapturedInventoryImage}
+													className="rounded-md border border-[#2a2a35] px-3 py-2 text-xs"
+												>
+													{t("inventory.retake")}
+												</button>
+												<button
+													type="button"
+													onClick={saveCapturedInventoryImage}
+													disabled={isCapturingInventoryImage}
+													className="rounded-md bg-[#22c55e] px-3 py-2 font-semibold text-black text-xs disabled:opacity-60"
+												>
+													{isCapturingInventoryImage ? t("common.saving") : t("inventory.savePhoto")}
+												</button>
+											</div>
+										</div>
+									) : null}
+									<div className="mt-2">
+										{inventoryForm.imagePath ? (
+											<img
+												src={toFileImageSrc(inventoryForm.imagePath) || undefined}
+												alt={t("inventory.inventoryPreview")}
+												className="h-24 w-24 rounded-md border border-[#2a2a35] object-cover"
+											/>
+										) : (
+											<div className="flex h-24 w-24 items-center justify-center rounded-md border border-[#2a2a35] border-dashed text-[#6b7280] text-[11px]">
+												{t("inventory.noImage")}
+											</div>
+										)}
 									</div>
-								) : null}
-								<div className="mt-2">
-									{inventoryForm.imagePath ? (
-										<img
-											src={toFileImageSrc(inventoryForm.imagePath) || undefined}
-											alt={t("inventory.inventoryPreview")}
-											className="h-24 w-24 rounded-md border border-[#2a2a35] object-cover"
-										/>
-									) : (
-										<div className="flex h-24 w-24 items-center justify-center rounded-md border border-[#2a2a35] border-dashed text-[#6b7280] text-[11px]">
-											{t("inventory.noImage")}
-										</div>
-									)}
 								</div>
 							</div>
-						</div>
+						</details>
 						{editingInventoryId ? (
 							<div className="mt-4 space-y-2 rounded-md border border-[#2a2a35] bg-[#0f0f10] p-3 md:col-span-2">
 								<div className="flex flex-wrap items-center justify-between gap-2">
@@ -3280,9 +3331,9 @@ function AppGlobalModals() {
 							/>
 						</label>
 						<label className="space-y-1 md:col-span-2">
-							<span className="text-[#9ca3af] text-[11px]">{t("common.notes")}</span>
+							<span className="text-[#9ca3af] text-[11px]">{t("invoices.invoiceNotes")}</span>
 							<textarea
-								aria-label={t("common.notes")}
+								aria-label={t("invoices.invoiceNotes")}
 								value={invoiceForm.notes}
 								onChange={(event) =>
 									setInvoiceForm((prev) => ({
@@ -3290,7 +3341,7 @@ function AppGlobalModals() {
 										notes: event.target.value,
 									}))
 								}
-								placeholder={t("common.notes")}
+								placeholder={t("invoices.invoiceNotesPlaceholder")}
 								className="h-20 w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
 							/>
 						</label>

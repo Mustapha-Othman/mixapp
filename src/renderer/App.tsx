@@ -34,9 +34,9 @@ import {
 	NAV_ITEMS,
 	PAGE_PATHS,
 	PATH_PAGES,
+	type PageKey,
 	ROLE_PAGE_ACCESS,
 	resolveRoutePath,
-	type PageKey,
 } from "./appRouteConfig";
 import AppDataEffects from "./components/AppDataEffects";
 import BootLoading from "./components/BootLoading";
@@ -58,6 +58,8 @@ import { useOperationsStore } from "./stores/operationsStore";
 import { usePosStore } from "./stores/posStore";
 import { useRepairStore } from "./stores/repairStore";
 import { useUiStore } from "./stores/uiStore";
+import { normalizeBarcodeCode } from "./utils/posBarcode";
+
 const AppGlobalModals = lazy(() => import("./components/AppGlobalModals"));
 const AppRepairModal = lazy(() => import("./components/AppRepairModal"));
 const AboutPage = lazy(() => import("./pages/About"));
@@ -402,6 +404,7 @@ export default function App() {
 		handleSubmit: handleLoginSubmit,
 		formState: { errors: loginErrors },
 		reset: resetLoginForm,
+		setFocus: setLoginFocus,
 	} = useForm<PinLoginValues>({
 		resolver: zodResolver(pinLoginSchema),
 		defaultValues: {
@@ -2129,9 +2132,17 @@ export default function App() {
 	const showBootLoading = isBootLoading;
 	const showLicenseGate = Boolean(licenseStatus && !licenseStatus.appUsable);
 	const showLogin = !authSession.authenticated || !authSession.user;
+	const isPublicAboutRoute = currentRoutePath === PAGE_PATHS.about || page === "about";
 	const showLockScreen = authSession.authenticated && Boolean(authSession.user) && isSessionLocked;
 	const showInactivityWarningCard =
 		authSession.authenticated && Boolean(authSession.user) && !isSessionLocked && showInactivityWarning;
+
+	useEffect(() => {
+		if (!showBootLoading && !showLicenseGate && !isPublicAboutRoute && showLogin) {
+			setLoginFocus("username");
+		}
+	}, [isPublicAboutRoute, setLoginFocus, showBootLoading, showLicenseGate, showLogin]);
+
 	const showDashboardLoading = !bootstrap || !dashboard;
 	const licenseStateLabel =
 		licenseStatus?.state === "ACTIVE"
@@ -2381,6 +2392,12 @@ export default function App() {
 						<input
 							aria-label={t("auth.username")}
 							{...registerLoginField("username")}
+							onKeyDown={(event) => {
+								if (event.key === "Enter") {
+									event.preventDefault();
+									setLoginFocus("pin");
+								}
+							}}
 							placeholder={t("auth.username")}
 							autoComplete="username"
 							className="w-full rounded-md border border-[#2a2a35] bg-[#0f0f10] px-3 py-2 text-sm"
@@ -2755,33 +2772,28 @@ export default function App() {
 		setCashTendered("");
 	};
 
-	const addProductByBarcode = (rawCode: string) => {
-		const normalizedRawCode = rawCode.trim();
+	const addProductByBarcode = async (
+		rawCode: string,
+		options: { silentNotFound?: boolean } = {},
+	): Promise<"added" | "not-found" | "out-of-stock"> => {
+		const normalizedRawCode = normalizeBarcodeCode(rawCode);
 		const code = normalizedRawCode.toLowerCase();
 		if (!code) {
-			return;
+			return "not-found";
 		}
-		void (async () => {
-			const inventoryRows = useInventoryStore.getState().inventory.rows;
-			let matched: InventoryItem | null | undefined = inventoryRows.find((item) => {
-				const barcode = `${item.barcode || ""}`.trim().toLowerCase();
-				const sku = `${item.sku || ""}`.trim().toLowerCase();
-				return barcode === code || sku === code;
-			});
-
-			if (!matched) {
-				matched = await api.inventory.getByCode(normalizedRawCode);
-			}
-			if (!matched) {
+		const matched = await api.inventory.getByCode(normalizedRawCode);
+		if (!matched) {
+			if (!options.silentNotFound) {
 				addToast("error", `${t("sales.noProductFoundForCode")} "${rawCode}".`);
-				return;
 			}
-			if (matched.quantity <= 0) {
-				addToast("error", `${matched.name} ${t("sales.isOutOfStock")}.`);
-				return;
-			}
-			addProductToCart(matched);
-		})();
+			return "not-found";
+		}
+		if (matched.quantity <= 0) {
+			addToast("error", `${matched.name} ${t("sales.isOutOfStock")}.`);
+			return "out-of-stock";
+		}
+		addProductToCart(matched);
+		return "added";
 	};
 
 	const finalizeSale = () => {
@@ -3099,7 +3111,7 @@ export default function App() {
 	const stableActionFns = useMemo<AppActionFunctions>(
 		() => ({
 			addToast: (type, message) => actionFunctionRefs.current.addToast(type, message),
-			addProductByBarcode: (rawCode) => actionFunctionRefs.current.addProductByBarcode(rawCode),
+			addProductByBarcode: (rawCode, options) => actionFunctionRefs.current.addProductByBarcode(rawCode, options),
 			addProductToCart: (item) => actionFunctionRefs.current.addProductToCart(item),
 			clearCart: (requireConfirmation) => actionFunctionRefs.current.clearCart(requireConfirmation),
 			changeMyPassword: () => actionFunctionRefs.current.changeMyPassword(),
@@ -3245,8 +3257,6 @@ export default function App() {
 	if (showBootLoading) {
 		return <BootLoading message={t("app.loading")} />;
 	}
-
-	const isPublicAboutRoute = currentRoutePath === PAGE_PATHS.about || page === "about";
 
 	if (isPublicAboutRoute && !authSession.user) {
 		return (

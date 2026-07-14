@@ -1,4 +1,4 @@
-import { normalizeText, toNumber, toPlain } from "../utils.js";
+import { normalizeDigitsToAscii, normalizeText, toNumber, toPlain } from "../utils.js";
 import {
 	buildInventoryCategoryFilterClause,
 	buildInventoryFilterSql,
@@ -23,6 +23,67 @@ const toListResult = (rows, total, page, pageSize) => ({
 	pageSize,
 	totalPages: Math.max(1, Math.ceil(total / pageSize)),
 });
+
+const LOCALIZED_DIGIT_REPLACEMENTS = [
+	["٠", "0"],
+	["١", "1"],
+	["٢", "2"],
+	["٣", "3"],
+	["٤", "4"],
+	["٥", "5"],
+	["٦", "6"],
+	["٧", "7"],
+	["٨", "8"],
+	["٩", "9"],
+	["۰", "0"],
+	["۱", "1"],
+	["۲", "2"],
+	["۳", "3"],
+	["۴", "4"],
+	["۵", "5"],
+	["۶", "6"],
+	["۷", "7"],
+	["۸", "8"],
+	["۹", "9"],
+];
+
+const normalizeSqlDigitsToAscii = (columnSql) =>
+	LOCALIZED_DIGIT_REPLACEMENTS.reduce(
+		(expression, [localizedDigit, asciiDigit]) => `REPLACE(${expression}, '${localizedDigit}', '${asciiDigit}')`,
+		columnSql,
+	);
+
+const NORMALIZED_INVENTORY_BARCODE_SQL = normalizeSqlDigitsToAscii(`COALESCE(i."barcode", '')`);
+
+const selectInventoryByCode = async (prisma, matchSql, params, orderSql = `i."updatedAt" DESC`) => {
+	const rows = await prisma.$queryRawUnsafe(
+		`SELECT
+			 i."id" as id,
+			 i."name" as name,
+			 i."sku" as sku,
+			 i."barcode" as barcode,
+			 i."imagePath" as imagePath,
+			 i."category" as category,
+			 i."type" as type,
+			 i."brand" as brand,
+			 i."model" as model,
+			 i."costPrice" as costPrice,
+			 i."sellPrice" as sellPrice,
+			 i."quantity" as quantity,
+			 i."minQuantity" as minQuantity,
+			 i."supplierId" as supplierId,
+			 i."deletedAt" as deletedAt,
+			 i."createdAt" as createdAt,
+			 i."updatedAt" as updatedAt
+		 FROM "InventoryItem" i
+		 WHERE i."deletedAt" IS NULL
+		   AND (${matchSql})
+		 ORDER BY ${orderSql}
+		 LIMIT 1;`,
+		...params,
+	);
+	return toPlain(rows || [])[0] || null;
+};
 
 const getInventoryItemCategoryMap = async (prisma, inventoryItemIds = []) => {
 	const uniqueIds = [...new Set((inventoryItemIds || []).map((id) => toNumber(id, 0)).filter((id) => id > 0))];
@@ -190,7 +251,7 @@ export const getInventory = async (prisma, filters = {}) => {
 
 export const getPosInventoryProducts = async (prisma, filters = {}) => {
 	const { page, pageSize, skip, take } = toPageInput(filters);
-	const search = normalizeText(filters.search);
+	const search = normalizeText(normalizeDigitsToAscii(filters.search));
 	const categoryFilter = normalizeText(filters.category);
 	const whereClauses = [`i."deletedAt" IS NULL`];
 	const params = [];
@@ -205,9 +266,10 @@ export const getPosInventoryProducts = async (prisma, filters = {}) => {
 				OR COALESCE(i."brand", '') LIKE ?
 				OR COALESCE(i."model", '') LIKE ?
 				OR COALESCE(i."barcode", '') LIKE ?
+				OR ${NORMALIZED_INVENTORY_BARCODE_SQL} LIKE ?
 			)`,
 		);
-		params.push(pattern, pattern, pattern, pattern, pattern);
+		params.push(pattern, pattern, pattern, pattern, pattern, pattern);
 	}
 
 	if (categoryFilter) {
@@ -268,47 +330,21 @@ export const getPosInventoryProducts = async (prisma, filters = {}) => {
 };
 
 export const getInventoryByCode = async (prisma, rawCode) => {
-	const code = normalizeText(rawCode);
+	const code = normalizeText(normalizeDigitsToAscii(rawCode));
 	if (!code) {
 		return null;
 	}
 
-	const rows = await prisma.$queryRawUnsafe(
-		`SELECT
-			 i."id" as id,
-			 i."name" as name,
-			 i."sku" as sku,
-			 i."barcode" as barcode,
-			 i."imagePath" as imagePath,
-			 i."category" as category,
-			 i."type" as type,
-			 i."brand" as brand,
-			 i."model" as model,
-			 i."costPrice" as costPrice,
-			 i."sellPrice" as sellPrice,
-			 i."quantity" as quantity,
-			 i."minQuantity" as minQuantity,
-			 i."supplierId" as supplierId,
-			 i."deletedAt" as deletedAt,
-			 i."createdAt" as createdAt,
-			 i."updatedAt" as updatedAt
-		 FROM "InventoryItem" i
-		 WHERE i."deletedAt" IS NULL
-		   AND (
-				i."barcode" = ? COLLATE NOCASE
-				OR i."sku" = ? COLLATE NOCASE
-		   )
-		 ORDER BY
-			 CASE
-				WHEN i."barcode" = ? COLLATE NOCASE THEN 0
-				ELSE 1
-			 END,
-			 i."updatedAt" DESC
-		 LIMIT 1;`,
-		code,
-		code,
-		code,
+	const exactRow = await selectInventoryByCode(
+		prisma,
+		`i."barcode" = ? COLLATE NOCASE OR i."sku" = ? COLLATE NOCASE`,
+		[code, code, code],
+		`CASE WHEN i."barcode" = ? COLLATE NOCASE THEN 0 ELSE 1 END, i."updatedAt" DESC`,
 	);
-	const row = toPlain(rows || [])[0];
-	return row ? mapInventoryListRow(row) : null;
+	if (exactRow) {
+		return mapInventoryListRow(exactRow);
+	}
+
+	const legacyRow = await selectInventoryByCode(prisma, `${NORMALIZED_INVENTORY_BARCODE_SQL} = ? COLLATE NOCASE`, [code]);
+	return legacyRow ? mapInventoryListRow(legacyRow) : null;
 };

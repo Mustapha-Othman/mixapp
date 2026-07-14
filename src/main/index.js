@@ -7,6 +7,7 @@ import { performance } from "node:perf_hooks";
 import { pathToFileURL } from "node:url";
 import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol } from "electron";
 
+import JsBarcode from "jsbarcode";
 import Papa from "papaparse";
 
 const APP_MODULE_STARTED_AT = performance.now();
@@ -23,6 +24,7 @@ const logPerformanceDuration = (label, startedAt, warningThresholdMs = IPC_WARNI
 	const method = durationMs >= warningThresholdMs ? "warn" : "info";
 	console[method](`[performance] ${label}: ${durationMs}ms`);
 };
+
 import {
 	addDebtPayment,
 	addRepairPart,
@@ -380,6 +382,44 @@ const rowsToCsv = (rows) => {
 	return rows.map((row) => row.map(escapeCell).join(",")).join("\n");
 };
 
+const htmlEscape = (value) =>
+	`${value ?? ""}`.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+const buildCode128BarcodeSvg = (value) => {
+	const barcodeValue = `${value ?? ""}`.trim();
+	if (!barcodeValue) {
+		return "";
+	}
+	try {
+		const target = {};
+		JsBarcode(target, barcodeValue, {
+			format: "CODE128",
+			displayValue: false,
+			margin: 0,
+		});
+		const modules = (target.encodings || []).map((encoding) => encoding.data || "").join("");
+		if (!modules) {
+			return "";
+		}
+		const quietZone = 10;
+		const height = 48;
+		const bars = [];
+		let runStart = -1;
+		for (let index = 0; index <= modules.length; index += 1) {
+			if (modules[index] === "1" && runStart < 0) {
+				runStart = index;
+			} else if (modules[index] !== "1" && runStart >= 0) {
+				bars.push(`<rect x="${quietZone + runStart}" y="0" width="${index - runStart}" height="${height}" />`);
+				runStart = -1;
+			}
+		}
+		const viewBoxWidth = modules.length + quietZone * 2;
+		return `<svg class="invoice-barcode" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${viewBoxWidth} ${height}" role="img" aria-label="${htmlEscape(barcodeValue)}" preserveAspectRatio="none"><rect width="${viewBoxWidth}" height="${height}" fill="#fff"/><g fill="#111827">${bars.join("")}</g></svg>`;
+	} catch {
+		return "";
+	}
+};
+
 const toMediaImageSrc = (filePath) => {
 	const rawPath = `${filePath ?? ""}`.trim();
 	if (!rawPath) {
@@ -388,11 +428,18 @@ const toMediaImageSrc = (filePath) => {
 	return `${MEDIA_PROTOCOL}://local/image?path=${encodeURIComponent(rawPath)}`;
 };
 
-const buildInvoiceHtml = (invoice, settings, language = "en") => {
+const buildInvoiceHtml = (invoice, settings, language = "en", printOptions = {}) => {
 	const normalizedLanguage = normalizeUiLanguage(language);
 	const isArabic = normalizedLanguage === "ar";
+	const isThermal = printOptions?.printerMode === "THERMAL";
+	const thermalPaperSize = printOptions?.thermalPaperSize === "58mm" ? "58mm" : "80mm";
 	const t = (key) => tMain(key, normalizedLanguage);
+	const invoiceStatusLabel = t(`reportValues.${`${invoice.status || ""}`.toLowerCase()}`) || invoice.status || "-";
+	const invoiceStatusClass = `status-${`${invoice.status || "draft"}`.toLowerCase()}`;
 	const logoSrc = toMediaImageSrc(settings?.logoPath);
+	const invoiceBarcodeValue = invoice.invoiceNumber;
+	const invoiceBarcodeSvg = buildCode128BarcodeSvg(invoiceBarcodeValue);
+	const invoiceNotes = `${invoice.notes || settings?.invoiceNotesTemplate || ""}`.trim();
 	const returnedQuantityBySaleItemId = new Map();
 	for (const returnRow of invoice.sale?.returns || []) {
 		for (const returnItem of returnRow.items || []) {
@@ -487,6 +534,88 @@ const buildInvoiceHtml = (invoice, settings, language = "en") => {
 	}
 
 	const pdfFooter = `${process.env.PDF_FOOTER ?? ""}`.trim();
+	if (isThermal) {
+		const compact = thermalPaperSize === "58mm";
+		return `
+	<!doctype html>
+	<html lang="${normalizedLanguage}" dir="${isArabic ? "rtl" : "ltr"}">
+		<head>
+			<meta charset="utf-8" />
+			<title>${htmlEscape(invoice.invoiceNumber)}</title>
+			<style>
+				@page { margin: 0; }
+				* { box-sizing: border-box; }
+				html, body { width: ${thermalPaperSize}; margin: 0; padding: 0; background: #fff; }
+				body { font-family: Tahoma, Arial, sans-serif; color: #111827; direction: ${isArabic ? "rtl" : "ltr"}; text-align: start; }
+				.receipt { width: ${thermalPaperSize}; padding: ${compact ? "2.5mm 2mm 3mm" : "3.5mm 3mm 4mm"}; overflow: hidden; }
+				.brand { text-align: center; padding-bottom: 2.5mm; border-bottom: 1px dashed #64748b; }
+				.logo { width: ${compact ? "12mm" : "15mm"}; height: ${compact ? "12mm" : "15mm"}; object-fit: contain; margin-bottom: 1.5mm; }
+				h1 { margin: 0; font-size: ${compact ? "14px" : "17px"}; line-height: 1.35; }
+				.small { color: #4b5563; font-size: ${compact ? "8px" : "9px"}; line-height: 1.5; }
+				.invoice-heading { padding: 2.5mm 0; text-align: center; border-bottom: 1px dashed #64748b; }
+				.invoice-heading strong { display: block; font-size: ${compact ? "13px" : "15px"}; }
+				.invoice-number { direction: ltr; font-weight: 800; font-size: ${compact ? "10px" : "11px"}; margin-top: 1mm; }
+				.meta { padding: 2mm 0; border-bottom: 1px dashed #64748b; }
+				.meta-row, .total-row { display: flex; justify-content: space-between; gap: 2mm; padding: .7mm 0; font-size: ${compact ? "8.5px" : "10px"}; }
+				.meta-row span:last-child, .total-row span:last-child { text-align: end; font-weight: 700; font-variant-numeric: tabular-nums; }
+				table { width: 100%; table-layout: fixed; border-collapse: collapse; margin-top: 2mm; }
+				th, td { padding: ${compact ? "1.2mm .5mm" : "1.5mm .8mm"}; border-bottom: 1px dashed #cbd5e1; font-size: ${compact ? "7.5px" : "9px"}; vertical-align: top; overflow-wrap: anywhere; }
+				th { font-weight: 800; border-bottom-color: #111827; }
+				th:first-child, td:first-child { width: 46%; text-align: start; }
+				th:not(:first-child), td:not(:first-child) { text-align: center; font-variant-numeric: tabular-nums; }
+				.item-name { font-weight: 700; }
+				.refund-note { margin-top: .8mm; font-size: 7px; font-weight: 700; }
+				.line-refunded-full td { text-decoration: line-through; }
+				.line-refunded-full .refund-note { text-decoration: none; }
+				.totals { padding: 2mm 0; border-bottom: 1px dashed #64748b; }
+				.total-row.grand { margin-top: 1mm; padding-top: 1.5mm; border-top: 1px solid #111827; font-size: ${compact ? "11px" : "13px"}; font-weight: 800; }
+				.notes { padding: 2mm 0; border-bottom: 1px dashed #64748b; font-size: ${compact ? "8px" : "9px"}; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+				.notes strong { display: block; margin-bottom: 1mm; }
+				.barcode-block { padding: 2.5mm ${compact ? "1.5mm" : "5mm"} 1.5mm; text-align: center; }
+				.invoice-barcode { display: block; width: 100%; height: ${compact ? "13mm" : "16mm"}; }
+				.barcode-value { direction: ltr; margin-top: 1mm; font: 700 ${compact ? "8px" : "9px"} Tahoma, sans-serif; }
+				.scan-hint { margin-top: 1mm; color: #4b5563; font-size: ${compact ? "7px" : "8px"}; }
+				.footer { padding-top: 2mm; text-align: center; font-size: ${compact ? "7.5px" : "8.5px"}; line-height: 1.6; }
+			</style>
+		</head>
+		<body>
+			<main class="receipt">
+				<header class="brand">
+					${logoSrc ? `<img class="logo" src="${logoSrc}" alt="" />` : ""}
+					<h1>${htmlEscape(settings?.shopName || t("app.title"))}</h1>
+					<div class="small">${htmlEscape(settings?.address || "")}</div>
+					<div class="small">${htmlEscape(settings?.phone || "")}${settings?.email ? ` · ${htmlEscape(settings.email)}` : ""}</div>
+				</header>
+				<section class="invoice-heading">
+					<strong>${t("invoices.invoiceNumber")}</strong>
+					<div class="invoice-number">${htmlEscape(invoice.invoiceNumber)}</div>
+				</section>
+				<section class="meta">
+					<div class="meta-row"><span>${t("pdf.date")}</span><span>${dateText(invoice.createdAt, normalizedLanguage)}</span></div>
+					<div class="meta-row"><span>${t("pdf.customer")}</span><span>${htmlEscape(invoice.customer?.name || "-")}</span></div>
+					${invoice.customer?.phone ? `<div class="meta-row"><span>${t("common.phone")}</span><span dir="ltr">${htmlEscape(invoice.customer.phone)}</span></div>` : ""}
+					<div class="meta-row"><span>${t("invoices.cashier")}</span><span>${htmlEscape(invoice.cashierName || "-")}</span></div>
+					<div class="meta-row"><span>${t("main.paymentStatus")}</span><span>${invoiceStatusLabel}</span></div>
+				</section>
+				<table>
+					<thead><tr><th>${t("common.description")}</th><th>${t("pdf.qty")}</th><th>${t("pdf.unitPrice")}</th><th>${t("pdf.total")}</th></tr></thead>
+					<tbody>${lineItems.join("\n")}</tbody>
+				</table>
+				<section class="totals">
+					<div class="total-row"><span>${t("sales.subtotal")}</span><span>${moneyLocalized(invoice.subtotal, normalizedLanguage)}</span></div>
+					<div class="total-row"><span>${t("sales.tax")}</span><span>${moneyLocalized(invoice.taxAmount, normalizedLanguage)}</span></div>
+					<div class="total-row"><span>${t("sales.discount")}</span><span>${moneyLocalized(invoice.discountAmount, normalizedLanguage)}</span></div>
+					<div class="total-row grand"><span>${t("pdf.total")}</span><span>${moneyLocalized(invoice.total, normalizedLanguage)}</span></div>
+					<div class="total-row"><span>${t("main.paid")}</span><span>${moneyLocalized(invoice.amountPaid, normalizedLanguage)}</span></div>
+					<div class="total-row"><span>${t("main.amountDue")}</span><span>${moneyLocalized(invoice.amountDue, normalizedLanguage)}</span></div>
+				</section>
+				${invoiceNotes ? `<section class="notes"><strong>${t("invoices.invoiceNotes")}</strong>${htmlEscape(invoiceNotes)}</section>` : ""}
+				${invoiceBarcodeSvg ? `<section class="barcode-block">${invoiceBarcodeSvg}<div class="barcode-value">${htmlEscape(invoice.invoiceNumber)}</div><div class="scan-hint">${t("invoices.scanBarcodeHint")}</div></section>` : ""}
+				<footer class="footer"><strong>${t("main.thankYouForBusiness")}</strong>${pdfFooter ? `<div>${htmlEscape(pdfFooter)}</div>` : ""}</footer>
+			</main>
+		</body>
+	</html>`;
+	}
 	return `
 	<!doctype html>
 	<html lang="${normalizedLanguage}" dir="${isArabic ? "rtl" : "ltr"}">
@@ -494,30 +623,58 @@ const buildInvoiceHtml = (invoice, settings, language = "en") => {
 			<meta charset="utf-8" />
 			<title>${invoice.invoiceNumber}</title>
 				<style>
-					body { font-family: Tahoma, Arial, sans-serif; margin: 28px; color: #111827; direction: ${isArabic ? "rtl" : "ltr"}; text-align: start; }
-					.header { display: flex; justify-content: space-between; margin-bottom: 18px; gap: 16px; align-items: flex-start; }
+					@page { size: A4; margin: 0; }
+					* { box-sizing: border-box; }
+					body { font-family: Tahoma, Arial, sans-serif; margin: 0; color: #111827; direction: ${isArabic ? "rtl" : "ltr"}; text-align: start; background: #fff; }
+					.invoice-page { min-height: 297mm; padding: 14mm 15mm 11mm; border-top: 2mm solid #4f46e5; }
+					.header { display: flex; justify-content: space-between; padding-bottom: 18px; gap: 20px; align-items: flex-start; border-bottom: 1px solid #dbe2ea; }
 					.brand { display: flex; gap: 12px; align-items: center; }
-					.logo { width: 64px; height: 64px; object-fit: contain; border: 1px solid #d1d5db; border-radius: 6px; padding: 4px; background: #fff; }
-					h1 { margin: 0; }
+					.logo { width: 62px; height: 62px; object-fit: contain; border: 1px solid #d1d5db; border-radius: 10px; padding: 4px; background: #fff; }
+					h1 { margin: 0 0 5px; font-size: 22px; }
 					.small { color: #4b5563; font-size: 12px; }
-				table { width: 100%; border-collapse: collapse; margin-top: 18px; }
-				th, td { border: 1px solid #d1d5db; padding: 8px; text-align: start; font-size: 13px; }
-				th { background: #f3f4f6; }
+				.invoice-identity { min-width: 230px; text-align: end; }
+				.invoice-identity h2 { margin: 0; font-size: 27px; }
+				.invoice-number { direction: ltr; margin-top: 6px; font-size: 15px; font-weight: 800; }
+				.status { display: inline-block; margin-top: 8px; padding: 4px 9px; border: 1px solid #cbd5e1; border-radius: 999px; background: #f8fafc; color: #334155; font-size: 11px; font-weight: 700; }
+				.status-paid { border-color: #a7f3d0; background: #ecfdf5; color: #047857; }
+				.status-partial, .status-sent { border-color: #fde68a; background: #fffbeb; color: #92400e; }
+				.status-void { border-color: #fecaca; background: #fef2f2; color: #991b1b; }
+				.info-grid { display: grid; grid-template-columns: 1.2fr 1fr; gap: 12px; margin: 18px 0; }
+				.info-card { padding: 13px 15px; border: 1px solid #dbe2ea; border-radius: 9px; background: #fff; }
+				.info-card.soft { background: #f8fafc; }
+				.label { display: block; margin-bottom: 5px; color: #64748b; font-size: 10px; font-weight: 700; }
+				.meta-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; }
+				.meta-value { font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+				table { width: 100%; border-collapse: separate; border-spacing: 0; overflow: hidden; border: 1px solid #dbe2ea; border-radius: 9px; }
+				th, td { padding: 9px; text-align: start; font-size: 12px; }
+				th { background: #111827; color: #fff; font-size: 11px; }
+				td { border-top: 1px solid #dbe2ea; font-variant-numeric: tabular-nums; }
+				tbody tr:first-child td { border-top: 0; }
+				th:not(:first-child), td:not(:first-child) { text-align: center; }
 				.item-name { font-weight: 500; }
 				.refund-note { margin-top: 4px; font-size: 11px; font-weight: 700; }
 				.line-refunded-full td { text-decoration: line-through; color: #991b1b; }
 				.line-refunded-full .refund-note { text-decoration: none; color: #b91c1c; }
 				.line-refunded-partial td:first-child .item-name { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 2px; text-decoration-color: #d97706; }
 				.line-refunded-partial .refund-note { color: #b45309; }
-				.summary { width: 340px; margin-inline-start: auto; margin-top: 16px; }
-				.summary td { border: none; padding: 4px 0; }
+				.settlement { display: grid; grid-template-columns: 1fr 300px; gap: 18px; align-items: start; margin-top: 16px; }
+				.notes { min-height: 112px; padding: 13px 15px; border: 1px solid #dbe2ea; border-radius: 9px; color: #4b5563; font-size: 11px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+				.summary { width: 100%; margin: 0; padding: 7px 14px; border: 1px solid #dbe2ea; border-radius: 9px; background: #f8fafc; }
+				.summary td { border: none; padding: 5px 0; }
+				.summary .grand-total td { padding-top: 10px; border-top: 1px solid #dbe2ea; font-size: 15px; }
 				.refund-badge { display: inline-block; margin-inline-start: 8px; padding: 2px 8px; border: 1px solid #f59e0b; border-radius: 999px; background: #fef3c7; color: #92400e; font-size: 11px; font-weight: 700; vertical-align: middle; }
 				.right { text-align: end; }
-				.footer { margin-top: 24px; font-size: 12px; color: #4b5563; }
+				.barcode-section { display: grid; grid-template-columns: 1fr 290px; gap: 18px; align-items: center; margin-top: 18px; padding: 13px 16px; border: 1px solid #c7d2fe; border-radius: 9px; background: #eef2ff; }
+				.barcode-copy strong { display: block; margin-bottom: 4px; font-size: 12px; }
+				.barcode-copy span { color: #475569; font-size: 10px; }
+				.barcode-wrap { padding: 7px 11px 5px; border: 1px solid #dbe2ea; border-radius: 7px; background: #fff; text-align: center; }
+				.invoice-barcode { display: block; width: 100%; height: 48px; }
+				.barcode-value { direction: ltr; margin-top: 3px; font: 700 10px Tahoma, sans-serif; }
+				.footer { margin-top: 20px; padding-top: 13px; border-top: 1px solid #e5e7eb; font-size: 11px; color: #4b5563; }
 				.pdf-footer-line { margin-top: 16px; padding-top: 10px; border-top: 1px solid #e5e7eb; text-align: center; font-size: 11px; color: #6b7280; }
 			</style>
 		</head>
-				<body>
+				<body><main class="invoice-page">
 					<div class="header">
 						<div class="brand">
 							${logoSrc ? `<img class="logo" src="${logoSrc}" alt="logo" />` : ""}
@@ -527,17 +684,21 @@ const buildInvoiceHtml = (invoice, settings, language = "en") => {
 							<div class="small">${settings?.phone || t("settings.shopPhone")} ${settings?.email ? `• ${settings.email}` : ""}</div>
 							</div>
 						</div>
-						<div>
-						<div><strong>${t("invoices.invoiceNumber")}:</strong> ${invoice.invoiceNumber}</div>
-						<div><strong>${t("pdf.date")}:</strong> ${dateText(invoice.createdAt, normalizedLanguage)}</div>
-						<div><strong>${t("invoices.dueDate")}:</strong> ${dateText(invoice.dueDate, normalizedLanguage)}</div>
-						<div><strong>${t("invoices.cashier")}:</strong> ${invoice.cashierName || "-"}</div>
+						<div class="invoice-identity">
+							<h2>${t("invoices.invoiceNumber")}</h2>
+							<div class="invoice-number">${htmlEscape(invoice.invoiceNumber)}</div>
+							<div class="status ${invoiceStatusClass}">${invoiceStatusLabel}</div>
+						</div>
 					</div>
-				</div>
-				<div>
-					<div><strong>${t("pdf.customer")}:</strong> ${invoice.customer?.name || "-"}</div>
-					<div class="small">${invoice.customer?.phone || ""}</div>
-				</div>
+					<section class="info-grid">
+						<div class="info-card"><span class="label">${t("pdf.customer")}</span><strong>${htmlEscape(invoice.customer?.name || "-")}</strong><div class="small" dir="ltr">${htmlEscape(invoice.customer?.phone || "")}</div></div>
+						<div class="info-card soft"><div class="meta-grid">
+							<div><span class="label">${t("pdf.date")}</span><div class="meta-value">${dateText(invoice.createdAt, normalizedLanguage)}</div></div>
+							<div><span class="label">${t("invoices.dueDate")}</span><div class="meta-value">${dateText(invoice.dueDate, normalizedLanguage)}</div></div>
+							<div><span class="label">${t("invoices.cashier")}</span><div class="meta-value">${htmlEscape(invoice.cashierName || "-")}</div></div>
+							<div><span class="label">${t("main.paymentStatus")}</span><div class="meta-value">${invoiceStatusLabel}</div></div>
+						</div></div>
+					</section>
 				<table>
 					<thead>
 						<tr>
@@ -551,21 +712,24 @@ const buildInvoiceHtml = (invoice, settings, language = "en") => {
 						${lineItems.join("\n")}
 					</tbody>
 				</table>
+				<div class="settlement">
+					${invoiceNotes ? `<div class="notes"><span class="label">${t("invoices.invoiceNotes")}</span>${htmlEscape(invoiceNotes)}</div>` : `<div class="notes"><span class="label">${t("invoices.invoiceNotes")}</span>—</div>`}
 				<table class="summary">
 					<tr><td>${t("sales.subtotal")}</td><td class="right">${moneyLocalized(invoice.subtotal, normalizedLanguage)}</td></tr>
 					<tr><td>${t("sales.tax")}</td><td class="right">${moneyLocalized(invoice.taxAmount, normalizedLanguage)}</td></tr>
 					<tr><td>${t("sales.discount")}</td><td class="right">${moneyLocalized(invoice.discountAmount, normalizedLanguage)}</td></tr>
-					<tr><td><strong>${t("pdf.total")}</strong></td><td class="right"><strong>${moneyLocalized(invoice.total, normalizedLanguage)}</strong>${hasRefundedItems ? `<span class="refund-badge">${t("invoices.hasRefundedItems")}</span>` : ""}</td></tr>
+					<tr class="grand-total"><td><strong>${t("pdf.total")}</strong></td><td class="right"><strong>${moneyLocalized(invoice.total, normalizedLanguage)}</strong>${hasRefundedItems ? `<span class="refund-badge">${t("invoices.hasRefundedItems")}</span>` : ""}</td></tr>
 					<tr><td>${t("main.paid")}</td><td class="right">${moneyLocalized(invoice.amountPaid, normalizedLanguage)}</td></tr>
 					<tr><td>${t("main.amountDue")}</td><td class="right">${moneyLocalized(invoice.amountDue, normalizedLanguage)}</td></tr>
 					<tr><td>${t("main.paymentStatus")}</td><td class="right">${invoice.status}</td></tr>
 				</table>
+				</div>
+				${invoiceBarcodeSvg ? `<section class="barcode-section"><div class="barcode-copy"><strong>${t("invoices.scanBarcodeTitle")}</strong><span>${t("invoices.scanBarcodeHint")}</span></div><div class="barcode-wrap">${invoiceBarcodeSvg}<div class="barcode-value">${htmlEscape(invoice.invoiceNumber)}</div></div></section>` : ""}
 				<div class="footer">
-					<div>${invoice.notes || settings?.invoiceNotesTemplate || ""}</div>
 					<div style="margin-top: 10px;"><strong>${t("main.thankYouForBusiness")}</strong></div>
 					${pdfFooter ? `<div class="pdf-footer-line">${pdfFooter}</div>` : ""}
 				</div>
-			</body>
+			</main></body>
 		</html>`;
 };
 
@@ -694,9 +858,6 @@ const buildRefundReceiptHtml = (refund, settings) => {
 		</body>
 	</html>`;
 };
-
-const htmlEscape = (value) =>
-	`${value ?? ""}`.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 const buildElectronicServiceReceiptHtml = (transaction, settings, language = "ar") => {
 	const normalizedLanguage = normalizeUiLanguage(language);
@@ -1031,6 +1192,7 @@ const exportInvoicePdf = async (invoiceId, context = {}) => {
 
 const printInvoiceReceipt = async (invoiceId, context = {}) => {
 	const language = normalizeUiLanguage(context?.language);
+	const appConfig = getAppConfig();
 	const [invoice, settings] = await Promise.all([
 		getInvoicePdfData(invoiceId, {
 			user: context?.user || null,
@@ -1038,7 +1200,10 @@ const printInvoiceReceipt = async (invoiceId, context = {}) => {
 		getSettings(),
 	]);
 	return printHtmlDocument({
-		html: buildInvoiceHtml(invoice, settings, language),
+		html: buildInvoiceHtml(invoice, settings, language, {
+			printerMode: appConfig.printerMode,
+			thermalPaperSize: appConfig.thermalPaperSize,
+		}),
 	});
 };
 

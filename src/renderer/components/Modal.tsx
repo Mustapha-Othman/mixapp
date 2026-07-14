@@ -14,6 +14,8 @@ type ModalProps = {
 	footer?: ReactNode;
 	size?: string;
 	submitOnEnter?: boolean;
+	closeOnEscape?: boolean;
+	closeVariant?: "default" | "icon";
 };
 
 const modalStack: string[] = [];
@@ -117,6 +119,8 @@ export default function Modal({
 	footer,
 	size,
 	submitOnEnter = true,
+	closeOnEscape = false,
+	closeVariant = "default",
 }: ModalProps) {
 	const modalId = useId();
 	const containerRef = useRef<HTMLDivElement>(null);
@@ -167,6 +171,11 @@ export default function Modal({
 			}
 			const container = containerRef.current;
 			if (!container) return;
+			if (e.key === "Escape" && closeOnEscape) {
+				e.preventDefault();
+				onClose();
+				return;
+			}
 
 			if (e.key === "Tab") {
 				const focusableElements = getFocusableElements(container);
@@ -221,7 +230,7 @@ export default function Modal({
 
 		window.addEventListener("keydown", handleKeyDown, true);
 		return () => window.removeEventListener("keydown", handleKeyDown, true);
-	}, [open, modalId, submitOnEnter]);
+	}, [closeOnEscape, onClose, open, modalId, submitOnEnter]);
 
 	const handleOverlayClick = (event: MouseEvent<HTMLDivElement>) => {
 		const target = event.target instanceof HTMLElement ? event.target.closest("button") : null;
@@ -258,17 +267,21 @@ export default function Modal({
 				)}
 			>
 				<div className="flex items-center justify-between border-[#2a2a35] border-b bg-(--white) px-5 py-3">
-					<h3 id={titleId} className="font-semibold text-2xl text-[#f1f1f3]">
+					<h3 id={titleId} className="text-balance font-semibold text-2xl text-[#f1f1f3]">
 						{title}
 					</h3>
 					{noClose === true ? (
 						<button
 							type="button"
 							onClick={onClose}
-							className="flex items-center gap-2 rounded-md border border-[#2a2a35] bg-white px-5 py-2 font-bold! text-red-700 text-sm! hover:bg-red-900 hover:text-white dark:bg-red-800 dark:text-white"
+							aria-label={closeVariant === "icon" ? modalCloseText : undefined}
+							className={cn(
+								"flex items-center justify-center rounded-md border border-[#2a2a35] bg-white font-bold! text-red-700 text-sm! hover:bg-red-900 hover:text-white dark:bg-red-800 dark:text-white",
+								closeVariant === "icon" ? "size-10" : "gap-2 px-5 py-2",
+							)}
 						>
 							<X className="size-5 stroke-5" />
-							{modalCloseText}
+							{closeVariant === "default" ? modalCloseText : null}
 						</button>
 					) : null}
 				</div>

@@ -59,11 +59,17 @@ const MakerNSIS = require("./scripts/maker-nsis.js");
 
 const winMaker = new MakerNSIS({
 	name: "UnoLiteSystem",
+	executableName: "uno-lite-system",
 	nsis: {
 		oneClick: false,
 		allowElevation: true,
-		allowToChangeInstallationDirectory: true,
+		allowToChangeInstallationDirectory: false,
 		perMachine: true,
+		shortcutName: "Uno Lite System",
+		createDesktopShortcut: true,
+		createStartMenuShortcut: true,
+		runAfterFinish: true,
+		include: "./scripts/nsis-shortcut-repair.nsh",
 		installerIcon: "./public/icons/win/icon.ico",
 		uninstallerIcon: "./public/icons/win/icon.ico",
 		artifactName: "uno-lite-system-Setup.exe",

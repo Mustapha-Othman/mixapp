@@ -14,7 +14,7 @@ import {
 	Trash2,
 	Wrench,
 } from "lucide-react";
-import { memo, useCallback, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { localizeErrorMessage } from "../../lib/lang";
 import { cn, invoicestatus } from "../../lib/utils";
@@ -34,12 +34,16 @@ import { useLang } from "../hooks/useLang";
 import { useAppActionsStore } from "../stores/appActionsStore";
 import { useOperationsStore } from "../stores/operationsStore";
 import { useUiStore } from "../stores/uiStore";
+import { normalizeBarcodeCode, normalizeBarcodeDigits } from "../utils/posBarcode";
 
 const CARD_CLASS = "rounded-xl border border-gray-200 bg-white shadow-sm dark:border-[#2a2a35] dark:bg-main-black";
 const FIELD_CLASS =
 	"w-full rounded-md border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 outline-none transition focus:border-[#6366f1] focus:ring-2 focus:ring-[#6366f1]/20 dark:border-[#2a2a35] dark:bg-[#0f0f10] dark:text-white";
 const MUTED_TEXT = "text-gray-500 dark:text-[#9ca3af]";
 const INVOICE_STATUS_VALUES = ["DRAFT", "SENT", "PARTIAL", "PAID", "VOID"] as const satisfies readonly InvoiceStatus[];
+const INVOICE_BARCODE_PREFIX = "INV:";
+const INVOICE_SCANNER_RESET_MS = 120;
+const INVOICE_SCANNER_MAX_LENGTH = 96;
 const isInvoiceStatus = (value: string): value is InvoiceStatus =>
 	INVOICE_STATUS_VALUES.includes(value as InvoiceStatus);
 
@@ -153,6 +157,8 @@ function InvoicesPage() {
 	);
 
 	const [isRefundPinModalOpen, setIsRefundPinModalOpen] = useState(false);
+	const invoiceScannerBufferRef = useRef("");
+	const invoiceScannerLastInputAtRef = useRef(0);
 	const [refundPinValue, setRefundPinValue] = useState("");
 	const [refundPinError, setRefundPinError] = useState("");
 	const refundPinResolverRef = useRef<((value: string | "cancelled") => void) | null>(null);
@@ -469,6 +475,90 @@ function InvoicesPage() {
 	};
 
 	const localText = (en: string, ar: string) => (uiLanguage === "ar" ? ar : en);
+	const openInvoiceFromBarcode = useCallback(
+		(rawCode: string) => {
+			const scannedCode = normalizeBarcodeCode(rawCode);
+			const invoiceNumber = scannedCode.toUpperCase().startsWith(INVOICE_BARCODE_PREFIX)
+				? scannedCode.slice(INVOICE_BARCODE_PREFIX.length).trim()
+				: scannedCode;
+			if (invoiceNumber.length < 4) {
+				return false;
+			}
+			void runTask(async () => {
+				const result = await api.invoices.getAll({
+					page: 1,
+					pageSize: 20,
+					invoiceNumber,
+				});
+				const normalizedInvoiceNumber = invoiceNumber.toLowerCase();
+				const match = result.rows.find(
+					(invoice) => `${invoice.invoiceNumber || ""}`.trim().toLowerCase() === normalizedInvoiceNumber,
+				);
+				if (!match) {
+					addToast("error", t("invoices.invoiceNotFoundForBarcode"));
+					return;
+				}
+				setTopSearch(invoiceNumber);
+				setInvoiceQuery((prev) => ({
+					...prev,
+					page: 1,
+					search: invoiceNumber,
+					invoiceNumber: "",
+					customerName: "",
+				}));
+				setSelectedInvoiceId(match.id);
+				await loadInvoiceDetail(match.id);
+				addToast("success", t("invoices.invoiceOpenedFromBarcode"));
+			});
+			return true;
+		},
+		[addToast, api.invoices, loadInvoiceDetail, runTask, setInvoiceQuery, setSelectedInvoiceId, setTopSearch, t],
+	);
+
+	useEffect(() => {
+		const onInvoiceScannerKeyDown = (event: KeyboardEvent) => {
+			if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) {
+				return;
+			}
+			const target = event.target as HTMLElement | null;
+			const isTopSearchInput = target instanceof HTMLInputElement && target.id === "topbar-search";
+			const isEditableTarget =
+				target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target?.isContentEditable;
+			if (isEditableTarget && !isTopSearchInput) {
+				return;
+			}
+
+			const now = performance.now();
+			if (now - invoiceScannerLastInputAtRef.current > INVOICE_SCANNER_RESET_MS) {
+				invoiceScannerBufferRef.current = "";
+			}
+			invoiceScannerLastInputAtRef.current = now;
+
+			if (event.key === "Enter" || event.key === "Tab") {
+				const scannedCode = invoiceScannerBufferRef.current;
+				invoiceScannerBufferRef.current = "";
+				if (openInvoiceFromBarcode(scannedCode)) {
+					event.preventDefault();
+				}
+				return;
+			}
+
+			if (event.key.length !== 1) {
+				return;
+			}
+			invoiceScannerBufferRef.current += normalizeBarcodeDigits(event.key);
+			if (invoiceScannerBufferRef.current.length > INVOICE_SCANNER_MAX_LENGTH) {
+				invoiceScannerBufferRef.current = invoiceScannerBufferRef.current.slice(-INVOICE_SCANNER_MAX_LENGTH);
+			}
+		};
+
+		window.addEventListener("keydown", onInvoiceScannerKeyDown, true);
+		return () => {
+			window.removeEventListener("keydown", onInvoiceScannerKeyDown, true);
+			invoiceScannerBufferRef.current = "";
+		};
+	}, [openInvoiceFromBarcode]);
+
 	const invoiceRows: InvoiceWithRelations[] = invoices.rows || [];
 	const getInvoiceTypeLabel = (invoice: InvoiceWithRelations) =>
 		invoice.repairJobId ? t("invoices.repairType") : invoice.saleId ? t("invoices.saleType") : t("invoices.manualType");

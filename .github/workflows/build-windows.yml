@@ -60,7 +60,7 @@ jobs:
           echo "version=${version}" >> "$GITHUB_OUTPUT"
 
       - name: Build Windows installer
-        run: yarn make --platform=win32
+        run: yarn make --platform=win32 --arch=x64
 
       - name: Prepare Vercel update manifest
         id: update_manifest
