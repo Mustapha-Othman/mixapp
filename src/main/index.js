@@ -1389,70 +1389,70 @@ const registerHandlers = () => {
 			const actorUsername = typeof payload?.username === "string" ? payload.username.trim() : null;
 			try {
 				return await runWithAuditContext(
-				{
-					user: currentSessionUser || null,
-					sessionId: currentSessionId || null,
-					actorUsername: actorUsername || undefined,
-					requestChannel: channel,
-				},
-				async () => {
-					try {
-						if (licenseRequired && licenseManager && !licenseManager.isAppUsable()) {
-							throw new Error(licenseManager.getBlockingErrorKey());
-						}
-						if (licenseRequired && licenseManager) {
-							const requiredFeatures = Array.isArray(features) && features.length > 0 ? features : ["core"];
-							licenseManager.assertFeatureAccess(requiredFeatures);
-						}
-						if (authRequired && !currentSessionUser) {
-							throw new Error("validation.loginRequired");
-						}
-						if (authRequired && hasSessionTimedOut()) {
-							await logAuditAction({
-								action: "SESSION_EXPIRED",
-								module: "Auth",
-								entityType: "session",
-								entityLabel: currentSessionId || null,
-								details: tMain("main.sessionExpiredInactivity"),
-								isSuspicious: true,
-							});
-							resetCurrentSession();
-							throw new Error("validation.sessionExpiredReLogin");
-						}
-						if (authRequired && currentSessionUser?.id) {
-							const latestUser = await getAuthUserById(currentSessionUser.id);
-							if (!latestUser?.isActive) {
+					{
+						user: currentSessionUser || null,
+						sessionId: currentSessionId || null,
+						actorUsername: actorUsername || undefined,
+						requestChannel: channel,
+					},
+					async () => {
+						try {
+							if (licenseRequired && licenseManager && !licenseManager.isAppUsable()) {
+								throw new Error(licenseManager.getBlockingErrorKey());
+							}
+							if (licenseRequired && licenseManager) {
+								const requiredFeatures = Array.isArray(features) && features.length > 0 ? features : ["core"];
+								licenseManager.assertFeatureAccess(requiredFeatures);
+							}
+							if (authRequired && !currentSessionUser) {
+								throw new Error("validation.loginRequired");
+							}
+							if (authRequired && hasSessionTimedOut()) {
 								await logAuditAction({
 									action: "SESSION_EXPIRED",
 									module: "Auth",
 									entityType: "session",
 									entityLabel: currentSessionId || null,
-									details: tMain("main.sessionExpiredUserInactive"),
+									details: tMain("main.sessionExpiredInactivity"),
 									isSuspicious: true,
 								});
 								resetCurrentSession();
 								throw new Error("validation.sessionExpiredReLogin");
 							}
-							currentSessionUser = latestUser;
-							touchCurrentSession();
+							if (authRequired && currentSessionUser?.id) {
+								const latestUser = await getAuthUserById(currentSessionUser.id);
+								if (!latestUser?.isActive) {
+									await logAuditAction({
+										action: "SESSION_EXPIRED",
+										module: "Auth",
+										entityType: "session",
+										entityLabel: currentSessionId || null,
+										details: tMain("main.sessionExpiredUserInactive"),
+										isSuspicious: true,
+									});
+									resetCurrentSession();
+									throw new Error("validation.sessionExpiredReLogin");
+								}
+								currentSessionUser = latestUser;
+								touchCurrentSession();
+							}
+							if (roles.length > 0 && (!currentSessionUser || !roles.includes(currentSessionUser.role))) {
+								throw new Error("validation.notAllowedAction");
+							}
+							const result = await handler(payload, {
+								user: currentSessionUser,
+								sessionId: currentSessionId,
+							});
+							emitDataChanged(channel);
+							if (authRequired && currentSessionUser) {
+								touchCurrentSession();
+							}
+							return result;
+						} catch (error) {
+							const errorMessage = error instanceof Error ? error.message : `${error ?? ""}`;
+							throw new Error(errorMessage || "validation.operationFailedFriendly");
 						}
-						if (roles.length > 0 && (!currentSessionUser || !roles.includes(currentSessionUser.role))) {
-							throw new Error("validation.notAllowedAction");
-						}
-						const result = await handler(payload, {
-							user: currentSessionUser,
-							sessionId: currentSessionId,
-						});
-						emitDataChanged(channel);
-						if (authRequired && currentSessionUser) {
-							touchCurrentSession();
-						}
-						return result;
-					} catch (error) {
-						const errorMessage = error instanceof Error ? error.message : `${error ?? ""}`;
-						throw new Error(errorMessage || "validation.operationFailedFriendly");
-					}
-				},
+					},
 				);
 			} finally {
 				logPerformanceDuration(
@@ -3226,7 +3226,7 @@ if (process.platform === "win32") {
 }
 app.setAboutPanelOptions({
 	applicationName: "Uno Lite System",
-	applicationVersion: process.env.APP_VERSION || "1.1.5",
+	applicationVersion: process.env.APP_VERSION || "1.1.6",
 	copyright: "© 2026 Uno Lite. All rights reserved.",
 	website: "https://devmustapha.vercel.app",
 	iconPath: iconPath,
