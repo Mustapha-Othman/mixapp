@@ -3020,7 +3020,7 @@ if (process.platform === "win32") {
 }
 app.setAboutPanelOptions({
 	applicationName: "Uno Lite System",
-	applicationVersion: process.env.APP_VERSION || "1.1.6",
+	applicationVersion: process.env.APP_VERSION || "1.1.7",
 	copyright: "© 2026 Uno Lite. All rights reserved.",
 	website: "https://devmustapha.vercel.app",
 	iconPath: iconPath,

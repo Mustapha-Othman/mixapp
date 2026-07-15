@@ -163,6 +163,7 @@ import {
 import { formatHumanDateTime } from "../lib/dateTime.ts";
 import { translate } from "../lib/lang.ts";
 import { applyBackupRetention } from "./backupRetention.js";
+import { redactCashierSensitiveData, restrictCashierInventoryFilters } from "./cashierDataPolicy.js";
 import { getAppConfig, updateAppConfig } from "./configStore";
 import { createLicenseManager } from "./licenseManager";
 import { resolveImagePath } from "./mediaStorage.js";
@@ -1447,7 +1448,7 @@ const registerHandlers = () => {
 							if (authRequired && currentSessionUser) {
 								touchCurrentSession();
 							}
-							return result;
+							return currentSessionUser?.role === "CASHIER" ? redactCashierSensitiveData(result) : result;
 						} catch (error) {
 							const errorMessage = error instanceof Error ? error.message : `${error ?? ""}`;
 							throw new Error(errorMessage || "validation.operationFailedFriendly");
@@ -2013,12 +2014,23 @@ const registerHandlers = () => {
 		},
 		{ roles: ALL_ROLES },
 	);
-	register("api:inventory:getAll", (filters) => getInventory(filters), {
-		roles: ALL_ROLES,
-	});
-	register("api:inventory:getPosProducts", (filters) => getPosInventoryProducts(filters || {}), {
-		roles: ALL_ROLES,
-	});
+	register(
+		"api:inventory:getAll",
+		(filters, { user }) => getInventory(user?.role === "CASHIER" ? restrictCashierInventoryFilters(filters) : filters),
+		{
+			roles: ALL_ROLES,
+		},
+	);
+	register(
+		"api:inventory:getPosProducts",
+		(filters, { user }) =>
+			getPosInventoryProducts(
+				user?.role === "CASHIER" ? restrictCashierInventoryFilters(filters || {}) : filters || {},
+			),
+		{
+			roles: ALL_ROLES,
+		},
+	);
 	register("api:inventory:getStockCounts", (filters) => getInventoryStockCounts(filters || {}), {
 		roles: ALL_ROLES,
 	});
@@ -2066,7 +2078,7 @@ const registerHandlers = () => {
 		"api:inventory:getPriceHistory",
 		(payload) => getInventoryPriceHistory(payload?.inventoryItemId, payload?.filters || {}),
 		{
-			roles: ALL_ROLES,
+			roles: ADMIN_TECH_ROLES,
 		},
 	);
 	register(
@@ -2117,7 +2129,7 @@ const registerHandlers = () => {
 				rows: history.length,
 			};
 		},
-		{ roles: ALL_ROLES },
+		{ roles: ADMIN_TECH_ROLES },
 	);
 	register(
 		"api:inventory:printPriceHistory",
@@ -2129,7 +2141,7 @@ const registerHandlers = () => {
 				html: buildInventoryPriceHistoryHtml(item, history, language),
 			});
 		},
-		{ roles: ALL_ROLES },
+		{ roles: ADMIN_TECH_ROLES },
 	);
 	register(
 		"api:inventory:importCsv",
@@ -3226,7 +3238,7 @@ if (process.platform === "win32") {
 }
 app.setAboutPanelOptions({
 	applicationName: "Uno Lite System",
-	applicationVersion: process.env.APP_VERSION || "1.1.6",
+	applicationVersion: process.env.APP_VERSION || "1.1.7",
 	copyright: "© 2026 Uno Lite. All rights reserved.",
 	website: "https://devmustapha.vercel.app",
 	iconPath: iconPath,

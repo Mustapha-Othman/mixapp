@@ -2,6 +2,7 @@ import { ArrowDownUp, Package } from "lucide-react";
 import { memo, useEffect, useState } from "react";
 import { cn } from "../../lib/utils";
 import { useLang } from "../hooks/useLang";
+import { useAuthStore } from "../stores/authStore";
 import { useUiStore } from "../stores/uiStore";
 import InventoryPage from "./Inventory";
 import PurchaseOrdersPage from "./PurchaseOrders";
@@ -17,13 +18,15 @@ const buttonClass =
 const activeClass = "bg-main text-white shadow-sm";
 function InventoryWorkspacePage({ initialTab = "stock" }: InventoryWorkspacePageProps) {
 	const { t } = useLang();
+	const isCashier = useAuthStore((state) => state.authSession.user?.role === "CASHIER");
 	const [activeTab, setActiveTab] = useState<InventoryWorkspaceTab>(initialTab);
 	const setInventoryWorkspaceTab = useUiStore((state) => state.setInventoryWorkspaceTab);
 
 	useEffect(() => {
-		setActiveTab(initialTab);
-		setInventoryWorkspaceTab(initialTab);
-	}, [initialTab, setInventoryWorkspaceTab]);
+		const nextTab = isCashier ? "stock" : initialTab;
+		setActiveTab(nextTab);
+		setInventoryWorkspaceTab(nextTab);
+	}, [initialTab, isCashier, setInventoryWorkspaceTab]);
 
 	return (
 		<div className="space-y-3">
@@ -51,27 +54,29 @@ function InventoryWorkspacePage({ initialTab = "stock" }: InventoryWorkspacePage
 						<Package className="size-4" />
 						{t("nav.inventory")}
 					</button>
-					<button
-						type="button"
-						role="tab"
-						aria-selected={activeTab === "purchase-orders"}
-						onClick={() => {
-							setActiveTab("purchase-orders");
-							setInventoryWorkspaceTab("purchase-orders");
-						}}
-						className={cn(
-							buttonClass,
-							activeTab === "purchase-orders"
-								? activeClass
-								: "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-[#20212a]",
-						)}
-					>
-						<ArrowDownUp className="size-4" />
-						{t("nav.purchaseOrders")}
-					</button>
+					{!isCashier ? (
+						<button
+							type="button"
+							role="tab"
+							aria-selected={activeTab === "purchase-orders"}
+							onClick={() => {
+								setActiveTab("purchase-orders");
+								setInventoryWorkspaceTab("purchase-orders");
+							}}
+							className={cn(
+								buttonClass,
+								activeTab === "purchase-orders"
+									? activeClass
+									: "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-[#20212a]",
+							)}
+						>
+							<ArrowDownUp className="size-4" />
+							{t("nav.purchaseOrders")}
+						</button>
+					) : null}
 				</div>
 			</div>
-			{activeTab === "stock" ? <InventoryPage /> : <PurchaseOrdersPage />}
+			{activeTab === "stock" || isCashier ? <InventoryPage /> : <PurchaseOrdersPage />}
 		</div>
 	);
 }

@@ -28,6 +28,7 @@ import Pager from "../components/Pager";
 import StatusBadge from "../components/StatusBadge";
 import { useLang } from "../hooks/useLang";
 import { useAppActionsStore } from "../stores/appActionsStore";
+import { useAuthStore } from "../stores/authStore";
 import { useFormsStore } from "../stores/formsStore";
 import { useInventoryStore } from "../stores/inventoryStore";
 import { useOperationsStore } from "../stores/operationsStore";
@@ -38,6 +39,7 @@ import { translateInventoryType } from "../utils/inventoryTypeLabel";
 function InventoryPage() {
 	const { t, uiLanguage } = useLang();
 	const location = useLocation();
+	const isCashier = useAuthStore((state) => state.authSession.user?.role === "CASHIER");
 	const [labelItem, setLabelItem] = useState<InventoryItem | null>(null);
 	const [isBarcodePrintCenterOpen, setIsBarcodePrintCenterOpen] = useState(false);
 	const [inventoryView, setInventoryView] = useState<"catalog" | "refill-queue">("catalog");
@@ -127,6 +129,13 @@ function InventoryPage() {
 			? (Number.isFinite(parsedStockActionQuantity) ? parsedStockActionQuantity : 0) -
 				Number(selectedStockActionItem.quantity || 0)
 			: 0;
+
+	useEffect(() => {
+		if (!isCashier || inventoryQuery.sortBy !== "costPrice") {
+			return;
+		}
+		setInventoryQuery((prev) => ({ ...prev, page: 1, sortBy: "sellPrice" }));
+	}, [inventoryQuery.sortBy, isCashier, setInventoryQuery]);
 
 	const resetStockActionForm = useCallback(() => {
 		setStockActionSearch("");
@@ -494,22 +503,30 @@ function InventoryPage() {
 			<section className="rounded-lg border border-slate-200 bg-white p-3 shadow-sm dark:border-[#2a2a35] dark:bg-[#15161a]">
 				<div className="flex flex-wrap items-center justify-between gap-2 border-slate-200 border-b pb-3 dark:border-[#2a2a35]">
 					<div className="flex flex-wrap gap-2">
-						<button
-							type="button"
-							onClick={openCreateInventoryModal}
-							className="inline-flex min-h-10 items-center gap-2 rounded-md bg-emerald-600 px-4 py-2 font-black text-sm text-white hover:bg-emerald-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60"
-						>
-							<PlusCircle className="size-4" />
-							{t("inventory.addItem")}
-						</button>
-						<button type="button" onClick={() => openStockActionModal("adjustment")} className={secondaryActionClass}>
-							<ClipboardCheck className="size-4" />
-							{localText("Inventory adjustment", "تسوية جردية")}
-						</button>
-						<button type="button" onClick={() => openStockActionModal("damaged")} className={secondaryActionClass}>
-							<TriangleAlert className="size-4" />
-							{localText("Add damaged stock", "إضافة هالك")}
-						</button>
+						{!isCashier ? (
+							<>
+								<button
+									type="button"
+									onClick={openCreateInventoryModal}
+									className="inline-flex min-h-10 items-center gap-2 rounded-md bg-emerald-600 px-4 py-2 font-black text-sm text-white hover:bg-emerald-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60"
+								>
+									<PlusCircle className="size-4" />
+									{t("inventory.addItem")}
+								</button>
+								<button
+									type="button"
+									onClick={() => openStockActionModal("adjustment")}
+									className={secondaryActionClass}
+								>
+									<ClipboardCheck className="size-4" />
+									{localText("Inventory adjustment", "تسوية جردية")}
+								</button>
+								<button type="button" onClick={() => openStockActionModal("damaged")} className={secondaryActionClass}>
+									<TriangleAlert className="size-4" />
+									{localText("Add damaged stock", "إضافة هالك")}
+								</button>
+							</>
+						) : null}
 						<button
 							type="button"
 							onClick={() => {
@@ -521,43 +538,45 @@ function InventoryPage() {
 							<PrinterIcon className="size-4" />
 							{localText("Barcode printing", "طباعة الباركود")}
 						</button>
-						<details className="group relative">
-							<summary className={cn(secondaryActionClass, "list-none [&::-webkit-details-marker]:hidden")}>
-								{localText("More", "المزيد")}
-								<ChevronDown className="size-4 transition-transform group-open:rotate-180" />
-							</summary>
-							<div className="absolute end-0 top-full z-30 mt-1 min-w-44 overflow-hidden rounded-md border border-slate-200 bg-white p-1 shadow-lg dark:border-[#2a2a35] dark:bg-[#15161a]">
-								<button
-									type="button"
-									onClick={(event) => {
-										event.currentTarget.closest("details")?.removeAttribute("open");
-										void runTask(async () => {
-											const result = await api.inventory.importCsv();
-											if (!result || result.cancelled) return;
-											await Promise.all([loadInventory(), refreshLowStock(), refreshBootstrap(), loadReports(true)]);
-										}, t("inventory.inventoryCsvImported"));
-									}}
-									className="flex w-full items-center gap-2 rounded px-3 py-2 font-bold text-sm hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-main/60 dark:hover:bg-[#20212a]"
-								>
-									<FileUp className="size-4" />
-									{t("common.importCsv")}
-								</button>
-								<button
-									type="button"
-									onClick={(event) => {
-										event.currentTarget.closest("details")?.removeAttribute("open");
-										void runTask(
-											() => api.inventory.exportCsv().then(() => undefined),
-											t("inventory.inventoryExportedCsv"),
-										);
-									}}
-									className="flex w-full items-center gap-2 rounded px-3 py-2 font-bold text-sm hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-main/60 dark:hover:bg-[#20212a]"
-								>
-									<FileDown className="size-4" />
-									{t("common.exportCsv")}
-								</button>
-							</div>
-						</details>
+						{!isCashier ? (
+							<details className="group relative">
+								<summary className={cn(secondaryActionClass, "list-none [&::-webkit-details-marker]:hidden")}>
+									{localText("More", "المزيد")}
+									<ChevronDown className="size-4 transition-transform group-open:rotate-180" />
+								</summary>
+								<div className="absolute end-0 top-full z-30 mt-1 min-w-44 overflow-hidden rounded-md border border-slate-200 bg-white p-1 shadow-lg dark:border-[#2a2a35] dark:bg-[#15161a]">
+									<button
+										type="button"
+										onClick={(event) => {
+											event.currentTarget.closest("details")?.removeAttribute("open");
+											void runTask(async () => {
+												const result = await api.inventory.importCsv();
+												if (!result || result.cancelled) return;
+												await Promise.all([loadInventory(), refreshLowStock(), refreshBootstrap(), loadReports(true)]);
+											}, t("inventory.inventoryCsvImported"));
+										}}
+										className="flex w-full items-center gap-2 rounded px-3 py-2 font-bold text-sm hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-main/60 dark:hover:bg-[#20212a]"
+									>
+										<FileUp className="size-4" />
+										{t("common.importCsv")}
+									</button>
+									<button
+										type="button"
+										onClick={(event) => {
+											event.currentTarget.closest("details")?.removeAttribute("open");
+											void runTask(
+												() => api.inventory.exportCsv().then(() => undefined),
+												t("inventory.inventoryExportedCsv"),
+											);
+										}}
+										className="flex w-full items-center gap-2 rounded px-3 py-2 font-bold text-sm hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-main/60 dark:hover:bg-[#20212a]"
+									>
+										<FileDown className="size-4" />
+										{t("common.exportCsv")}
+									</button>
+								</div>
+							</details>
+						) : null}
 					</div>
 					{hasActiveFilters ? (
 						<button type="button" onClick={resetAllFilters} className={secondaryActionClass}>
@@ -657,7 +676,7 @@ function InventoryPage() {
 			{inventoryView === "catalog" ? (
 				<div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm dark:border-[#2a2a35] dark:bg-[#15161a]">
 					<div className="max-h-[calc(100vh-310px)] min-h-72 overflow-auto">
-						<table className="w-full min-w-260 table-fixed text-left text-sm">
+						<table className={cn("w-full table-fixed text-left text-sm", isCashier ? "min-w-220" : "min-w-260")}>
 							<thead
 								className={cn(
 									"sticky top-0 z-10 bg-slate-100 font-black text-slate-500 text-xs dark:bg-[#0f0f10] dark:text-slate-400",
@@ -682,14 +701,16 @@ function InventoryPage() {
 										direction={inventoryQuery.sortOrder}
 										onSort={setSort}
 									/>
-									<InventorySortableHeader
-										label={t("inventory.costPrice")}
-										column="costPrice"
-										className="w-36"
-										activeColumn={inventoryQuery.sortBy}
-										direction={inventoryQuery.sortOrder}
-										onSort={setSort}
-									/>
+									{!isCashier ? (
+										<InventorySortableHeader
+											label={t("inventory.costPrice")}
+											column="costPrice"
+											className="w-36"
+											activeColumn={inventoryQuery.sortBy}
+											direction={inventoryQuery.sortOrder}
+											onSort={setSort}
+										/>
+									) : null}
 									<InventorySortableHeader
 										label={t("inventory.retailPrice")}
 										column="sellPrice"
@@ -699,13 +720,17 @@ function InventoryPage() {
 										onSort={setSort}
 									/>
 									<th className="w-24 px-3 py-2 text-center">{t("inventory.barcode")}</th>
-									<th className="sticky end-0 w-32 bg-slate-100 px-3 py-2 dark:bg-[#0f0f10]">{t("common.actions")}</th>
+									{!isCashier ? (
+										<th className="sticky end-0 w-32 bg-slate-100 px-3 py-2 dark:bg-[#0f0f10]">
+											{t("common.actions")}
+										</th>
+									) : null}
 								</tr>
 							</thead>
 							<tbody className={cn("", uiLanguage === "ar" ? "text-right" : "text-left")}>
 								{inventory.rows.length < 1 ? (
 									<tr className="border-slate-100 border-t dark:border-[#242630]">
-										<td colSpan={7} className="px-4 py-12 text-center">
+										<td colSpan={isCashier ? 5 : 7} className="px-4 py-12 text-center">
 											<div className="mx-auto flex max-w-md flex-col items-center gap-3 text-slate-500 dark:text-slate-400">
 												<div className="flex size-11 items-center justify-center rounded-full bg-slate-100 text-slate-500 dark:bg-[#242630] dark:text-slate-300">
 													<Package className="size-5" />
@@ -727,14 +752,16 @@ function InventoryPage() {
 																)}
 													</p>
 												</div>
-												<button
-													type="button"
-													onClick={hasActiveFilters ? resetAllFilters : openCreateInventoryModal}
-													className="inline-flex min-h-10 items-center gap-2 rounded-md bg-main px-4 py-2 font-bold text-sm text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-main/60"
-												>
-													{hasActiveFilters ? <FilterX className="size-4" /> : <PlusCircle className="size-4" />}
-													{hasActiveFilters ? localText("Clear filters", "مسح الفلاتر") : t("inventory.addItem")}
-												</button>
+												{hasActiveFilters || !isCashier ? (
+													<button
+														type="button"
+														onClick={hasActiveFilters ? resetAllFilters : openCreateInventoryModal}
+														className="inline-flex min-h-10 items-center gap-2 rounded-md bg-main px-4 py-2 font-bold text-sm text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-main/60"
+													>
+														{hasActiveFilters ? <FilterX className="size-4" /> : <PlusCircle className="size-4" />}
+														{hasActiveFilters ? localText("Clear filters", "مسح الفلاتر") : t("inventory.addItem")}
+													</button>
+												) : null}
 											</div>
 										</td>
 									</tr>
@@ -825,7 +852,9 @@ function InventoryPage() {
 												<StatusBadge value={item.stockStatus || "OK"} textsize="text-xs!" />
 											</div>
 										</td>
-										<td className="whitespace-nowrap px-3 py-2.5 font-black text-sm">{money(item.costPrice)}</td>
+										{!isCashier ? (
+											<td className="whitespace-nowrap px-3 py-2.5 font-black text-sm">{money(item.costPrice)}</td>
+										) : null}
 										<td className="whitespace-nowrap px-3 py-2.5 font-black text-sm">{money(item.sellPrice)}</td>
 										<td className="px-3 py-2.5 text-center">
 											<button
@@ -841,42 +870,46 @@ function InventoryPage() {
 												<Barcode className="size-4" />
 											</button>
 										</td>
-										<td className="sticky end-0 bg-inherit px-3 py-2.5">
-											<div className="flex items-center gap-1">
-												<button
-													type="button"
-													onClick={() => openEditInventoryModal(item)}
-													className="inline-flex min-h-8 items-center justify-center rounded-md bg-main px-3 py-1.5 font-black text-white text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-main/60"
-												>
-													{t("common.edit")}
-												</button>
-												<button
-													type="button"
-													onClick={() => {
-														if (!window.confirm(`${t("inventory.deleteItemConfirm")} "${item.name}" (${item.sku})?`)) {
-															return;
-														}
-														void runTask(async () => {
-															await api.inventory.delete(item.id);
-															if (editingInventoryId === item.id) {
-																closeInventoryModal();
+										{!isCashier ? (
+											<td className="sticky end-0 bg-inherit px-3 py-2.5">
+												<div className="flex items-center gap-1">
+													<button
+														type="button"
+														onClick={() => openEditInventoryModal(item)}
+														className="inline-flex min-h-8 items-center justify-center rounded-md bg-main px-3 py-1.5 font-black text-white text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-main/60"
+													>
+														{t("common.edit")}
+													</button>
+													<button
+														type="button"
+														onClick={() => {
+															if (
+																!window.confirm(`${t("inventory.deleteItemConfirm")} "${item.name}" (${item.sku})?`)
+															) {
+																return;
 															}
-															await Promise.all([
-																loadInventory(),
-																refreshLowStock(),
-																refreshBootstrap(),
-																loadReports(true),
-															]);
-														}, t("inventory.inventoryItemDeleted"));
-													}}
-													className="inline-flex size-8 items-center justify-center rounded-md border border-rose-300 text-rose-600 hover:bg-rose-600 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/60 dark:border-rose-500/40"
-													aria-label={localText(`Delete ${item.name}`, `حذف ${item.name}`)}
-													title={t("common.delete")}
-												>
-													<Trash2 className="size-4" />
-												</button>
-											</div>
-										</td>
+															void runTask(async () => {
+																await api.inventory.delete(item.id);
+																if (editingInventoryId === item.id) {
+																	closeInventoryModal();
+																}
+																await Promise.all([
+																	loadInventory(),
+																	refreshLowStock(),
+																	refreshBootstrap(),
+																	loadReports(true),
+																]);
+															}, t("inventory.inventoryItemDeleted"));
+														}}
+														className="inline-flex size-8 items-center justify-center rounded-md border border-rose-300 text-rose-600 hover:bg-rose-600 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/60 dark:border-rose-500/40"
+														aria-label={localText(`Delete ${item.name}`, `حذف ${item.name}`)}
+														title={t("common.delete")}
+													>
+														<Trash2 className="size-4" />
+													</button>
+												</div>
+											</td>
+										) : null}
 									</tr>
 								))}
 							</tbody>
@@ -891,7 +924,7 @@ function InventoryPage() {
 			) : (
 				<div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm dark:border-[#2a2a35] dark:bg-[#15161a]">
 					<div className="max-h-[calc(100vh-310px)] min-h-72 overflow-auto">
-						<table className="w-full min-w-220 text-left text-sm">
+						<table className={cn("w-full text-left text-sm", isCashier ? "min-w-180" : "min-w-220")}>
 							<thead
 								className={cn(
 									"sticky top-0 z-10 bg-slate-100 font-black text-slate-500 text-xs dark:bg-[#0f0f10] dark:text-slate-400",
@@ -905,15 +938,19 @@ function InventoryPage() {
 									<th className="px-3 py-2">{t("inventory.stockQty")}</th>
 									<th className="px-3 py-2">{t("inventory.minQty")}</th>
 									<th className="px-3 py-2">{localText("Needed", "المطلوب")}</th>
-									<th className="px-3 py-2">{t("inventory.costPrice")}</th>
-									<th className="px-3 py-2">{localText("Quick Refill", "إعادة تعبئة سريعة")}</th>
+									{!isCashier ? (
+										<>
+											<th className="px-3 py-2">{t("inventory.costPrice")}</th>
+											<th className="px-3 py-2">{localText("Quick Refill", "إعادة تعبئة سريعة")}</th>
+										</>
+									) : null}
 								</tr>
 							</thead>
 							<tbody className={cn("", uiLanguage === "ar" ? "text-right" : "text-left")}>
 								{inventory.rows.length < 1 ? (
 									<tr className="border-slate-100 border-t dark:border-[#242630]">
 										<td
-											colSpan={8}
+											colSpan={isCashier ? 6 : 8}
 											className="px-3 py-10 text-center font-semibold text-slate-500 text-sm dark:text-slate-400"
 										>
 											{localText("No items currently need refill.", "لا توجد عناصر تحتاج إعادة تعبئة حاليًا.")}
@@ -938,32 +975,34 @@ function InventoryPage() {
 											<td className="px-3 py-2 font-black text-rose-600 dark:text-rose-300">{item.quantity}</td>
 											<td className="px-3 py-2">{item.minQuantity}</td>
 											<td className="px-3 py-2 font-black text-amber-700 dark:text-amber-300">{neededQty}</td>
-											<td className="px-3 py-2">{money(item.costPrice)}</td>
-											<td className="px-3 py-2">
-												<div className="flex flex-wrap gap-1">
-													<button
-														type="button"
-														onClick={() => quickRefill(item, 5)}
-														className="min-h-8 rounded-md border border-amber-300 bg-amber-50 px-2 py-1 font-black text-amber-700 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-300"
-													>
-														+5
-													</button>
-													<button
-														type="button"
-														onClick={() => quickRefill(item, 10)}
-														className="min-h-8 rounded-md border border-emerald-300 bg-emerald-50 px-2 py-1 font-black text-emerald-700 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 dark:border-emerald-500/40 dark:bg-emerald-500/10 dark:text-emerald-300"
-													>
-														+10
-													</button>
-													<button
-														type="button"
-														onClick={() => openEditInventoryModal(item)}
-														className="min-h-8 rounded-md border border-slate-200 bg-white px-2 py-1 font-bold text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-main/60 dark:border-[#2a2a35] dark:bg-[#0f0f10]"
-													>
-														{t("common.edit")}
-													</button>
-												</div>
-											</td>
+											{!isCashier ? <td className="px-3 py-2">{money(item.costPrice)}</td> : null}
+											{!isCashier ? (
+												<td className="px-3 py-2">
+													<div className="flex flex-wrap gap-1">
+														<button
+															type="button"
+															onClick={() => quickRefill(item, 5)}
+															className="min-h-8 rounded-md border border-amber-300 bg-amber-50 px-2 py-1 font-black text-amber-700 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-300"
+														>
+															+5
+														</button>
+														<button
+															type="button"
+															onClick={() => quickRefill(item, 10)}
+															className="min-h-8 rounded-md border border-emerald-300 bg-emerald-50 px-2 py-1 font-black text-emerald-700 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 dark:border-emerald-500/40 dark:bg-emerald-500/10 dark:text-emerald-300"
+														>
+															+10
+														</button>
+														<button
+															type="button"
+															onClick={() => openEditInventoryModal(item)}
+															className="min-h-8 rounded-md border border-slate-200 bg-white px-2 py-1 font-bold text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-main/60 dark:border-[#2a2a35] dark:bg-[#0f0f10]"
+														>
+															{t("common.edit")}
+														</button>
+													</div>
+												</td>
+											) : null}
 										</tr>
 									);
 								})}
@@ -978,148 +1017,150 @@ function InventoryPage() {
 				</div>
 			)}
 
-			<Modal
-				title={
-					stockAction === "adjustment"
-						? localText("Inventory adjustment", "تسوية جردية")
-						: localText("Damaged stock", "هالك البضاعة")
-				}
-				open={Boolean(stockAction)}
-				onClose={closeStockActionModal}
-			>
-				<div className="space-y-4 text-slate-900 text-sm dark:text-slate-100">
-					<div className="rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-amber-900 text-md! leading-5 dark:text-amber-50">
-						{localText(
-							"This operation updates stock and records a permanent stock movement.",
-							"هذه العملية تعدل المخزون وتسجل حركة دائمة في سجل المخزون.",
-						)}
-					</div>
-					<div className="space-y-1">
-						<ComboBox
-							label={localText("Product", "المنتج")}
-							value={stockActionProductLabel}
-							onChange={handleStockActionProductChange}
-							options={stockActionProductOptions}
-							placeholder={localText("Search by name, SKU or barcode", "ابحث بالاسم أو الكود أو الباركود")}
-							ariaLabel={localText("Product", "المنتج")}
-						/>
-						{stockActionLoading ? (
-							<p className="text-[#9ca3af] text-xs">{localText("Loading products...", "جاري تحميل المنتجات...")}</p>
+			{!isCashier ? (
+				<Modal
+					title={
+						stockAction === "adjustment"
+							? localText("Inventory adjustment", "تسوية جردية")
+							: localText("Damaged stock", "هالك البضاعة")
+					}
+					open={Boolean(stockAction)}
+					onClose={closeStockActionModal}
+				>
+					<div className="space-y-4 text-slate-900 text-sm dark:text-slate-100">
+						<div className="rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-amber-900 text-md! leading-5 dark:text-amber-50">
+							{localText(
+								"This operation updates stock and records a permanent stock movement.",
+								"هذه العملية تعدل المخزون وتسجل حركة دائمة في سجل المخزون.",
+							)}
+						</div>
+						<div className="space-y-1">
+							<ComboBox
+								label={localText("Product", "المنتج")}
+								value={stockActionProductLabel}
+								onChange={handleStockActionProductChange}
+								options={stockActionProductOptions}
+								placeholder={localText("Search by name, SKU or barcode", "ابحث بالاسم أو الكود أو الباركود")}
+								ariaLabel={localText("Product", "المنتج")}
+							/>
+							{stockActionLoading ? (
+								<p className="text-[#9ca3af] text-xs">{localText("Loading products...", "جاري تحميل المنتجات...")}</p>
+							) : null}
+						</div>
+						{selectedStockActionItem ? (
+							<div className="grid gap-3 rounded-md bg-slate-100 p-3 sm:grid-cols-3 dark:bg-[#111116]">
+								<div>
+									<p className="text-[#9ca3af] text-xs">{localText("System qty", "كمية النظام")}</p>
+									<p className="mt-1 font-semibold text-lg">{selectedStockActionItem.quantity}</p>
+								</div>
+								<div>
+									<p className="text-[#9ca3af] text-xs">{localText("Unit cost", "تكلفة الوحدة")}</p>
+									<p className="mt-1 font-semibold text-lg">{money(selectedStockActionItem.costPrice)}</p>
+								</div>
+								<div>
+									<p className="text-[#9ca3af] text-xs">
+										{stockAction === "adjustment" ? localText("Difference", "الفرق") : localText("Loss", "الخسارة")}
+									</p>
+									<p className="mt-1 font-semibold text-lg">
+										{stockAction === "adjustment"
+											? `${stockActionDifference > 0 ? "+" : ""}${stockActionDifference}`
+											: money(
+													(Number.isFinite(parsedStockActionQuantity) ? parsedStockActionQuantity : 0) *
+														Number(selectedStockActionItem.costPrice || 0),
+												)}
+									</p>
+								</div>
+							</div>
 						) : null}
-					</div>
-					{selectedStockActionItem ? (
-						<div className="grid gap-3 rounded-md bg-slate-100 p-3 sm:grid-cols-3 dark:bg-[#111116]">
-							<div>
-								<p className="text-[#9ca3af] text-xs">{localText("System qty", "كمية النظام")}</p>
-								<p className="mt-1 font-semibold text-lg">{selectedStockActionItem.quantity}</p>
-							</div>
-							<div>
-								<p className="text-[#9ca3af] text-xs">{localText("Unit cost", "تكلفة الوحدة")}</p>
-								<p className="mt-1 font-semibold text-lg">{money(selectedStockActionItem.costPrice)}</p>
-							</div>
-							<div>
-								<p className="text-[#9ca3af] text-xs">
-									{stockAction === "adjustment" ? localText("Difference", "الفرق") : localText("Loss", "الخسارة")}
-								</p>
-								<p className="mt-1 font-semibold text-lg">
-									{stockAction === "adjustment"
-										? `${stockActionDifference > 0 ? "+" : ""}${stockActionDifference}`
-										: money(
-												(Number.isFinite(parsedStockActionQuantity) ? parsedStockActionQuantity : 0) *
-													Number(selectedStockActionItem.costPrice || 0),
-											)}
-								</p>
-							</div>
-						</div>
-					) : null}
-					{stockActionError ? (
-						<div
-							role="alert"
-							className="rounded-md bg-rose-50 px-3 py-2 font-bold text-rose-700 text-sm dark:bg-rose-500/10 dark:text-rose-300"
-						>
-							{stockActionError}
-						</div>
-					) : null}
-					<label className="block space-y-1">
-						<span className="font-bold text-slate-700 dark:text-slate-200">
-							{stockAction === "adjustment"
-								? localText("Actual quantity", "الكمية الفعلية")
-								: localText("Damaged quantity", "كمية الهالك")}
-						</span>
-						<input
-							type="number"
-							min={stockAction === "damaged" ? 1 : 0}
-							max={stockAction === "damaged" ? selectedStockActionItem?.quantity : undefined}
-							value={stockActionQuantity}
-							onChange={(event) => {
-								setStockActionQuantity(event.target.value);
-								setStockActionError("");
-							}}
-							aria-invalid={Boolean(stockActionError)}
-							className="h-11 w-full rounded-md border border-slate-200 bg-white px-3 text-slate-950 outline-none focus:border-main focus:ring-2 focus:ring-main/20 dark:border-[#2a2a35] dark:bg-[#111116] dark:text-white"
-						/>
-					</label>
-					<label htmlFor="stock-action-reason" className="block space-y-1">
-						<span className="font-bold text-slate-700 dark:text-slate-200">{localText("Reason", "السبب")}</span>
-						{stockAction === "damaged" ? (
-							<select
-								id="stock-action-reason"
-								value={stockActionReason}
-								onChange={(event) => {
-									setStockActionReason(event.target.value);
-									setStockActionError("");
-								}}
-								aria-invalid={Boolean(stockActionError)}
-								className="h-11 w-full rounded-md border border-slate-200 bg-white px-3 text-slate-950 outline-none focus:border-main focus:ring-2 focus:ring-main/20 dark:border-[#2a2a35] dark:bg-[#111116] dark:text-white"
+						{stockActionError ? (
+							<div
+								role="alert"
+								className="rounded-md bg-rose-50 px-3 py-2 font-bold text-rose-700 text-sm dark:bg-rose-500/10 dark:text-rose-300"
 							>
-								<option value="">{localText("Choose reason", "اختر السبب")}</option>
-								{damagedReasons.map((reason) => (
-									<option key={reason} value={reason}>
-										{reason}
-									</option>
-								))}
-							</select>
-						) : (
+								{stockActionError}
+							</div>
+						) : null}
+						<label className="block space-y-1">
+							<span className="font-bold text-slate-700 dark:text-slate-200">
+								{stockAction === "adjustment"
+									? localText("Actual quantity", "الكمية الفعلية")
+									: localText("Damaged quantity", "كمية الهالك")}
+							</span>
 							<input
-								id="stock-action-reason"
-								value={stockActionReason}
+								type="number"
+								min={stockAction === "damaged" ? 1 : 0}
+								max={stockAction === "damaged" ? selectedStockActionItem?.quantity : undefined}
+								value={stockActionQuantity}
 								onChange={(event) => {
-									setStockActionReason(event.target.value);
+									setStockActionQuantity(event.target.value);
 									setStockActionError("");
 								}}
 								aria-invalid={Boolean(stockActionError)}
 								className="h-11 w-full rounded-md border border-slate-200 bg-white px-3 text-slate-950 outline-none focus:border-main focus:ring-2 focus:ring-main/20 dark:border-[#2a2a35] dark:bg-[#111116] dark:text-white"
 							/>
-						)}
-					</label>
-					<label className="block space-y-1">
-						<span className="font-bold text-slate-700 dark:text-slate-200">{localText("Notes", "ملاحظات")}</span>
-						<textarea
-							value={stockActionNotes}
-							onChange={(event) => setStockActionNotes(event.target.value)}
-							rows={3}
-							className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-slate-950 outline-none focus:border-main focus:ring-2 focus:ring-main/20 dark:border-[#2a2a35] dark:bg-[#111116] dark:text-white"
-						/>
-					</label>
-					<div className="flex justify-end gap-2 border-slate-200 border-t pt-3 dark:border-[#2a2a35]">
-						<button
-							type="button"
-							onClick={closeStockActionModal}
-							className="min-h-10 rounded-md border border-slate-200 px-4 py-2 font-bold text-slate-700 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-main/60 dark:border-[#2a2a35] dark:text-slate-200 dark:hover:bg-[#20212a]"
-						>
-							{localText("Cancel", "إلغاء")}
-						</button>
-						<button
-							type="button"
-							onClick={saveStockAction}
-							disabled={!selectedStockActionItem || stockActionLoading || isLoading}
-							className="min-h-10 rounded-md bg-emerald-600 px-4 py-2 font-black text-white hover:bg-emerald-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 disabled:cursor-not-allowed disabled:opacity-50"
-						>
-							{localText("Save", "حفظ")}
-						</button>
+						</label>
+						<label htmlFor="stock-action-reason" className="block space-y-1">
+							<span className="font-bold text-slate-700 dark:text-slate-200">{localText("Reason", "السبب")}</span>
+							{stockAction === "damaged" ? (
+								<select
+									id="stock-action-reason"
+									value={stockActionReason}
+									onChange={(event) => {
+										setStockActionReason(event.target.value);
+										setStockActionError("");
+									}}
+									aria-invalid={Boolean(stockActionError)}
+									className="h-11 w-full rounded-md border border-slate-200 bg-white px-3 text-slate-950 outline-none focus:border-main focus:ring-2 focus:ring-main/20 dark:border-[#2a2a35] dark:bg-[#111116] dark:text-white"
+								>
+									<option value="">{localText("Choose reason", "اختر السبب")}</option>
+									{damagedReasons.map((reason) => (
+										<option key={reason} value={reason}>
+											{reason}
+										</option>
+									))}
+								</select>
+							) : (
+								<input
+									id="stock-action-reason"
+									value={stockActionReason}
+									onChange={(event) => {
+										setStockActionReason(event.target.value);
+										setStockActionError("");
+									}}
+									aria-invalid={Boolean(stockActionError)}
+									className="h-11 w-full rounded-md border border-slate-200 bg-white px-3 text-slate-950 outline-none focus:border-main focus:ring-2 focus:ring-main/20 dark:border-[#2a2a35] dark:bg-[#111116] dark:text-white"
+								/>
+							)}
+						</label>
+						<label className="block space-y-1">
+							<span className="font-bold text-slate-700 dark:text-slate-200">{localText("Notes", "ملاحظات")}</span>
+							<textarea
+								value={stockActionNotes}
+								onChange={(event) => setStockActionNotes(event.target.value)}
+								rows={3}
+								className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-slate-950 outline-none focus:border-main focus:ring-2 focus:ring-main/20 dark:border-[#2a2a35] dark:bg-[#111116] dark:text-white"
+							/>
+						</label>
+						<div className="flex justify-end gap-2 border-slate-200 border-t pt-3 dark:border-[#2a2a35]">
+							<button
+								type="button"
+								onClick={closeStockActionModal}
+								className="min-h-10 rounded-md border border-slate-200 px-4 py-2 font-bold text-slate-700 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-main/60 dark:border-[#2a2a35] dark:text-slate-200 dark:hover:bg-[#20212a]"
+							>
+								{localText("Cancel", "إلغاء")}
+							</button>
+							<button
+								type="button"
+								onClick={saveStockAction}
+								disabled={!selectedStockActionItem || stockActionLoading || isLoading}
+								className="min-h-10 rounded-md bg-emerald-600 px-4 py-2 font-black text-white hover:bg-emerald-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 disabled:cursor-not-allowed disabled:opacity-50"
+							>
+								{localText("Save", "حفظ")}
+							</button>
+						</div>
 					</div>
-				</div>
-			</Modal>
+				</Modal>
+			) : null}
 
 			<BarcodePrintCenter
 				open={isBarcodePrintCenterOpen}

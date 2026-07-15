@@ -50,6 +50,7 @@ import type {
 import { useLang } from "../hooks/useLang";
 import { formatShortcut, QUICK_ACTION_BY_CHANNEL } from "../quickActions";
 import { useAppActionsStore } from "../stores/appActionsStore";
+import { useAuthStore } from "../stores/authStore";
 import { useInventoryStore } from "../stores/inventoryStore";
 import { useOperationsStore } from "../stores/operationsStore";
 import { useUiStore } from "../stores/uiStore";
@@ -150,6 +151,7 @@ const isPastDate = (value: string | null | undefined) => {
 function DashboardPage() {
 	const { uiLanguage } = useLang();
 	const navigate = useNavigate();
+	const isCashier = useAuthStore((state) => state.authSession.user?.role === "CASHIER");
 	const text = useCallback((en: string, ar: string) => (uiLanguage === "ar" ? ar : en), [uiLanguage]);
 	const { dashboard, lowStockItems } = useOperationsStore(
 		useShallow((state) => ({
@@ -455,8 +457,8 @@ function DashboardPage() {
 		});
 	}, [appConfig, bottomRow, derived.lowStockCount, money, text]);
 
-	const metrics = useMemo(
-		() => [
+	const metrics = useMemo(() => {
+		const rows = [
 			{
 				title: text("Today revenue", "إيرادات اليوم"),
 				value: money(toNumber(topRow?.todayRevenue, 0)),
@@ -527,9 +529,9 @@ function DashboardPage() {
 				color: "#8b5cf6",
 				helper: text("current retail value", "قيمة البيع الحالية"),
 			},
-		],
-		[derived, money, text, topRow],
-	);
+		];
+		return isCashier ? rows.filter((_, index) => index !== 2) : rows;
+	}, [derived, isCashier, money, text, topRow]);
 
 	const alerts = useMemo(() => {
 		const rows: Array<{
@@ -622,7 +624,7 @@ function DashboardPage() {
 				onClick: () => openPage("repairs"),
 			});
 		}
-		if (toNumber(topRow?.todayProfit, 0) < 0) {
+		if (!isCashier && toNumber(topRow?.todayProfit, 0) < 0) {
 			rows.push({
 				key: "negative-profit",
 				level: "critical",
@@ -649,7 +651,7 @@ function DashboardPage() {
 			});
 		}
 		return rows.slice(0, 6);
-	}, [api, derived, focusData, money, openPage, openRefillQueue, text, topRow]);
+	}, [api, derived, focusData, isCashier, money, openPage, openRefillQueue, text, topRow]);
 
 	if (!dashboard || !topRow || !middleRow || !bottomRow) {
 		return (
@@ -1027,37 +1029,39 @@ function DashboardPage() {
 			</div>
 
 			<div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
-				<Section
-					title={text("Profit vs expenses", "الأرباح مقابل المصروفات")}
-					subtitle={text("Month-to-date operating signal", "مؤشر تشغيلي للشهر الحالي")}
-					icon={TrendingDown}
-				>
-					<div className="h-64">
-						<ResponsiveContainer width="100%" height="100%">
-							<BarChart
-								data={[
-									{
-										name: text("Current", "الحالي"),
-										profit: derived.monthProfit,
-										expenses: derived.monthExpenses,
-									},
-									{
-										name: text("Previous", "السابق"),
-										profit: derived.lastMonthProfit,
-										expenses: derived.lastMonthExpenses,
-									},
-								]}
-							>
-								<CartesianGrid strokeDasharray="3 3" stroke={chartGridColor} />
-								<XAxis dataKey="name" tick={{ fill: chartTextColor, fontSize: 12 }} />
-								<YAxis tick={{ fill: chartTextColor, fontSize: 12 }} width={48} />
-								<Tooltip />
-								<Bar dataKey="profit" name={text("Profit", "الأرباح")} fill="#22c55e" radius={[6, 6, 0, 0]} />
-								<Bar dataKey="expenses" name={text("Expenses", "المصروفات")} fill="#f59e0b" radius={[6, 6, 0, 0]} />
-							</BarChart>
-						</ResponsiveContainer>
-					</div>
-				</Section>
+				{!isCashier ? (
+					<Section
+						title={text("Profit vs expenses", "الأرباح مقابل المصروفات")}
+						subtitle={text("Month-to-date operating signal", "مؤشر تشغيلي للشهر الحالي")}
+						icon={TrendingDown}
+					>
+						<div className="h-64">
+							<ResponsiveContainer width="100%" height="100%">
+								<BarChart
+									data={[
+										{
+											name: text("Current", "الحالي"),
+											profit: derived.monthProfit,
+											expenses: derived.monthExpenses,
+										},
+										{
+											name: text("Previous", "السابق"),
+											profit: derived.lastMonthProfit,
+											expenses: derived.lastMonthExpenses,
+										},
+									]}
+								>
+									<CartesianGrid strokeDasharray="3 3" stroke={chartGridColor} />
+									<XAxis dataKey="name" tick={{ fill: chartTextColor, fontSize: 12 }} />
+									<YAxis tick={{ fill: chartTextColor, fontSize: 12 }} width={48} />
+									<Tooltip />
+									<Bar dataKey="profit" name={text("Profit", "الأرباح")} fill="#22c55e" radius={[6, 6, 0, 0]} />
+									<Bar dataKey="expenses" name={text("Expenses", "المصروفات")} fill="#f59e0b" radius={[6, 6, 0, 0]} />
+								</BarChart>
+							</ResponsiveContainer>
+						</div>
+					</Section>
+				) : null}
 
 				<Section
 					title={text("Top selling products", "المنتجات الأعلى مبيعًا")}

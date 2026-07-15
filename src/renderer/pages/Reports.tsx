@@ -61,6 +61,7 @@ import { cn } from "../../lib/utils";
 import type { DataChangeEvent, JsonRecord, JsonValue } from "../../types/database";
 import { useLang } from "../hooks/useLang";
 import { useAppActionsStore } from "../stores/appActionsStore";
+import { useAuthStore } from "../stores/authStore";
 
 type DatePreset = "today" | "yesterday" | "week" | "month" | "year" | "custom";
 type ViewMode = "simple" | "details";
@@ -751,6 +752,7 @@ function ReportDataView({
 function ReportsPage() {
 	const { t, uiLanguage } = useLang();
 	const isRtl = uiLanguage === "ar";
+	const isCashier = useAuthStore((state) => state.authSession.user?.role === "CASHIER");
 	const rp = useCallback((key: string) => t(`reportsPage.${key}`), [t]);
 	const { api, money, addToast } = useAppActionsStore(
 		useShallow((state) => ({
@@ -771,6 +773,12 @@ function ReportsPage() {
 	const [detailPayload, setDetailPayload] = useState<JsonRecord | null>(null);
 	const [detailLoading, setDetailLoading] = useState(false);
 	const [detailError, setDetailError] = useState<string | null>(null);
+
+	useEffect(() => {
+		if (isCashier && viewMode !== "simple") {
+			setViewMode("simple");
+		}
+	}, [isCashier, viewMode]);
 
 	const formatMoney = useCallback((value: JsonValue) => money(toNumber(value, 0)), [money]);
 	const formatDate = useCallback(
@@ -1402,8 +1410,8 @@ function ReportsPage() {
 			toNumber(summary.salesRevenue, 0) - toNumber(summary.salesCogs, 0),
 		[summary],
 	);
-	const periodMetrics = useMemo<MetricCard[]>(
-		() => [
+	const periodMetrics = useMemo<MetricCard[]>(() => {
+		const rows: MetricCard[] = [
 			{
 				key: "grossSales",
 				title: rp("metrics.grossSales.title"),
@@ -1484,9 +1492,11 @@ function ReportsPage() {
 				tone: toNumber(summary.netProfit, 0) >= 0 ? "green" : "red",
 				icon: Banknote,
 			},
-		],
-		[rp, salesOnlyProfit, summary, t],
-	);
+		];
+		return isCashier
+			? rows.filter((metric) => ["grossSales", "discounts", "returns", "netRevenue"].includes(metric.key))
+			: rows;
+	}, [isCashier, rp, salesOnlyProfit, summary, t]);
 
 	const cashDebtMetrics = useMemo<MetricCard[]>(
 		() => [
@@ -1534,8 +1544,8 @@ function ReportsPage() {
 		[rp, summary, t],
 	);
 
-	const repairMetrics = useMemo<MetricCard[]>(
-		() => [
+	const repairMetrics = useMemo<MetricCard[]>(() => {
+		const rows: MetricCard[] = [
 			{
 				key: "salesRevenue",
 				title: t("reportFields.sales_revenue"),
@@ -1600,12 +1610,14 @@ function ReportsPage() {
 				tone: toNumber(summary.netProfit, 0) >= 0 ? "green" : "red",
 				icon: Banknote,
 			},
-		],
-		[rp, summary, t],
-	);
+		];
+		return isCashier
+			? rows.filter((metric) => ["salesRevenue", "serviceRevenue", "totalRevenue"].includes(metric.key))
+			: rows;
+	}, [isCashier, rp, summary, t]);
 
-	const inventoryMetrics = useMemo<MetricCard[]>(
-		() => [
+	const inventoryMetrics = useMemo<MetricCard[]>(() => {
+		const rows: MetricCard[] = [
 			{
 				key: "stockCostValue",
 				title: rp("metrics.stockCostValue.title"),
@@ -1630,9 +1642,9 @@ function ReportsPage() {
 				tone: "green",
 				icon: PackageSearch,
 			},
-		],
-		[rp, summary],
-	);
+		];
+		return isCashier ? rows.filter((metric) => metric.key === "expectedSaleValue") : rows;
+	}, [isCashier, rp, summary]);
 
 	const datePresets: Array<{ key: DatePreset; label: string }> = [
 		{ key: "today", label: t("reports.today") },
@@ -1939,18 +1951,20 @@ function ReportsPage() {
 						>
 							{rp("viewModes.simple")}
 						</button>
-						<button
-							type="button"
-							onClick={() => setViewMode("details")}
-							className={cn(
-								"h-9 rounded px-4 font-semibold text-sm",
-								viewMode === "details"
-									? "bg-(--primary) text-white"
-									: "text-(--subtle) hover:bg-[color-mix(in_srgb,var(--primary)_8%,var(--surface))]",
-							)}
-						>
-							{rp("viewModes.details")}
-						</button>
+						{!isCashier ? (
+							<button
+								type="button"
+								onClick={() => setViewMode("details")}
+								className={cn(
+									"h-9 rounded px-4 font-semibold text-sm",
+									viewMode === "details"
+										? "bg-(--primary) text-white"
+										: "text-(--subtle) hover:bg-[color-mix(in_srgb,var(--primary)_8%,var(--surface))]",
+								)}
+							>
+								{rp("viewModes.details")}
+							</button>
+						) : null}
 					</div>
 				</div>
 			</div>
@@ -1987,14 +2001,18 @@ function ReportsPage() {
 							<h2 className="font-semibold text-(--text) text-base">{rp("formulas.revenue.title")}</h2>
 							<p className="mt-3 text-(--muted) text-sm">{rp("formulas.revenue.body")}</p>
 						</div>
-						<div className={cn(PANEL, "p-4")}>
-							<h2 className="font-semibold text-(--text) text-base">{rp("formulas.grossProfit.title")}</h2>
-							<p className="mt-3 text-(--muted) text-sm">{rp("formulas.grossProfit.body")}</p>
-						</div>
-						<div className={cn(PANEL, "p-4")}>
-							<h2 className="font-semibold text-(--text) text-base">{rp("formulas.netProfit.title")}</h2>
-							<p className="mt-3 text-(--muted) text-sm">{rp("formulas.netProfit.body")}</p>
-						</div>
+						{!isCashier ? (
+							<>
+								<div className={cn(PANEL, "p-4")}>
+									<h2 className="font-semibold text-(--text) text-base">{rp("formulas.grossProfit.title")}</h2>
+									<p className="mt-3 text-(--muted) text-sm">{rp("formulas.grossProfit.body")}</p>
+								</div>
+								<div className={cn(PANEL, "p-4")}>
+									<h2 className="font-semibold text-(--text) text-base">{rp("formulas.netProfit.title")}</h2>
+									<p className="mt-3 text-(--muted) text-sm">{rp("formulas.netProfit.body")}</p>
+								</div>
+							</>
+						) : null}
 					</div>
 				</div>
 			) : (

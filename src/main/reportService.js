@@ -18,6 +18,7 @@ import { app, BrowserWindow } from "electron";
 import { getPrismaClient } from "../database.js";
 import { formatHumanDateTime } from "../lib/dateTime.ts";
 import { getAppConfig } from "./configStore.js";
+import { redactCashierSensitiveData } from "./cashierDataPolicy.js";
 import {
 	calculateRepairRecognition,
 	collectObjectTables,
@@ -3434,6 +3435,9 @@ export class ReportService {
 	async exportReport(type, params = {}, formatType = "pdf", context = {}) {
 		const language = normalizeUiLanguage(context?.language || "en");
 		const reportPayload = await this.getReportByType(type, params, context);
+		if (normalizeText(context?.user?.role).toUpperCase() === "CASHIER") {
+			redactCashierSensitiveData(reportPayload);
+		}
 		const normalizedFormat = normalizeText(formatType).toLowerCase() === "csv" ? "csv" : "pdf";
 		const extension = normalizedFormat === "csv" ? "csv" : "pdf";
 		const defaultFileName = `${type}-${format(new Date(), "yyyyMMdd-HHmmss")}.${extension}`;

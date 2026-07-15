@@ -25,6 +25,7 @@ import type {
 import ComboBox from "../components/ComboBox";
 import Modal from "../components/Modal";
 import { useLang } from "../hooks/useLang";
+import { useAuthStore } from "../stores/authStore";
 import { useUiStore } from "../stores/uiStore";
 
 const api = window.api as UnoLiteSystemApi;
@@ -147,6 +148,7 @@ const serviceProviderLabel = (service: ElectronicServiceCatalogItem) =>
 
 export default function ElectronicServicesPage() {
 	const { t, uiLanguage } = useLang();
+	const isCashier = useAuthStore((state) => state.authSession.user?.role === "CASHIER");
 	const addToast = useUiStore((state) => state.setToasts);
 	const inputRef = useRef<HTMLInputElement>(null);
 	const [dashboard, setDashboard] = useState<ElectronicDashboard | null>(null);
@@ -634,12 +636,14 @@ export default function ElectronicServicesPage() {
 			</section>
 
 			<div className="grid gap-2 md:grid-cols-2 xl:grid-cols-4">
-				<MetricCard
-					icon={<CheckCircle2 />}
-					label={t("electronicServices.todayProfit")}
-					value={formatMoney(dashboard?.totalProfit)}
-					tone="green"
-				/>
+				{!isCashier ? (
+					<MetricCard
+						icon={<CheckCircle2 />}
+						label={t("electronicServices.todayProfit")}
+						value={formatMoney(dashboard?.totalProfit)}
+						tone="green"
+					/>
+				) : null}
 				<MetricCard
 					icon={<Zap />}
 					label={t("electronicServices.todayTransactions")}
@@ -762,7 +766,7 @@ export default function ElectronicServicesPage() {
 							</select>,
 						)}
 					</div>
-					<div className="mt-3 grid gap-2 md:grid-cols-3">
+					<div className={`mt-3 grid gap-2 ${isCashier ? "md:grid-cols-2" : "md:grid-cols-3"}`}>
 						<PreviewCard
 							icon={<ArrowUpRight />}
 							label={t("electronicServices.cashPreview")}
@@ -775,12 +779,14 @@ export default function ElectronicServicesPage() {
 							value={formatMoney(providerDelta)}
 							tone={providerDelta >= 0 ? "green" : "red"}
 						/>
-						<PreviewCard
-							icon={<CheckCircle2 />}
-							label={t("electronicServices.shopProfitPreview")}
-							value={formatMoney(profitAmount)}
-							tone="green"
-						/>
+						{!isCashier ? (
+							<PreviewCard
+								icon={<CheckCircle2 />}
+								label={t("electronicServices.shopProfitPreview")}
+								value={formatMoney(profitAmount)}
+								tone="green"
+							/>
+						) : null}
 					</div>
 					<div className="mt-3 flex flex-wrap gap-2">
 						<button
@@ -949,7 +955,7 @@ export default function ElectronicServicesPage() {
 									<th className="w-[18%] p-2 text-start">{t("electronicServices.service")}</th>
 									<th className="w-[11%] p-2 text-end">{t("electronicServices.amount")}</th>
 									<th className="w-[10%] p-2 text-end">{t("electronicServices.serviceFee")}</th>
-									<th className="w-[10%] p-2 text-end">{t("electronicServices.profit")}</th>
+									{!isCashier ? <th className="w-[10%] p-2 text-end">{t("electronicServices.profit")}</th> : null}
 									<th className="w-[15%] p-2 text-start">{t("electronicServices.referenceNumber")}</th>
 									<th className="w-[11%] p-2 text-start">{t("common.status")}</th>
 									<th className="w-[10%] p-2 text-end">{t("common.actions")}</th>
@@ -962,9 +968,11 @@ export default function ElectronicServicesPage() {
 										<td className="truncate p-2">{transaction.serviceName}</td>
 										<td className="p-2 text-end">{formatMoney(transaction.amount)}</td>
 										<td className="p-2 text-end">{formatMoney(transaction.serviceFee)}</td>
-										<td className="p-2 text-end font-semibold text-emerald-700 dark:text-emerald-300">
-											{formatMoney(transaction.profitAmount)}
-										</td>
+										{!isCashier ? (
+											<td className="p-2 text-end font-semibold text-emerald-700 dark:text-emerald-300">
+												{formatMoney(transaction.profitAmount)}
+											</td>
+										) : null}
 										<td className="truncate p-2">{transaction.referenceNumber || "-"}</td>
 										<td className="p-2">
 											{renderBadge(
