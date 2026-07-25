@@ -24,9 +24,12 @@ jobs:
       - name: Clean up old artifacts
         shell: bash
         run: |
-          echo "Checking for previous 'windows-installer' artifacts using GitHub API..."
-          # List artifacts and filter by name using jq
-          ids=$(gh api "repos/${{ github.repository }}/actions/artifacts" --jq '.artifacts[] | select(.name == "windows-installer") | .id')
+          echo "Checking for previous build artifacts using GitHub API..."
+          ids=$(gh api "repos/${{ github.repository }}/actions/artifacts" --paginate --jq '
+            .artifacts[]
+            | select(.expired == true or .name == "windows-installer" or .name == "vercel-update-files")
+            | .id
+          ')
           
           if [ -n "$ids" ]; then
             echo "Deleting artifacts: $ids"
@@ -108,6 +111,7 @@ jobs:
 
       - name: Upload installer artifact
         uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: windows-installer
           path: out/**/*-Setup.exe
@@ -115,10 +119,11 @@ jobs:
 
       - name: Upload Vercel update files artifact
         uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: vercel-update-files
           path: update-release/**
-          retention-days: 7
+          retention-days: 1
 
       - name: Create or Update GitHub Release
         uses: softprops/action-gh-release@v2
