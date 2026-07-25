@@ -29,6 +29,18 @@ const sortObject = (filters = {}, allowedSortFields = [], fallbackField = "creat
 };
 
 export const createSupplierService = ({ logDomainAction }) => {
+	const findActiveSupplierByName = async (prisma, name, excludeId = null) => {
+		const normalizedName = normalizeText(name).toLowerCase();
+		const suppliers = await prisma.supplier.findMany({
+			where: {
+				deletedAt: null,
+				...(excludeId ? { id: { not: excludeId } } : {}),
+			},
+			select: { id: true, name: true },
+		});
+		return suppliers.find((supplier) => normalizeText(supplier.name).toLowerCase() === normalizedName) || null;
+	};
+
 	const getSuppliers = async (prisma, filters = {}) => {
 		const search = normalizeText(filters.search);
 		const { page, pageSize, skip, take } = toPageInput(filters);
@@ -60,8 +72,12 @@ export const createSupplierService = ({ logDomainAction }) => {
 		const name = normalizeText(payload.name);
 		const contactPerson = normalizeText(payload.contactPerson);
 		const phone = normalizeText(payload.phone);
-		if (!name || !contactPerson || !phone) {
-			throw new Error("Supplier name, contact person, and phone are required.");
+		if (!name) {
+			throw new Error("Supplier name is required.");
+		}
+		const duplicate = await findActiveSupplierByName(prisma, name);
+		if (duplicate) {
+			throw new Error("Supplier name already exists.");
 		}
 
 		const supplier = await prisma.supplier.create({
@@ -96,10 +112,20 @@ export const createSupplierService = ({ logDomainAction }) => {
 		if (!existing) {
 			throw new Error("Supplier not found.");
 		}
+		const name = payload.name !== undefined ? normalizeText(payload.name) : undefined;
+		if (payload.name !== undefined && !name) {
+			throw new Error("Supplier name is required.");
+		}
+		if (name) {
+			const duplicate = await findActiveSupplierByName(prisma, name, supplierId);
+			if (duplicate) {
+				throw new Error("Supplier name already exists.");
+			}
+		}
 		const supplier = await prisma.supplier.update({
 			where: { id: supplierId },
 			data: {
-				name: payload.name !== undefined ? normalizeText(payload.name) : undefined,
+				name,
 				contactPerson: payload.contactPerson !== undefined ? normalizeText(payload.contactPerson) : undefined,
 				phone: payload.phone !== undefined ? normalizeText(payload.phone) : undefined,
 				email: payload.email !== undefined ? asNullableText(payload.email) : undefined,

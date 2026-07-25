@@ -161,8 +161,6 @@ function PurchaseOrdersPage() {
 	const [quickSupplierOpen, setQuickSupplierOpen] = useState(false);
 	const [quickSupplier, setQuickSupplier] = useState({
 		name: "",
-		contactPerson: "",
-		phone: "",
 	});
 
 	const localText = useCallback((en: string, ar: string) => (uiLanguage === "ar" ? ar : en), [uiLanguage]);
@@ -667,12 +665,10 @@ function PurchaseOrdersPage() {
 			async () => {
 				const supplier = (await api.suppliers.create({
 					name: quickSupplier.name.trim(),
-					contactPerson: quickSupplier.contactPerson.trim(),
-					phone: quickSupplier.phone.trim(),
 				})) as Supplier;
 				await loadLookupData();
 				setSupplierId(`${supplier.id}`);
-				setQuickSupplier({ name: "", contactPerson: "", phone: "" });
+				setQuickSupplier({ name: "" });
 				setQuickSupplierOpen(false);
 			},
 			localText("Supplier created.", "تم إنشاء المورد."),
@@ -871,9 +867,9 @@ function PurchaseOrdersPage() {
 								{formErrors.amountPaid ? <p className={errorTextClass}>{formErrors.amountPaid}</p> : null}
 							</label>
 						</div>
-						{selectedSupplier ? (
+						{selectedSupplier && (selectedSupplier.contactPerson || selectedSupplier.phone) ? (
 							<p className="mt-2 font-semibold text-slate-500 text-xs dark:text-slate-400">
-								{selectedSupplier.contactPerson} • {selectedSupplier.phone}
+								{[selectedSupplier.contactPerson, selectedSupplier.phone].filter(Boolean).join(" • ")}
 							</p>
 						) : null}
 					</div>
@@ -1388,32 +1384,6 @@ function PurchaseOrdersPage() {
 								setQuickSupplier((prev) => ({
 									...prev,
 									name: event.target.value,
-								}))
-							}
-							className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 font-bold text-sm dark:border-[#2a2a35] dark:bg-[#0f0f10]"
-						/>
-					</label>
-					<label>
-						<span className="mb-1 block font-bold text-sm">{localText("Contact person", "مسؤول التواصل")}</span>
-						<input
-							value={quickSupplier.contactPerson}
-							onChange={(event) =>
-								setQuickSupplier((prev) => ({
-									...prev,
-									contactPerson: event.target.value,
-								}))
-							}
-							className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 font-bold text-sm dark:border-[#2a2a35] dark:bg-[#0f0f10]"
-						/>
-					</label>
-					<label>
-						<span className="mb-1 block font-bold text-sm">{localText("Phone", "الهاتف")}</span>
-						<input
-							value={quickSupplier.phone}
-							onChange={(event) =>
-								setQuickSupplier((prev) => ({
-									...prev,
-									phone: event.target.value,
 								}))
 							}
 							className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 font-bold text-sm dark:border-[#2a2a35] dark:bg-[#0f0f10]"

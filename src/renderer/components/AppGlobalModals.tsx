@@ -1,6 +1,6 @@
 import { BrowserMultiFormatReader, type IScannerControls } from "@zxing/browser";
 import { BarcodeFormat, DecodeHintType } from "@zxing/library";
-import { Mail, MapPin, MessageCircle, Phone, Play, Save, ThumbsUpIcon, User, X } from "lucide-react";
+import { Mail, MapPin, MessageCircle, Phone, Play, PlusCircle, Save, ThumbsUpIcon, User, X } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Select, { type MultiValue } from "react-select";
 import { useShallow } from "zustand/react/shallow";
@@ -17,6 +17,7 @@ import type {
 	PaymentMethod,
 	RepairJob,
 	Sale,
+	Supplier,
 } from "../../types/database";
 import { useLang } from "../hooks/useLang";
 import { useAppActionsStore } from "../stores/appActionsStore";
@@ -613,6 +614,12 @@ function AppGlobalModals() {
 	const [customerLoyaltyPoints, setCustomerLoyaltyPoints] = useState(0);
 	const [loyaltyRedeemPoints, setLoyaltyRedeemPoints] = useState("0");
 	const [isInventoryScannerOpen, setIsInventoryScannerOpen] = useState(false);
+	const [isInventoryQuickCategoryOpen, setIsInventoryQuickCategoryOpen] = useState(false);
+	const [inventoryQuickCategoryName, setInventoryQuickCategoryName] = useState("");
+	const [isInventoryQuickSupplierOpen, setIsInventoryQuickSupplierOpen] = useState(false);
+	const [inventoryQuickSupplier, setInventoryQuickSupplier] = useState({
+		name: "",
+	});
 	const [debtForm, setDebtForm] = useState(INITIAL_DEBT_FORM);
 	const [debtErrors, setDebtErrors] = useState<Record<string, string>>({});
 	const [isInventorySkuAuto, setIsInventorySkuAuto] = useState(true);
@@ -691,6 +698,12 @@ function AppGlobalModals() {
 
 	const closeInventoryModal = useCallback(() => {
 		setIsInventoryScannerOpen(false);
+		setIsInventoryQuickCategoryOpen(false);
+		setInventoryQuickCategoryName("");
+		setIsInventoryQuickSupplierOpen(false);
+		setInventoryQuickSupplier({
+			name: "",
+		});
 		setIsInventorySkuAuto(true);
 		setInventoryInitialPrices(null);
 		setInventoryPriceChangeReason("");
@@ -1481,6 +1494,53 @@ function AppGlobalModals() {
 		refreshBootstrap,
 		loadReports,
 	]);
+
+	const createInventoryQuickCategory = useCallback(() => {
+		void runTask(
+			async () => {
+				const name = inventoryQuickCategoryName.trim();
+				if (!name) {
+					throw new Error("settings.categoryNameRequired");
+				}
+				const category = await api.inventory.categories.create({ name });
+				await refreshBootstrap();
+				const categoryName = category?.name || name;
+				setInventoryForm((prev) => {
+					const nextCategories = [
+						...new Set([...(Array.isArray(prev.categories) ? prev.categories : []), categoryName].filter(Boolean)),
+					] as InventoryCategory[];
+					return {
+						...prev,
+						category: (nextCategories[0] || "") as InventoryCategory,
+						categories: nextCategories,
+					};
+				});
+				setInventoryQuickCategoryName("");
+				setIsInventoryQuickCategoryOpen(false);
+			},
+			isArabic ? "تم إنشاء الفئة." : "Category created.",
+		);
+	}, [api, inventoryQuickCategoryName, isArabic, refreshBootstrap, runTask, setInventoryForm]);
+
+	const createInventoryQuickSupplier = useCallback(() => {
+		void runTask(
+			async () => {
+				const supplier = (await api.suppliers.create({
+					name: inventoryQuickSupplier.name.trim(),
+				})) as Supplier;
+				await loadSettingsLists();
+				setInventoryForm((prev) => ({
+					...prev,
+					supplierId: `${supplier.id}`,
+				}));
+				setInventoryQuickSupplier({
+					name: "",
+				});
+				setIsInventoryQuickSupplierOpen(false);
+			},
+			isArabic ? "تم إنشاء المورد." : "Supplier created.",
+		);
+	}, [api, inventoryQuickSupplier, isArabic, loadSettingsLists, runTask, setInventoryForm]);
 
 	const submitExpenseForm = useCallback(() => {
 		const errors: Record<string, string> = {};
@@ -2532,8 +2592,23 @@ function AppGlobalModals() {
 								</p>
 							</div>
 							<div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-								<label className="space-y-1" htmlFor="categories">
-									<span className="font-bold text-slate-600 text-xs dark:text-[#9ca3af]">{t("common.category")}</span>
+								<div className="space-y-2">
+									<div className="flex items-center justify-between gap-2">
+										<label
+											htmlFor="inventory-categories-select"
+											className="font-bold text-slate-600 text-xs dark:text-[#9ca3af]"
+										>
+											{t("common.category")}
+										</label>
+										<button
+											type="button"
+											onClick={() => setIsInventoryQuickCategoryOpen((prev) => !prev)}
+											className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 font-bold text-main text-xs transition hover:bg-main/10 dark:border-[#2a2a35]"
+										>
+											<PlusCircle className="size-3.5" />
+											{isArabic ? "فئة سريعة" : "Quick category"}
+										</button>
+									</div>
 									<Select
 										id="categories"
 										inputId="inventory-categories-select"
@@ -2613,7 +2688,38 @@ function AppGlobalModals() {
 												"cursor-pointer rounded text-[#f1f1f3] hover:bg-[#374151] light:text-[#141924] light:hover:bg-[#d7e2f7]",
 										}}
 									/>
-								</label>
+									{isInventoryQuickCategoryOpen ? (
+										<div className="grid gap-2 rounded-md border border-slate-200 bg-slate-50 p-2 dark:border-[#2a2a35] dark:bg-[#0f0f10]">
+											<input
+												aria-label={isArabic ? "اسم الفئة" : "Category name"}
+												value={inventoryQuickCategoryName}
+												onChange={(event) => setInventoryQuickCategoryName(event.target.value)}
+												placeholder={isArabic ? "اسم الفئة" : "Category name"}
+												className="h-9 w-full rounded-md border border-slate-200 bg-white px-3 py-2 font-semibold text-sm outline-none focus:border-main focus:ring-2 focus:ring-main/20 dark:border-[#2a2a35] dark:bg-[#15161a]"
+											/>
+											<div className="flex justify-end gap-2">
+												<button
+													type="button"
+													onClick={() => {
+														setInventoryQuickCategoryName("");
+														setIsInventoryQuickCategoryOpen(false);
+													}}
+													className="rounded-md border border-slate-200 px-3 py-1.5 font-bold text-slate-600 text-xs dark:border-[#2a2a35] dark:text-slate-300"
+												>
+													{t("common.cancel")}
+												</button>
+												<button
+													type="button"
+													onClick={createInventoryQuickCategory}
+													disabled={isLoading}
+													className="rounded-md bg-main px-3 py-1.5 font-black text-white text-xs disabled:cursor-not-allowed disabled:opacity-60"
+												>
+													{t("common.save")}
+												</button>
+											</div>
+										</div>
+									) : null}
+								</div>
 								<label className="space-y-1">
 									<span className="font-bold text-slate-600 text-xs dark:text-[#9ca3af]">{t("common.type")}</span>
 									<select
@@ -2649,9 +2755,18 @@ function AppGlobalModals() {
 										className="h-10 w-full rounded-md border border-slate-200 bg-white px-3 py-2 font-semibold text-sm outline-none focus:border-main focus:ring-2 focus:ring-main/20 dark:border-[#2a2a35] dark:bg-[#0f0f10]"
 									/>
 								</label>
-								{/** biome-ignore lint/a11y/noLabelWithoutControl: <combobox> */}
-								<label className="space-y-1">
-									<span className="font-bold text-slate-600 text-xs dark:text-[#9ca3af]">{t("common.supplier")}</span>
+								<div className="space-y-2">
+									<div className="flex items-center justify-between gap-2">
+										<span className="font-bold text-slate-600 text-xs dark:text-[#9ca3af]">{t("common.supplier")}</span>
+										<button
+											type="button"
+											onClick={() => setIsInventoryQuickSupplierOpen((prev) => !prev)}
+											className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 font-bold text-main text-xs transition hover:bg-main/10 dark:border-[#2a2a35]"
+										>
+											<PlusCircle className="size-3.5" />
+											{isArabic ? "مورد سريع" : "Quick supplier"}
+										</button>
+									</div>
 									<ComboBox
 										ariaLabel={t("common.supplier")}
 										value={inventoryForm.supplierId}
@@ -2671,7 +2786,45 @@ function AppGlobalModals() {
 										emptyText={t("inventory.supplierOptional")}
 										className="h-10 py-2 text-sm!"
 									/>
-								</label>
+									{isInventoryQuickSupplierOpen ? (
+										<div className="grid gap-2 rounded-md border border-slate-200 bg-slate-50 p-2 dark:border-[#2a2a35] dark:bg-[#0f0f10]">
+											<input
+												aria-label={isArabic ? "اسم المورد" : "Supplier name"}
+												value={inventoryQuickSupplier.name}
+												onChange={(event) =>
+													setInventoryQuickSupplier((prev) => ({
+														...prev,
+														name: event.target.value,
+													}))
+												}
+												placeholder={isArabic ? "اسم المورد" : "Supplier name"}
+												className="h-9 w-full rounded-md border border-slate-200 bg-white px-3 py-2 font-semibold text-sm outline-none focus:border-main focus:ring-2 focus:ring-main/20 dark:border-[#2a2a35] dark:bg-[#15161a]"
+											/>
+											<div className="flex justify-end gap-2">
+												<button
+													type="button"
+													onClick={() => {
+														setInventoryQuickSupplier({
+															name: "",
+														});
+														setIsInventoryQuickSupplierOpen(false);
+													}}
+													className="rounded-md border border-slate-200 px-3 py-1.5 font-bold text-slate-600 text-xs dark:border-[#2a2a35] dark:text-slate-300"
+												>
+													{t("common.cancel")}
+												</button>
+												<button
+													type="button"
+													onClick={createInventoryQuickSupplier}
+													disabled={isLoading}
+													className="rounded-md bg-main px-3 py-1.5 font-black text-white text-xs disabled:cursor-not-allowed disabled:opacity-60"
+												>
+													{t("common.save")}
+												</button>
+											</div>
+										</div>
+									) : null}
+								</div>
 							</div>
 						</section>
 

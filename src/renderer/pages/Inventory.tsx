@@ -20,7 +20,7 @@ import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { useShallow } from "zustand/react/shallow";
 import { cn } from "../../lib/utils";
-import type { InventoryItem, Supplier } from "../../types/database";
+import type { InventoryCategory, InventoryItem, InventoryType, Supplier } from "../../types/database";
 import BarcodePrintCenter from "../components/BarcodePrintCenter";
 import ComboBox from "../components/ComboBox";
 import Modal from "../components/Modal";
@@ -54,6 +54,26 @@ function InventoryPage() {
 	const [stockActionNotes, setStockActionNotes] = useState("");
 	const [stockActionLoading, setStockActionLoading] = useState(false);
 	const [stockActionError, setStockActionError] = useState("");
+	const [bulkSelectedIds, setBulkSelectedIds] = useState<Set<number>>(() => new Set());
+	const [isBulkEditOpen, setIsBulkEditOpen] = useState(false);
+	const [bulkEditError, setBulkEditError] = useState("");
+	const [bulkEditForm, setBulkEditForm] = useState({
+		applyCategory: false,
+		category: "",
+		applyType: false,
+		type: "",
+		applySupplier: false,
+		supplierId: "",
+		applyBrand: false,
+		brand: "",
+		applyMinQuantity: false,
+		minQuantity: "",
+		applyCostPrice: false,
+		costPrice: "",
+		applySellPrice: false,
+		sellPrice: "",
+		priceChangeReason: "",
+	});
 	const [stockTotals, setStockTotals] = useState({
 		refill: 0,
 		out: 0,
@@ -97,6 +117,7 @@ function InventoryPage() {
 		runTask,
 		api,
 		loadInventory,
+		loadSettingsLists,
 		refreshLowStock,
 		refreshBootstrap,
 		loadReports,
@@ -109,6 +130,7 @@ function InventoryPage() {
 			runTask: state.actions.runTask,
 			api: state.actions.api,
 			loadInventory: state.actions.loadInventory,
+			loadSettingsLists: state.actions.loadSettingsLists,
 			refreshLowStock: state.actions.refreshLowStock,
 			refreshBootstrap: state.actions.refreshBootstrap,
 			loadReports: state.actions.loadReports,
@@ -129,6 +151,21 @@ function InventoryPage() {
 			? (Number.isFinite(parsedStockActionQuantity) ? parsedStockActionQuantity : 0) -
 				Number(selectedStockActionItem.quantity || 0)
 			: 0;
+	const visibleInventoryIds = useMemo(
+		() => new Set((inventory.rows || []).map((item: InventoryItem) => Number(item.id))),
+		[inventory.rows],
+	);
+	const selectedVisibleItems = useMemo(
+		() => (inventory.rows || []).filter((item: InventoryItem) => bulkSelectedIds.has(Number(item.id))),
+		[inventory.rows, bulkSelectedIds],
+	);
+	const selectedVisibleCount = selectedVisibleItems.length;
+	const hasVisibleSelection = selectedVisibleCount > 0;
+	const allVisibleSelected =
+		!isCashier &&
+		inventoryView === "catalog" &&
+		inventory.rows.length > 0 &&
+		inventory.rows.every((item: InventoryItem) => bulkSelectedIds.has(Number(item.id)));
 
 	useEffect(() => {
 		if (!isCashier || inventoryQuery.sortBy !== "costPrice") {
@@ -136,6 +173,20 @@ function InventoryPage() {
 		}
 		setInventoryQuery((prev) => ({ ...prev, page: 1, sortBy: "sellPrice" }));
 	}, [inventoryQuery.sortBy, isCashier, setInventoryQuery]);
+
+	useEffect(() => {
+		if (isCashier || suppliers.rows.length > 0) {
+			return;
+		}
+		void loadSettingsLists();
+	}, [isCashier, loadSettingsLists, suppliers.rows.length]);
+
+	useEffect(() => {
+		setBulkSelectedIds((prev) => {
+			const next = new Set([...prev].filter((id) => visibleInventoryIds.has(id)));
+			return next.size === prev.size ? prev : next;
+		});
+	}, [visibleInventoryIds]);
 
 	const resetStockActionForm = useCallback(() => {
 		setStockActionSearch("");
@@ -456,6 +507,119 @@ function InventoryPage() {
 			sortOrder: prev.sortBy === sortBy && prev.sortOrder === "asc" ? "desc" : "asc",
 		}));
 	};
+	const toggleBulkItem = (itemId: number) => {
+		setBulkSelectedIds((prev) => {
+			const next = new Set(prev);
+			if (next.has(itemId)) {
+				next.delete(itemId);
+			} else {
+				next.add(itemId);
+			}
+			return next;
+		});
+	};
+	const toggleAllVisibleBulkItems = () => {
+		setBulkSelectedIds((prev) => {
+			const next = new Set(prev);
+			if (allVisibleSelected) {
+				for (const item of inventory.rows) {
+					next.delete(Number(item.id));
+				}
+			} else {
+				for (const item of inventory.rows) {
+					next.add(Number(item.id));
+				}
+			}
+			return next;
+		});
+	};
+	const closeBulkEditModal = () => {
+		setIsBulkEditOpen(false);
+		setBulkEditError("");
+	};
+	const clearBulkSelection = () => {
+		setBulkSelectedIds(new Set());
+		closeBulkEditModal();
+	};
+	const saveBulkEdit = () => {
+		const selectedIds = selectedVisibleItems.map((item) => Number(item.id)).filter((id) => Number.isFinite(id) && id > 0);
+		if (selectedIds.length < 1) {
+			setBulkEditError(localText("Select at least one product.", "اختر منتجًا واحدًا على الأقل."));
+			return;
+		}
+		const payload: Record<string, unknown> = {};
+		if (bulkEditForm.applyCategory) {
+			const category = bulkEditForm.category.trim();
+			if (!category) {
+				setBulkEditError(localText("Choose a category.", "اختر التصنيف."));
+				return;
+			}
+			payload.category = category;
+			payload.categories = [category];
+		}
+		if (bulkEditForm.applyType) {
+			const type = bulkEditForm.type.trim();
+			if (!type) {
+				setBulkEditError(localText("Choose a type.", "اختر النوع."));
+				return;
+			}
+			payload.type = type;
+		}
+		if (bulkEditForm.applySupplier) {
+			if (!bulkEditForm.supplierId) {
+				setBulkEditError(localText("Choose a supplier or clear the supplier.", "اختر موردًا أو اختر مسح المورد."));
+				return;
+			}
+			payload.supplierId = bulkEditForm.supplierId === "__none__" ? null : Number(bulkEditForm.supplierId);
+		}
+		if (bulkEditForm.applyBrand) {
+			payload.brand = bulkEditForm.brand.trim();
+		}
+		if (bulkEditForm.applyMinQuantity) {
+			const minQuantity = Number.parseInt(bulkEditForm.minQuantity, 10);
+			if (!Number.isInteger(minQuantity) || minQuantity < 1) {
+				setBulkEditError(localText("Minimum quantity must be at least 1.", "الحد الأدنى يجب أن يكون 1 على الأقل."));
+				return;
+			}
+			payload.minQuantity = minQuantity;
+		}
+		if (bulkEditForm.applyCostPrice) {
+			const costPrice = Number(bulkEditForm.costPrice);
+			if (!Number.isFinite(costPrice) || costPrice < 0) {
+				setBulkEditError(localText("Enter a valid cost price.", "أدخل سعر تكلفة صحيح."));
+				return;
+			}
+			payload.costPrice = costPrice;
+		}
+		if (bulkEditForm.applySellPrice) {
+			const sellPrice = Number(bulkEditForm.sellPrice);
+			if (!Number.isFinite(sellPrice) || sellPrice < 0) {
+				setBulkEditError(localText("Enter a valid retail price.", "أدخل سعر بيع صحيح."));
+				return;
+			}
+			payload.sellPrice = sellPrice;
+		}
+		if (bulkEditForm.applyCostPrice || bulkEditForm.applySellPrice) {
+			payload.priceChangeReason =
+				bulkEditForm.priceChangeReason.trim() || localText("Bulk inventory price update", "تعديل جماعي لأسعار المخزون");
+		}
+		if (Object.keys(payload).length < 1) {
+			setBulkEditError(localText("Choose at least one field to update.", "اختر حقلًا واحدًا على الأقل للتعديل."));
+			return;
+		}
+		setBulkEditError("");
+		void runTask(
+			async () => {
+				for (const itemId of selectedIds) {
+					await api.inventory.update(itemId, payload);
+				}
+				setBulkSelectedIds(new Set());
+				setIsBulkEditOpen(false);
+				await Promise.all([loadInventory(), refreshLowStock(), refreshBootstrap(), loadReports(true)]);
+			},
+			localText(`Updated ${selectedIds.length} products.`, `تم تعديل ${selectedIds.length} منتج.`),
+		);
+	};
 
 	const secondaryActionClass =
 		"inline-flex min-h-10 items-center gap-2 rounded-md border border-slate-200 bg-white px-3 py-2 font-bold text-slate-700 text-sm hover:border-main/50 hover:bg-main/5 hover:text-main focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-main/60 dark:border-[#2a2a35] dark:bg-[#0f0f10] dark:text-slate-200 dark:hover:bg-main/10";
@@ -673,10 +837,34 @@ function InventoryPage() {
 				</div>
 			</section>
 
+			{!isCashier && inventoryView === "catalog" && hasVisibleSelection ? (
+				<section className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-main/30 bg-main/10 px-3 py-2 text-sm shadow-sm dark:border-main/40">
+					<div className="font-black text-main">
+						{localText(
+							`${selectedVisibleCount} products selected`,
+							`تم تحديد ${selectedVisibleCount} منتج`,
+						)}
+					</div>
+					<div className="flex flex-wrap gap-2">
+						<button
+							type="button"
+							onClick={() => setIsBulkEditOpen(true)}
+							className="inline-flex min-h-9 items-center gap-2 rounded-md bg-main px-3 py-1.5 font-black text-sm text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-main/60"
+						>
+							<ClipboardCheck className="size-4" />
+							{localText("Bulk edit", "تعديل جماعي")}
+						</button>
+						<button type="button" onClick={clearBulkSelection} className={secondaryActionClass}>
+							{localText("Clear selection", "مسح التحديد")}
+						</button>
+					</div>
+				</section>
+			) : null}
+
 			{inventoryView === "catalog" ? (
 				<div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm dark:border-[#2a2a35] dark:bg-[#15161a]">
 					<div className="max-h-[calc(100vh-310px)] min-h-72 overflow-auto">
-						<table className={cn("w-full table-fixed text-left text-sm", isCashier ? "min-w-220" : "min-w-260")}>
+						<table className={cn("w-full table-fixed text-left text-sm", isCashier ? "min-w-240" : "min-w-280")}>
 							<thead
 								className={cn(
 									"sticky top-0 z-10 bg-slate-100 font-black text-slate-500 text-xs dark:bg-[#0f0f10] dark:text-slate-400",
@@ -684,6 +872,17 @@ function InventoryPage() {
 								)}
 							>
 								<tr>
+									{!isCashier ? (
+										<th className="w-12 px-3 py-2">
+											<input
+												type="checkbox"
+												checked={allVisibleSelected}
+												onChange={toggleAllVisibleBulkItems}
+												className="size-4 rounded border-slate-300 accent-main"
+												aria-label={localText("Select all visible products", "تحديد كل المنتجات المعروضة")}
+											/>
+										</th>
+									) : null}
 									<InventorySortableHeader
 										label={localText("Product", "المنتج")}
 										column="name"
@@ -693,6 +892,7 @@ function InventoryPage() {
 										onSort={setSort}
 									/>
 									<th className="w-56 px-3 py-2">{localText("Classification", "التصنيف")}</th>
+									<th className="w-44 px-3 py-2">{t("common.supplier")}</th>
 									<InventorySortableHeader
 										label={localText("Stock", "المخزون")}
 										column="quantity"
@@ -730,7 +930,7 @@ function InventoryPage() {
 							<tbody className={cn("", uiLanguage === "ar" ? "text-right" : "text-left")}>
 								{inventory.rows.length < 1 ? (
 									<tr className="border-slate-100 border-t dark:border-[#242630]">
-										<td colSpan={isCashier ? 5 : 7} className="px-4 py-12 text-center">
+										<td colSpan={isCashier ? 6 : 9} className="px-4 py-12 text-center">
 											<div className="mx-auto flex max-w-md flex-col items-center gap-3 text-slate-500 dark:text-slate-400">
 												<div className="flex size-11 items-center justify-center rounded-full bg-slate-100 text-slate-500 dark:bg-[#242630] dark:text-slate-300">
 													<Package className="size-5" />
@@ -775,6 +975,17 @@ function InventoryPage() {
 											item.stockStatus === "LOW" && "bg-amber-50 dark:bg-amber-500/10",
 										)}
 									>
+										{!isCashier ? (
+											<td className="px-3 py-2.5">
+												<input
+													type="checkbox"
+													checked={bulkSelectedIds.has(Number(item.id))}
+													onChange={() => toggleBulkItem(Number(item.id))}
+													className="size-4 rounded border-slate-300 accent-main"
+													aria-label={localText(`Select ${item.name}`, `تحديد ${item.name}`)}
+												/>
+											</td>
+										) : null}
 										<td className="px-3 py-2.5">
 											<div className="flex min-w-0 items-center gap-3">
 												{item.imagePath ? (
@@ -829,6 +1040,14 @@ function InventoryPage() {
 													{translateInventoryType(item.type, t)}
 												</span>
 											</div>
+										</td>
+										<td className="px-3 py-2.5">
+											<p
+												className="truncate font-bold text-slate-700 text-sm dark:text-slate-200"
+												title={item.supplier?.name || undefined}
+											>
+												{item.supplier?.name || "—"}
+											</p>
 										</td>
 										<td className="px-3 py-2.5">
 											<div className="flex items-center justify-between gap-2">
@@ -1156,6 +1375,225 @@ function InventoryPage() {
 								className="min-h-10 rounded-md bg-emerald-600 px-4 py-2 font-black text-white hover:bg-emerald-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 disabled:cursor-not-allowed disabled:opacity-50"
 							>
 								{localText("Save", "حفظ")}
+							</button>
+						</div>
+					</div>
+				</Modal>
+			) : null}
+
+			{!isCashier ? (
+				<Modal
+					title={localText("Bulk edit products", "تعديل جماعي للمنتجات")}
+					open={isBulkEditOpen}
+					onClose={closeBulkEditModal}
+					size="max-w-3xl"
+				>
+					<div className="space-y-4 text-slate-900 text-sm dark:text-slate-100">
+						<div className="rounded-md border border-main/30 bg-main/10 p-3 font-bold text-main text-sm">
+							{localText(
+								`This will update ${selectedVisibleCount} selected products. Stock quantity is not included here.`,
+								`سيتم تعديل ${selectedVisibleCount} منتج محدد. كمية المخزون غير موجودة هنا.`,
+							)}
+						</div>
+						{bulkEditError ? (
+							<div
+								role="alert"
+								className="rounded-md bg-rose-50 px-3 py-2 font-bold text-rose-700 text-sm dark:bg-rose-500/10 dark:text-rose-300"
+							>
+								{bulkEditError}
+							</div>
+						) : null}
+						<div className="grid gap-3 md:grid-cols-2">
+							<label className="space-y-1 rounded-md border border-slate-200 p-3 dark:border-[#2a2a35]">
+								<span className="flex items-center gap-2 font-black text-slate-700 dark:text-slate-200">
+									<input
+										type="checkbox"
+										checked={bulkEditForm.applyCategory}
+										onChange={(event) =>
+											setBulkEditForm((prev) => ({ ...prev, applyCategory: event.target.checked }))
+										}
+										className="size-4 accent-main"
+									/>
+									{t("common.category")}
+								</span>
+								<select
+									value={bulkEditForm.category}
+									onChange={(event) => setBulkEditForm((prev) => ({ ...prev, category: event.target.value }))}
+									disabled={!bulkEditForm.applyCategory}
+									className="h-10 w-full rounded-md border border-slate-200 bg-white px-2 font-bold text-sm disabled:opacity-60 dark:border-[#2a2a35] dark:bg-[#0f0f10]"
+								>
+									<option value="">{localText("Choose category", "اختر التصنيف")}</option>
+									{bootstrap.enums.inventoryCategory.map((category: InventoryCategory) => (
+										<option key={category} value={category}>
+											{category}
+										</option>
+									))}
+								</select>
+							</label>
+							<label className="space-y-1 rounded-md border border-slate-200 p-3 dark:border-[#2a2a35]">
+								<span className="flex items-center gap-2 font-black text-slate-700 dark:text-slate-200">
+									<input
+										type="checkbox"
+										checked={bulkEditForm.applyType}
+										onChange={(event) => setBulkEditForm((prev) => ({ ...prev, applyType: event.target.checked }))}
+										className="size-4 accent-main"
+									/>
+									{t("common.type")}
+								</span>
+								<select
+									value={bulkEditForm.type}
+									onChange={(event) => setBulkEditForm((prev) => ({ ...prev, type: event.target.value }))}
+									disabled={!bulkEditForm.applyType}
+									className="h-10 w-full rounded-md border border-slate-200 bg-white px-2 font-bold text-sm disabled:opacity-60 dark:border-[#2a2a35] dark:bg-[#0f0f10]"
+								>
+									<option value="">{localText("Choose type", "اختر النوع")}</option>
+									{bootstrap.enums.inventoryType.map((type: InventoryType) => (
+										<option key={type} value={type}>
+											{translateInventoryType(type, t)}
+										</option>
+									))}
+								</select>
+							</label>
+							<label className="space-y-1 rounded-md border border-slate-200 p-3 dark:border-[#2a2a35]">
+								<span className="flex items-center gap-2 font-black text-slate-700 dark:text-slate-200">
+									<input
+										type="checkbox"
+										checked={bulkEditForm.applySupplier}
+										onChange={(event) =>
+											setBulkEditForm((prev) => ({ ...prev, applySupplier: event.target.checked }))
+										}
+										className="size-4 accent-main"
+									/>
+									{t("common.supplier")}
+								</span>
+								<select
+									value={bulkEditForm.supplierId}
+									onChange={(event) => setBulkEditForm((prev) => ({ ...prev, supplierId: event.target.value }))}
+									disabled={!bulkEditForm.applySupplier}
+									className="h-10 w-full rounded-md border border-slate-200 bg-white px-2 font-bold text-sm disabled:opacity-60 dark:border-[#2a2a35] dark:bg-[#0f0f10]"
+								>
+									<option value="">{localText("Choose supplier", "اختر مورد")}</option>
+									<option value="__none__">{localText("Clear supplier", "مسح المورد")}</option>
+									{suppliers.rows.map((supplier: Supplier) => (
+										<option key={supplier.id} value={supplier.id}>
+											{supplier.name}
+										</option>
+									))}
+								</select>
+							</label>
+							<label className="space-y-1 rounded-md border border-slate-200 p-3 dark:border-[#2a2a35]">
+								<span className="flex items-center gap-2 font-black text-slate-700 dark:text-slate-200">
+									<input
+										type="checkbox"
+										checked={bulkEditForm.applyBrand}
+										onChange={(event) => setBulkEditForm((prev) => ({ ...prev, applyBrand: event.target.checked }))}
+										className="size-4 accent-main"
+									/>
+									{t("common.brand")}
+								</span>
+								<input
+									value={bulkEditForm.brand}
+									onChange={(event) => setBulkEditForm((prev) => ({ ...prev, brand: event.target.value }))}
+									disabled={!bulkEditForm.applyBrand}
+									placeholder={localText("Empty value clears brand", "قيمة فارغة تمسح البراند")}
+									className="h-10 w-full rounded-md border border-slate-200 bg-white px-3 font-bold text-sm disabled:opacity-60 dark:border-[#2a2a35] dark:bg-[#0f0f10]"
+								/>
+							</label>
+							<label className="space-y-1 rounded-md border border-slate-200 p-3 dark:border-[#2a2a35]">
+								<span className="flex items-center gap-2 font-black text-slate-700 dark:text-slate-200">
+									<input
+										type="checkbox"
+										checked={bulkEditForm.applyMinQuantity}
+										onChange={(event) =>
+											setBulkEditForm((prev) => ({ ...prev, applyMinQuantity: event.target.checked }))
+										}
+										className="size-4 accent-main"
+									/>
+									{t("inventory.minQty")}
+								</span>
+								<input
+									type="number"
+									min={1}
+									value={bulkEditForm.minQuantity}
+									onChange={(event) => setBulkEditForm((prev) => ({ ...prev, minQuantity: event.target.value }))}
+									disabled={!bulkEditForm.applyMinQuantity}
+									className="h-10 w-full rounded-md border border-slate-200 bg-white px-3 font-bold text-sm disabled:opacity-60 dark:border-[#2a2a35] dark:bg-[#0f0f10]"
+								/>
+							</label>
+							<label className="space-y-1 rounded-md border border-slate-200 p-3 dark:border-[#2a2a35]">
+								<span className="flex items-center gap-2 font-black text-slate-700 dark:text-slate-200">
+									<input
+										type="checkbox"
+										checked={bulkEditForm.applyCostPrice}
+										onChange={(event) =>
+											setBulkEditForm((prev) => ({ ...prev, applyCostPrice: event.target.checked }))
+										}
+										className="size-4 accent-main"
+									/>
+									{t("inventory.costPrice")}
+								</span>
+								<input
+									type="number"
+									min={0}
+									step="0.01"
+									value={bulkEditForm.costPrice}
+									onChange={(event) => setBulkEditForm((prev) => ({ ...prev, costPrice: event.target.value }))}
+									disabled={!bulkEditForm.applyCostPrice}
+									className="h-10 w-full rounded-md border border-slate-200 bg-white px-3 font-bold text-sm disabled:opacity-60 dark:border-[#2a2a35] dark:bg-[#0f0f10]"
+								/>
+							</label>
+							<label className="space-y-1 rounded-md border border-slate-200 p-3 dark:border-[#2a2a35]">
+								<span className="flex items-center gap-2 font-black text-slate-700 dark:text-slate-200">
+									<input
+										type="checkbox"
+										checked={bulkEditForm.applySellPrice}
+										onChange={(event) =>
+											setBulkEditForm((prev) => ({ ...prev, applySellPrice: event.target.checked }))
+										}
+										className="size-4 accent-main"
+									/>
+									{t("inventory.retailPrice")}
+								</span>
+								<input
+									type="number"
+									min={0}
+									step="0.01"
+									value={bulkEditForm.sellPrice}
+									onChange={(event) => setBulkEditForm((prev) => ({ ...prev, sellPrice: event.target.value }))}
+									disabled={!bulkEditForm.applySellPrice}
+									className="h-10 w-full rounded-md border border-slate-200 bg-white px-3 font-bold text-sm disabled:opacity-60 dark:border-[#2a2a35] dark:bg-[#0f0f10]"
+								/>
+							</label>
+							<label className="space-y-1 rounded-md border border-slate-200 p-3 md:col-span-2 dark:border-[#2a2a35]">
+								<span className="font-black text-slate-700 dark:text-slate-200">
+									{localText("Price change reason", "سبب تغيير السعر")}
+								</span>
+								<input
+									value={bulkEditForm.priceChangeReason}
+									onChange={(event) =>
+										setBulkEditForm((prev) => ({ ...prev, priceChangeReason: event.target.value }))
+									}
+									disabled={!bulkEditForm.applyCostPrice && !bulkEditForm.applySellPrice}
+									placeholder={localText("Used only when changing prices", "يستخدم فقط عند تغيير الأسعار")}
+									className="h-10 w-full rounded-md border border-slate-200 bg-white px-3 font-bold text-sm disabled:opacity-60 dark:border-[#2a2a35] dark:bg-[#0f0f10]"
+								/>
+							</label>
+						</div>
+						<div className="flex justify-end gap-2 border-slate-200 border-t pt-3 dark:border-[#2a2a35]">
+							<button
+								type="button"
+								onClick={closeBulkEditModal}
+								className="min-h-10 rounded-md border border-slate-200 px-4 py-2 font-bold text-slate-700 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-main/60 dark:border-[#2a2a35] dark:text-slate-200 dark:hover:bg-[#20212a]"
+							>
+								{localText("Cancel", "إلغاء")}
+							</button>
+							<button
+								type="button"
+								onClick={saveBulkEdit}
+								disabled={isLoading || selectedVisibleCount < 1}
+								className="min-h-10 rounded-md bg-main px-4 py-2 font-black text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-main/60 disabled:cursor-not-allowed disabled:opacity-50"
+							>
+								{localText("Apply changes", "تطبيق التعديلات")}
 							</button>
 						</div>
 					</div>

@@ -269,6 +269,14 @@ export const UI_TRANSLATIONS: TranslationNode = {
 		customerDeleted: { en: "Customer deleted.", ar: "تم حذف العميل." },
 		customerProfile: { en: "Customer Profile", ar: "الملف الشخصي للعميل" },
 		customerUpdated: { en: "Customer updated.", ar: "تم تحديث العميل." },
+		defaultCustomerCannotBeDeleted: {
+			en: "The default walk-in customer cannot be deleted because it is required for walk-in sales.",
+			ar: "لا يمكن حذف عميل البيع السريع الافتراضي لأنه مطلوب لفواتير البيع بدون عميل محدد.",
+		},
+		defaultCustomerCannotBeModified: {
+			en: "The default walk-in customer cannot be modified.",
+			ar: "لا يمكن تعديل عميل البيع السريع الافتراضي.",
+		},
 		deleteCustomer: { en: "Delete Customer", ar: "حذف العميل" },
 		deleteCustomerConfirm: {
 			en: "Delete customer?",
@@ -707,6 +715,10 @@ export const UI_TRANSLATIONS: TranslationNode = {
 		cannotRefundVoidInvoice: {
 			en: "Cannot refund a void invoice.",
 			ar: "لا يمكن استرجاع فاتورة ملغاة.",
+		},
+		cannotDeleteSaleInvoiceDirectly: {
+			en: "You cannot delete a sale invoice directly. Use sale void/return so inventory, debts, and reports are updated together.",
+			ar: "لا يمكن حذف فاتورة بيع مباشرة. استخدم إلغاء/مرتجع البيع حتى يتم تحديث المخزون والديون والتقارير معاً.",
 		},
 		invoiceStatusUpdated: {
 			en: "Invoice status updated.",
@@ -4084,8 +4096,12 @@ export const UI_TRANSLATIONS: TranslationNode = {
 			ar: "المخزون لا يمكن أن يكون أقل من صفر.",
 		},
 		supplierFieldsRequired: {
-			en: "Supplier name, contact person, and phone are required.",
-			ar: "اسم المورد وشخص التواصل ورقم الهاتف مطلوبين.",
+			en: "Supplier name is required.",
+			ar: "اسم المورد مطلوب.",
+		},
+		supplierNameExists: {
+			en: "A supplier with this name already exists.",
+			ar: "يوجد مورد بهذا الاسم بالفعل.",
 		},
 		supplierNotFound: {
 			en: "Supplier not found.",
@@ -4164,6 +4180,8 @@ const RAW_ERROR_MESSAGE_KEY_MAP: Record<string, string> = {
 	"Backup output path is required.": "validation.backupOutputPathRequired",
 	"Cannot hold an empty sale.": "validation.cannotHoldEmptySale",
 	"Cannot refund a void invoice.": "invoices.cannotRefundVoidInvoice",
+	"لا يمكن حذف فاتورة بيع مباشرة. استخدم إلغاء/مرتجع البيع حتى يتم تحديث المخزون والديون والتقارير معاً.":
+		"invoices.cannotDeleteSaleInvoiceDirectly",
 	"Category already exists.": "validation.categoryAlreadyExists",
 	"Category is required.": "validation.categoryRequired",
 	"Category name is required.": "settings.categoryNameRequired",
@@ -4183,6 +4201,8 @@ const RAW_ERROR_MESSAGE_KEY_MAP: Record<string, string> = {
 	"Database schema is missing.": "validation.databaseSchemaMissing",
 	"Device info and issue description are required.": "validation.deviceIssueRequired",
 	"Due date is required.": "validation.dueDateRequired",
+	"Default walk-in customer cannot be deleted.": "customers.defaultCustomerCannotBeDeleted",
+	"Default walk-in customer cannot be modified.": "customers.defaultCustomerCannotBeModified",
 	"Expense description is required.": "validation.expenseDescriptionRequired",
 	"Expense not found.": "validation.expenseNotFound",
 	"Failed to hold sale.": "validation.holdSaleFailed",
@@ -4231,6 +4251,8 @@ const RAW_ERROR_MESSAGE_KEY_MAP: Record<string, string> = {
 	"Selected photo path does not exist.": "validation.selectedPhotoPathMissing",
 	"Stock cannot become negative.": "validation.stockCannotBeNegative",
 	"Supplier name, contact person, and phone are required.": "validation.supplierFieldsRequired",
+	"Supplier name is required.": "validation.supplierFieldsRequired",
+	"Supplier name already exists.": "validation.supplierNameExists",
 	"Supplier not found.": "validation.supplierNotFound",
 	"Technician name, phone, and specialty are required.": "validation.technicianFieldsRequired",
 	"Technician not found.": "validation.technicianNotFound",
@@ -4255,6 +4277,7 @@ const toNormalizedRawError = (message: string) =>
 	`${message ?? ""}`
 		.trim()
 		.replace(/^Error:\s*/i, "")
+		.replace(/^Error occurred in handler for ["'][^"']+["']:\s*/i, "")
 		.replace(/^Error invoking remote method ["'][^"']+["']:\s*/i, "")
 		.replace(/^Error invoking remote method [^:]+:\s*/i, "")
 		.replace(/^Error:\s*/i, "")

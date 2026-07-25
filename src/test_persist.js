@@ -1,6 +1,7 @@
 import fssync from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 const INVENTORY_IMAGE_DIRECTORY = "inventory-images";
 
@@ -24,7 +25,6 @@ const resolveExistingFilePath = (value) => {
 	// Mock fileURLToPath handling
 	if (parsedValue.startsWith("file://")) {
 		try {
-			const { fileURLToPath } = require("node:url");
 			candidatePaths.add(fileURLToPath(parsedValue));
 		} catch {}
 	}
