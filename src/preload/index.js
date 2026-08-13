@@ -90,6 +90,7 @@ contextBridge.exposeInMainWorld("api", {
 		getById: (id) => invoke("api:inventory:getById", { id }),
 		create: (data) => invoke("api:inventory:create", data),
 		update: (id, data) => invoke("api:inventory:update", { id, data }),
+		ensureBarcode: (id) => invoke("api:inventory:ensureBarcode", { id }),
 		delete: (id) => invoke("api:inventory:delete", { id }),
 		adjustStock: (id, adjustment, reason, note = null, metadata = {}) =>
 			invoke("api:inventory:adjustStock", { id, adjustment, reason, note, metadata }),

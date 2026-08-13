@@ -27,6 +27,7 @@ let createSale;
 let createSupplier;
 let deleteInventoryItem;
 let deleteRepairPart;
+let ensureInventoryItemBarcode;
 let getAuditLogs;
 let getAuthUsers;
 let getDamagedStock;
@@ -62,6 +63,7 @@ const loadDatabaseFacade = async () => {
 		createSupplier,
 		deleteInventoryItem,
 		deleteRepairPart,
+		ensureInventoryItemBarcode,
 		getAuditLogs,
 		getAuthUsers,
 		getDamagedStock,
@@ -95,6 +97,7 @@ const rowsOf = (result) => (Array.isArray(result?.rows) ? result.rows : []);
 const namesOf = (rows) => rows.map((row) => row.name);
 const toArabicIndicDigits = (value) =>
 	`${value}`.replace(/\d/g, (digit) => String.fromCharCode(0x0660 + Number(digit)));
+const internalBarcodeForId = (id) => `2${Number(id).toString().padStart(7, "0")}`;
 
 const assertRecentTimestamp = (value, message) => {
 	assert.ok(value, message);
@@ -138,7 +141,7 @@ const createItem = async (token, overrides = {}) => {
 	return createInventoryItem({
 		name,
 		sku,
-		barcode: overrides.barcode ?? `BAR-${token}-${Math.floor(Math.random() * 100000)}`,
+		barcode: "barcode" in overrides ? overrides.barcode : `BAR-${token}-${Math.floor(Math.random() * 100000)}`,
 		category: overrides.category,
 		categories: overrides.categories,
 		type: overrides.type || "BOTH",
@@ -257,6 +260,41 @@ const run = async () => {
 		assert.equal(generatedSkuItem.supplier?.id, supplierA.id);
 		assert.equal((await getInventoryByCode(generatedSkuItem.sku)).id, generatedSkuItem.id);
 		assert.equal((await getInventoryByCode(generatedSkuItem.barcode)).id, generatedSkuItem.id);
+		const automaticBarcodeItem = await createItem(`${token}-automatic-barcode`, {
+			barcode: null,
+			category: categoryA.name,
+		});
+		assert.match(automaticBarcodeItem.barcode, /^2\d{7}$/, "Missing barcode should receive an 8-digit internal barcode.");
+		assert.equal((await getInventoryByCode(automaticBarcodeItem.barcode)).id, automaticBarcodeItem.id);
+		assert.equal(
+			(await getInventoryById(automaticBarcodeItem.id)).barcode,
+			automaticBarcodeItem.barcode,
+			"Generated internal barcode should be persisted on the inventory item.",
+		);
+		const regeneratedBarcodeItem = await updateInventoryItem(automaticBarcodeItem.id, { barcode: null });
+		assert.equal(regeneratedBarcodeItem.barcode, automaticBarcodeItem.barcode, "Clearing an auto barcode should retain its stable code.");
+		const reservedCandidate = internalBarcodeForId(automaticBarcodeItem.id + 2);
+		const candidateOwner = await createItem(`${token}-reserved-internal-barcode`, {
+			barcode: reservedCandidate,
+			category: categoryA.name,
+		});
+		const collisionSafeItem = await createItem(`${token}-collision-safe-barcode`, {
+			barcode: null,
+			category: categoryA.name,
+		});
+		assert.equal(collisionSafeItem.id, candidateOwner.id + 1);
+		assert.notEqual(collisionSafeItem.barcode, reservedCandidate, "Generated barcode should skip an existing candidate.");
+		assert.match(collisionSafeItem.barcode, /^2\d{7}$/);
+		assert.equal((await getInventoryByCode(reservedCandidate)).id, candidateOwner.id);
+		assert.equal((await getInventoryByCode(collisionSafeItem.barcode)).id, collisionSafeItem.id);
+		const legacyBarcodeItem = await createItem(`${token}-legacy-barcode`, {
+			barcode: `LEGACY-PRINT-${token}`,
+			category: categoryA.name,
+		});
+		await updateInventoryItem(legacyBarcodeItem.id, { barcode: null });
+		const ensuredBarcodeItem = await ensureInventoryItemBarcode(legacyBarcodeItem.id);
+		assert.match(ensuredBarcodeItem.barcode, /^2\d{7}$/, "Printing an old item without a barcode should persist an internal barcode.");
+		assert.equal((await ensureInventoryItemBarcode(legacyBarcodeItem.id)).barcode, ensuredBarcodeItem.barcode);
 		const localizedBarcode = `AR-${toArabicIndicDigits(token)}`;
 		const normalizedBarcodeItem = await createItem(`${token}-localized-barcode`, {
 			barcode: localizedBarcode,

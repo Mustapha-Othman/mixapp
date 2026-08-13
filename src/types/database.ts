@@ -1541,6 +1541,7 @@ export type UnoLiteSystemApi = {
 		getById: (id: number) => Promise<InventoryItem>;
 		create: (data: InventoryItemInput) => Promise<InventoryItem>;
 		update: (id: number, data: InventoryItemInput) => Promise<InventoryItem>;
+		ensureBarcode: (id: number) => Promise<InventoryItem>;
 		delete: (id: number) => Promise<{ ok: boolean }>;
 		adjustStock: (
 			id: number,

@@ -110,6 +110,18 @@ function InventoryPage() {
 	);
 	const setTopSearch = useUiStore((state) => state.setTopSearch);
 	const isLoading = useUiStore((state) => state.isLoading);
+	const handleBarcodeEnsured = useCallback((updatedItem: InventoryItem) => {
+		setLabelItem((current) => (current?.id === updatedItem.id ? updatedItem : current));
+		const inventoryState = useInventoryStore.getState();
+		inventoryState.setInventory({
+			...inventoryState.inventory,
+			rows: inventoryState.inventory.rows.map((item) => (item.id === updatedItem.id ? updatedItem : item)),
+		});
+		const formsState = useFormsStore.getState();
+		if (formsState.editingInventoryId === updatedItem.id) {
+			formsState.setInventoryForm((current) => ({ ...current, barcode: updatedItem.barcode || "" }));
+		}
+	}, []);
 
 	const {
 		openCreateInventoryModal,
@@ -1606,6 +1618,7 @@ function InventoryPage() {
 					setIsBarcodePrintCenterOpen(false);
 					setLabelItem(null);
 				}}
+				onBarcodeEnsured={handleBarcodeEnsured}
 				api={api}
 				bootstrap={bootstrap}
 				suppliers={suppliers.rows}

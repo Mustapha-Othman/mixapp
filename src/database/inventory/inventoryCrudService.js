@@ -19,6 +19,12 @@ import {
 } from "./inventoryValidation.js";
 
 const DEFAULT_PRICE_CHANGE_REASON = "تغير سعر";
+const INTERNAL_BARCODE_PREFIX = "2";
+const INTERNAL_BARCODE_LENGTH = 8;
+const INTERNAL_BARCODE_CAPACITY = 10 ** (INTERNAL_BARCODE_LENGTH - 1);
+
+const buildInternalBarcodeCandidate = (sequence) =>
+	`${INTERNAL_BARCODE_PREFIX}${sequence.toString().padStart(INTERNAL_BARCODE_LENGTH - 1, "0")}`;
 
 const assertUniqueInventoryBarcode = async (prisma, barcode, excludedInventoryItemId = null) => {
 	if (!barcode) {
@@ -37,6 +43,22 @@ const assertUniqueInventoryBarcode = async (prisma, barcode, excludedInventoryIt
 	if (Array.isArray(duplicateRows) && duplicateRows.length > 0) {
 		throw new Error(`An inventory item with barcode "${barcode}" already exists.`);
 	}
+};
+
+const resolveUniqueInternalBarcode = async (prisma, inventoryItemId) => {
+	const itemId = toPositiveInteger(inventoryItemId, "Inventory item id");
+	for (let offset = 0; offset < INTERNAL_BARCODE_CAPACITY; offset += 1) {
+		const sequence = ((itemId - 1 + offset) % INTERNAL_BARCODE_CAPACITY) + 1;
+		const barcode = buildInternalBarcodeCandidate(sequence);
+		const existing = await prisma.inventoryItem.findFirst({
+			where: { barcode },
+			select: { id: true },
+		});
+		if (!existing || existing.id === itemId) {
+			return barcode;
+		}
+	}
+	throw new Error("No internal barcode numbers are available.");
 };
 
 const syncInventoryItemCategoryLinks = async (prisma, inventoryItemId, categories = []) => {
@@ -95,7 +117,7 @@ export const createInventoryCrudService = ({
 			throw new Error("Inventory item name and SKU are required.");
 		}
 		const inventoryType = normalizeInventoryType(payload.type, "BOTH");
-		const barcode = asNullableText(normalizeDigitsToAscii(payload.barcode));
+		const requestedBarcode = asNullableText(normalizeDigitsToAscii(payload.barcode));
 
 		const quantity = payload.quantity !== undefined ? toNonNegativeInteger(payload.quantity, "Quantity") : 1;
 		const minQuantity = toPositiveInteger(payload.minQuantity || 1, "Minimum quantity");
@@ -130,13 +152,13 @@ export const createInventoryCrudService = ({
 		if (existingByName) {
 			throw new Error(`An inventory item with the name "${name}" already exists.`);
 		}
-		await assertUniqueInventoryBarcode(prisma, barcode);
+		await assertUniqueInventoryBarcode(prisma, requestedBarcode);
 
-		const item = await prisma.inventoryItem.create({
+		let item = await prisma.inventoryItem.create({
 			data: {
 				name,
 				sku,
-				barcode,
+				barcode: requestedBarcode,
 				imagePath,
 				category: categoryNames[0],
 				type: inventoryType,
@@ -152,6 +174,14 @@ export const createInventoryCrudService = ({
 				supplier: true,
 			},
 		});
+		if (!requestedBarcode) {
+			const barcode = await resolveUniqueInternalBarcode(prisma, item.id);
+			item = await prisma.inventoryItem.update({
+				where: { id: item.id },
+				data: { barcode },
+				include: { supplier: true },
+			});
+		}
 		await syncInventoryItemCategoryLinks(prisma, item.id, categoryNames);
 		await logDomainAction(prisma, {
 			action: "PRODUCT_CREATED",
@@ -289,16 +319,18 @@ export const createInventoryCrudService = ({
 					throw new Error(`An inventory item with the name "${name}" already exists.`);
 				}
 			}
-			if (barcode) {
-				await assertUniqueInventoryBarcode(tx, barcode, inventoryId);
-			}
+			const nextBarcode =
+				barcode === undefined
+					? existing.barcode
+					: barcode || (await resolveUniqueInternalBarcode(tx, inventoryId));
+			if (barcode) await assertUniqueInventoryBarcode(tx, barcode, inventoryId);
 
 			const updated = await tx.inventoryItem.update({
 				where: { id: inventoryId },
 				data: {
 					name,
 					sku,
-					barcode,
+					barcode: nextBarcode,
 					imagePath: payload.imagePath !== undefined ? imagePath : undefined,
 					category: categoryNames ? categoryNames[0] : undefined,
 					type: inventoryType || undefined,
@@ -372,6 +404,40 @@ export const createInventoryCrudService = ({
 		return withCategories[0] || toPlain(item);
 	};
 
+	const ensureInventoryItemBarcode = async (id) => {
+		assertDependencies();
+		const prisma = await getPrismaClient();
+		const inventoryId = toPositiveInteger(id, "Inventory item id");
+		const item = await prisma.$transaction(async (tx) => {
+			const existing = await tx.inventoryItem.findFirst({
+				where: { id: inventoryId, deletedAt: null },
+				include: { supplier: true },
+			});
+			if (!existing) throw new Error("Inventory item not found.");
+			if (existing.barcode) return existing;
+
+			const barcode = await resolveUniqueInternalBarcode(tx, inventoryId);
+			const updated = await tx.inventoryItem.update({
+				where: { id: inventoryId },
+				data: { barcode },
+				include: { supplier: true },
+			});
+			await logDomainAction(tx, {
+				action: "PRODUCT_BARCODE_GENERATED",
+				module: "Inventory",
+				entityType: "product",
+				entityId: updated.id,
+				entityLabel: updated.name,
+				oldValue: { barcode: null },
+				newValue: { barcode },
+				details: `Internal barcode generated for "${updated.name}".`,
+			});
+			return updated;
+		});
+		const withCategories = await attachInventoryCategories(prisma, [item]);
+		return withCategories[0] || toPlain(item);
+	};
+
 	const deleteInventoryItem = async (id) => {
 		assertDependencies();
 		const prisma = await getPrismaClient();
@@ -420,6 +486,7 @@ export const createInventoryCrudService = ({
 	return {
 		createInventoryItem,
 		updateInventoryItem,
+		ensureInventoryItemBarcode,
 		deleteInventoryItem,
 	};
 };

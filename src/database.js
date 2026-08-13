@@ -7065,6 +7065,10 @@ export const updateInventoryItem = async (id, payload) => {
 	return inventoryCrudService.updateInventoryItem(id, payload);
 };
 
+export const ensureInventoryItemBarcode = async (id) => {
+	return inventoryCrudService.ensureInventoryItemBarcode(id);
+};
+
 export const deleteInventoryItem = async (id) => {
 	return inventoryCrudService.deleteInventoryItem(id);
 };

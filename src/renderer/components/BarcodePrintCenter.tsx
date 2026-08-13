@@ -49,6 +49,7 @@ type PrintCenterSettings = {
 type Props = {
 	open: boolean;
 	onClose: () => void;
+	onBarcodeEnsured?: (item: InventoryItem) => void;
 	api: UnoLiteSystemApi;
 	bootstrap: BootstrapPayload;
 	suppliers: Supplier[];
@@ -163,12 +164,15 @@ const categories = (item: InventoryItem) =>
 	Array.isArray(item.categories) && item.categories.length > 0 ? item.categories.join(" | ") : `${item.category || ""}`;
 
 const getCodeValue = (item: InventoryItem, settings: PrintCenterSettings) => {
-	if (settings.codeMode === "BARCODE") return item.barcode || item.sku;
+	if (settings.codeMode === "BARCODE") return item.barcode || "";
 	if (settings.qrContent === "ID") return `${item.id}`;
 	if (settings.qrContent === "SKU") return item.sku;
 	if (settings.qrContent === "URL" || settings.qrContent === "CUSTOM") return settings.qrValue.trim();
-	return item.barcode || item.sku;
+	return item.barcode || "";
 };
+
+const requiresStoredBarcode = (settings: PrintCenterSettings) =>
+	settings.codeMode === "BARCODE" || (settings.codeMode === "QR" && settings.qrContent === "BARCODE");
 
 const appendLine = (parent: HTMLElement, value: string, className = "") => {
 	if (!value) return;
@@ -230,6 +234,7 @@ async function buildLabel(item: InventoryItem, settings: PrintCenterSettings, mo
 export default function BarcodePrintCenter({
 	open,
 	onClose,
+	onBarcodeEnsured,
 	api,
 	bootstrap,
 	suppliers,
@@ -255,6 +260,16 @@ export default function BarcodePrintCenter({
 	);
 	const previewRef = useRef<HTMLDivElement>(null);
 	const shopName = `${bootstrap.settings.shopName || ""}`.trim();
+	const ensureItemBarcode = useCallback(
+		async (item: InventoryItem) => {
+			if (item.barcode) return item;
+			const updatedItem = await api.inventory.ensureBarcode(item.id);
+			setItems((current) => current.map((currentItem) => (currentItem.id === updatedItem.id ? updatedItem : currentItem)));
+			onBarcodeEnsured?.(updatedItem);
+			return updatedItem;
+		},
+		[api, onBarcodeEnsured],
+	);
 
 	const loadItems = useCallback(async () => {
 		setLoading(true);
@@ -282,9 +297,28 @@ export default function BarcodePrintCenter({
 	useEffect(() => {
 		if (!open) return;
 		setSelectedIds(initialItem ? new Set([initialItem.id]) : new Set());
-		setSettings((current) => ({ ...current, scope: initialItem ? "CURRENT" : current.scope }));
+		if (initialItem) setSearch("");
+		setSettings((current) => ({
+			...current,
+			scope: initialItem ? "CURRENT" : current.scope,
+			category: initialItem ? "" : current.category,
+			brand: initialItem ? "" : current.brand,
+			supplierId: initialItem ? "" : current.supplierId,
+			inventoryType: initialItem ? "" : current.inventoryType,
+			stockState: initialItem ? "" : current.stockState,
+			barcodeState: initialItem ? "" : current.barcodeState,
+			addedWithinDays: initialItem ? "" : current.addedWithinDays,
+			minQuantity: initialItem ? "" : current.minQuantity,
+			maxQuantity: initialItem ? "" : current.maxQuantity,
+			priceChangedOnly: initialItem ? false : current.priceChangedOnly,
+		}));
 		void loadItems();
 	}, [initialItem, loadItems, open]);
+
+	useEffect(() => {
+		if (!open || !initialItem || initialItem.barcode) return;
+		void ensureItemBarcode(initialItem).catch(() => undefined);
+	}, [ensureItemBarcode, initialItem, open]);
 
 	useEffect(() => {
 		window.localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
@@ -310,7 +344,7 @@ export default function BarcodePrintCenter({
 			if (settings.maxQuantity !== "" && item.quantity > Number(settings.maxQuantity)) return false;
 			if (addedAfter && new Date(item.createdAt).getTime() < addedAfter) return false;
 			if (settings.priceChangedOnly && !item.lastPriceChangedAt) return false;
-			return Boolean(getCodeValue(item, settings));
+			return Boolean(getCodeValue(item, settings)) || requiresStoredBarcode(settings);
 		});
 	}, [initialItem?.id, items, search, selectedIds, settings]);
 
@@ -335,14 +369,18 @@ export default function BarcodePrintCenter({
 			if (!previewRef.current) return;
 			previewRef.current.replaceChildren();
 			if (!previewItem) return;
-			const label = await buildLabel(previewItem, settings, money, shopName);
+			const printablePreviewItem =
+				requiresStoredBarcode(settings) && !previewItem.barcode
+					? await ensureItemBarcode(previewItem)
+					: previewItem;
+			const label = await buildLabel(printablePreviewItem, settings, money, shopName);
 			if (active && label && previewRef.current) previewRef.current.appendChild(label);
 		};
-		void render();
+		void render().catch(() => undefined);
 		return () => {
 			active = false;
 		};
-	}, [money, previewItem, settings, shopName]);
+	}, [ensureItemBarcode, money, previewItem, settings, shopName]);
 
 	const update = <K extends keyof PrintCenterSettings>(key: K, value: PrintCenterSettings[K]) =>
 		setSettings((current) => ({ ...current, [key]: value }));
@@ -355,8 +393,15 @@ export default function BarcodePrintCenter({
 		wrapper.className = "print-only-content barcode-center-print-root";
 		const printPageStyle = createPrintPageStyle(printSettings);
 		try {
+			const requiresBarcode = requiresStoredBarcode(printSettings);
+			const printableItems = requiresBarcode
+				? await Promise.all(filteredItems.map((item) => ensureItemBarcode(item)))
+				: filteredItems;
+			const printedInitialItem = initialItem
+				? printableItems.find((item) => item.id === initialItem.id) || initialItem
+				: null;
 			let generated = 0;
-			for (const item of filteredItems) {
+			for (const item of printableItems) {
 				for (let copy = 0; copy < copiesFor(item); copy += 1) {
 					const label = await buildLabel(item, printSettings, money, shopName);
 					if (label) wrapper.appendChild(label);
@@ -367,10 +412,10 @@ export default function BarcodePrintCenter({
 			document.head.appendChild(printPageStyle);
 			document.body.appendChild(wrapper);
 			await api.inventory.barcodePrinted({
-				inventoryItemId: initialItem?.id || null,
-				name: initialItem?.name || `${generated} barcode labels`,
-				sku: initialItem?.sku || null,
-				barcode: initialItem?.barcode || null,
+				inventoryItemId: printedInitialItem?.id || null,
+				name: printedInitialItem?.name || `${generated} barcode labels`,
+				sku: printedInitialItem?.sku || null,
+				barcode: printedInitialItem?.barcode || null,
 			});
 			const cleanup = () => {
 				wrapper.remove();

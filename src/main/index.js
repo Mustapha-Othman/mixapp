@@ -72,6 +72,7 @@ import {
 	deleteRepairService,
 	deleteSupplier,
 	deleteTechnician,
+	ensureInventoryItemBarcode,
 	exportInventoryCsvRecords,
 	getAuditLogFilters,
 	getAuditLogSummary,
@@ -2052,6 +2053,7 @@ const registerHandlers = () => {
 		roles: ADMIN_ONLY,
 	});
 	register("api:inventory:update", (payload) => updateInventoryItem(payload.id, payload.data), { roles: ADMIN_ONLY });
+	register("api:inventory:ensureBarcode", (payload) => ensureInventoryItemBarcode(payload.id), { roles: ALL_ROLES });
 	register("api:inventory:delete", (payload) => deleteInventoryItem(payload.id), {
 		roles: ADMIN_ONLY,
 	});
@@ -3238,7 +3240,7 @@ if (process.platform === "win32") {
 }
 app.setAboutPanelOptions({
 	applicationName: "Uno Lite System",
-	applicationVersion: process.env.APP_VERSION || "1.1.8",
+	applicationVersion: process.env.APP_VERSION || "1.1.9",
 	copyright: "© 2026 Uno Lite. All rights reserved.",
 	website: "https://devmustapha.vercel.app",
 	iconPath: iconPath,
