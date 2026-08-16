@@ -688,7 +688,7 @@ function InvoicesPage() {
 
 	return (
 		<>
-			<div className="animate-page space-y-4">
+			<div className="app-page-fill flex min-h-0 flex-1 animate-page flex-col gap-4">
 				<div className="flex flex-wrap items-center justify-between gap-3">
 					<div>
 						<h2 className="font-semibold text-2xl text-gray-950 dark:text-white">{t("nav.invoices")}</h2>
@@ -875,10 +875,10 @@ function InvoicesPage() {
 					) : null}
 				</div>
 
-				<div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_480px]">
+				<div className="app-page-split grid min-h-0 flex-1 grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_480px]">
 					<div className="div">
-						<div className={`${CARD_CLASS} overflow-hidden`}>
-							<div className="h-auto overflow-auto">
+						<div className={`${CARD_CLASS} app-table-panel overflow-hidden`}>
+							<div className="app-table-scroll flex-1 overflow-auto">
 								<table className="w-full text-sm">
 									<thead className="sticky top-0 z-10 bg-gray-50 text-gray-500 text-md! uppercase dark:bg-[#0f0f10] dark:text-[#9ca3af]">
 										<tr className="text-nowrap!">

@@ -338,7 +338,7 @@ function CustomersPage() {
 	];
 
 	return (
-		<div className="customers-workspace flex h-[calc(100vh-132px)] min-h-155 flex-col gap-3 text-(--text)">
+		<div className="customers-workspace app-page-fill flex min-h-0 flex-1 flex-col gap-3 text-(--text)">
 			<header className="rounded-lg border border-(--border) bg-(--surface) shadow-sm">
 				<div className="flex flex-wrap items-center justify-between gap-3 border-(--border) border-b px-3 py-2">
 					<div className="min-w-0">
@@ -423,7 +423,7 @@ function CustomersPage() {
 							{customers.page} / {customers.totalPages}
 						</span>
 					</div>
-					<div className="min-h-0 flex-1 overflow-auto">
+					<div className="app-table-scroll min-h-0 flex-1 overflow-auto">
 						<table className="w-full min-w-245 table-fixed">
 							<thead className="sticky top-0 z-10 border-(--border) border-b bg-[color-mix(in_srgb,var(--surface)_86%,var(--bg))] text-(--muted) text-xs">
 								<tr className={cn(isArabic ? "text-right" : "text-left")}>

@@ -82,7 +82,7 @@ function RefundsPage() {
 	}, [api, addToast, filters, t, topSearch, uiLanguage]);
 
 	return (
-		<div className="animate-page space-y-4">
+		<div className="app-page-fill flex min-h-0 flex-1 animate-page flex-col gap-4">
 			<div className="grid grid-cols-1 gap-3 md:grid-cols-3">
 				<div className="rounded-xl border border-[#2a2a35] bg-main-black p-3">
 					<p className="text-[#6b7280] text-xs">{t("refunds.totalRefunds")}</p>
@@ -155,8 +155,8 @@ function RefundsPage() {
 				</label>
 			</div>
 
-			<div className="overflow-hidden rounded-xl border border-[#2a2a35] bg-main-black">
-				<div className="max-h-[68vh] overflow-auto">
+			<div className="app-table-panel overflow-hidden rounded-xl border border-[#2a2a35] bg-main-black">
+				<div className="app-table-scroll flex-1 overflow-auto">
 					<table className="w-full text-left text-xs">
 						<thead className="bg-[#0f0f10] text-[#9ca3af]">
 							<tr>

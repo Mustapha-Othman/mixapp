@@ -639,7 +639,7 @@ function InventoryPage() {
 		return null;
 	}
 	return (
-		<div className="animate-page space-y-3 text-slate-900 dark:text-slate-100">
+		<div className="app-page-fill flex min-h-0 flex-1 animate-page flex-col gap-3 text-slate-900 dark:text-slate-100">
 			<section className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm dark:border-[#2a2a35] dark:bg-[#15161a]">
 				<div className="flex flex-wrap items-center justify-between gap-4">
 					<div className="min-w-0">
@@ -874,8 +874,8 @@ function InventoryPage() {
 			) : null}
 
 			{inventoryView === "catalog" ? (
-				<div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm dark:border-[#2a2a35] dark:bg-[#15161a]">
-					<div className="max-h-[calc(100vh-310px)] min-h-72 overflow-auto">
+				<div className="app-table-panel overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm dark:border-[#2a2a35] dark:bg-[#15161a]">
+					<div className="app-table-scroll min-h-72 flex-1 overflow-auto">
 						<table className={cn("w-full table-fixed text-left text-sm", isCashier ? "min-w-240" : "min-w-280")}>
 							<thead
 								className={cn(
@@ -1153,8 +1153,8 @@ function InventoryPage() {
 					/>
 				</div>
 			) : (
-				<div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm dark:border-[#2a2a35] dark:bg-[#15161a]">
-					<div className="max-h-[calc(100vh-310px)] min-h-72 overflow-auto">
+				<div className="app-table-panel overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm dark:border-[#2a2a35] dark:bg-[#15161a]">
+					<div className="app-table-scroll min-h-72 flex-1 overflow-auto">
 						<table className={cn("w-full text-left text-sm", isCashier ? "min-w-180" : "min-w-220")}>
 							<thead
 								className={cn(

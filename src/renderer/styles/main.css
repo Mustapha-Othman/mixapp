@@ -254,12 +254,207 @@ html[data-theme="light"] .hover\:border-\[\#6366f1\]:hover {
 	border-color: #6366f1 !important;
 }
 
-table {
-  font-size: 22px !important;
-}
-
 .appbg {
   @apply dark:bg-black! bg-gray-100! dark:bg-[url('../../../public/img/darkbg.webp')] bg-[url('../../../public/img/lightbg.webp')] bg-cover bg-center bg-no-repeat;
+}
+
+.app-shell {
+	display: flex;
+	flex-direction: column;
+	height: 100dvh;
+	min-height: 0;
+	overflow: hidden;
+}
+
+.app-shell-content {
+	min-height: 0;
+}
+
+.app-shell-main {
+	min-height: 0;
+	overscroll-behavior: contain;
+}
+
+.app-table-panel {
+	display: flex;
+	min-height: 0;
+	flex: 1 1 auto;
+	flex-direction: column;
+	overflow: hidden;
+}
+
+.app-table-scroll {
+	min-height: 0;
+	overflow: auto;
+}
+
+@media (max-width: 1399px), (max-height: 799px) {
+	body {
+		font-size: 16px;
+	}
+
+	.app-shell-main {
+		padding: 12px !important;
+	}
+
+	.app-topbar-header-row {
+		min-height: 52px !important;
+		padding: 6px 10px !important;
+	}
+
+	.app-topbar-brand {
+		min-width: 0 !important;
+		flex: 0 1 190px;
+		gap: 8px !important;
+	}
+
+	.app-topbar-brand img {
+		height: 32px;
+		width: 32px;
+	}
+
+	.app-topbar-brand-copy p:first-child {
+		font-size: 13px !important;
+	}
+
+	.app-topbar-brand-copy p:last-child {
+		display: none;
+	}
+
+	.app-topbar-actions {
+		gap: 4px !important;
+	}
+
+	.app-topbar-actions button {
+		height: 36px !important;
+		width: 36px !important;
+		padding: 0 !important;
+	}
+
+	.app-topbar-actions button:nth-of-type(3) {
+		width: 36px !important;
+	}
+
+	.app-topbar-actions button:nth-of-type(3) span {
+		display: none;
+	}
+
+	.app-topbar-navigation {
+		position: relative;
+	}
+
+	.app-topbar-nav {
+		grid-auto-columns: unset !important;
+		grid-auto-flow: initial !important;
+		grid-template-columns: repeat(var(--nav-count), minmax(0, 1fr));
+		gap: 4px !important;
+		overflow: hidden !important;
+		padding: 5px 10px !important;
+	}
+
+	.app-topbar-nav-item {
+		width: 100%;
+		min-width: 0 !important;
+		height: 38px !important;
+		flex-direction: row !important;
+		gap: 4px !important;
+		border-radius: 6px !important;
+		padding: 4px 5px !important;
+		font-size: 12px !important;
+		line-height: 16px !important;
+	}
+
+	.app-topbar-nav-item > span:first-child {
+		height: 16px !important;
+		width: 16px !important;
+	}
+
+	.app-topbar-nav-item > span:first-child svg {
+		height: 16px;
+		width: 16px;
+	}
+
+	.app-topbar-nav-item > div {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.app-topbar-nav-item > span:last-child {
+		top: 1px !important;
+		height: 17px !important;
+		min-width: 17px !important;
+		line-height: 17px !important;
+	}
+
+	.app-topbar-tools {
+		position: absolute !important;
+		top: -52px;
+		inset-inline: 0;
+		height: 0 !important;
+		min-height: 0 !important;
+		border: 0 !important;
+		background: transparent !important;
+		padding: 0 !important;
+		pointer-events: none;
+		overflow: visible !important;
+	}
+
+	.app-topbar-search {
+		position: absolute;
+		top: 8px;
+		inset-inline-start: clamp(175px, 22vw, 285px);
+		inset-inline-end: 226px;
+		max-width: none !important;
+		pointer-events: auto;
+	}
+
+	.app-topbar-search input {
+		height: 36px !important;
+		font-size: 15px !important;
+	}
+
+	.app-topbar-date,
+	.app-topbar-user {
+		display: none !important;
+	}
+
+	.app-shell-main :is(table, th, td) {
+		font-size: 14px !important;
+		line-height: 1.35 !important;
+	}
+
+	.app-shell-main :is(th, td) {
+		padding-block: 6px !important;
+	}
+
+	.app-shell-main :is(input, select, textarea) {
+		font-size: 15px !important;
+	}
+
+	.app-shell-main .app-table-scroll {
+		max-height: none !important;
+	}
+
+	.app-shell-main :is(.app-pos-products-scroll, .app-pos-cart-scroll) {
+		max-height: none !important;
+	}
+
+	.settings-erp-shell {
+		min-height: 0 !important;
+		height: 100%;
+	}
+
+	.settings-erp-body,
+	.settings-erp-content {
+		min-height: 0;
+	}
+
+	.settings-erp-panel {
+		max-height: none !important;
+		min-height: 0 !important;
+	}
 }
 
 /* Settings readability: labels large, fields/body text medium */

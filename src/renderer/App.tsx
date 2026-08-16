@@ -3291,7 +3291,7 @@ export default function App() {
 	const authenticatedUser = authSession.user;
 
 	return (
-		<div dir={isArabic ? "rtl" : "ltr"} className="appbg min-h-screen">
+		<div dir={isArabic ? "rtl" : "ltr"} className="app-shell appbg min-h-screen">
 			<AppDataEffects
 				isBootLoading={isBootLoading}
 				isAuthenticated={authSession.authenticated && !isSessionLocked}
@@ -3325,7 +3325,7 @@ export default function App() {
 				onLogout={handleLogout}
 			/> */}
 
-			<div>
+			<div className="app-shell-content flex min-h-0 flex-1 flex-col">
 				<TopBar
 					items={visibleNavItems}
 					activePage={page}
@@ -3341,7 +3341,7 @@ export default function App() {
 					onSearchChange={handleTopSearchChange}
 				/>
 
-				<main className="page-swap min-h-[calc(100vh-9rem)] px-3 py-5">
+				<main className="app-shell-main page-swap min-h-0 flex-1 overflow-auto px-3 py-5">
 					<Suspense fallback={<BootLoading message={t("app.loading")} />}>{renderPage(page)}</Suspense>
 				</main>
 			</div>

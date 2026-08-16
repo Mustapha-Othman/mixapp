@@ -594,7 +594,7 @@ function DebtsPage() {
 	const resetFilters = () => setFilters(emptyFilters);
 
 	return (
-		<div className="animate-page space-y-4">
+		<div className="app-page-fill flex min-h-0 flex-1 animate-page flex-col gap-4">
 			<div className="flex flex-col gap-3 rounded-xl border border-gray-200 bg-white p-4 lg:flex-row lg:items-center lg:justify-between dark:border-[#2a2a35] dark:bg-main-black">
 				<div>
 					<p className="font-medium text-gray-500 text-xs dark:text-[#9ca3af]">
@@ -675,7 +675,7 @@ function DebtsPage() {
 				/>
 			</div>
 
-			<div className="rounded-xl border border-gray-200 bg-white dark:border-[#2a2a35] dark:bg-main-black">
+			<div className="app-table-panel rounded-xl border border-gray-200 bg-white dark:border-[#2a2a35] dark:bg-main-black">
 				<div className="flex flex-col gap-3 border-gray-200 border-b p-3 lg:flex-row lg:items-center lg:justify-between dark:border-[#2a2a35]">
 					<div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-center">
 						<select
@@ -795,7 +795,7 @@ function DebtsPage() {
 					</div>
 				) : null}
 
-				<div className="max-h-[58vh] overflow-auto">
+				<div className="app-table-scroll flex-1 overflow-auto">
 					<table className="w-full min-w-245 text-left text-xs">
 						<thead className="sticky top-0 bg-gray-100 text-gray-600 dark:bg-[#0f0f10] dark:text-[#9ca3af]">
 							<tr>

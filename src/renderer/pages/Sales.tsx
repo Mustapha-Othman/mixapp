@@ -977,12 +977,12 @@ function SalesPage() {
 
 	return (
 		<div
-			className="min-h-[calc(100vh-7rem)] animate-page rounded-xl py-0 text-(--text) shadow-inner"
+			className="app-page-fill flex min-h-0 flex-1 animate-page flex-col rounded-xl py-0 text-(--text) shadow-inner"
 			dir={uiLanguage === "ar" ? "rtl" : "ltr"}
 		>
-			<div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(420px,460px)]">
+			<div className="app-pos-layout grid min-h-0 flex-1 gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(420px,460px)]">
 				<main className="flex min-w-0 flex-1 flex-col gap-3">
-					<section className="rounded-lg border border-(--border) bg-(--surface)">
+					<section className="app-table-panel rounded-lg border border-(--border) bg-(--surface)">
 						<div className="flex flex-wrap items-center justify-between gap-2 border-(--border) border-b px-4 py-3">
 							<div>
 								<h3 className="flex items-center gap-2 font-bold text-lg">
@@ -1201,7 +1201,7 @@ function SalesPage() {
 						) : (
 							<div
 								className={cn(
-									"max-h-[calc(100vh-18rem)] overflow-auto p-3",
+									"app-pos-products-scroll flex-1 overflow-auto p-3",
 									posProductViewMode === "grid"
 										? "grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-3"
 										: "grid grid-cols-1 gap-2",
@@ -1413,7 +1413,7 @@ function SalesPage() {
 								</p>
 							</div>
 						) : (
-							<div className="max-h-[42vh] overflow-auto">
+							<div className="app-pos-cart-scroll max-h-[42vh] overflow-auto">
 								{cart.map((item: CartItem) => {
 									const availableQuantity = Number(item.available);
 									const maxAvailableQuantity = Number.isFinite(availableQuantity)

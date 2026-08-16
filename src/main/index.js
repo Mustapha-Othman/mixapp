@@ -1277,7 +1277,7 @@ const createWindow = () => {
 		width: 1440,
 		height: 920,
 		minWidth: 1240,
-		minHeight: 760,
+		minHeight: 680,
 		title: tMain("app.title"),
 		icon: iconPath,
 		webPreferences: {
@@ -3240,7 +3240,7 @@ if (process.platform === "win32") {
 }
 app.setAboutPanelOptions({
 	applicationName: "Uno Lite System",
-	applicationVersion: process.env.APP_VERSION || "1.1.9",
+	applicationVersion: process.env.APP_VERSION || "1.2.0",
 	copyright: "© 2026 Uno Lite. All rights reserved.",
 	website: "https://devmustapha.vercel.app",
 	iconPath: iconPath,

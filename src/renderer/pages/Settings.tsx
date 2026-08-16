@@ -937,7 +937,7 @@ function SettingsPage() {
 		? new Date(updateManifest.publishedAt).toLocaleString(uiLanguage === "ar" ? "ar-EG" : "en-US")
 		: settingsText("Not provided", "غير محدد");
 	return (
-		<div className="settings-readable settings-erp animate-page">
+		<div className="app-page-fill settings-readable settings-erp flex min-h-0 flex-1 animate-page flex-col">
 			<div className="settings-erp-shell">
 				<div className="settings-erp-topbar">
 					<div className={isArabic ? "text-right" : "text-left"}>

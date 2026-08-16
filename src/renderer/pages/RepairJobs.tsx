@@ -237,7 +237,7 @@ function RepairJobsPage() {
 	};
 
 	return (
-		<div className="animate-page space-y-3 text-slate-900 dark:text-slate-100" dir={isArabic ? "rtl" : "ltr"}>
+		<div className="app-page-fill flex min-h-0 flex-1 animate-page flex-col gap-3 text-slate-900 dark:text-slate-100" dir={isArabic ? "rtl" : "ltr"}>
 			{/* ── Header ── */}
 			<div className="flex flex-wrap items-center justify-between gap-2 border-slate-200 border-b pb-2 dark:border-[#2a2a35]">
 				<div className="min-w-0">
@@ -377,8 +377,8 @@ function RepairJobsPage() {
 					</button>
 				</div>
 			) : (
-				<div className="overflow-hidden rounded-md border border-slate-200 bg-white shadow-sm dark:border-[#2a2a35] dark:bg-[#17171c]">
-					<div className="overflow-x-auto">
+				<div className="app-table-panel overflow-hidden rounded-md border border-slate-200 bg-white shadow-sm dark:border-[#2a2a35] dark:bg-[#17171c]">
+					<div className="app-table-scroll flex-1 overflow-auto">
 						<table className="w-full min-w-[1100px] border-collapse text-start text-xs">
 							<thead className="sticky top-0 z-10 border-slate-200 border-b bg-slate-50 text-slate-500 dark:border-[#2a2a35] dark:bg-[#101015] dark:text-slate-400">
 								<tr>

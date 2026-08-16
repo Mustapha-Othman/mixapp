@@ -1,5 +1,5 @@
 import { CalendarDays, Globe2, Lock, LogOut, MoonIcon, RefreshCw, Search, Sun, User2, X } from "lucide-react";
-import type { ReactNode, RefObject } from "react";
+import type { CSSProperties, ReactNode, RefObject } from "react";
 import { memo, useEffect, useMemo, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import appLogo from "../../../public/icons/png/256x256.png";
@@ -172,17 +172,17 @@ function TopBar({
 
 	return (
 		<>
-			<header className="border-(--border) border-b bg-(--surface)/95 shadow-sm">
-				<div className="flex min-h-14.5 items-center justify-between gap-3 px-5 py-2">
-					<div className="flex min-w-51.25 items-center gap-3">
+			<header className="app-topbar-header border-(--border) border-b bg-(--surface)/95 shadow-sm">
+				<div className="app-topbar-header-row flex min-h-14.5 items-center justify-between gap-3 px-5 py-2">
+					<div className="app-topbar-brand flex min-w-51.25 items-center gap-3">
 						<img src={appLogo} alt="Logo" className="h-10 w-10 shrink-0 rounded-lg" />
-						<div className="min-w-0">
+						<div className="app-topbar-brand-copy min-w-0">
 							<p className="truncate font-bold text-(--text) text-sm!">{t("app.title")}</p>
 							<p className="truncate text-(--muted) text-[11px]! leading-4">{t("brand.subtitle")}</p>
 						</div>
 					</div>
 
-					<div className="flex shrink-0 items-center gap-2">
+					<div className="app-topbar-actions flex shrink-0 items-center gap-2">
 						<button
 							type="button"
 							onClick={() => window.location.reload()}
@@ -237,10 +237,11 @@ function TopBar({
 				</div>
 			</header>
 
-			<div className="sticky top-0 z-20 border-(--border) border-b bg-(--surface)/95 shadow-sm backdrop-blur">
+			<div className="app-topbar-navigation sticky top-0 z-20 border-(--border) border-b bg-(--surface)/95 shadow-sm backdrop-blur">
 				<nav
 					aria-label="Primary"
-					className="grid auto-cols-[minmax(118px,1fr)] grid-flow-col gap-2 overflow-x-auto bg-(--bg)/25 px-5 py-2"
+					className="app-topbar-nav grid auto-cols-[minmax(118px,1fr)] grid-flow-col gap-2 overflow-x-auto bg-(--bg)/25 px-5 py-2"
+					style={{ "--nav-count": items.length } as CSSProperties}
 				>
 					{items.map((item) => {
 						const accent = getNavColor(item.key);
@@ -251,7 +252,7 @@ function TopBar({
 								type="button"
 								onClick={() => onSelect(item.key)}
 								className={cx(
-									"relative flex h-11 min-w-29.5 flex-col items-center justify-center rounded-xl border px-3 py-10 font-semibold text-md! shadow-black/50 shadow-sm transition",
+									"app-topbar-nav-item relative flex h-11 min-w-29.5 flex-col items-center justify-center rounded-xl border px-3 py-10 font-semibold text-md! shadow-black/50 shadow-sm transition",
 									"focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-main/60",
 									isActive
 										? "border-black bg-gray-800 text-white shadow-sm dark:border-gray-700 dark:bg-gray-500"
@@ -292,7 +293,7 @@ function TopBar({
 					})}
 				</nav>
 
-				<div className="flex min-h-13 items-center gap-3 border-(--border) border-t bg-(--bg)/35 px-5 py-2">
+				<div className="app-topbar-tools flex min-h-13 items-center gap-3 border-(--border) border-t bg-(--bg)/35 px-5 py-2">
 					{/* <div className={cx(isArabic ? "pl-10" : "pr-10")}>
 						<h1 className="truncate text-base! font-bold text-(--text)">
 							{"بحث ف "}
@@ -300,7 +301,7 @@ function TopBar({
 						</h1>
 					</div> */}
 
-					<div className="max-w-155 flex-1">
+					<div className="app-topbar-search max-w-155 flex-1">
 						<div className="relative">
 							<Search
 								className={cx(
@@ -342,14 +343,14 @@ function TopBar({
 
 					<div className="ms-auto flex min-w-0 shrink-0 items-center gap-2">
 						<div
-							className="flex min-w-0 max-w-85 items-center gap-2 rounded-md border border-(--border) bg-(--surface) px-3 py-2 text-(--muted) text-sm!"
+							className="app-topbar-date flex min-w-0 max-w-85 items-center gap-2 rounded-md border border-(--border) bg-(--surface) px-3 py-2 text-(--muted) text-sm!"
 							title={todayText}
 						>
 							<CalendarDays className="h-5 w-5 text-main" />
 							<span className="shrink-0 font-semibold text-(--text) text-sm!">{quickDateLabel}</span>
 							<span className="truncate whitespace-nowrap font-medium">{todayText}</span>
 						</div>
-						<div className="flex max-w-65 items-center gap-2 rounded-md border border-(--border) bg-(--surface) px-3 py-2">
+						<div className="app-topbar-user flex max-w-65 items-center gap-2 rounded-md border border-(--border) bg-(--surface) px-3 py-2">
 							<User2 className="h-4 w-4 shrink-0 text-main" />
 							<div className="min-w-0">
 								<p className="truncate font-semibold text-(--text) text-xs!">

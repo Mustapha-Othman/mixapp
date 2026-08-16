@@ -174,7 +174,7 @@ function ExpensesPage() {
 	}
 
 	return (
-		<div className="animate-page space-y-3 text-slate-900 dark:text-slate-100">
+		<div className="app-page-fill flex min-h-0 flex-1 animate-page flex-col gap-3 text-slate-900 dark:text-slate-100">
 			<section className="rounded-lg border border-slate-200 bg-white p-3 shadow-sm dark:border-[#2a2a35] dark:bg-[#15161a]">
 				<div className="flex flex-wrap items-center justify-between gap-3">
 					<div>
@@ -289,9 +289,9 @@ function ExpensesPage() {
 				</div>
 			</section>
 
-			<div className="grid grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1fr)_500px]">
-				<section className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm dark:border-[#2a2a35] dark:bg-[#15161a]">
-					<div className="max-h-[58vh] overflow-auto">
+			<div className="app-page-split grid min-h-0 flex-1 grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1fr)_500px]">
+				<section className="app-table-panel overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm dark:border-[#2a2a35] dark:bg-[#15161a]">
+					<div className="app-table-scroll flex-1 overflow-auto">
 						<table className="w-full text-right text-sm">
 							<thead className="sticky top-0 z-10 bg-slate-100 font-black text-[11px] text-slate-500 uppercase dark:bg-[#0f0f10] dark:text-slate-400">
 								<tr>

@@ -740,7 +740,7 @@ function PurchaseOrdersPage() {
 	};
 
 	return (
-		<div className="animate-page space-y-4 text-slate-900 dark:text-slate-100">
+		<div className="app-page-fill flex min-h-0 flex-1 animate-page flex-col gap-4 text-slate-900 dark:text-slate-100">
 			<section className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm dark:border-[#2a2a35] dark:bg-[#15161a]">
 				<div className="flex flex-wrap items-start justify-between gap-3">
 					<div>
@@ -803,8 +803,8 @@ function PurchaseOrdersPage() {
 				</div>
 			</section>
 
-			<section className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
-				<div className="rounded-lg border border-slate-200 bg-white shadow-sm dark:border-[#2a2a35] dark:bg-[#15161a]">
+			<section className="app-page-split grid min-h-0 flex-1 gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
+				<div className="app-table-panel rounded-lg border border-slate-200 bg-white shadow-sm dark:border-[#2a2a35] dark:bg-[#15161a]">
 					<div className="border-slate-200 border-b p-4 dark:border-[#2a2a35]">
 						<div className="grid gap-3 lg:grid-cols-[minmax(260px,1fr)_minmax(220px,0.8fr)_180px]">
 							<div>
@@ -874,7 +874,7 @@ function PurchaseOrdersPage() {
 						) : null}
 					</div>
 
-					<div className="max-h-[48vh] overflow-auto p-3">
+					<div className="app-table-scroll flex-1 overflow-auto p-3">
 						<div className="min-w-7xl space-y-2 text-sm">
 							<div
 								className={cn(
@@ -1144,7 +1144,7 @@ function PurchaseOrdersPage() {
 				</aside>
 			</section>
 
-			<section className="rounded-lg border border-slate-200 bg-white shadow-sm dark:border-[#2a2a35] dark:bg-[#15161a]">
+			<section className="app-table-panel rounded-lg border border-slate-200 bg-white shadow-sm dark:border-[#2a2a35] dark:bg-[#15161a]">
 				<div className="flex flex-wrap items-center justify-between gap-3 border-slate-200 border-b p-4 dark:border-[#2a2a35]">
 					<div>
 						<h3 className="font-black text-lg">{localText("Purchase history", "سجل فواتير الشراء")}</h3>
@@ -1168,7 +1168,7 @@ function PurchaseOrdersPage() {
 					</div>
 				</div>
 
-				<div className="max-h-[52vh] overflow-auto p-3">
+				<div className="app-table-scroll flex-1 overflow-auto p-3">
 					<div className="min-w-245 space-y-3 text-sm">
 						<div
 							className={cn(
