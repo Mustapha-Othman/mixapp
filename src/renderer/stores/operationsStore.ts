@@ -2,6 +2,7 @@ import { format } from "date-fns";
 import { create } from "zustand";
 import type {
 	ApiListResult,
+	AppConfig,
 	BootstrapPayload,
 	DashboardOverview,
 	Expense,
@@ -118,6 +119,7 @@ const INITIAL_REPORT_RANGE: DateRange = {
 
 export type OperationsStoreState = {
 	bootstrap: BootstrapPayload | null;
+	appConfig: AppConfig | null;
 	dashboard: DashboardOverview | null;
 	sales: ApiListResult<Sale>;
 	invoices: ApiListResult<Invoice>;
@@ -125,6 +127,7 @@ export type OperationsStoreState = {
 	suppliers: ApiListResult<Supplier>;
 	technicians: ApiListResult<Technician>;
 	lowStockItems: InventoryItem[];
+	lowStockCount: number;
 	reportTab:
 		| "daily-sales-summary"
 		| "weekly-report"
@@ -158,6 +161,7 @@ export type OperationsStoreState = {
 	selectedInvoiceId: number | null;
 	selectedInvoice: Invoice | null;
 	setBootstrap: (nextValue: StateUpdater<BootstrapPayload | null>) => void;
+	setAppConfig: (nextValue: StateUpdater<AppConfig | null>) => void;
 	setDashboard: (nextValue: StateUpdater<DashboardOverview | null>) => void;
 	setSales: (nextValue: StateUpdater<ApiListResult<Sale>>) => void;
 	setInvoices: (nextValue: StateUpdater<ApiListResult<Invoice>>) => void;
@@ -165,6 +169,7 @@ export type OperationsStoreState = {
 	setSuppliers: (nextValue: StateUpdater<ApiListResult<Supplier>>) => void;
 	setTechnicians: (nextValue: StateUpdater<ApiListResult<Technician>>) => void;
 	setLowStockItems: (nextValue: StateUpdater<InventoryItem[]>) => void;
+	setLowStockCount: (nextValue: StateUpdater<number>) => void;
 	setReportTab: (
 		nextValue: StateUpdater<
 			| "daily-sales-summary"
@@ -205,6 +210,7 @@ export type OperationsStoreState = {
 
 export const useOperationsStore = create<OperationsStoreState>((set) => ({
 	bootstrap: null,
+	appConfig: null,
 	dashboard: null,
 	sales: emptyResult<Sale>(),
 	invoices: emptyResult<Invoice>(),
@@ -212,6 +218,7 @@ export const useOperationsStore = create<OperationsStoreState>((set) => ({
 	suppliers: emptyResult<Supplier>(),
 	technicians: emptyResult<Technician>(),
 	lowStockItems: [],
+	lowStockCount: 0,
 	reportTab: "daily-sales-summary",
 	reportRange: INITIAL_REPORT_RANGE,
 	reportData: {},
@@ -221,6 +228,7 @@ export const useOperationsStore = create<OperationsStoreState>((set) => ({
 	selectedInvoiceId: null,
 	selectedInvoice: null,
 	setBootstrap: (nextValue) => set((state) => ({ bootstrap: withUpdater(nextValue, state.bootstrap) })),
+	setAppConfig: (nextValue) => set((state) => ({ appConfig: withUpdater(nextValue, state.appConfig) })),
 	setDashboard: (nextValue) => set((state) => ({ dashboard: withUpdater(nextValue, state.dashboard) })),
 	setSales: (nextValue) => set((state) => ({ sales: withUpdater(nextValue, state.sales) })),
 	setInvoices: (nextValue) => set((state) => ({ invoices: withUpdater(nextValue, state.invoices) })),
@@ -234,6 +242,7 @@ export const useOperationsStore = create<OperationsStoreState>((set) => ({
 		set((state) => ({
 			lowStockItems: withUpdater(nextValue, state.lowStockItems),
 		})),
+	setLowStockCount: (nextValue) => set((state) => ({ lowStockCount: withUpdater(nextValue, state.lowStockCount) })),
 	setReportTab: (nextValue) => set((state) => ({ reportTab: withUpdater(nextValue, state.reportTab) })),
 	setReportRange: (nextValue) => set((state) => ({ reportRange: withUpdater(nextValue, state.reportRange) })),
 	setReportData: (nextValue) => set((state) => ({ reportData: withUpdater(nextValue, state.reportData) })),
@@ -251,6 +260,7 @@ export const useOperationsStore = create<OperationsStoreState>((set) => ({
 	resetOperationsStore: () =>
 		set({
 			bootstrap: null,
+			appConfig: null,
 			dashboard: null,
 			sales: emptyResult<Sale>(),
 			invoices: emptyResult<Invoice>(),
@@ -258,6 +268,7 @@ export const useOperationsStore = create<OperationsStoreState>((set) => ({
 			suppliers: emptyResult<Supplier>(),
 			technicians: emptyResult<Technician>(),
 			lowStockItems: [],
+			lowStockCount: 0,
 			reportTab: "daily-sales-summary",
 			reportRange: INITIAL_REPORT_RANGE,
 			reportData: {},

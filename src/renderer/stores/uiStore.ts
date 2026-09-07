@@ -67,13 +67,13 @@ const createEmptyTopSearchByPage = (): Record<PageKey, string> =>
 
 const resolveInitialTheme = (): UiTheme => {
 	if (typeof window === "undefined") {
-		return "dark";
+		return "light";
 	}
 	const storedValue = window.localStorage.getItem("unoliteSystem.ui.theme");
 	if (storedValue === "light" || storedValue === "dark") {
 		return storedValue;
 	}
-	return "dark";
+	return "light";
 };
 
 export type UiStoreState = {

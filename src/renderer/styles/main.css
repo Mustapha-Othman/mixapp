@@ -33,22 +33,22 @@
 }
 
 :root {
-	--bg: #0f0f10;
-	--surface: #1a1a1f;
-	--border: #2a2a35;
+	--bg: #f4f6fb;
+	--surface: #ffffff;
+	--border: #d7dce8;
 	--primary: #6366f1;
 	--success: #22c55e;
 	--warning: #f59e0b;
 	--danger: #ef4444;
-	--text: #f1f1f3;
-	--muted: #6b7280;
-	--subtle: #9ca3af;
-  --white: #1a1a1f;
-	--bg-gradient-start: #171722;
-	--scroll-track: #121217;
-	--scroll-thumb: #2a2a35;
-	--scroll-thumb-hover: #3b3b4a;
-	color-scheme: dark;
+	--text: #141924;
+	--muted: #5f6a82;
+	--subtle: #74809a;
+	--white: #ffffff;
+	--bg-gradient-start: #eaf0ff;
+	--scroll-track: #e8edf7;
+	--scroll-thumb: #c4cede;
+	--scroll-thumb-hover: #aeb9ce;
+	color-scheme: light;
 	font-family:
 		"Manrope",
 		"Avenir Next",
@@ -69,6 +69,21 @@ html[data-theme="light"] {
 	--scroll-thumb: #c4cede;
 	--scroll-thumb-hover: #aeb9ce;
 	color-scheme: light;
+}
+
+html[data-theme="dark"] {
+	--bg: #0f0f10;
+	--surface: #1a1a1f;
+	--border: #2a2a35;
+	--text: #f1f1f3;
+	--muted: #6b7280;
+	--subtle: #9ca3af;
+	--white: #1a1a1f;
+	--bg-gradient-start: #171722;
+	--scroll-track: #121217;
+	--scroll-thumb: #2a2a35;
+	--scroll-thumb-hover: #3b3b4a;
+	color-scheme: dark;
 }
 
 html[data-lang="ar"],
@@ -256,6 +271,31 @@ html[data-theme="light"] .hover\:border-\[\#6366f1\]:hover {
 
 .appbg {
   @apply dark:bg-black! bg-gray-100! dark:bg-[url('../../../public/img/darkbg.webp')] bg-[url('../../../public/img/lightbg.webp')] bg-cover bg-center bg-no-repeat;
+}
+
+html[data-performance="LOW_RESOURCE"] .appbg {
+	background-image: none !important;
+	background-color: var(--bg) !important;
+}
+
+html[data-performance="LOW_RESOURCE"] button {
+	transition: none !important;
+}
+
+html[data-performance="LOW_RESOURCE"] .backdrop-blur,
+html[data-performance="LOW_RESOURCE"] [class*="backdrop-blur-"] {
+	backdrop-filter: none !important;
+}
+
+html[data-performance="LOW_RESOURCE"] .modal-panel,
+html[data-performance="LOW_RESOURCE"] [class*="shadow-"] {
+	box-shadow: none !important;
+}
+
+html[data-performance="LOW_RESOURCE"] .overflow-y-auto,
+html[data-performance="LOW_RESOURCE"] .overflow-auto,
+html[data-performance="LOW_RESOURCE"] .overflow-y-scroll {
+	scroll-behavior: auto !important;
 }
 
 .app-shell {

@@ -1,4 +1,4 @@
-import { CalendarDays, Globe2, Lock, LogOut, MoonIcon, RefreshCw, Search, Sun, User2, X } from "lucide-react";
+import { CalendarDays, Globe2, Lock, LogOut, MessageCircle, MoonIcon, RefreshCw, Search, Sun, User2, X } from "lucide-react";
 import type { CSSProperties, ReactNode, RefObject } from "react";
 import { memo, useEffect, useMemo, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
@@ -23,6 +23,10 @@ type TopBarProps = {
 	onSelect: (page: string) => void;
 	onLock: () => void;
 	onLogout: () => void;
+	trialNotice?: {
+		label: string;
+		onContact: () => void;
+	};
 };
 
 type NavItem = {
@@ -114,6 +118,7 @@ function TopBar({
 	onSelect,
 	onLock,
 	onLogout,
+	trialNotice,
 }: TopBarProps) {
 	const { topSearch, setTopSearch } = useUiStore(
 		useShallow((state) => ({
@@ -181,6 +186,22 @@ function TopBar({
 							<p className="truncate text-(--muted) text-[11px]! leading-4">{t("brand.subtitle")}</p>
 						</div>
 					</div>
+
+					{trialNotice ? (
+						<div className="flex min-w-0 flex-1 justify-center px-2">
+							<div className="flex min-w-0 max-w-110 items-center gap-2 rounded-md border border-yellow-700/50 bg-yellow-500/10 px-3 py-1.5 text-xs text-yellow-700 dark:text-yellow-200">
+								<span className="truncate">{trialNotice.label}</span>
+								<button
+									type="button"
+									onClick={trialNotice.onContact}
+									className="inline-flex shrink-0 items-center gap-1 rounded border border-yellow-700/50 px-2 py-1 font-semibold text-[11px] hover:bg-yellow-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-500/60"
+								>
+									<MessageCircle className="h-3.5 w-3.5" />
+									{t("license.contactSupport")}
+								</button>
+							</div>
+						</div>
+					) : null}
 
 					<div className="app-topbar-actions flex shrink-0 items-center gap-2">
 						<button

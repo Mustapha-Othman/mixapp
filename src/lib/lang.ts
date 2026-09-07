@@ -76,6 +76,15 @@ export const UI_TRANSLATIONS: TranslationNode = {
 			en: "License Activation Required",
 			ar: "مطلوب تفعيل الترخيص",
 		},
+		trialExpiredTitle: {
+			en: "Your trial has ended",
+			ar: "انتهت الفترة التجريبية",
+		},
+		contactSupport: { en: "Contact us on WhatsApp", ar: "تواصل معنا عبر واتساب" },
+		trialRemaining: {
+			en: "Trial period remaining: {days} day(s).",
+			ar: "متبقي في الفترة التجريبية: {days} يوم.",
+		},
 		machineLabel: { en: "Machine Label", ar: "اسم الجهاز" },
 		machineHash: { en: "Machine Hash", ar: "بصمة الجهاز" },
 		activationCode: { en: "Activation code", ar: "رمز التفعيل" },
@@ -133,6 +142,7 @@ export const UI_TRANSLATIONS: TranslationNode = {
 		no: { en: "No", ar: "لا" },
 		state: {
 			active: { en: "Active", ar: "نشط" },
+			trial: { en: "Trial", ar: "تجريبي" },
 			gracePeriod: { en: "Grace period", ar: "فترة سماح" },
 			expired: { en: "Expired", ar: "منتهي" },
 			invalid: { en: "Invalid", ar: "غير صالح" },
@@ -151,6 +161,10 @@ export const UI_TRANSLATIONS: TranslationNode = {
 			expired: {
 				en: "This license has expired. Renew and import a new license.",
 				ar: "انتهت صلاحية هذا الترخيص. جدده ثم استورد ترخيصًا جديدًا.",
+			},
+			trialExpired: {
+				en: "The 30-day trial has ended. Activate the app to continue.",
+				ar: "انتهت التجربة لمدة 30 يومًا. فعّل البرنامج للاستمرار.",
 			},
 			publicKeyMissing: {
 				en: "The app is missing a public license verification key.",
@@ -178,6 +192,7 @@ export const UI_TRANSLATIONS: TranslationNode = {
 			},
 		},
 		toast: {
+			supportOpened: { en: "WhatsApp opened.", ar: "تم فتح واتساب." },
 			activated: { en: "License activated.", ar: "تم تفعيل الترخيص." },
 			challengeSaved: { en: "Challenge file saved.", ar: "تم حفظ ملف التحدي." },
 			fileImported: {
@@ -4266,6 +4281,8 @@ const RAW_ERROR_MESSAGE_KEY_MAP: Record<string, string> = {
 	"validation.licenseActivationRequired": "license.reason.activationRequired",
 	"validation.licenseMachineMismatch": "license.reason.machineMismatch",
 	"validation.licenseExpired": "license.reason.expired",
+	"validation.licenseTrialExpired": "license.reason.trialExpired",
+	"validation.licenseTrialStateInvalid": "license.reason.validationFailed",
 	"validation.licensePublicKeyMissing": "license.reason.publicKeyMissing",
 	"validation.licenseClockRollback": "license.reason.clockRollback",
 	"validation.licenseOfflineCheckInRequired": "license.reason.offlineCheckInRequired",

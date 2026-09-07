@@ -8,11 +8,13 @@ import {
 	calculateFingerprintMatch,
 } from "./licensing/fingerprint.js";
 import { createTrustedTimeService } from "./licensing/trustedTime.js";
+import { createTrialState, evaluateTrial, mergeTrialStates, normalizeTrialState } from "./licensing/trial.js";
 
 const LICENSE_STORE_VERSION = 1;
 const LICENSE_FILE_NAME = "license-state.json";
 const OFFLINE_CHALLENGE_TYPE = "UNOLITESYSTEM_OFFLINE_CHALLENGE";
 const DEFAULT_ACTIVATION_ENDPOINT = "https://devmustapha.vercel.app/activate";
+const TRIAL_STORE_VERSION = 1;
 
 const normalizeText = (value) => `${value ?? ""}`.trim();
 
@@ -300,6 +302,15 @@ const toPublicLicenseSummary = (payload) => ({
 	deviceFingerprintHash: redactDeviceHash(payload.deviceFingerprintHash),
 });
 
+const toPublicTrialSummary = (trial) =>
+	trial
+		? {
+				startedAt: trial.startedAt,
+				expiresAt: trial.expiresAt,
+				daysRemaining: trial.daysRemaining ?? null,
+			}
+		: null;
+
 const normalizeFeatures = (featuresInput) => {
 	const features = normalizeArray(featuresInput)
 		.map((feature) => feature.toLowerCase())
@@ -317,6 +328,7 @@ class LicenseManager {
 			machineHash: "",
 			machineLabel: "",
 			license: null,
+			trial: null,
 			reasonKey: "validation.licenseActivationRequired",
 			daysRemaining: null,
 			graceEndsAt: null,
@@ -325,7 +337,9 @@ class LicenseManager {
 		};
 		this.machine = null;
 		this.storePath = "";
+		this.trialPaths = [];
 		this.currentEnvelope = null;
+		this.trialState = null;
 		this.lastSeenAt = null;
 		this.networkTimeOffset = 0; // ms difference: network - local
 		this.isSynced = false;
@@ -336,9 +350,27 @@ class LicenseManager {
 	async initialize() {
 		this.machine = await buildCompositeDeviceFingerprint();
 		this.storePath = path.join(app.getPath("userData"), "security", LICENSE_FILE_NAME);
+		this.trialPaths = [
+			path.join(app.getPath("userData"), "security", "trial-state.json"),
+			path.join(app.getPath("appData"), ".unolitesystem-security", "trial-state.json"),
+		];
 		this.publicKeyPem = await resolvePublicKeyPem();
 		await this.trustedTime.initialize();
 		await this.loadInstalledLicense();
+		await this.loadTrialState();
+		if (this.currentEnvelope) {
+			await this.markPaidLicenseSeen();
+		} else if (!this.trialState) {
+			const nowIso = this.trustedTime.evaluate({
+				networkTimeOffset: this.networkTimeOffset,
+				isSynced: this.isSynced,
+			}).nowIso;
+			this.trialState = createTrialState({
+				machineHash: this.machine?.compositeHash,
+				startedAt: nowIso,
+			});
+			await this.persistTrialState();
+		}
 
 		// Baseline: If this is the first run and we have a license, establish the clock baseline
 		if (!this.lastSeenAt && this.currentEnvelope) {
@@ -410,6 +442,7 @@ class LicenseManager {
 			activationEndpoint: this.activationEndpoint,
 			isTimeSynced: this.isSynced,
 			fingerprintMatch: this.lastFingerprintMatch,
+			trial: this.status.trial || null,
 		};
 	}
 
@@ -421,6 +454,9 @@ class LicenseManager {
 	getEnabledFeatures() {
 		if (this.status.state === "UNCONFIGURED" && !app.isPackaged) {
 			return ["all"];
+		}
+		if (this.status.state === "TRIAL") {
+			return ["core"];
 		}
 		if (!this.status.appUsable || !this.currentEnvelope?.payload) {
 			return [];
@@ -595,12 +631,17 @@ class LicenseManager {
 		}
 
 		if (!this.currentEnvelope) {
+			if (this.trialState && !this.trialState.paidLicenseSeen) {
+				this.status = this.getTrialStatus(timeStatus, checkedAt, machineHash, machineLabel);
+				return this.status;
+			}
 			this.status = {
 				state: "UNLICENSED",
 				appUsable: false,
 				machineHash,
 				machineLabel,
 				license: null,
+				trial: null,
 				reasonKey: "validation.licenseActivationRequired",
 				daysRemaining: null,
 				graceEndsAt: null,
@@ -856,6 +897,80 @@ class LicenseManager {
 		}
 	}
 
+	async loadTrialState() {
+		this.trialState = null;
+		const states = [];
+		for (const trialPath of this.trialPaths) {
+			const content = await readFileIfExists(trialPath);
+			const parsed = parseJson(content);
+			if (!parsed || asPositiveInteger(parsed.version, 0) !== TRIAL_STORE_VERSION) {
+				continue;
+			}
+			const decrypted = this.decryptFromStore(parsed.state);
+			const state = normalizeTrialState(parseJson(decrypted));
+			if (state) {
+				states.push(state);
+			}
+		}
+		this.trialState = mergeTrialStates(states);
+	}
+
+	async persistTrialState() {
+		if (!this.trialState || this.trialPaths.length < 1) {
+			return;
+		}
+		const encrypted = this.encryptForStore(JSON.stringify(this.trialState));
+		const serialized = JSON.stringify(
+			{
+				version: TRIAL_STORE_VERSION,
+				state: encrypted,
+				updatedAt: new Date().toISOString(),
+			},
+			null,
+			2,
+		);
+		await Promise.all(
+			this.trialPaths.map(async (trialPath) => {
+				await fs.mkdir(path.dirname(trialPath), { recursive: true });
+				await fs.writeFile(trialPath, serialized, "utf8");
+			}),
+		);
+	}
+
+	async markPaidLicenseSeen() {
+		if (!this.trialState || this.trialState.paidLicenseSeen) {
+			return;
+		}
+		this.trialState = { ...this.trialState, paidLicenseSeen: true };
+		await this.persistTrialState();
+	}
+
+	getTrialStatus(timeStatus, checkedAt, machineHash, machineLabel) {
+		const trialResult = evaluateTrial({
+			state: this.trialState,
+			machineHash,
+			nowIso: checkedAt,
+			rollbackDetected: timeStatus.rollbackDetected,
+		});
+		if (trialResult.appUsable && this.trialState && checkedAt > this.trialState.lastSeenAt) {
+			this.trialState = { ...this.trialState, lastSeenAt: checkedAt };
+			this.persistTrialState().catch(() => {});
+		}
+		return {
+			state: trialResult.state,
+			appUsable: trialResult.appUsable,
+			machineHash,
+			machineLabel,
+			license: null,
+			trial: toPublicTrialSummary(trialResult.trial),
+			reasonKey: trialResult.reasonKey,
+			daysRemaining: trialResult.daysRemaining ?? null,
+			graceEndsAt: null,
+			checkedAt,
+			activationEndpoint: this.activationEndpoint,
+		};
+	}
+
 	async persistState() {
 		if (!this.currentEnvelope) {
 			return;
@@ -922,6 +1037,7 @@ class LicenseManager {
 		const envelope = normalizeLicenseEnvelope(envelopeInput);
 		this.validateEnvelopeForCurrentMachine(envelope);
 		await this.persistLicenseEnvelope(envelope);
+		await this.markPaidLicenseSeen();
 		this.currentEnvelope = envelope;
 		this.refreshStatus();
 		return this.getPublicStatus();

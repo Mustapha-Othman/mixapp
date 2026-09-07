@@ -197,12 +197,12 @@ function InvoicesPage() {
 			setIsRefundPinModalOpen(true);
 		});
 	const requestRefundPinIfRequired = async () => {
-		let shouldRequirePin = true;
+		let shouldRequirePin = false;
 		try {
 			const appConfig = await api.appConfig.get();
-			shouldRequirePin = Boolean(appConfig?.refundPinConfirmationEnabled ?? true);
+			shouldRequirePin = Boolean(appConfig?.refundPinConfirmationEnabled ?? false);
 		} catch {
-			shouldRequirePin = true;
+			shouldRequirePin = false;
 		}
 		if (!shouldRequirePin) {
 			return null;

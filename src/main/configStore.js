@@ -1,13 +1,14 @@
 import Store from "electron-store";
 
 const DEFAULT_APP_CONFIG = {
+	performanceMode: "STANDARD",
 	currencyCode: "EGP",
 	currencySymbol: "E£",
 	scannerMode: "HID",
 	printerMode: "STANDARD",
 	preferredPrinterName: "",
 	thermalPaperSize: "80mm",
-	taxEnabled: true,
+	taxEnabled: false,
 	taxName: "Sales Tax",
 	taxRate: 14,
 	discountAlertThresholdPercent: 20,
@@ -18,7 +19,7 @@ const DEFAULT_APP_CONFIG = {
 	receiptFooter: "Device issues? We are here to help.",
 	receiptShowCashier: true,
 	receiptShowCustomer: true,
-	reportSchedulerEnabled: false,
+	reportSchedulerEnabled: true,
 	reportSchedulerDaily: true,
 	reportSchedulerMonthly: true,
 	reportSchedulerPath: "",
@@ -30,7 +31,7 @@ const DEFAULT_APP_CONFIG = {
 	databaseLastBackupAt: "",
 	purchasingMonthlyBudget: 0,
 	cashierOwnInvoicesOnly: true,
-	refundPinConfirmationEnabled: true,
+	refundPinConfirmationEnabled: false,
 	electronicWalletWithdrawalPolicy: "NET_AMOUNT",
 	reportThresholdCashDifferenceRiskAmount: 100,
 	reportThresholdExpenseRatioWatchPercent: 45,
@@ -139,6 +140,7 @@ export const updateAppConfig = (payload = {}) => {
 		asTrimmed(payload.currencySymbol || current.currencySymbol) ||
 		(nextCurrencyCode === "EGP" ? "E£" : nextCurrencyCode);
 	const next = {
+		performanceMode: toEnum(payload.performanceMode, ["STANDARD", "LOW_RESOURCE"], current.performanceMode),
 		currencyCode: nextCurrencyCode,
 		currencySymbol: nextCurrencySymbol,
 		scannerMode: toEnum(payload.scannerMode, ["HID", "WEBCAM"], current.scannerMode),

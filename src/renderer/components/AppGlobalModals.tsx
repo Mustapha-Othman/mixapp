@@ -1,5 +1,4 @@
-import { BrowserMultiFormatReader, type IScannerControls } from "@zxing/browser";
-import { BarcodeFormat, DecodeHintType } from "@zxing/library";
+import type { IScannerControls } from "@zxing/browser";
 import { Mail, MapPin, MessageCircle, Phone, Play, PlusCircle, Save, ThumbsUpIcon, User, X } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Select, { type MultiValue } from "react-select";
@@ -254,19 +253,6 @@ const generateSkuFromName = (value: string) => {
 	for (let i = 0; i < SKU_RAND_LEN; i++) rand += SKU_RAND_CHARS[Math.floor(Math.random() * SKU_RAND_CHARS.length)];
 	return `${prefix}-${rand}`;
 };
-
-const WEBCAM_SCANNER_FORMATS = [
-	BarcodeFormat.CODE_128,
-	BarcodeFormat.CODE_39,
-	BarcodeFormat.CODE_93,
-	BarcodeFormat.CODABAR,
-	BarcodeFormat.EAN_13,
-	BarcodeFormat.EAN_8,
-	BarcodeFormat.UPC_A,
-	BarcodeFormat.UPC_E,
-	BarcodeFormat.ITF,
-	BarcodeFormat.QR_CODE,
-];
 
 const WEBCAM_SCANNER_IGNORED_ERRORS = new Set(["NotFoundException", "ChecksumException", "FormatException"]);
 
@@ -566,7 +552,6 @@ function AppGlobalModals() {
 		loadExpenses,
 		loadSettingsLists,
 		refreshBootstrap,
-		loadSales,
 		money,
 		toNumber,
 		computedDiscount,
@@ -590,7 +575,6 @@ function AppGlobalModals() {
 			loadExpenses: state.actions.loadExpenses,
 			loadSettingsLists: state.actions.loadSettingsLists,
 			refreshBootstrap: state.actions.refreshBootstrap,
-			loadSales: state.actions.loadSales,
 			money: state.actions.money,
 			toNumber: state.actions.toNumber,
 			computedDiscount: state.actions.computedDiscount,
@@ -1023,14 +1007,21 @@ function AppGlobalModals() {
 			return;
 		}
 		let active = true;
-		const hints = new Map<DecodeHintType, unknown>();
-		hints.set(DecodeHintType.POSSIBLE_FORMATS, WEBCAM_SCANNER_FORMATS);
-		const reader = new BrowserMultiFormatReader(hints, {
-			delayBetweenScanAttempts: 30,
-			delayBetweenScanSuccess: 120,
-		});
-		void reader
-			.decodeFromConstraints(WEBCAM_SCANNER_CONSTRAINTS, videoElement, (result, error) => {
+		void Promise.all([import("@zxing/browser"), import("@zxing/library")]).then(([browser, library]) => {
+			if (!active) return;
+			const { BrowserMultiFormatReader } = browser;
+			const { BarcodeFormat, DecodeHintType } = library;
+			const hints = new Map();
+			hints.set(DecodeHintType.POSSIBLE_FORMATS, [
+				BarcodeFormat.CODE_128, BarcodeFormat.CODE_39, BarcodeFormat.CODE_93, BarcodeFormat.CODABAR,
+				BarcodeFormat.EAN_13, BarcodeFormat.EAN_8, BarcodeFormat.UPC_A, BarcodeFormat.UPC_E,
+				BarcodeFormat.ITF, BarcodeFormat.QR_CODE,
+			]);
+			const reader = new BrowserMultiFormatReader(hints, {
+				delayBetweenScanAttempts: 30,
+				delayBetweenScanSuccess: 120,
+			});
+			return reader.decodeFromConstraints(WEBCAM_SCANNER_CONSTRAINTS, videoElement, (result, error) => {
 				if (!active) {
 					return;
 				}
@@ -1073,6 +1064,7 @@ function AppGlobalModals() {
 				addToast("error", t("sales.unableToStartCameraScanner"));
 				setIsInventoryScannerOpen(false);
 			});
+		}).catch(() => undefined);
 
 		return () => {
 			active = false;
@@ -1800,7 +1792,6 @@ function AppGlobalModals() {
 			setPosDebitPaidAmount("");
 			setPosDebitDueDate("");
 			setLoyaltyRedeemPoints("0");
-			await Promise.all([loadSales(), loadInventory(500), loadInvoices(), refreshBootstrap(), refreshLowStock()]);
 		}, t("sales.saleFinalized"));
 	}, [
 		addToast,
@@ -1834,11 +1825,6 @@ function AppGlobalModals() {
 		setPosDebitEnabled,
 		setPosDebitPaidAmount,
 		setPosDebitDueDate,
-		loadSales,
-		loadInventory,
-		loadInvoices,
-		refreshBootstrap,
-		refreshLowStock,
 	]);
 
 	const printLastSaleReceipt = useCallback(() => {

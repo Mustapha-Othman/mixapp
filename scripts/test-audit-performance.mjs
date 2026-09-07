@@ -22,6 +22,8 @@ const run = async () => {
 	await app.whenReady();
 	database = await import("../src/database.js");
 	await database.initializeDatabase({ backupBeforeMigration: false });
+	const fastPathReport = await database.initializeDatabase({ backupBeforeMigration: false });
+	assert.equal(fastPathReport.maintenanceMode, "fast");
 	const prisma = await database.getPrismaClient();
 	const user = await prisma.appUser.findFirst({ where: { role: "ADMIN" } });
 	assert.ok(user, "default admin should exist");
@@ -34,6 +36,10 @@ const run = async () => {
 	assert.ok(bootstrapResponse.dashboard.topRow, "bootstrap should include the financial dashboard top row");
 	assert.ok(bootstrapResponse.dashboard.middleRow, "bootstrap should include the financial dashboard middle row");
 	assert.ok(bootstrapResponse.dashboard.bottomRow, "bootstrap should include the financial dashboard bottom row");
+	assert.ok(Array.isArray(bootstrapResponse.lowStockPreview), "bootstrap should include low-stock preview rows");
+	const dashboardFocus = await database.getDashboardFocus();
+	assert.ok(dashboardFocus.activeDebts, "dashboard focus should include active debts");
+	assert.ok(Array.isArray(dashboardFocus.openRepairs), "dashboard focus should include repair rows");
 	const timestamp = toSqliteTimestamp(new Date());
 	const insert = async (action, newValue = null, details = null) =>
 		prisma.$executeRawUnsafe(

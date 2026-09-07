@@ -21,25 +21,10 @@ import {
 	Users,
 	Wrench,
 } from "lucide-react";
-import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, memo, useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import {
-	Bar,
-	BarChart,
-	CartesianGrid,
-	Cell,
-	Line,
-	LineChart,
-	Pie,
-	PieChart,
-	ResponsiveContainer,
-	Tooltip,
-	XAxis,
-	YAxis,
-} from "recharts";
 import { useShallow } from "zustand/react/shallow";
 import type {
-	AppConfig,
 	DashboardOverview,
 	DebtListResult,
 	InventoryItem,
@@ -55,6 +40,10 @@ import { useInventoryStore } from "../stores/inventoryStore";
 import { useOperationsStore } from "../stores/operationsStore";
 import { useUiStore } from "../stores/uiStore";
 import { type DashboardIcon, EmptyState, MetricCard, Section } from "./dashboard/DashboardPrimitives";
+
+const RevenueChart = lazy(() => import("./dashboard/DashboardCharts").then((module) => ({ default: module.RevenueChart })));
+const StatusPieChart = lazy(() => import("./dashboard/DashboardCharts").then((module) => ({ default: module.StatusPieChart })));
+const ProfitChart = lazy(() => import("./dashboard/DashboardCharts").then((module) => ({ default: module.ProfitChart })));
 
 type BusinessStatusLevel = "critical" | "warning" | "healthy";
 type AlertLevel = "critical" | "warning" | "info" | "success";
@@ -187,116 +176,19 @@ function DashboardPage() {
 			openCreateCustomerModal: state.actions.openCreateCustomerModal,
 		})),
 	);
-	const [appConfig, setAppConfig] = useState<AppConfig | null>(null);
+	const appConfig = useOperationsStore((state) => state.appConfig);
+	const isLowResource = appConfig?.performanceMode === "LOW_RESOURCE";
 	const [focusData, setFocusData] = useState<DashboardFocusData>(EMPTY_FOCUS_DATA);
 
 	useEffect(() => {
 		let active = true;
-		void api.appConfig
-			.get()
-			.then((payload: AppConfig) => {
-				if (active) {
-					setAppConfig(payload);
-				}
-			})
-			.catch(() => {
-				if (active) {
-					setAppConfig(null);
-				}
-			});
-		return () => {
-			active = false;
-		};
-	}, [api]);
-
-	useEffect(() => {
-		let active = true;
 		const loadFocusData = async () => {
-			const [
-				activeDebts,
-				overdueDebtsOwedToMe,
-				overdueDebtsIOwe,
-				upcomingDebtsOwedToMe,
-				upcomingDebtsIOwe,
-				openRepairs,
-				invoices,
-			] = await Promise.allSettled([
-				api.debts?.getAll?.({
-					scope: "ACTIVE",
-					status: "OPEN",
-					remainingOnly: true,
-					page: 1,
-					pageSize: 6,
-					sortBy: "dueDate",
-					sortOrder: "asc",
-				}),
-				api.debts?.getAll?.({
-					scope: "OVERDUE",
-					debtType: "OWED_TO_ME",
-					remainingOnly: true,
-					page: 1,
-					pageSize: 1,
-					sortBy: "dueDate",
-					sortOrder: "asc",
-				}),
-				api.debts?.getAll?.({
-					scope: "OVERDUE",
-					debtType: "OWE",
-					remainingOnly: true,
-					page: 1,
-					pageSize: 1,
-					sortBy: "dueDate",
-					sortOrder: "asc",
-				}),
-				api.debts?.getAll?.({
-					scope: "UPCOMING",
-					debtType: "OWED_TO_ME",
-					upcomingDays: 7,
-					remainingOnly: true,
-					page: 1,
-					pageSize: 1,
-					sortBy: "dueDate",
-					sortOrder: "asc",
-				}),
-				api.debts?.getAll?.({
-					scope: "UPCOMING",
-					debtType: "OWE",
-					upcomingDays: 7,
-					remainingOnly: true,
-					page: 1,
-					pageSize: 1,
-					sortBy: "dueDate",
-					sortOrder: "asc",
-				}),
-				api.repairs?.getAll?.({
-					page: 1,
-					pageSize: 8,
-				}),
-				api.invoices?.getAll?.({
-					page: 1,
-					pageSize: 6,
-					sortBy: "createdAt",
-					sortOrder: "desc",
-				}),
-			]);
-			if (!active) {
-				return;
+			try {
+				const payload = await api.dashboard.getFocus();
+				if (active) setFocusData(payload);
+			} catch {
+				if (active) setFocusData(EMPTY_FOCUS_DATA);
 			}
-			setFocusData({
-				activeDebts: activeDebts.status === "fulfilled" ? activeDebts.value || null : null,
-				overdueDebtsOwedToMe: overdueDebtsOwedToMe.status === "fulfilled" ? overdueDebtsOwedToMe.value || null : null,
-				overdueDebtsIOwe: overdueDebtsIOwe.status === "fulfilled" ? overdueDebtsIOwe.value || null : null,
-				upcomingDebtsOwedToMe:
-					upcomingDebtsOwedToMe.status === "fulfilled" ? upcomingDebtsOwedToMe.value || null : null,
-				upcomingDebtsIOwe: upcomingDebtsIOwe.status === "fulfilled" ? upcomingDebtsIOwe.value || null : null,
-				openRepairs:
-					openRepairs.status === "fulfilled"
-						? (openRepairs.value?.rows || []).filter(
-								(repair: RepairJob) => repair.status !== "DELIVERED" && repair.status !== "CANCELLED",
-							)
-						: [],
-				recentInvoices: invoices.status === "fulfilled" ? invoices.value?.rows || [] : [],
-			});
 		};
 		void loadFocusData();
 		return () => {
@@ -810,32 +702,24 @@ function DashboardPage() {
 					subtitle={text("Current month against previous month", "الشهر الحالي مقارنة بالسابق")}
 					icon={LineChartIcon}
 				>
-					<div className="h-72">
-						<ResponsiveContainer width="100%" height="100%">
-							<LineChart data={derived.revenueRows}>
-								<CartesianGrid strokeDasharray="3 3" stroke={chartGridColor} />
-								<XAxis dataKey="day" tick={{ fill: chartTextColor, fontSize: 12 }} />
-								<YAxis tick={{ fill: chartTextColor, fontSize: 12 }} width={48} />
-								<Tooltip />
-								<Line
-									type="monotone"
-									dataKey="thisMonth"
-									name={text("This month", "هذا الشهر")}
-									stroke="#6366f1"
-									strokeWidth={3}
-									dot={false}
-								/>
-								<Line
-									type="monotone"
-									dataKey="lastMonth"
-									name={text("Last month", "الشهر السابق")}
-									stroke="#22c55e"
-									strokeWidth={2}
-									dot={false}
-								/>
-							</LineChart>
-						</ResponsiveContainer>
-					</div>
+					{isLowResource ? (
+						<div className="space-y-2">
+							{derived.revenueRows.slice(-7).map((row) => (
+								<div key={row.day} className="flex items-center justify-between rounded border border-(--border) bg-(--bg) px-3 py-2 text-xs">
+									<span className="text-(--subtle)">{row.day}</span>
+									<span className="font-bold text-(--text)">{money(row.thisMonth)} / {money(row.lastMonth)}</span>
+								</div>
+							))}
+						</div>
+					) : (
+					<RevenueChart
+						rows={derived.revenueRows}
+						textColor={chartTextColor}
+						gridColor={chartGridColor}
+						thisLabel={text("This month", "هذا الشهر")}
+						lastLabel={text("Last month", "الشهر السابق")}
+					/>
+					)}
 				</Section>
 
 				<Section
@@ -997,18 +881,8 @@ function DashboardPage() {
 					subtitle={text("Cash, repair exposure, and stock risk", "النقدية ومخاطر الصيانة والمخزون")}
 					icon={BarChart3}
 				>
-					<div className="grid grid-cols-[120px_1fr] items-center gap-4">
-						<div className="h-32">
-							<ResponsiveContainer width="100%" height="100%">
-								<PieChart>
-									<Pie data={statusPieData} innerRadius={36} outerRadius={58} dataKey="value" stroke="none">
-										{statusPieData.map((entry) => (
-											<Cell key={entry.name} fill={STATUS_COLORS[entry.level]} />
-										))}
-									</Pie>
-								</PieChart>
-							</ResponsiveContainer>
-						</div>
+					<div className={isLowResource ? "space-y-2" : "grid grid-cols-[120px_1fr] items-center gap-4"}>
+						{!isLowResource ? <StatusPieChart rows={statusPieData} colors={STATUS_COLORS} /> : null}
 						<div className="space-y-2">
 							{statusRows.map((row) => (
 								<div key={row.key} className="rounded-lg border border-(--border) bg-(--bg) p-2">
@@ -1035,31 +909,32 @@ function DashboardPage() {
 						subtitle={text("Month-to-date operating signal", "مؤشر تشغيلي للشهر الحالي")}
 						icon={TrendingDown}
 					>
-						<div className="h-64">
-							<ResponsiveContainer width="100%" height="100%">
-								<BarChart
-									data={[
-										{
-											name: text("Current", "الحالي"),
-											profit: derived.monthProfit,
-											expenses: derived.monthExpenses,
-										},
-										{
-											name: text("Previous", "السابق"),
-											profit: derived.lastMonthProfit,
-											expenses: derived.lastMonthExpenses,
-										},
-									]}
-								>
-									<CartesianGrid strokeDasharray="3 3" stroke={chartGridColor} />
-									<XAxis dataKey="name" tick={{ fill: chartTextColor, fontSize: 12 }} />
-									<YAxis tick={{ fill: chartTextColor, fontSize: 12 }} width={48} />
-									<Tooltip />
-									<Bar dataKey="profit" name={text("Profit", "الأرباح")} fill="#22c55e" radius={[6, 6, 0, 0]} />
-									<Bar dataKey="expenses" name={text("Expenses", "المصروفات")} fill="#f59e0b" radius={[6, 6, 0, 0]} />
-								</BarChart>
-							</ResponsiveContainer>
+					{isLowResource ? (
+						<div className="grid grid-cols-2 gap-3">
+							{[
+								[text("Profit", "الأرباح"), derived.monthProfit],
+								[text("Expenses", "المصروفات"), derived.monthExpenses],
+								[text("Previous profit", "ربح سابق"), derived.lastMonthProfit],
+								[text("Previous expenses", "مصروفات سابقة"), derived.lastMonthExpenses],
+							].map(([label, value]) => (
+								<div key={`${label}`} className="rounded border border-(--border) bg-(--bg) p-3">
+									<p className="text-(--subtle) text-xs">{label}</p>
+									<p className="mt-1 font-black text-(--text) text-lg">{money(value)}</p>
+								</div>
+							))}
 						</div>
+					) : (
+						<ProfitChart
+							rows={[
+								{ name: text("Current", "الحالي"), profit: derived.monthProfit, expenses: derived.monthExpenses },
+								{ name: text("Previous", "السابق"), profit: derived.lastMonthProfit, expenses: derived.lastMonthExpenses },
+							]}
+							textColor={chartTextColor}
+							gridColor={chartGridColor}
+							profitLabel={text("Profit", "الأرباح")}
+							expensesLabel={text("Expenses", "المصروفات")}
+						/>
+					)}
 					</Section>
 				) : null}
 

@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld("api", {
 		generateChallenge: (activationCode = "") => invoke("api:license:generateChallenge", { activationCode }),
 		saveChallenge: (activationCode = "") => invoke("api:license:saveChallenge", { activationCode }),
 		importLicense: (filePath) => invoke("api:license:import", { filePath }),
+		contactSupport: () => invoke("api:license:contactSupport"),
 		clear: (pin) => invoke("api:license:clear", { pin }),
 	},
 	app: {
@@ -31,6 +32,7 @@ contextBridge.exposeInMainWorld("api", {
 	},
 	dashboard: {
 		getOverview: () => invoke("api:dashboard:getOverview"),
+		getFocus: () => invoke("api:dashboard:getFocus"),
 	},
 	customers: {
 		getAll: (filters = {}) => invoke("api:customers:getAll", filters),
@@ -97,6 +99,7 @@ contextBridge.exposeInMainWorld("api", {
 		createAdjustment: (payload = {}) => invoke("api:inventory:createAdjustment", payload),
 		createDamagedStock: (payload = {}) => invoke("api:inventory:createDamagedStock", payload),
 		getLowStock: () => invoke("api:inventory:getLowStock"),
+		getLowStockSummary: (payload = {}) => invoke("api:inventory:getLowStockSummary", payload),
 		getInventoryAdjustments: (filters = {}) => invoke("api:inventory:getInventoryAdjustments", filters),
 		getDamagedStock: (filters = {}) => invoke("api:inventory:getDamagedStock", filters),
 		getAdjustments: (filters = {}) => invoke("api:inventory:getAdjustments", filters),
@@ -280,6 +283,7 @@ contextBridge.exposeInMainWorld("api", {
 		delete: (id) => invoke("api:suppliers:delete", { id }),
 	},
 	system: {
+		whenReady: () => invoke("api:system:whenReady"),
 		getDatabasePath: () => invoke("api:system:getDatabasePath"),
 		getPrinters: () => invoke("api:system:getPrinters"),
 		setMenuLanguage: (language) => invoke("api:system:setMenuLanguage", { language }),

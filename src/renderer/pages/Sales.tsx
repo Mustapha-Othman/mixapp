@@ -1,6 +1,4 @@
-import { BrowserMultiFormatReader, type IScannerControls } from "@zxing/browser";
-import { BarcodeFormat, DecodeHintType } from "@zxing/library";
-import JsBarcode from "jsbarcode";
+import type { IScannerControls } from "@zxing/browser";
 import {
 	AlertTriangle,
 	Banknote,
@@ -55,19 +53,6 @@ import {
 	posCalculatorReducer,
 	type PosCalculatorAction,
 } from "../utils/posCalculator";
-
-const SCANNER_FORMATS = [
-	BarcodeFormat.CODE_128,
-	BarcodeFormat.CODE_39,
-	BarcodeFormat.CODE_93,
-	BarcodeFormat.CODABAR,
-	BarcodeFormat.EAN_13,
-	BarcodeFormat.EAN_8,
-	BarcodeFormat.UPC_A,
-	BarcodeFormat.UPC_E,
-	BarcodeFormat.ITF,
-	BarcodeFormat.QR_CODE,
-];
 
 const SCANNER_IGNORED_ERRORS = new Set(["NotFoundException", "ChecksumException", "FormatException"]);
 
@@ -513,18 +498,21 @@ function SalesPage() {
 		if (!labelItem || !barcodeCanvasRef.current) return;
 		const sourceCode = labelItem.barcode || labelItem.sku;
 		if (!sourceCode) return;
-		try {
-			JsBarcode(barcodeCanvasRef.current, sourceCode, {
-				format: sourceCode.length === 13 ? "EAN13" : "CODE128",
-				width: 2,
-				height: 50,
-				displayValue: true,
-				fontSize: 14,
-				margin: 8,
-			});
-		} catch {
-			/* keep modal open */
-		}
+		void import("jsbarcode").then(({ default: JsBarcode }) => {
+			if (!barcodeCanvasRef.current) return;
+			try {
+				JsBarcode(barcodeCanvasRef.current, sourceCode, {
+					format: sourceCode.length === 13 ? "EAN13" : "CODE128",
+					width: 2,
+					height: 50,
+					displayValue: true,
+					fontSize: 14,
+					margin: 8,
+				});
+			} catch {
+				/* keep modal open */
+			}
+		});
 	}, [labelItem]);
 
 	useEffect(() => {
@@ -571,14 +559,21 @@ function SalesPage() {
 			return;
 		}
 		let active = true;
-		const hints = new Map<DecodeHintType, unknown>();
-		hints.set(DecodeHintType.POSSIBLE_FORMATS, SCANNER_FORMATS);
-		const reader = new BrowserMultiFormatReader(hints, {
-			delayBetweenScanAttempts: 30,
-			delayBetweenScanSuccess: 120,
-		});
-		void reader
-			.decodeFromConstraints(SCANNER_CONSTRAINTS, videoElement, (result, error) => {
+		void Promise.all([import("@zxing/browser"), import("@zxing/library")]).then(([browser, library]) => {
+			if (!active) return;
+			const { BrowserMultiFormatReader } = browser;
+			const { BarcodeFormat, DecodeHintType } = library;
+			const hints = new Map();
+			hints.set(DecodeHintType.POSSIBLE_FORMATS, [
+				BarcodeFormat.CODE_128, BarcodeFormat.CODE_39, BarcodeFormat.CODE_93, BarcodeFormat.CODABAR,
+				BarcodeFormat.EAN_13, BarcodeFormat.EAN_8, BarcodeFormat.UPC_A, BarcodeFormat.UPC_E,
+				BarcodeFormat.ITF, BarcodeFormat.QR_CODE,
+			]);
+			const reader = new BrowserMultiFormatReader(hints, {
+				delayBetweenScanAttempts: 30,
+				delayBetweenScanSuccess: 120,
+			});
+			return reader.decodeFromConstraints(SCANNER_CONSTRAINTS, videoElement, (result, error) => {
 				if (!active) {
 					return;
 				}
@@ -630,6 +625,7 @@ function SalesPage() {
 				addToast("error", t("sales.unableToStartCameraScanner"));
 				setIsPosScannerModalOpen(false);
 			});
+		}).catch(() => undefined);
 		return () => {
 			active = false;
 			scannerControlsRef.current?.stop();
@@ -2018,7 +2014,8 @@ function SalesPage() {
 									barcode: labelItem?.barcode || null,
 								})
 								.catch(() => undefined)
-								.finally(() => {
+								.finally(async () => {
+									const { default: JsBarcode } = await import("jsbarcode");
 									if (!barcodeCanvasRef.current) return;
 									const wrapper = document.createElement("div");
 									wrapper.className = "print-only-content";

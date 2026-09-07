@@ -5,7 +5,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { pathToFileURL } from "node:url";
-import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, shell } from "electron";
 
 import JsBarcode from "jsbarcode";
 import Papa from "papaparse";
@@ -13,6 +13,7 @@ import Papa from "papaparse";
 const APP_MODULE_STARTED_AT = performance.now();
 const IPC_WARNING_MS = 200;
 const REPORT_WARNING_MS = 1000;
+const LICENSE_SUPPORT_WHATSAPP = "201272797670";
 
 const shouldLogPerformance = () => !app.isPackaged || process.env.UNOLITESYSTEM_PERF_LOG === "1";
 
@@ -89,6 +90,7 @@ import {
 	getDatabaseFilePath,
 	getDebtById,
 	getDebts,
+	getDashboardFocus,
 	getElectronicProviderSettlements,
 	getElectronicServiceCatalog,
 	getElectronicServiceProviders,
@@ -108,6 +110,7 @@ import {
 	getInvoicePdfData,
 	getInvoices,
 	getLowStockItems,
+	getLowStockSummary,
 	getParkedSales,
 	getPosInventoryProducts,
 	getPurchaseOrders,
@@ -174,6 +177,7 @@ import { createUpdateService } from "./updateService.js";
 let mainWindow;
 let licenseManager;
 let updateService;
+let startupReadyPromise = Promise.resolve({ ready: true, maintenanceMode: "fast", timingsMs: {} });
 const MEDIA_PROTOCOL = "unolitesystem-media";
 const ALL_ROLES = ["ADMIN", "CASHIER", "TECHNICIAN"];
 const FRONT_OFFICE_ROLES = ["ADMIN", "CASHIER"];
@@ -1390,6 +1394,9 @@ const registerHandlers = () => {
 			const startedAt = performance.now();
 			const actorUsername = typeof payload?.username === "string" ? payload.username.trim() : null;
 			try {
+				if (channel !== "api:system:whenReady") {
+					await startupReadyPromise;
+				}
 				return await runWithAuditContext(
 					{
 						user: currentSessionUser || null,
@@ -1604,6 +1611,25 @@ const registerHandlers = () => {
 		},
 	);
 	register(
+		"api:license:contactSupport",
+		async () => {
+			const status = licenseManager?.getPublicStatus();
+			const machineHash = status?.machineHash || "unknown";
+			const message = [
+				"مرحبًا، أريد تفعيل Uno Lite System.",
+				`الجهاز: ${status?.machineLabel || "unknown-device"}`,
+				`بصمة الجهاز: ${machineHash}`,
+			].join("\n");
+			const url = `https://wa.me/${LICENSE_SUPPORT_WHATSAPP}?text=${encodeURIComponent(message)}`;
+			await shell.openExternal(url);
+			return { ok: true };
+		},
+		{
+			authRequired: false,
+			licenseRequired: false,
+		},
+	);
+	register(
 		"api:license:clear",
 		async (payload, { user }) => {
 			if (!licenseManager) {
@@ -1757,6 +1783,7 @@ const registerHandlers = () => {
 			roles: ALL_ROLES,
 		},
 	);
+	register("api:dashboard:getFocus", () => getDashboardFocus(), { roles: ALL_ROLES });
 
 	register("api:customers:getAll", (filters) => getCustomers(filters), {
 		roles: ALL_ROLES,
@@ -2065,6 +2092,9 @@ const registerHandlers = () => {
 	register("api:inventory:createAdjustment", (payload) => createInventoryAdjustment(payload), { roles: ADMIN_ONLY });
 	register("api:inventory:createDamagedStock", (payload) => createDamagedStock(payload), { roles: ADMIN_ONLY });
 	register("api:inventory:getLowStock", () => getLowStockItems(), {
+		roles: ALL_ROLES,
+	});
+	register("api:inventory:getLowStockSummary", (payload) => getLowStockSummary(payload || {}), {
 		roles: ALL_ROLES,
 	});
 	register("api:inventory:getInventoryAdjustments", (filters) => getInventoryAdjustments(filters), {
@@ -2566,6 +2596,24 @@ const registerHandlers = () => {
 		filters: payload.filters || {},
 	});
 
+	const capReportViewRows = (report) => {
+		const viewMeta = { rowLimit: 250, tables: {} };
+		const visit = (value, path = "report") => {
+			if (Array.isArray(value)) {
+				if (value.length > 250 && value.every((row) => row && typeof row === "object" && !Array.isArray(row))) {
+					viewMeta.tables[path] = { totalRows: value.length, returnedRows: 250, truncated: true };
+					return value.slice(0, 250).map((row, index) => visit(row, `${path}[${index}]`));
+				}
+				return value.map((item, index) => visit(item, `${path}[${index}]`));
+			}
+			if (!value || typeof value !== "object") return value;
+			return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, visit(item, `${path}.${key}`)]));
+		};
+		const capped = visit(report);
+		if (Object.keys(viewMeta.tables).length < 1) return report;
+		return { ...capped, viewMeta };
+	};
+
 	const runReportView = async (reportType, payload, context) => {
 		if (!isReportAllowedForRole(reportType, context?.user?.role)) {
 			throw new Error("validation.notAllowedViewReport");
@@ -2589,7 +2637,7 @@ const registerHandlers = () => {
 				reportType,
 			}),
 		});
-		return report;
+		return capReportViewRows(report);
 	};
 	const REPORT_LICENSE_FEATURES = ["core", "reports"];
 
@@ -3067,6 +3115,11 @@ const registerHandlers = () => {
 	);
 
 	register(
+		"api:system:whenReady",
+		() => startupReadyPromise,
+		{ authRequired: false, licenseRequired: false },
+	);
+	register(
 		"api:system:getDatabasePath",
 		() => ({
 			path: getDatabaseFilePath(),
@@ -3255,14 +3308,40 @@ app.setAboutPanelOptions({
 app
 	.whenReady()
 	.then(async () => {
+		const startupStartedAt = performance.now();
 		registerMediaProtocol();
 		licenseManager = createLicenseManager();
-		await licenseManager.initialize();
 		updateService = createUpdateService({ backupDatabaseTo });
+		const licenseStartedAt = performance.now();
+		const databaseStartedAt = performance.now();
+		startupReadyPromise = Promise.all([
+			licenseManager.initialize().then(() => {
+				logPerformanceDuration("startup license-ready", licenseStartedAt, IPC_WARNING_MS);
+			}),
+			initializeDatabase().then((databaseReport) => {
+				logPerformanceDuration("startup database-ready", databaseStartedAt, IPC_WARNING_MS);
+				return databaseReport;
+			}),
+		]).then(([, databaseReport]) => {
+			const timingsMs = {
+				license: Math.round((performance.now() - licenseStartedAt) * 10) / 10,
+				database: Math.round((performance.now() - databaseStartedAt) * 10) / 10,
+				total: Math.round((performance.now() - startupStartedAt) * 10) / 10,
+			};
+			const result = {
+				ready: true,
+				maintenanceMode: databaseReport?.maintenanceMode || "full",
+				timingsMs,
+			};
+			if (shouldLogPerformance()) {
+				console.info(`[performance] startup-ready: ${JSON.stringify(result)}`);
+			}
+			return result;
+		});
 		registerHandlers();
-		await initializeDatabase();
 		createWindow();
 		createMenu();
+		await startupReadyPromise;
 
 		app.on("activate", () => {
 			if (BrowserWindow.getAllWindows().length === 0) {

@@ -88,7 +88,13 @@ export type AuthSession = {
 	user: AuthUser | null;
 };
 
-export type LicenseState = "ACTIVE" | "GRACE" | "EXPIRED" | "INVALID" | "UNLICENSED" | "UNCONFIGURED";
+export type LicenseState = "ACTIVE" | "GRACE" | "TRIAL" | "EXPIRED" | "INVALID" | "UNLICENSED" | "UNCONFIGURED";
+
+export type TrialSummary = {
+	startedAt: string;
+	expiresAt: string;
+	daysRemaining: number | null;
+};
 
 export type LicenseSummary = {
 	licenseId: string;
@@ -111,6 +117,7 @@ export type LicenseStatus = {
 	machineLabel: string;
 	enabledFeatures: string[];
 	license: LicenseSummary | null;
+	trial: TrialSummary | null;
 	reasonKey: string;
 	daysRemaining: number | null;
 	graceEndsAt: string | null;
@@ -562,6 +569,7 @@ export type PurchaseOrder = {
 };
 
 export type AppConfig = {
+	performanceMode: "STANDARD" | "LOW_RESOURCE";
 	shopName?: string;
 	currencyCode: string;
 	currencySymbol: string;
@@ -1119,6 +1127,7 @@ export type BootstrapPayload = {
 	settings: AppSettings;
 	dashboard: DashboardOverview;
 	lowStockCount: number;
+	lowStockPreview: InventoryItem[];
 	setupRequired: boolean;
 	enums: {
 		repairStatus: RepairStatus[];
@@ -1411,6 +1420,7 @@ export type UnoLiteSystemApi = {
 					status: LicenseStatus;
 			  }
 		>;
+		contactSupport: () => Promise<{ ok: boolean }>;
 		clear: (pin?: string) => Promise<{ ok: boolean }>;
 	};
 	app: {
@@ -1448,6 +1458,15 @@ export type UnoLiteSystemApi = {
 	};
 	dashboard: {
 		getOverview: () => Promise<DashboardOverview>;
+		getFocus: () => Promise<{
+			activeDebts: DebtListResult | null;
+			overdueDebtsOwedToMe: DebtListResult | null;
+			overdueDebtsIOwe: DebtListResult | null;
+			upcomingDebtsOwedToMe: DebtListResult | null;
+			upcomingDebtsIOwe: DebtListResult | null;
+			openRepairs: RepairJob[];
+			recentInvoices: Invoice[];
+		}>;
 	};
 	customers: {
 		getAll: (filters?: Filters) => Promise<ApiListResult<Customer>>;
@@ -1553,6 +1572,7 @@ export type UnoLiteSystemApi = {
 		createAdjustment: (payload: InventoryCountAdjustmentInput) => Promise<InventoryAdjustmentRow>;
 		createDamagedStock: (payload: DamagedStockInput) => Promise<DamagedStockRow>;
 		getLowStock: () => Promise<InventoryItem[]>;
+		getLowStockSummary: (payload?: { limit?: number }) => Promise<{ count: number; rows: InventoryItem[] }>;
 		getInventoryAdjustments: (filters?: Filters) => Promise<ApiListResult<InventoryAdjustmentRow>>;
 		getDamagedStock: (filters?: Filters) => Promise<ApiListResult<DamagedStockRow>>;
 		getAdjustments: (filters?: Filters) => Promise<ApiListResult<StockAdjustment>>;
@@ -1860,6 +1880,11 @@ export type UnoLiteSystemApi = {
 		delete: (id: number) => Promise<{ ok: boolean }>;
 	};
 	system: {
+		whenReady: () => Promise<{
+			ready: true;
+			maintenanceMode: "fast" | "full";
+			timingsMs: { license?: number; database?: number; total?: number };
+		}>;
 		getDatabasePath: () => Promise<{ path: string }>;
 		getPrinters: () => Promise<SystemPrinter[]>;
 		setMenuLanguage: (language: "ar" | "en") => Promise<{ ok: boolean; language: "ar" | "en" }>;

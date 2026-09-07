@@ -223,6 +223,7 @@ const flattenScalars = (value: JsonValue, prefix = "", output: Array<{ key: stri
 	}
 	if (typeof value === "object") {
 		for (const [key, nested] of Object.entries(value as JsonRecord)) {
+			if (key === "viewMeta") continue;
 			flattenScalars(nested, prefix ? `${prefix}.${key}` : key, output);
 		}
 		return output;
@@ -245,6 +246,7 @@ const collectTables = (value: JsonValue, prefix = "", output: Array<{ key: strin
 		return output;
 	}
 	for (const [key, nested] of Object.entries(value as JsonRecord)) {
+		if (key === "viewMeta") continue;
 		collectTables(nested, prefix ? `${prefix}.${key}` : key, output);
 	}
 	return output;
@@ -1718,7 +1720,7 @@ function ReportsPage() {
 	};
 
 	const renderChart = (chart: ChartSection | null) => {
-		if (!chart) {
+		if (!chart || document.documentElement.dataset.performance === "LOW_RESOURCE") {
 			return null;
 		}
 		const chartRows = chart.rows.map((row) => ({
@@ -1827,8 +1829,19 @@ function ReportsPage() {
 
 		const summaryItems = flattenScalars(detailPayload).slice(0, 18);
 		const tables = collectTables(detailPayload).slice(0, 4);
+		const viewMeta = (detailPayload as JsonRecord).viewMeta as JsonRecord | undefined;
+		const truncatedTable = Object.values((viewMeta?.tables as JsonRecord) || {})[0] as
+			| { totalRows?: number; returnedRows?: number; truncated?: boolean }
+			| undefined;
 		return (
 			<div className="space-y-4">
+				{truncatedTable?.truncated ? (
+					<div className={cn(PANEL_MUTED, "p-3 text-(--muted) text-xs")}>
+						{isRtl
+							? `يتم عرض أول ${truncatedTable.returnedRows || 250} صفًا من أصل ${truncatedTable.totalRows || 0}. التصدير يحتفظ بكل الصفوف.`
+							: `Showing the first ${truncatedTable.returnedRows || 250} of ${truncatedTable.totalRows || 0} rows. Exports include all rows.`}
+					</div>
+				) : null}
 				{summaryItems.length > 0 ? (
 					<div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
 						{summaryItems.map((item) => (

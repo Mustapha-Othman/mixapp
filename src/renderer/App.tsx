@@ -7,6 +7,7 @@ import {
 	GlobeX,
 	Import,
 	Info,
+	MessageCircle,
 	RefreshCcw,
 } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -501,7 +502,7 @@ export default function App() {
 		useShallow((state) => ({
 			bootstrap: state.bootstrap,
 			dashboard: state.dashboard,
-			lowStockCount: state.lowStockItems.length,
+			lowStockCount: state.lowStockCount,
 		})),
 	);
 	const {
@@ -584,9 +585,13 @@ export default function App() {
 			requestQuickAction: state.requestQuickAction,
 		})),
 	);
-	const money = (value: unknown) =>
-		uiLanguage === "ar"
-			? new Intl.NumberFormat("ar-EG", {
+	const moneyFormattersRef = useRef(new Map<string, Intl.NumberFormat>());
+	const money = useCallback(
+		(value: unknown) => {
+			const locale = uiLanguage === "ar" ? "ar-EG" : "en-US";
+			let formatter = moneyFormattersRef.current.get(locale);
+			if (!formatter) {
+				formatter = new Intl.NumberFormat(locale, {
 					style: "currency",
 					currency: "EGP",
 					currencyDisplay: "symbol",
@@ -596,18 +601,13 @@ export default function App() {
 					notation: "standard",
 					compactDisplay: "short",
 					numberingSystem: "latn",
-				}).format(toNumber(value))
-			: new Intl.NumberFormat("en-US", {
-					style: "currency",
-					currency: "EGP",
-					currencyDisplay: "symbol",
-					minimumFractionDigits: 0,
-					maximumFractionDigits: 2,
-					useGrouping: true,
-					notation: "standard",
-					compactDisplay: "short",
-					numberingSystem: "latn",
-				}).format(toNumber(value));
+				});
+				moneyFormattersRef.current.set(locale, formatter);
+			}
+			return formatter.format(toNumber(value));
+		},
+		[uiLanguage],
+	);
 
 	const [runtimeAppConfig, setRuntimeAppConfig] = useState<AppConfig | null>(null);
 	const backupReminderShownForRef = useRef<string>("");
@@ -1228,6 +1228,15 @@ export default function App() {
 	}, [currentRoutePath, location.search, navigate, setPage]);
 
 	useEffect(() => {
+		const storedMode = window.localStorage.getItem("unolite.performanceMode");
+		const mode = runtimeAppConfig?.performanceMode || storedMode || "STANDARD";
+		document.documentElement.dataset.performance = mode;
+		if (runtimeAppConfig?.performanceMode) {
+			window.localStorage.setItem("unolite.performanceMode", runtimeAppConfig.performanceMode);
+		}
+	}, [runtimeAppConfig?.performanceMode]);
+
+	useEffect(() => {
 		if (!authSession.authenticated || !isAdmin || !runtimeAppConfig) {
 			return;
 		}
@@ -1308,6 +1317,8 @@ export default function App() {
 			}
 			useOperationsStore.getState().setBootstrap(payload);
 			useOperationsStore.getState().setDashboard(payload.dashboard);
+			useOperationsStore.getState().setLowStockItems(payload.lowStockPreview || []);
+			useOperationsStore.getState().setLowStockCount(payload.lowStockCount || 0);
 			setSettingsForm({
 			shopName: payload.settings.shopName || "",
 			address: payload.settings.address || "",
@@ -1328,7 +1339,7 @@ export default function App() {
 			});
 			setSessionAutoLockEnabled(appConfig ? Boolean(appConfig.sessionAutoLockEnabled) : false);
 			setSessionLockMinutes(appConfig ? Math.max(1, toNumber(appConfig.sessionLockMinutes, 10)) : 10);
-			setPosTaxEnabled(appConfig ? Boolean(appConfig.taxEnabled) : true);
+			setPosTaxEnabled(appConfig ? Boolean(appConfig.taxEnabled) : false);
 			setPosTaxRate(
 			`${
 				appConfig
@@ -1337,6 +1348,7 @@ export default function App() {
 			}`,
 			);
 			setRuntimeAppConfig(appConfig || null);
+			useOperationsStore.getState().setAppConfig(appConfig || null);
 			setIsSetupWizardOpen(role === "ADMIN" && payload.setupRequired);
 		});
 	};
@@ -1344,9 +1356,10 @@ export default function App() {
 	const refreshLowStock = async () => {
 		return runDedupedRequest("lowStock", "all", async () => {
 			const requestVersion = beginRequest("lowStock");
-			const rows = await api.inventory.getLowStock();
+			const summary = await api.inventory.getLowStockSummary({ limit: 5 });
 			if (isLatestRequest("lowStock", requestVersion)) {
-				useOperationsStore.getState().setLowStockItems(rows);
+				useOperationsStore.getState().setLowStockItems(summary.rows || []);
+				useOperationsStore.getState().setLowStockCount(Number(summary.count || 0));
 			}
 		});
 	};
@@ -1577,7 +1590,6 @@ export default function App() {
 			setAuthUsers([]);
 		}
 		useOperationsStore.getState().setReportData({});
-		await refreshLowStock();
 	};
 
 	const submitLogin = handleLoginSubmit((values) => {
@@ -1731,8 +1743,8 @@ export default function App() {
 				}
 			}
 			if (domains.has("inventory")) {
-				if (["inventory", "purchase-orders", "repair-detail", "pos"].includes(activePage)) {
-					addTask(dataRefreshRef.current.loadInventory(activePage === "pos" ? 500 : undefined));
+				if (["inventory", "purchase-orders", "repair-detail"].includes(activePage)) {
+					addTask(dataRefreshRef.current.loadInventory());
 				}
 				addTask(dataRefreshRef.current.refreshLowStock());
 				usePosStore.getState().triggerPosProductsRefresh();
@@ -1884,6 +1896,7 @@ export default function App() {
 		let isMounted = true;
 		const boot = async () => {
 			try {
+				await api.system.whenReady();
 				const license = await api.license.getStatus();
 				if (!isMounted) {
 					return;
@@ -2147,6 +2160,8 @@ export default function App() {
 	const licenseStateLabel =
 		licenseStatus?.state === "ACTIVE"
 			? t("license.state.active")
+			: licenseStatus?.state === "TRIAL"
+				? t("license.state.trial")
 			: licenseStatus?.state === "GRACE"
 				? t("license.state.gracePeriod")
 				: licenseStatus?.state === "EXPIRED"
@@ -2170,9 +2185,11 @@ export default function App() {
 							? t("license.reason.publicKeyMissing")
 							: licenseStatus?.reasonKey === "validation.licenseClockRollback"
 								? t("license.reason.clockRollback")
-								: licenseStatus?.reasonKey === "validation.licenseOfflineCheckInRequired"
+							: licenseStatus?.reasonKey === "validation.licenseOfflineCheckInRequired"
 									? t("license.reason.offlineCheckInRequired")
-									: t("license.reason.validationFailed");
+									: licenseStatus?.reasonKey === "validation.licenseTrialExpired"
+										? t("license.reason.trialExpired")
+										: t("license.reason.validationFailed");
 	const licenseView = (
 		<div className="appbg relative min-h-screen">
 			<div
@@ -2221,7 +2238,11 @@ export default function App() {
 					<div className="flex flex-wrap items-start justify-between gap-3">
 						<div>
 							<p className="text-[#6b7280] text-xs uppercase tracking-[0.2em]">{t("app.title")}</p>
-							<h1 className="mt-1 font-semibold text-[#f1f1f3] text-lg">{t("license.activationRequiredTitle")}</h1>
+							<h1 className="mt-1 font-semibold text-[#f1f1f3] text-lg">
+								{licenseStatus?.reasonKey === "validation.licenseTrialExpired"
+									? t("license.trialExpiredTitle")
+									: t("license.activationRequiredTitle")}
+							</h1>
 							<p className="mt-1 text-[#9ca3af] text-sm">{licenseReason}</p>
 						</div>
 						<span className="rounded-md border border-red-900 bg-red-600 px-3 py-1 font-bold text-white text-xs">
@@ -2265,6 +2286,14 @@ export default function App() {
 					<div className="mt-5 flex flex-wrap gap-2 text-md!">
 						<button
 							type="button"
+							onClick={() => void runTask(() => api.license.contactSupport(), t("license.toast.supportOpened"))}
+							className="flex items-center gap-2 rounded-xl border border-green-900 bg-green-600 px-3 py-2 font-bold text-white text-xs"
+						>
+							{t("license.contactSupport")}
+							<MessageCircle />
+						</button>
+						<button
+							type="button"
 							onClick={activateLicenseOnline}
 							className="flex items-center gap-2 rounded-xl border-yellow-900 bg-yellow-400 px-3 py-2 font-medium text-black text-xs"
 						>
@@ -2296,6 +2325,12 @@ export default function App() {
 							<RefreshCcw className="size-4" />
 						</button>
 					</div>
+
+					{licenseStatus?.trial ? (
+						<div className="rounded-lg border border-yellow-700/50 bg-yellow-500/10 p-3 text-sm text-yellow-200">
+							{t("license.trialRemaining").replace("{days}", `${licenseStatus.trial.daysRemaining ?? 0}`)}
+						</div>
+					) : null}
 
 					{licenseStatus?.license ? (
 						<div className="rounded-lg border border-[#2a2a35] bg-gray-900/10 p-3 text-main text-md! dark:bg-black dark:text-white">
@@ -2904,8 +2939,6 @@ export default function App() {
 			setIsPosFinalizeModalOpen(false);
 			setIsPosPostSaleModalOpen(false);
 
-			await Promise.all([loadSales(), loadInventory(500), loadInvoices(), refreshBootstrap(), refreshLowStock()]);
-
 			if (options.print && createdSale.invoice?.id) {
 				await api.invoices.print(createdSale.invoice.id, uiLanguage);
 			}
@@ -3339,6 +3372,18 @@ export default function App() {
 					isArabic={isArabic}
 					searchInputRef={searchInputRef}
 					onSearchChange={handleTopSearchChange}
+					trialNotice={
+						licenseStatus?.state === "TRIAL" && licenseStatus.trial
+							? {
+									label: t("license.trialRemaining").replace(
+										"{days}",
+										`${licenseStatus.trial.daysRemaining ?? 0}`,
+									),
+									onContact: () =>
+										void runTask(() => api.license.contactSupport(), t("license.toast.supportOpened")),
+							  }
+							: undefined
+					}
 				/>
 
 				<main className="app-shell-main page-swap min-h-0 flex-1 overflow-auto px-3 py-5">

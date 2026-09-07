@@ -72,6 +72,8 @@ const USER_ROLE_VALUES = ["ADMIN", "CASHIER", "TECHNICIAN"] as const satisfies r
 const isUserRole = (value: string): value is UserRole => USER_ROLE_VALUES.includes(value as UserRole);
 
 const isScannerMode = (value: string): value is AppConfig["scannerMode"] => value === "HID" || value === "WEBCAM";
+const isPerformanceMode = (value: string): value is AppConfig["performanceMode"] =>
+	value === "STANDARD" || value === "LOW_RESOURCE";
 const isPrinterMode = (value: string): value is AppConfig["printerMode"] => value === "STANDARD" || value === "THERMAL";
 const isThermalPaperSize = (value: string): value is AppConfig["thermalPaperSize"] =>
 	value === "58mm" || value === "80mm";
@@ -86,6 +88,12 @@ const toAppConfigUpdatePayload = (draft: SettingsAppConfigDraft | null): Partial
 	if (draft.scannerMode !== undefined) {
 		if (isScannerMode(draft.scannerMode)) payload.scannerMode = draft.scannerMode;
 		else delete payload.scannerMode;
+	}
+	if (draft.performanceMode !== undefined) {
+		if (isPerformanceMode(`${draft.performanceMode}`)) {
+			payload.performanceMode = `${draft.performanceMode}` as AppConfig["performanceMode"];
+		}
+		else delete payload.performanceMode;
 	}
 	if (draft.printerMode !== undefined) {
 		if (isPrinterMode(draft.printerMode)) payload.printerMode = draft.printerMode;
@@ -723,6 +731,11 @@ function SettingsPage() {
 				});
 			}
 			setAppConfig(updated);
+			useOperationsStore.getState().setAppConfig(updated);
+			if (updated?.performanceMode) {
+				window.localStorage.setItem("unolite.performanceMode", updated.performanceMode);
+				document.documentElement.dataset.performance = updated.performanceMode;
+			}
 			setAppConfigBaseline(JSON.stringify(updated || {}));
 			await refreshBootstrap();
 		}, t("settings.posConfigurationSaved"));
@@ -745,6 +758,7 @@ function SettingsPage() {
 							: Number(appConfig?.databaseBackupRetentionDays ?? 7),
 				});
 				setAppConfig(updated);
+				useOperationsStore.getState().setAppConfig(updated);
 				setAppConfigBaseline(JSON.stringify(updated || {}));
 			},
 			settingsText("Backup preferences saved.", "تم حفظ إعدادات النسخ الاحتياطي."),
@@ -868,6 +882,8 @@ function SettingsPage() {
 	const licenseStateLabel =
 		licenseStatus?.state === "ACTIVE" ? (
 			<span className="rounded-lg bg-green-500 px-3 py-0 text-sm! text-white">{t("license.state.active")}</span>
+		) : licenseStatus?.state === "TRIAL" ? (
+			<span className="rounded-full bg-yellow-500 px-2 py-1 text-sm! text-white">{t("license.state.trial")}</span>
 		) : licenseStatus?.state === "GRACE" ? (
 			<span className="rounded-full bg-yellow-500 px-2 py-1 text-sm! text-white">{t("license.state.gracePeriod")}</span>
 		) : licenseStatus?.state === "EXPIRED" ? (
@@ -896,7 +912,9 @@ function SettingsPage() {
 								? t("license.reason.clockRollback")
 								: licenseStatus?.reasonKey === "validation.licenseOfflineCheckInRequired"
 									? t("license.reason.offlineCheckInRequired")
-									: t("license.reason.validationFailed");
+									: licenseStatus?.reasonKey === "validation.licenseTrialExpired"
+										? t("license.reason.trialExpired")
+										: t("license.reason.validationFailed");
 	const localText = (en: string, ar: string) => (uiLanguage === "ar" ? ar : en);
 	const updatePercent =
 		updateProgress?.percent == null ? null : Math.max(0, Math.min(100, Math.round(updateProgress.percent)));
@@ -1201,6 +1219,25 @@ function SettingsPage() {
 								<div className="space-y-3 text-xs">
 									<h3 className="font-semibold text-[#f1f1f3] text-sm">{t("settings.posTaxScannerPrinter")}</h3>
 									<div className="grid grid-cols-1 gap-2 rounded border border-[#2a2a35] bg-[#0f0f10] p-3 md:grid-cols-2">
+										<label className="settingLabel md:col-span-2">
+											<p>{settingsText("Performance mode", "وضع أداء الأجهزة")}</p>
+											<select
+												value={`${appConfig?.performanceMode || "STANDARD"}`}
+												onChange={(event) =>
+													setAppConfig((prev) => ({ ...(prev || {}), performanceMode: event.target.value }))
+												}
+												className="w-full rounded border border-[#2a2a35] bg-main-black px-2 py-1"
+											>
+												<option value="STANDARD">{settingsText("Standard", "قياسي")}</option>
+												<option value="LOW_RESOURCE">{settingsText("Low-resource device", "الأجهزة الضعيفة")}</option>
+											</select>
+											<p className="text-[#6b7280] text-[11px]">
+												{settingsText(
+													"Disables heavy visual effects and charts while keeping all operations available.",
+													"يخفف المؤثرات والرسوم الثقيلة مع الحفاظ على كل العمليات.",
+												)}
+											</p>
+										</label>
 										<label className="settingLabel">
 											<p className="">{t("settings.scannerMode")}</p>
 											<select

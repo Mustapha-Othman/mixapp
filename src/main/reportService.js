@@ -102,8 +102,8 @@ export class ReportService {
 				`SELECT COALESCE(SUM("amount"), 0) as total
 				 FROM "Expense"
 				 WHERE "deletedAt" IS NULL
-				   AND datetime("paidAt") >= datetime(?)
-				   AND datetime("paidAt") <= datetime(?)`,
+				   AND "paidAt" >= ?
+				   AND "paidAt" <= ?`,
 				todayStart.toISOString(),
 				todayEnd.toISOString(),
 			),
@@ -111,8 +111,8 @@ export class ReportService {
 				`SELECT COALESCE(SUM(CASE WHEN type = 'EARN' THEN amount WHEN type = 'CLAWBACK' THEN -amount ELSE 0 END), 0) as amount
 				 FROM "EmployeeLedger"
 				 WHERE type IN ('EARN', 'CLAWBACK')
-				   AND datetime("createdAt") >= datetime(?)
-				   AND datetime("createdAt") <= datetime(?)`,
+				   AND "createdAt" >= ?
+				   AND "createdAt" <= ?`,
 				todayStart.toISOString(),
 				todayEnd.toISOString(),
 			),
@@ -181,8 +181,8 @@ export class ReportService {
 					 JOIN "SalePayment" sp ON sp."saleId" = s.id
 					 JOIN "InventoryItem" ii ON ii.id = si."inventoryItemId"
 					 WHERE s.status = 'COMPLETED'
-					   AND datetime(sp."createdAt") >= datetime(?)
-					   AND datetime(sp."createdAt") <= datetime(?)
+				   AND sp."createdAt" >= ?
+				   AND sp."createdAt" <= ?
 					 GROUP BY ii.id, ii.name, ii.sku
 					 ORDER BY unitsSold DESC
 					 LIMIT 5`,

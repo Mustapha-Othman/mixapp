@@ -12,6 +12,7 @@ const DATE_TIME_OPTIONS: Intl.DateTimeFormatOptions = {
 };
 
 const toLocale = (language: DateUiLanguage) => (language === "ar" ? "ar-EG" : "en-EG");
+const dateTimeFormatters = new Map<string, Intl.DateTimeFormat>();
 
 export const toValidDate = (value: DateInput): Date | null => {
 	if (value === null || value === undefined || value === "") {
@@ -42,5 +43,11 @@ export const formatHumanDateTime = (value: DateInput, language: DateUiLanguage =
 	if (!date) {
 		return fallback;
 	}
-	return new Intl.DateTimeFormat(toLocale(language), DATE_TIME_OPTIONS).format(date);
+	const locale = toLocale(language);
+	let formatter = dateTimeFormatters.get(locale);
+	if (!formatter) {
+		formatter = new Intl.DateTimeFormat(locale, DATE_TIME_OPTIONS);
+		dateTimeFormatters.set(locale, formatter);
+	}
+	return formatter.format(date);
 };

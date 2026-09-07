@@ -77,7 +77,7 @@ const LOYALTY_EARN_POINTS = 1;
 const LOYALTY_REDEEM_VALUE = 0.1;
 const DEFAULT_PRICE_CHANGE_REASON = "تغير سعر";
 const DEFAULT_INVENTORY_CATEGORIES = ["اكسيسوري", "قطع غيار", "مستلزمات", "أجهزة"];
-const CURRENT_DATABASE_SCHEMA_VERSION = 5;
+const CURRENT_DATABASE_SCHEMA_VERSION = 6;
 const MIGRATION_REPORTS_TABLE = "migration_reports";
 const SCHEMA_MIGRATIONS_TABLE = "schema_migrations";
 const REQUIRED_RUNTIME_TABLES = [
@@ -153,6 +153,12 @@ const REQUIRED_RUNTIME_COLUMNS = {
 	Debt: ["cancelled_at", "paid_at", "updated_at", "invoice_id"],
 	audit_logs: ["prev_hash", "entry_hash"],
 };
+const REQUIRED_RUNTIME_INDEXES = [
+	"EmployeeLedger_type_createdAt_idx",
+	"SalePayment_createdAt_idx",
+	"Expense_deletedAt_paidAt_idx",
+	"Invoice_deletedAt_status_createdAt_idx",
+];
 
 const APP_ENUMS = {
 	repairStatus: ["RECEIVED", "DIAGNOSING", "WAITING_PARTS", "IN_REPAIR", "READY", "DELIVERED", "CANCELLED"],
@@ -1195,6 +1201,14 @@ const tableExists = async (prisma, tableName) => {
 	return Array.isArray(rows) && rows.length > 0;
 };
 
+const indexExists = async (prisma, indexName) => {
+	const rows = await prisma.$queryRawUnsafe(
+		`SELECT name FROM sqlite_master WHERE type = 'index' AND name = ? LIMIT 1;`,
+		indexName,
+	);
+	return Array.isArray(rows) && rows.length > 0;
+};
+
 const getStoredSchemaVersion = async (prisma) => {
 	if (!(await tableExists(prisma, SCHEMA_MIGRATIONS_TABLE))) {
 		return null;
@@ -1226,6 +1240,11 @@ const databaseNeedsRuntimeMigration = async (prisma) => {
 			if (!(await hasColumn(prisma, tableName, columnName))) {
 				return true;
 			}
+		}
+	}
+	for (const indexName of REQUIRED_RUNTIME_INDEXES) {
+		if (!(await indexExists(prisma, indexName))) {
+			return true;
 		}
 	}
 	return false;
@@ -2611,6 +2630,7 @@ const ensureDebtReminderSchema = async (prisma) => {
 
 const ensurePerformanceIndexes = async (prisma) => {
 	const statements = [
+		`CREATE INDEX IF NOT EXISTS "EmployeeLedger_type_createdAt_idx" ON "EmployeeLedger"("type", "createdAt");`,
 		`CREATE INDEX IF NOT EXISTS "Customer_deletedAt_createdAt_idx" ON "Customer"("deletedAt", "createdAt");`,
 		`CREATE INDEX IF NOT EXISTS "Customer_deletedAt_name_idx" ON "Customer"("deletedAt", "name");`,
 		`CREATE INDEX IF NOT EXISTS "Customer_phone_idx" ON "Customer"("phone");`,
@@ -4715,6 +4735,7 @@ const ensureCurrentRuntimeSchema = async (prisma, { backupBeforeMigration = true
 export const initializeDatabase = async ({
 	restoreMissingSchemaFromBootstrap = true,
 	backupBeforeMigration = true,
+	forceMaintenance = false,
 } = {}) => {
 	const runtimePath = getRuntimeDatabasePath();
 	if (runtimePath !== ":memory:" && !fssync.existsSync(runtimePath)) {
@@ -4744,7 +4765,29 @@ export const initializeDatabase = async ({
 		prisma = await getPrismaClient();
 		await verifySchema(prisma);
 	}
-	return ensureCurrentRuntimeSchema(prisma, { backupBeforeMigration });
+	const needsMigration = await databaseNeedsRuntimeMigration(prisma);
+	if (!forceMaintenance && !needsMigration) {
+		await ensureDefaultSettings(prisma);
+		await ensureDefaultAuthUsers(prisma);
+		await ensureDefaultWalkInCustomer(prisma);
+		return {
+			fromVersion: CURRENT_DATABASE_SCHEMA_VERSION,
+			toVersion: CURRENT_DATABASE_SCHEMA_VERSION,
+			maintenanceMode: "fast",
+			migrationsRun: [],
+			tablesAdded: [],
+			columnsAdded: [],
+			indexesAdded: [],
+			repairCounts: {},
+			mediaMigrationReport: null,
+			repairedRecords: 0,
+			backupPath: null,
+			warnings: [],
+			errors: [],
+		};
+	}
+	const report = await ensureCurrentRuntimeSchema(prisma, { backupBeforeMigration });
+	return { ...report, maintenanceMode: "full" };
 };
 
 const ensureRepairPriorityMigration = async (prisma) => {
@@ -4964,7 +5007,7 @@ export const restoreDatabaseFrom = async (sourcePath) => {
 		const candidate = await extractRestoreCandidate(inputPath);
 		tempRestoreDir = candidate.tempRestoreDir;
 		migrationReport = await withRuntimeDatabasePath(candidate.databasePath, async () =>
-			initializeDatabase({ restoreMissingSchemaFromBootstrap: false }),
+			initializeDatabase({ restoreMissingSchemaFromBootstrap: false, forceMaintenance: true }),
 		);
 
 		const targetRuntimePath = getRuntimeDatabasePath();
@@ -4994,7 +5037,7 @@ export const restoreDatabaseFrom = async (sourcePath) => {
 		if (tempRestoreDir) {
 			await fs.rm(tempRestoreDir, { recursive: true, force: true }).catch(() => {});
 		}
-		migrationReport = await initializeDatabase();
+		migrationReport = await initializeDatabase({ forceMaintenance: true });
 	}
 	mediaValidationReport = await validateMediaAfterRestore(await getPrismaClient());
 
@@ -7300,6 +7343,40 @@ export const getLowStockItems = async () => {
 		 ORDER BY i."quantity" ASC, i."updatedAt" DESC;`,
 	);
 	return toPlain(rows || []).map((row) => mapInventoryListRow(row));
+};
+
+export const getLowStockSummary = async ({ limit = 5 } = {}) => {
+	const prisma = await getPrismaClient();
+	const safeLimit = Math.min(50, Math.max(1, Number.parseInt(`${limit}`, 10) || 5));
+	const [countRows, rows] = await Promise.all([
+		prisma.$queryRawUnsafe(
+			`SELECT COUNT(*) as total
+			 FROM "InventoryItem"
+			 WHERE "deletedAt" IS NULL AND "quantity" <= "minQuantity";`,
+		),
+		prisma.$queryRawUnsafe(
+			`SELECT
+				 i."id" as id, i."name" as name, i."sku" as sku, i."barcode" as barcode,
+				 i."imagePath" as imagePath, i."category" as category, i."type" as type,
+				 i."brand" as brand, i."model" as model, i."costPrice" as costPrice,
+				 i."sellPrice" as sellPrice, i."quantity" as quantity, i."minQuantity" as minQuantity,
+				 i."supplierId" as supplierId, i."deletedAt" as deletedAt, i."createdAt" as createdAt,
+				 i."updatedAt" as updatedAt, s."id" as supplier_id, s."name" as supplier_name,
+				 s."contactPerson" as supplier_contactPerson, s."phone" as supplier_phone,
+				 s."email" as supplier_email, s."address" as supplier_address,
+				 s."deletedAt" as supplier_deletedAt, s."createdAt" as supplier_createdAt,
+				 s."updatedAt" as supplier_updatedAt
+			 FROM "InventoryItem" i
+			 LEFT JOIN "Supplier" s ON s."id" = i."supplierId"
+			 WHERE i."deletedAt" IS NULL AND i."quantity" <= i."minQuantity"
+			 ORDER BY i."quantity" ASC, i."updatedAt" DESC LIMIT ?;`,
+			safeLimit,
+		),
+	]);
+	return {
+		count: Number(countRows?.[0]?.total || 0),
+		rows: toPlain(rows || []).map((row) => mapInventoryListRow(row)),
+	};
 };
 
 export const getStockAdjustments = async (filters = {}) => {
@@ -12348,7 +12425,7 @@ export const getDebts = async (filters = {}) => {
 			take,
 			skip,
 		),
-		buildDebtSummary(prisma, safeUpcomingDays),
+		filters._dashboardSummary || buildDebtSummary(prisma, safeUpcomingDays),
 	]);
 
 	return {
@@ -12362,6 +12439,30 @@ export const getDebts = async (filters = {}) => {
 			pageSize,
 		),
 		summary,
+	};
+};
+
+export const getDashboardFocus = async () => {
+	const prisma = await getPrismaClient();
+	const summary = await buildDebtSummary(prisma, 7);
+	const [activeDebts, overdueDebtsOwedToMe, overdueDebtsIOwe, upcomingDebtsOwedToMe, upcomingDebtsIOwe, openRepairs, invoices] =
+		await Promise.all([
+			getDebts({ scope: "ACTIVE", status: "OPEN", remainingOnly: true, page: 1, pageSize: 6, sortBy: "dueDate", sortOrder: "asc", _dashboardSummary: summary }),
+			getDebts({ scope: "OVERDUE", debtType: "OWED_TO_ME", remainingOnly: true, page: 1, pageSize: 1, sortBy: "dueDate", sortOrder: "asc", _dashboardSummary: summary }),
+			getDebts({ scope: "OVERDUE", debtType: "OWE", remainingOnly: true, page: 1, pageSize: 1, sortBy: "dueDate", sortOrder: "asc", _dashboardSummary: summary }),
+			getDebts({ scope: "UPCOMING", debtType: "OWED_TO_ME", upcomingDays: 7, remainingOnly: true, page: 1, pageSize: 1, sortBy: "dueDate", sortOrder: "asc", _dashboardSummary: summary }),
+			getDebts({ scope: "UPCOMING", debtType: "OWE", upcomingDays: 7, remainingOnly: true, page: 1, pageSize: 1, sortBy: "dueDate", sortOrder: "asc", _dashboardSummary: summary }),
+			getRepairs({ page: 1, pageSize: 24 }),
+			getInvoices({ page: 1, pageSize: 6, sortBy: "createdAt", sortOrder: "desc" }),
+		]);
+	return {
+		activeDebts,
+		overdueDebtsOwedToMe,
+		overdueDebtsIOwe,
+		upcomingDebtsOwedToMe,
+		upcomingDebtsIOwe,
+		openRepairs: (openRepairs?.rows || []).filter((repair) => !["DELIVERED", "CANCELLED"].includes(repair.status)),
+		recentInvoices: invoices?.rows || [],
 	};
 };
 
@@ -13188,16 +13289,17 @@ export const getReportExportPayload = async (type, dateRange) => {
 
 export const getBootstrapData = async () => {
 	const prisma = await getPrismaClient();
-	const [settings, lowStockItems, inventoryCategories, expenseCategories] = await Promise.all([
+	const [settings, lowStockSummary, inventoryCategories, expenseCategories] = await Promise.all([
 		getSettings(),
-		getLowStockItems(),
+		getLowStockSummary({ limit: 5 }),
 		getInventoryCategoryNames(prisma),
 		getExpenseCategoryNames(prisma),
 	]);
 
 	return {
 		settings,
-		lowStockCount: lowStockItems.length,
+		lowStockCount: lowStockSummary.count,
+		lowStockPreview: lowStockSummary.rows,
 		setupRequired: !settings?.firstLaunchCompleted,
 		enums: {
 			...APP_ENUMS,
