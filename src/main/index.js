@@ -3114,11 +3114,7 @@ const registerHandlers = () => {
 		{ roles: ADMIN_ONLY, features: REPORT_LICENSE_FEATURES },
 	);
 
-	register(
-		"api:system:whenReady",
-		() => startupReadyPromise,
-		{ authRequired: false, licenseRequired: false },
-	);
+	register("api:system:whenReady", () => startupReadyPromise, { authRequired: false, licenseRequired: false });
 	register(
 		"api:system:getDatabasePath",
 		() => ({
@@ -3293,7 +3289,7 @@ if (process.platform === "win32") {
 }
 app.setAboutPanelOptions({
 	applicationName: "Uno Lite System",
-	applicationVersion: process.env.APP_VERSION || "1.2.0",
+	applicationVersion: process.env.APP_VERSION || "1.2.1",
 	copyright: "© 2026 Uno Lite. All rights reserved.",
 	website: "https://devmustapha.vercel.app",
 	iconPath: iconPath,
