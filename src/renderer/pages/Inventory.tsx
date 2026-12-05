@@ -1612,21 +1612,22 @@ function InventoryPage() {
 				</Modal>
 			) : null}
 
-			<BarcodePrintCenter
-				open={isBarcodePrintCenterOpen}
-				onClose={() => {
-					setIsBarcodePrintCenterOpen(false);
-					setLabelItem(null);
-				}}
-				onBarcodeEnsured={handleBarcodeEnsured}
-				api={api}
-				bootstrap={bootstrap}
-				suppliers={suppliers.rows}
-				initialItem={labelItem}
-				initialFilters={inventoryQuery}
-				money={money}
-				uiLanguage={uiLanguage}
-			/>
+			{isBarcodePrintCenterOpen ? (
+				<BarcodePrintCenter
+					onClose={() => {
+						setIsBarcodePrintCenterOpen(false);
+						setLabelItem(null);
+					}}
+					onBarcodeEnsured={handleBarcodeEnsured}
+					api={api}
+					bootstrap={bootstrap}
+					suppliers={suppliers.rows}
+					initialItem={labelItem}
+					initialFilters={inventoryQuery}
+					money={money}
+					uiLanguage={uiLanguage}
+				/>
+			) : null}
 		</div>
 	);
 }

@@ -47,7 +47,6 @@ type PrintCenterSettings = {
 };
 
 type Props = {
-	open: boolean;
 	onClose: () => void;
 	onBarcodeEnsured?: (item: InventoryItem) => void;
 	api: UnoLiteSystemApi;
@@ -75,13 +74,7 @@ const PRESETS: Record<Exclude<LabelPreset, "CUSTOM">, { widthMm: number; heightM
 	QR: { widthMm: 40, heightMm: 40 },
 };
 
-const DEFAULT_SETTINGS: PrintCenterSettings = {
-	preset: "MEDIUM",
-	widthMm: 50,
-	heightMm: 30,
-	marginMm: 1.2,
-	dpi: 203,
-	scope: "FILTERED",
+const DEFAULT_PRODUCT_FILTERS = {
 	category: "",
 	brand: "",
 	supplierId: "",
@@ -92,6 +85,16 @@ const DEFAULT_SETTINGS: PrintCenterSettings = {
 	minQuantity: "",
 	maxQuantity: "",
 	priceChangedOnly: false,
+};
+
+const DEFAULT_SETTINGS: PrintCenterSettings = {
+	preset: "MEDIUM",
+	widthMm: 50,
+	heightMm: 30,
+	marginMm: 1.2,
+	dpi: 203,
+	scope: "FILTERED",
+	...DEFAULT_PRODUCT_FILTERS,
 	showName: true,
 	showSku: true,
 	showCodeText: true,
@@ -232,27 +235,32 @@ async function buildLabel(item: InventoryItem, settings: PrintCenterSettings, mo
 }
 
 export default function BarcodePrintCenter({
-	open,
 	onClose,
 	onBarcodeEnsured,
 	api,
 	bootstrap,
 	suppliers,
 	initialItem,
-	initialFilters = {},
+	initialFilters,
 	money,
 	uiLanguage,
 }: Props) {
 	const localText = useCallback((en: string, ar: string) => (uiLanguage === "ar" ? ar : en), [uiLanguage]);
-	const [settings, setSettings] = useState(() =>
-		reconcilePresetWithDimensions(readJson(STORAGE_KEY, DEFAULT_SETTINGS)),
-	);
+	const [settings, setSettings] = useState(() => {
+		const saved = readJson(STORAGE_KEY, DEFAULT_SETTINGS);
+		return reconcilePresetWithDimensions({
+			...saved,
+			...DEFAULT_PRODUCT_FILTERS,
+			scope: initialItem ? "CURRENT" : saved.scope === "ALL" ? "ALL" : "FILTERED",
+		});
+	});
 	const [items, setItems] = useState<InventoryItem[]>([]);
-	const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
+	const [selectedIds, setSelectedIds] = useState(() => (initialItem ? new Set([initialItem.id]) : new Set<number>()));
 	const [customCopies, setCustomCopies] = useState<Record<number, number>>({});
 	const [search, setSearch] = useState("");
 	const [zoom, setZoom] = useState(1);
-	const [loading, setLoading] = useState(false);
+	const [loading, setLoading] = useState(true);
+	const [loadFailed, setLoadFailed] = useState(false);
 	const [printing, setPrinting] = useState(false);
 	const [templateName, setTemplateName] = useState("");
 	const [savedTemplates, setSavedTemplates] = useState<Record<string, PrintCenterSettings>>(() =>
@@ -271,61 +279,58 @@ export default function BarcodePrintCenter({
 		[api, onBarcodeEnsured],
 	);
 
-	const loadItems = useCallback(async () => {
+	const inventoryFilters = settings.scope === "FILTERED" ? initialFilters : undefined;
+	useEffect(() => {
+		let active = true;
 		setLoading(true);
-		try {
+		setLoadFailed(false);
+		setItems([]);
+		const loadItems = async () => {
 			const rows: InventoryItem[] = [];
 			let page = 1;
 			let totalPages = 1;
 			do {
 				const result = await api.inventory.getAll({
-					...(settings.scope === "FILTERED" ? initialFilters : {}),
+					...inventoryFilters,
 					page,
 					pageSize: PAGE_SIZE,
 				});
+				if (!active) return;
 				rows.push(...(result.rows || []));
 				totalPages = result.totalPages || 1;
 				page += 1;
 				if (page % 8 === 0) await nextFrame();
 			} while (page <= totalPages);
+			if (!active) return;
 			setItems(rows);
-		} finally {
 			setLoading(false);
-		}
-	}, [api, initialFilters, settings.scope]);
+		};
+		void loadItems().catch(() => {
+			if (!active) return;
+			setLoadFailed(true);
+			setLoading(false);
+		});
+		return () => {
+			active = false;
+		};
+	}, [api, inventoryFilters]);
 
 	useEffect(() => {
-		if (!open) return;
-		setSelectedIds(initialItem ? new Set([initialItem.id]) : new Set());
-		if (initialItem) setSearch("");
-		setSettings((current) => ({
-			...current,
-			scope: initialItem ? "CURRENT" : current.scope,
-			category: initialItem ? "" : current.category,
-			brand: initialItem ? "" : current.brand,
-			supplierId: initialItem ? "" : current.supplierId,
-			inventoryType: initialItem ? "" : current.inventoryType,
-			stockState: initialItem ? "" : current.stockState,
-			barcodeState: initialItem ? "" : current.barcodeState,
-			addedWithinDays: initialItem ? "" : current.addedWithinDays,
-			minQuantity: initialItem ? "" : current.minQuantity,
-			maxQuantity: initialItem ? "" : current.maxQuantity,
-			priceChangedOnly: initialItem ? false : current.priceChangedOnly,
-		}));
-		void loadItems();
-	}, [initialItem, loadItems, open]);
-
-	useEffect(() => {
-		if (!open || !initialItem || initialItem.barcode) return;
+		if (!initialItem || initialItem.barcode) return;
 		void ensureItemBarcode(initialItem).catch(() => undefined);
-	}, [ensureItemBarcode, initialItem, open]);
+	}, [ensureItemBarcode, initialItem]);
 
 	useEffect(() => {
-		window.localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+		const scope =
+			settings.scope === "ALL" || settings.scope === "FILTERED"
+				? settings.scope
+				: readJson(STORAGE_KEY, DEFAULT_SETTINGS).scope;
+		window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...settings, ...DEFAULT_PRODUCT_FILTERS, scope }));
 	}, [settings]);
 
+	const showPicker = settings.scope === "SELECTED" || settings.copyMode === "CUSTOM";
 	const filteredItems = useMemo(() => {
-		const needle = search.trim().toLowerCase();
+		const needle = showPicker ? search.trim().toLowerCase() : "";
 		const addedAfter = settings.addedWithinDays
 			? Date.now() - Math.max(0, Number(settings.addedWithinDays)) * 86400000
 			: 0;
@@ -346,7 +351,7 @@ export default function BarcodePrintCenter({
 			if (settings.priceChangedOnly && !item.lastPriceChangedAt) return false;
 			return Boolean(getCodeValue(item, settings)) || requiresStoredBarcode(settings);
 		});
-	}, [initialItem?.id, items, search, selectedIds, settings]);
+	}, [initialItem?.id, items, search, selectedIds, settings, showPicker]);
 
 	const copiesFor = useCallback(
 		(item: InventoryItem) => {
@@ -361,7 +366,20 @@ export default function BarcodePrintCenter({
 		() => filteredItems.reduce((sum, item) => sum + copiesFor(item), 0),
 		[copiesFor, filteredItems],
 	);
-	const previewItem = filteredItems[0] || initialItem || items[0] || null;
+	const previewItem = filteredItems[0];
+	let productStatus = localText("Ready", "جاهز");
+	if (loading) productStatus = localText("Loading...", "تحميل...");
+	else if (loadFailed) {
+		productStatus = localText(
+			"Could not load products. Reopen the print center to retry.",
+			"تعذّر تحميل المنتجات. افتح مركز الطباعة مرة أخرى للمحاولة.",
+		);
+	} else if (!filteredItems.length) {
+		productStatus = localText(
+			"No products match the current selection or filters.",
+			"لا توجد منتجات تطابق الاختيار أو الفلاتر الحالية.",
+		);
+	}
 
 	useEffect(() => {
 		let active = true;
@@ -386,7 +404,7 @@ export default function BarcodePrintCenter({
 		setSettings((current) => ({ ...current, [key]: value }));
 
 	const print = async () => {
-		if (printing || labelCount < 1) return;
+		if (printing || loading || loadFailed || labelCount < 1) return;
 		setPrinting(true);
 		const printSettings = getPrintableSettings(settings);
 		const wrapper = document.createElement("div");
@@ -451,12 +469,7 @@ export default function BarcodePrintCenter({
 		.slice(0, 100);
 
 	return (
-		<Modal
-			title={localText("Barcode Print Center", "مركز طباعة الباركود")}
-			open={open}
-			onClose={onClose}
-			size="max-w-7xl"
-		>
+		<Modal title={localText("Barcode Print Center", "مركز طباعة الباركود")} open onClose={onClose} size="max-w-7xl">
 			<div className="grid max-h-[82vh] gap-4 overflow-y-auto text-sm lg:grid-cols-[minmax(0,1fr)_360px]">
 				<div className="space-y-4">
 					<section className="grid gap-3 rounded-lg border border-slate-200 p-3 md:grid-cols-3 dark:border-[#2a2a35]">
@@ -465,7 +478,7 @@ export default function BarcodePrintCenter({
 							value={settings.scope}
 							onChange={(value) => update("scope", value as Scope)}
 						>
-							<option value="CURRENT">{localText("Current product", "المنتج الحالي")}</option>
+							{initialItem ? <option value="CURRENT">{localText("Current product", "المنتج الحالي")}</option> : null}
 							<option value="SELECTED">{localText("Selected products", "المنتجات المحددة")}</option>
 							<option value="FILTERED">{localText("Current inventory filters", "فلاتر المخزون الحالية")}</option>
 							<option value="ALL">{localText("All products", "كل المنتجات")}</option>
@@ -719,7 +732,7 @@ export default function BarcodePrintCenter({
 						) : null}
 					</section>
 
-					{settings.scope === "SELECTED" || settings.copyMode === "CUSTOM" ? (
+					{showPicker ? (
 						<section className="rounded-lg border border-slate-200 p-3 dark:border-[#2a2a35]">
 							<div className="mb-2 flex items-center gap-2 rounded border border-slate-200 px-2 dark:border-[#2a2a35]">
 								<Search className="size-4" />
@@ -795,8 +808,18 @@ export default function BarcodePrintCenter({
 							<span>
 								{localText("Products", "المنتجات")}: {filteredItems.length}
 							</span>
-							<span>{loading ? localText("Loading...", "تحميل...") : localText("Ready", "جاهز")}</span>
+							<span role="status">{productStatus}</span>
 						</div>
+						<button
+							type="button"
+							onClick={() => {
+								setSettings((current) => ({ ...current, ...DEFAULT_PRODUCT_FILTERS }));
+								setSearch("");
+							}}
+							className="mt-2 rounded border border-slate-200 px-2 py-1.5 font-bold text-xs dark:border-[#2a2a35]"
+						>
+							{localText("Clear print filters", "مسح فلاتر الطباعة")}
+						</button>
 						<p className="mt-2 text-slate-500 text-xs dark:text-[#9ca3af]">
 							{localText(
 								"For best results, keep print scale at 100% and printer margins disabled.",
@@ -820,7 +843,15 @@ export default function BarcodePrintCenter({
 							<div key={name} className="flex items-center gap-2">
 								<button
 									type="button"
-									onClick={() => setSettings(reconcilePresetWithDimensions(value))}
+									onClick={() =>
+										setSettings(
+											reconcilePresetWithDimensions({
+												...DEFAULT_SETTINGS,
+												...value,
+												scope: value.scope === "CURRENT" && !initialItem ? DEFAULT_SETTINGS.scope : value.scope,
+											}),
+										)
+									}
 									className="flex-1 truncate text-start text-main"
 								>
 									{name}
@@ -921,13 +952,13 @@ function Field({
 				onBlur={() => {
 					if (type !== "number") return;
 					isNumberInputFocusedRef.current = false;
-					if (!numberDraft.trim()) setNumberDraft(`${value}`);
+					if (!numberDraft.trim() && typeof value === "number") setNumberDraft(`${value}`);
 				}}
 				onChange={(event) => {
 					const nextValue = event.target.value;
 					if (type === "number") {
 						setNumberDraft(nextValue);
-						if (nextValue.trim()) onChange(nextValue);
+						if (nextValue.trim() || typeof value === "string") onChange(nextValue);
 						return;
 					}
 					onChange(nextValue);
